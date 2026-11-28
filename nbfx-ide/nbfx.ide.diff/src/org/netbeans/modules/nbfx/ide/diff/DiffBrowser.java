@@ -111,6 +111,9 @@ final class DiffBrowser extends BorderPane implements DiffContent {
      * edits would be lost with the last editor of the file. Released when saved, or with the tab.
      */
     private final List<EditorDocument> unsaved = new ArrayList<>();
+    /** Set when the tab is closed; the provider is released then, or when what it still does is back. */
+    private boolean closed;
+    private boolean providerReleased;
     /** What listens to each of those, to be let go of with it. */
     private final Map<EditorDocument, Subscription> watched = new IdentityHashMap<>();
     private final ReadOnlyBooleanWrapper takesEdits = new ReadOnlyBooleanWrapper(this, "takesEdits", false);
@@ -148,6 +151,15 @@ final class DiffBrowser extends BorderPane implements DiffContent {
 
     DiffBrowser(DiffProvider provider, DiffMode initial) {
         this.provider = Objects.requireNonNull(provider);
+        // A file left with edits and shown again is edited in the editor shown: the one kept for
+        // it has nothing more to keep, and the file is saved - and named, if that fails - once.
+        editor.subscribe(shown -> {
+            if (shown != null) {
+                List.copyOf(unsaved).stream().filter(kept -> kept != shown && kept.sharesContentWith(shown))
+                        .forEach(this::release);
+                updateModified();
+            }
+        });
         List<DiffMode> modes = modesOf(provider);
         mode = initial != null && modes.contains(initial) ? initial : modes.isEmpty() ? null : modes.getFirst();
         getStyleClass().add("diff-browser");
@@ -442,6 +454,22 @@ final class DiffBrowser extends BorderPane implements DiffContent {
     private void busy(int change) {
         busy += change;
         waiting.set(busy > 0);
+        if (busy == 0 && closed) {
+            // The last of what was asked of the provider is back: it is asked nothing more.
+            releaseProvider();
+        }
+    }
+
+    private void releaseProvider() {
+        if (providerReleased) {
+            return;
+        }
+        providerReleased = true;
+        try {
+            provider.dispose();
+        } catch (RuntimeException ex) {
+            LOG.log(Level.INFO, "The provider could not be released", ex);
+        }
     }
 
     /** The provider the files and their texts are asked of. */
@@ -554,7 +582,13 @@ final class DiffBrowser extends BorderPane implements DiffContent {
     public void save() throws IOException {
         List<String> names = new ArrayList<>();
         List<IOException> failures = new ArrayList<>();
+        EditorDocument shownNow = editor.get();
         for (EditorDocument kept : List.copyOf(unsaved)) {
+            if (shownNow != null && kept.sharesContentWith(shownNow)) {
+                // The file shown: saved once, below, and named once if that fails.
+                release(kept);
+                continue;
+            }
             try {
                 kept.save();
                 release(kept);
@@ -616,6 +650,28 @@ final class DiffBrowser extends BorderPane implements DiffContent {
                 || unsaved.stream().anyMatch(kept -> kept.editableProperty().get()));
     }
 
+    @Override
+    public boolean isEditing() {
+        return pane != null && pane.isEditing();
+    }
+
+    /**
+     * Whether all that was edited here and not saved - in the file shown and in those left - is
+     * of the file {@code other} is an editor of: a file with edits that {@code other} does not
+     * show would lose them with this tab.
+     */
+    @Override
+    public boolean losesNothingBeside(EditorDocument other) {
+        List<EditorDocument> held = new ArrayList<>(unsaved);
+        if (editor.get() != null) {
+            held.add(editor.get());
+        }
+        List<EditorDocument> dirty = held.stream().filter(EditorDocument::isModified).toList();
+        // With no edits there is nothing to lose: said of the file shown, as an editor of it would.
+        return dirty.isEmpty() ? editor.get() != null && editor.get().sharesContentWith(other)
+                : dirty.stream().allMatch(owned -> owned.sharesContentWith(other));
+    }
+
     /** Keeps the editor of a file left with edits, unless one of that file is kept already. */
     private void keep(EditorDocument left) {
         if (unsaved.stream().anyMatch(left::sharesContentWith)) {
@@ -637,11 +693,12 @@ final class DiffBrowser extends BorderPane implements DiffContent {
             // The tab is closed: the user was asked, and what is left was not to be saved.
             List.copyOf(unsaved).forEach(this::release);
             updateModified();
-            try {
-                provider.dispose();
-            } catch (RuntimeException ex) {
-                LOG.log(Level.INFO, "The provider could not be released", ex);
+            closed = true;
+            if (busy == 0) {
+                releaseProvider();
             }
+            // Else it is still listing or reading, on another thread, and is told to give up: it
+            // is released when that is back, not under it.
         }
     }
 
@@ -833,6 +890,12 @@ final class DiffBrowser extends BorderPane implements DiffContent {
             holder.getChildren().setAll(placeholder);
         } else {
             DiffPane now = pane;
+            // A side that gives way in this diff with edits not saved - compared another way,
+            // or not to be shown any more - leaves its editor here, as a file left does.
+            now.setOnDisplaced(displaced -> {
+                keep(displaced);
+                updateModified();
+            });
             // While the provider is asked again or the texts are read again, what is shown is of
             // before: said so beside the buttons, and not stepped through.
             previous.disableProperty().bind(waiting.or(now.previousButton().disableProperty()));

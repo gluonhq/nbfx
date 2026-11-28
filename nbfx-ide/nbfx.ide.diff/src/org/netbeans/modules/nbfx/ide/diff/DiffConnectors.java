@@ -205,6 +205,8 @@ final class DiffConnectors extends Pane {
         rightRegions.forEach(this::watch);
         shapes = found.stream().map(difference -> Shape.of(difference.kind())).toList();
         getChildren().setAll(shapes.stream().map(Shape::path).toList());
+        // Told apart by who does not see where it is: which block, of how many, of which lines.
+        List<String> told = DiffLines.describeRight(found);
         // Above the shapes, each over the top of its own.
         for (int i = 0; i < shapes.size(); i++) {
             int index = i;
@@ -213,8 +215,6 @@ final class DiffConnectors extends Pane {
                     onRevert.accept(index);
                 }
             });
-            // Told apart by who does not see where it is: which block, of how many, of which lines.
-            List<String> told = DiffLines.describeRight(found);
             String name = NbBundle.getMessage(DiffConnectors.class, "Diff.revert.block", i + 1, shapes.size(),
                     told.get(i));
             shapes.get(i).revert().setAccessibleText(name);

@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -162,6 +163,10 @@ final class DiffPane extends BorderPane implements DiffContent {
     private Node sides;
     private EditorDocument left;
     private EditorDocument right;
+    /** The right side as it is laid out, to tell whether the keyboard is in it. */
+    private Node rightSide;
+    /** Given the editor of a side that gives way with edits not saved, to keep it; {@code null} for none. */
+    private Consumer<EditorDocument> onDisplaced;
     /**
      * The differences as a unified diff, which the Textual tab shows: written when that tab is
      * first shown after a comparison, not with each comparison - until then, none.
@@ -300,6 +305,32 @@ final class DiffPane extends BorderPane implements DiffContent {
     }
 
     /**
+     * Has {@code keeper} given the editor of the right side when that side gives way to another
+     * while it has edits that are not saved: it is the keeper's from then on, to save or to
+     * dispose of. Without one, such an editor is released with its side.
+     */
+    void setOnDisplaced(Consumer<EditorDocument> keeper) {
+        onDisplaced = keeper;
+    }
+
+    /**
+     * Whether the keyboard is in the text edited here, now: not when it was there last and is in
+     * a button or in the table since, nor on the Textual tab, where that text is not seen.
+     */
+    @Override
+    public boolean isEditing() {
+        return editable && right != null && takesEdits.get() && !isTextual() && rightSide != null
+                && rightSide.isFocusWithin();
+    }
+
+    /** Closing this diff loses nothing while another editor of the file edited here is open. */
+    @Override
+    public boolean losesNothingBeside(EditorDocument other) {
+        EditorDocument shown = edited.get();
+        return shown != null && shown.sharesContentWith(other);
+    }
+
+    /**
      * Puts the two sides side by side, in place of those there were: an editor of the text of a
      * side that has one - of no text for a side that is missing - and what there is to say of a
      * side that cannot be compared. The new sides are made first and put in place together; if
@@ -330,7 +361,16 @@ final class DiffPane extends BorderPane implements DiffContent {
         this.edits.unsubscribe();
         this.edits = Subscription.EMPTY;
         recompare.stop();
-        disposeEditors(kept);
+        // Edited, not saved, and its side gives way - to another way to compare, to a file that
+        // cannot be shown any more: the edits would go with the last editor of the file, so it is
+        // handed to who keeps such editors, first, and is not released here.
+        EditorDocument displaced = kept == null && onDisplaced != null && editable && right != null
+                && right.isModified() ? right : null;
+        if (displaced != null) {
+            onDisplaced.accept(displaced);
+        }
+        disposeEditors(displaced != null ? displaced : kept);
+        rightSide = null;
         differences = List.of();
         left = newLeft;
         right = newRight;
@@ -366,7 +406,9 @@ final class DiffPane extends BorderPane implements DiffContent {
         strip.getChildren().setAll(counter, connectors);
         VBox.setVgrow(overview, Priority.ALWAYS);
         edge.getChildren().setAll(heading(""), overview);
-        HBox both = new HBox(side(leftSource, left, true), strip, side(rightSource, right, false), edge);
+        VBox ofRight = side(rightSource, right, false);
+        rightSide = ofRight;
+        HBox both = new HBox(side(leftSource, left, true), strip, ofRight, edge);
         both.getStyleClass().add("diff-sides");
         sides = both;
         place();
@@ -416,7 +458,8 @@ final class DiffPane extends BorderPane implements DiffContent {
 
     /**
      * Releases the two editors, but for {@code kept} - the one of the right side, when it stays.
-     * Each is released whatever becomes of the other, and none is held afterwards.
+     * Each is released whatever becomes of the other, and none is held afterwards; one that
+     * fails to be released is logged, not thrown.
      */
     private void disposeEditors(EditorDocument kept) {
         EditorDocument wasLeft = left;
@@ -426,13 +469,15 @@ final class DiffPane extends BorderPane implements DiffContent {
         editable = false;
         edited.set(null);
         activeEditor.set(null);
-        try {
-            if (wasLeft != null) {
-                wasLeft.dispose();
-            }
-        } finally {
-            if (wasRight != null) {
-                wasRight.dispose();
+        // Neither is held any more, and what fails to be released is not thrown: who asked has
+        // an editor to be given yet - the one kept for its edits - and the other side to release.
+        for (EditorDocument was : new EditorDocument[] {wasLeft, wasRight}) {
+            if (was != null) {
+                try {
+                    was.dispose();
+                } catch (RuntimeException ex) {
+                    LOG.log(Level.INFO, "An editor of the diff could not be released", ex);
+                }
             }
         }
     }
@@ -550,8 +595,10 @@ final class DiffPane extends BorderPane implements DiffContent {
 
     /** Whether the blocks shown are those of the texts as they are, and the right one takes edits. */
     private boolean canRevert() {
+        // Not against a side that is missing: to put back none of its lines would leave the file
+        // there, empty - which is not what the left side shows.
         return editable && right != null && takesEdits.get() && rightCompared != null && leftSource.isComparable()
-                && comparedVersion == version();
+                && !leftSource.isMissing() && comparedVersion == version();
     }
 
     /** Offers to revert the blocks, or all of them, while that can be done; see {@link #canRevert}. */
@@ -598,9 +645,17 @@ final class DiffPane extends BorderPane implements DiffContent {
         }
         String asked = NbBundle.getMessage(DiffPane.class, "Diff.revertAll.confirm", rightSource.fileName(),
                 leftSource.title(), differences.size());
-        // Asked of the texts as they are; still those when it is answered, or nothing is done.
-        if (confirmation.test(asked) && canRevert()) {
-            apply(DiffLines.revertAll(leftSource.lines(), rightCompared.lines()));
+        // Asked of the texts as they are compared now. The question is answered in a loop of its
+        // own, in which the file may be read again and compared again: what was asked about is
+        // then no longer what is there - even when it can be reverted again - and nothing is done.
+        long askedOf = comparison.get();
+        long versionAsked = comparedVersion;
+        DiffSource fromAsked = leftSource;
+        DiffSource toAsked = rightCompared;
+        EditorDocument editorAsked = right;
+        if (confirmation.test(asked) && canRevert() && askedOf == comparison.get() && versionAsked == comparedVersion
+                && fromAsked == leftSource && toAsked == rightCompared && editorAsked == right) {
+            apply(DiffLines.revertAll(fromAsked.lines(), toAsked.lines()));
         }
     }
 
@@ -619,17 +674,56 @@ final class DiffPane extends BorderPane implements DiffContent {
         int grown = newlines(edit.text(), 0, edit.text().length()) - (lastLine - firstLine);
         int caretLine = right.getCaretParagraph();
         int caretColumn = right.getCaretColumn();
+        int caret = offsetOf(before, caretLine, caretColumn);
         int top = right.getTopParagraph();
         if (!right.replaceRange(edit.start(), edit.end(), edit.text())) {
             return;
         }
-        if (caretLine > lastLine) {
-            right.restoreView(top > lastLine ? top + grown : top, caretLine + grown, caretColumn);
-        } else if (caretLine >= firstLine) {
-            right.restoreView(top, firstLine, 0);
+        // By where the caret was in the text, not by its line: the edit is of [start, end), and a
+        // caret at its end - on the line after the lines replaced, or where lines are put in - is
+        // after it, not in it. But for one at the end of the last line replaced, when the edit
+        // stops short of the line break: that caret is in the line that goes.
+        boolean atEndOfLineReplaced = caret == edit.end() && edit.end() > edit.start()
+                && before.charAt(edit.end() - 1) != '\n';
+        if (caret >= edit.end() && !atEndOfLineReplaced) {
+            // After the edit, on the line it ends in or further down: as far from that end as it was.
+            int column = caretLine == lastLine
+                    ? caretColumn - columnOf(before, edit.end()) + columnOf(edit.text(), edit.text().length(),
+                            columnOf(before, edit.start()))
+                    : caretColumn;
+            right.restoreView(top >= lastLine ? top + grown : top, caretLine + grown, column);
+        } else if (caret > edit.start()) {
+            right.restoreView(top, firstLine, columnOf(before, edit.start()));
         } else {
             right.restoreView(top, caretLine, caretColumn);
         }
+    }
+
+    /** Where in {@code text} the place at {@code column} of its line {@code line} is, both from zero. */
+    private static int offsetOf(String text, int line, int column) {
+        int offset = 0;
+        for (int i = 0; i < line; i++) {
+            int end = text.indexOf('\n', offset);
+            if (end < 0) {
+                return text.length();
+            }
+            offset = end + 1;
+        }
+        return Math.min(text.length(), offset + column);
+    }
+
+    /** The column of the place at {@code offset} of {@code text}. */
+    private static int columnOf(String text, int offset) {
+        return columnOf(text, offset, 0);
+    }
+
+    /**
+     * The column of the place at {@code offset} of {@code text}, when the text starts at
+     * {@code startColumn} of a line: that many further on while it is in its first line.
+     */
+    private static int columnOf(String text, int offset, int startColumn) {
+        int lineStart = text.lastIndexOf('\n', offset - 1) + 1;
+        return lineStart == 0 ? startColumn + offset : offset - lineStart;
     }
 
     private static int newlines(String text, int from, int to) {
@@ -659,12 +753,14 @@ final class DiffPane extends BorderPane implements DiffContent {
      * edited here; else the snapshot it is.
      */
     private DiffSource rightNow() {
-        if (!editable) {
-            return rightSource;
-        }
-        OpenSources sources = Lookup.getDefault().lookup(OpenSources.class);
-        String open = sources == null ? null : sources.textOf(rightSource.file());
+        String open = editable ? openText() : null;
         return open == null ? rightSource : rightSource.withText(open);
+    }
+
+    /** What the editor of the file edited here holds, or {@code null} when that cannot be told. */
+    private String openText() {
+        OpenSources sources = Lookup.getDefault().lookup(OpenSources.class);
+        return sources == null ? null : sources.textOf(rightSource.file());
     }
 
     /** The differences shown; empty until the texts are compared, and when they are the same. */
@@ -737,6 +833,10 @@ final class DiffPane extends BorderPane implements DiffContent {
         compared = false;
         DiffSource from = leftSource;
         DiffSource to = rightNow();
+        // Edited here, and yet what its editor holds cannot be told: the text compared is the
+        // file as it was read, whose blocks are not where those of the editor are. They are
+        // shown, and none is reverted.
+        boolean revertible = !editable || to != rightSource;
         // How the lines of the file end is told by the file as it was read, not by its editor.
         DiffSource onDisk = rightSource;
         long version = version();
@@ -777,8 +877,8 @@ final class DiffPane extends BorderPane implements DiffContent {
             }
             Platform.runLater(() -> {
                 if (asked == comparison.get()) {
-                    rightCompared = to;
-                    comparedVersion = version;
+                    rightCompared = revertible ? to : null;
+                    comparedVersion = revertible ? version : -1;
                     show(result.differences(), rightLines, told(from, to, onDisk, result.differences(), noted), quiet);
                     compared = true;
                 }
@@ -829,6 +929,13 @@ final class DiffPane extends BorderPane implements DiffContent {
         }
         String before = DiffLines.lineEnding(from.text());
         String after = DiffLines.lineEnding(onDisk.text());
+        if ("mixed".equals(before) && "mixed".equals(after)) {
+            // Both in more than one way, which may not be the same ways on the same lines: told
+            // line by line, where the two have as many lines.
+            List<String> ends = DiffLines.lineEndings(from.text());
+            List<String> endsOnDisk = DiffLines.lineEndings(onDisk.text());
+            return ends.size() != endsOnDisk.size() || ends.equals(endsOnDisk);
+        }
         // A text of one line ends none: it is not told apart from one that would end them another way.
         return before.equals(after) || "none".equals(before) || "none".equals(after);
     }
@@ -846,7 +953,8 @@ final class DiffPane extends BorderPane implements DiffContent {
      * Releases the editors, but for that of the right side when it has edits that are not saved:
      * it is returned, for the caller to keep - the edits would be lost with the last editor of the
      * file - and to dispose of later. {@code null} when there is nothing to lose. Each of what
-     * the pane holds is released whatever becomes of the others.
+     * the pane holds is released whatever becomes of the others, and what fails to be is logged,
+     * not thrown: the editor with the edits is returned all the same.
      */
     EditorDocument disposeKeepingEdits() {
         disposed = true;
@@ -856,15 +964,14 @@ final class DiffPane extends BorderPane implements DiffContent {
         edits = Subscription.EMPTY;
         scrolling.unsubscribe();
         EditorDocument kept = editable && right != null && right.isModified() ? right : null;
-        try {
-            connectors.dispose();
-        } finally {
+        for (Runnable release : List.<Runnable>of(connectors::dispose, this::dropTextual)) {
             try {
-                dropTextual();
-            } finally {
-                disposeEditors(kept);
+                release.run();
+            } catch (RuntimeException ex) {
+                LOG.log(Level.INFO, "A part of the diff could not be released", ex);
             }
         }
+        disposeEditors(kept);
         return kept;
     }
 

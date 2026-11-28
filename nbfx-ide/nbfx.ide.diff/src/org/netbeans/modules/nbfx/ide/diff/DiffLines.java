@@ -319,4 +319,23 @@ final class DiffLines {
         int kinds = (lf ? 1 : 0) + (crlf ? 1 : 0) + (cr ? 1 : 0);
         return kinds > 1 ? "mixed" : lf ? "LF" : crlf ? "CRLF" : cr ? "CR" : "none";
     }
+
+    /** How each line of {@code text} that ends does so, in turn: {@code LF}, {@code CRLF} or {@code CR}. */
+    static List<String> lineEndings(String text) {
+        List<String> ends = new ArrayList<>();
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\n') {
+                ends.add("LF");
+            } else if (c == '\r') {
+                if (i + 1 < text.length() && text.charAt(i + 1) == '\n') {
+                    ends.add("CRLF");
+                    i++;
+                } else {
+                    ends.add("CR");
+                }
+            }
+        }
+        return ends;
+    }
 }

@@ -337,6 +337,13 @@
     -fx-cursor: hand;
 }
 
+/* Reached with the keyboard: seen to be where it is. */
+.diff-pane .diff-revert:focused {
+    -fx-border-color: -nbfx-accent;
+    -fx-border-width: 2;
+    -fx-border-insets: -1;
+}
+
 .diff-pane .diff-revert:hover {
     -fx-background-color: -nbfx-hover;
 }

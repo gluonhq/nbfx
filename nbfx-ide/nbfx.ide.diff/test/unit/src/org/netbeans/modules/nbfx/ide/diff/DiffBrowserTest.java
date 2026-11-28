@@ -493,6 +493,33 @@ public class DiffBrowserTest {
         });
     }
 
+    @Test
+    public void aProviderStillAskedWhenItsDiffIsClosedIsReleasedOnceItHasAnswered() throws Exception {
+        Files files = new Files();
+        DiffBrowser browser = browser(files, ALL);
+        await(browser);
+        files.listHeld = new CountDownLatch(1);
+        CountDownLatch held = files.listHeld;
+        JavaFxTestSupport.onFx(browser::refresh);
+        for (int i = 0; i < 200 && files.asked.size() < 2; i++) {
+            Thread.sleep(10);
+        }
+        assertEquals(2, files.asked.size());
+
+        // Closed while the provider lists, on another thread: not released under it.
+        JavaFxTestSupport.onFx(browser::dispose);
+        assertEquals(0, files.disposed);
+        held.countDown();
+        files.listHeld = null;
+        for (int i = 0; i < 200 && files.disposed == 0; i++) {
+            Thread.sleep(10);
+        }
+        assertEquals(1, files.disposed);
+        // And once only, however it is closed again.
+        JavaFxTestSupport.onFx(browser::dispose);
+        assertEquals(1, files.disposed);
+    }
+
     private static DiffBrowser browser(DiffProvider provider, DiffMode mode) throws Exception {
         return JavaFxTestSupport.onFx(() -> new DiffBrowser(provider, mode));
     }

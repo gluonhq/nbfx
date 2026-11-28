@@ -129,11 +129,14 @@ final class DiffDocument implements EditorDocument {
         content.save();
     }
 
-    /** The editors of the file edited here show the same text: closing this tab loses nothing while one is open. */
+    /**
+     * Closing this tab loses nothing while {@code other} is open, when all that was edited here
+     * and not saved is of the file {@code other} is an editor of: not when another file, which
+     * the diff does not show just now, has edits of its own.
+     */
     @Override
     public boolean sharesContentWith(EditorDocument other) {
-        EditorDocument edited = editor.getValue();
-        return this == other || edited != null && edited.sharesContentWith(other);
+        return this == other || other != null && content.losesNothingBeside(other);
     }
 
     @Override
@@ -161,14 +164,14 @@ final class DiffDocument implements EditorDocument {
     /** Only of the text that is edited, and only while the keyboard is in it. */
     @Override
     public void cut() {
-        if (editor.getValue() != null && editor.getValue() == active.getValue()) {
+        if (editor.getValue() != null && content.isEditing()) {
             editor.getValue().cut();
         }
     }
 
     @Override
     public void paste() {
-        if (editor.getValue() != null && editor.getValue() == active.getValue()) {
+        if (editor.getValue() != null && content.isEditing()) {
             editor.getValue().paste();
         }
     }
@@ -218,7 +221,7 @@ final class DiffDocument implements EditorDocument {
     /** Only in the text that is edited, and only while the keyboard is in it: where its bar is seen. */
     @Override
     public void showReplace() {
-        if (editor.getValue() != null && editor.getValue() == active.getValue()) {
+        if (editor.getValue() != null && content.isEditing()) {
             editor.getValue().showReplace();
         }
     }

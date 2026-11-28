@@ -141,7 +141,19 @@ public final class DiffView {
         // Known here from now on, not from when its tab is there: asked for twice in a row, before
         // the editor area has it, a diff is still opened once.
         OPEN.put(key, document);
-        content.openDocument(document, icon);
+        try {
+            content.openDocument(document, icon);
+        } catch (RuntimeException ex) {
+            // No tab for it: not the diff to bring to the front when asked for again, and what
+            // it holds - its editors, its provider - is released.
+            OPEN.remove(key, document);
+            try {
+                document.dispose();
+            } catch (RuntimeException failed) {
+                ex.addSuppressed(failed);
+            }
+            throw ex;
+        }
     }
 
     private static String title(String name) {

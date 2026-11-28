@@ -598,9 +598,9 @@ public class DiffPaneEditorsTest {
         left.failsToDispose = true;
         textual.failsToDispose = true;
 
-        AssertionError failure = assertThrows(AssertionError.class, () -> JavaFxTestSupport.onFx(pane::dispose));
+        // Logged, not thrown: who closes the diff has an editor with edits to be given yet.
+        JavaFxTestSupport.onFx(pane::dispose);
 
-        assertTrue(String.valueOf(failure.getCause()), failure.getCause() instanceof IllegalStateException);
         assertEquals(1, textual.disposed);
         assertEquals(1, left.disposed);
         assertEquals(1, right.disposed);

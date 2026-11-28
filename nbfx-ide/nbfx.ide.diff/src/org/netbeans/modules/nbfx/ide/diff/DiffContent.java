@@ -64,6 +64,23 @@ interface DiffContent {
         return new SimpleBooleanProperty(false);
     }
 
+    /**
+     * Whether the keyboard is in the text edited here, now: what is cut, pasted or replaced goes
+     * there only then - not while it is in a button, in the table of the files or in a text that
+     * is only shown.
+     */
+    default boolean isEditing() {
+        return false;
+    }
+
+    /**
+     * Whether closing this diff loses nothing while {@code other} stays open: every file with
+     * edits made here and not saved is the one {@code other} is an editor of.
+     */
+    default boolean losesNothingBeside(EditorDocument other) {
+        return false;
+    }
+
     /** Whether there are edits made in this diff that are not saved. */
     default ObservableValue<Boolean> modifiedProperty() {
         return new SimpleBooleanProperty(false);

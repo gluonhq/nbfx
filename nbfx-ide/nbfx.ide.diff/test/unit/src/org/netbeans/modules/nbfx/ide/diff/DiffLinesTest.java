@@ -228,4 +228,11 @@ public class DiffLinesTest {
         String text = String.join("\n", lines);
         return text.substring(0, edit.start()) + edit.text() + text.substring(edit.end());
     }
+
+    @Test
+    public void howEachLineEndsIsToldInTurn() {
+        assertEquals(List.of("LF", "CRLF", "CR", "LF"), DiffLines.lineEndings("a\nb\r\nc\rd\ne"));
+        assertEquals(List.of(), DiffLines.lineEndings("one line"));
+        assertEquals(List.of("CR"), DiffLines.lineEndings("a\r"));
+    }
 }
