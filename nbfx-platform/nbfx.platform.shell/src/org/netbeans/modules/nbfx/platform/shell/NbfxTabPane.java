@@ -155,6 +155,8 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
     private static final String CLOSING_WINDOW = "nbfx.closingWindow";
     private static final String CLOSE_CLEANUP_KEY = "nbfx.closeCleanup";
     private static final String CLOSING_PANE = "nbfx.closingPane";
+    /** Set while a hidden detached pane is populated, so restore does not publish it as active. */
+    private static final String ACTIVATION_SUPPRESSED = "nbfx.activationSuppressed";
 
     /** Key under which a view tab stores its stable {@code ViewProvider} identifier for persistence. */
     private static final String VIEW_ID_KEY = "nbfx.viewId";
@@ -1081,7 +1083,8 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         // The active component (and, for an editor, the active document) is published by the shell
         // from the focused pane's selected tab; a navigator tab keeps the last editor active.
         tabPane.getSelectionModel().selectedItemProperty().addListener((obs, oldTab, selectedTab) -> {
-            if (Boolean.TRUE.equals(tabPane.getProperties().get(CLOSING_PANE))) {
+            if (activationSuppressed(tabPane)
+                    || Boolean.TRUE.equals(tabPane.getProperties().get(CLOSING_PANE))) {
                 return;
             }
             setComponentPane(tabPane);
@@ -1090,7 +1093,7 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             focusDocument(selectedTab);
         });
         tabPane.focusedProperty().subscribe(focused -> {
-            if (Boolean.TRUE.equals(focused)) {
+            if (Boolean.TRUE.equals(focused) && !activationSuppressed(tabPane)) {
                 Tab selectedTab = tabPane.getSelectionModel().getSelectedItem();
                 setComponentPane(tabPane);
                 focusDocument(selectedTab);
@@ -1105,7 +1108,8 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
                     // Every pane of the window gets this callback: only one of them speaks for
                     // it. Each saying that it is the active one, the last that subscribed would
                     // be, wherever the keyboard is, and the Window menu would check its view.
-                    if (Boolean.TRUE.equals(focused) && speaksForItsWindow(tabPane)) {
+                    if (Boolean.TRUE.equals(focused) && !activationSuppressed(tabPane)
+                            && speaksForItsWindow(tabPane)) {
                         Tab selectedTab = tabPane.getSelectionModel().getSelectedItem();
                         setComponentPane(tabPane);
                         notifyActiveTabChanged();
@@ -1151,6 +1155,10 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             return pane == tabPane;
         }
         return first == tabPane;
+    }
+
+    private static boolean activationSuppressed(TabPane pane) {
+        return Boolean.TRUE.equals(pane.getProperties().get(ACTIVATION_SUPPRESSED));
     }
 
     static void setActiveDocument(EditorDocument document) {
@@ -2230,31 +2238,50 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
     /** Creates a detached window, running manager adoption/configuration before the first show. */
     static TabPane openDetachedWindow(List<Tab> tabs, Tab activeTab,
             double x, double y, double width, double height, Consumer<NbfxTabPane> beforeShow) {
-        return openDetachedWindow(tabs, activeTab, x, y, width, height, null, beforeShow);
+        return openDetachedWindow(tabs, activeTab, x, y, width, height, null, true, beforeShow);
     }
 
     static TabPane openDetachedWindow(List<Tab> tabs, Tab activeTab,
             double x, double y, double width, double height,
             ShellChromeProfile profile, Consumer<NbfxTabPane> beforeShow) {
+        return openDetachedWindow(tabs, activeTab, x, y, width, height, profile, true, beforeShow);
+    }
+
+    /**
+     * Creates and configures a detached window, showing it only when {@code visible}. Hidden restore
+     * populates and adopts the pane without publishing its selection as the active component.
+     */
+    static TabPane openDetachedWindow(List<Tab> tabs, Tab activeTab,
+            double x, double y, double width, double height,
+            ShellChromeProfile profile, boolean visible, Consumer<NbfxTabPane> beforeShow) {
         if (tabs == null || tabs.isEmpty()) {
             return null;
         }
         Objects.requireNonNull(beforeShow, "beforeShow");
         NbfxTabPane newPane = new NbfxTabPane();
-        for (Tab tab : tabs) {
-            TabPane source = tab.getTabPane();
-            if (source != null) {
-                source.getTabs().remove(tab);
+        if (!visible) {
+            newPane.getProperties().put(ACTIVATION_SUPPRESSED, Boolean.TRUE);
+        }
+        try {
+            for (Tab tab : tabs) {
+                TabPane source = tab.getTabPane();
+                if (source != null) {
+                    source.getTabs().remove(tab);
+                }
+                attachTab(newPane, tab);
             }
-          attachTab(newPane, tab);
+            Stage stage = createDetachedStage(newPane, x, y, width, height, profile);
+            if (activeTab != null) {
+                newPane.getSelectionModel().select(activeTab);
+            }
+            beforeShow.accept(newPane);
+            if (visible) {
+                stage.show();
+            }
+            return newPane;
+        } finally {
+            newPane.getProperties().remove(ACTIVATION_SUPPRESSED);
         }
-        Stage stage = createDetachedStage(newPane, x, y, width, height, profile);
-        if (activeTab != null) {
-            newPane.getSelectionModel().select(activeTab);
-        }
-        beforeShow.accept(newPane);
-        stage.show();
-        return newPane;
     }
 
     /** Creates (but does not show) a detached {@link Stage} wrapping {@code newPane} at the bounds. */
@@ -2601,6 +2628,15 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         }
         if (tabDragInProgress) {
             PANES_PENDING_CLOSE.add(pane);
+        } else if (pane instanceof NbfxTabPane nbfx
+                && Docking.windowManager() instanceof DefaultWindowManager manager
+                && manager.closeEmptyFloatingWindow(nbfx)) {
+            PANES_PENDING_CLOSE.remove(pane);
+        } else if (pane instanceof NbfxTabPane nbfx) {
+            PANES_PENDING_CLOSE.remove(pane);
+            // A never-shown Stage emits no WINDOW_HIDDEN when closed. Run the same explicit
+            // no-show cleanup used by programmatic window close.
+            closeFloatingPane(nbfx, false, false);
         } else {
             PANES_PENDING_CLOSE.remove(pane);
             stage.getProperties().put(CLOSING_WINDOW, Boolean.TRUE);
@@ -2628,7 +2664,7 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
      */
     private static void trackFocus(TabPane tabPane) {
         tabPane.focusWithinProperty().subscribe(focused -> {
-            if (focused) {
+            if (focused && !activationSuppressed(tabPane)) {
                 lastFocusedPane = tabPane;
                 if (tabPane.getScene() != null) {
                     tabPane.getScene().getProperties().put(LAST_FOCUSED_KEY, tabPane);
