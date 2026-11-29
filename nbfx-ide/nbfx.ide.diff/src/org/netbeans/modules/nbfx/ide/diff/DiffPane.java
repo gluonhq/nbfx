@@ -21,6 +21,7 @@ package org.netbeans.modules.nbfx.ide.diff;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CancellationException;
@@ -162,6 +163,12 @@ final class DiffPane extends BorderPane implements DiffContent {
     /** The two sides, or what is said in their place when they cannot be shown. */
     private Node sides;
     private Runnable onTabChanged = () -> { };
+    /** Where the view is put when the texts are first compared - the block, the top line - or less than zero. */
+    private int firstBlock = -1;
+    private double firstTop = -1;
+    private final ReadOnlyBooleanWrapper heldModified = new ReadOnlyBooleanWrapper(this, "heldModified", false);
+    /** The editors of sides that gave way with edits not saved, when the pane has no keeper for them. */
+    private final KeptEditors held = new KeptEditors(() -> heldModified.set(!heldEdits().isEmpty()));
     private EditorDocument left;
     private EditorDocument right;
     /** The right side as it is laid out, to tell whether the keyboard is in it. */
@@ -229,7 +236,10 @@ final class DiffPane extends BorderPane implements DiffContent {
         // Typed here, in another editor of the file, or read again from disk: compared again
         // shortly after the last of it, with the view left where it is.
         recompare.setOnFinished(event -> refresh(true));
-        modified.bind(edited.flatMap(EditorDocument::modifiedProperty).orElse(false));
+        ObservableValue<Boolean> shownModified = edited.flatMap(EditorDocument::modifiedProperty).orElse(false);
+        // With those of a side that gave way, when nobody else keeps them.
+        modified.bind(javafx.beans.binding.Bindings.createBooleanBinding(
+                () -> shownModified.getValue() || heldModified.get(), shownModified, heldModified));
         takesEdits.bind(edited.flatMap(EditorDocument::editableProperty).orElse(false));
         // A file that is locked, or one that takes edits again: its blocks are reverted or not.
         takesEdits.subscribe(now -> updateRevert());
@@ -329,7 +339,36 @@ final class DiffPane extends BorderPane implements DiffContent {
     @Override
     public boolean losesNothingBeside(EditorDocument other) {
         EditorDocument shown = edited.get();
-        return shown != null && shown.sharesContentWith(other);
+        List<EditorDocument> dirty = new ArrayList<>(heldEdits());
+        if (shown != null && shown.isModified()) {
+            dirty.add(shown);
+        }
+        // With no edits there is nothing to lose: said of the file shown, as an editor of it would.
+        return dirty.isEmpty() ? shown != null && shown.sharesContentWith(other)
+                : dirty.stream().allMatch(owned -> owned.sharesContentWith(other));
+    }
+
+    private List<EditorDocument> heldEdits() {
+        return held.modified();
+    }
+
+    /** The editors this pane keeps itself for their edits, of sides it does not show any more. */
+    List<EditorDocument> held() {
+        return held.all();
+    }
+
+    /**
+     * Has the view put, when the texts are first compared, where it was left: at {@code block},
+     * with the line {@code top} of the right text at the top. Nothing for a block less than zero.
+     */
+    void setFirstView(int block, double top) {
+        firstBlock = block;
+        firstTop = top;
+    }
+
+    /** The line of the right text at the top of the view, to a fraction; less than zero with no editor. */
+    double top() {
+        return right == null ? -1 : right.topParagraphProperty().getValue().doubleValue();
     }
 
     /**
@@ -353,7 +392,11 @@ final class DiffPane extends BorderPane implements DiffContent {
         } catch (IOException | RuntimeException ex) {
             LOG.log(Level.INFO, "Cannot show " + leftSource.title() + " and " + rightSource.title(), ex);
             if (newLeft != null) {
-                newLeft.dispose();
+                try {
+                    newLeft.dispose();
+                } catch (RuntimeException failed) {
+                    LOG.log(Level.INFO, "An editor of the diff could not be released", failed);
+                }
             }
             newLeft = null;
             failure = message("Diff.failed");
@@ -366,10 +409,10 @@ final class DiffPane extends BorderPane implements DiffContent {
         // Edited, not saved, and its side gives way - to another way to compare, to a file that
         // cannot be shown any more: the edits would go with the last editor of the file, so it is
         // handed to who keeps such editors, first, and is not released here.
-        EditorDocument displaced = kept == null && onDisplaced != null && editable && right != null
-                && right.isModified() ? right : null;
+        EditorDocument displaced = kept == null && editable && right != null && right.isModified() ? right : null;
         if (displaced != null) {
-            onDisplaced.accept(displaced);
+            // To the browser the pane is in, or kept here when the pane is shown alone.
+            (onDisplaced != null ? onDisplaced : (Consumer<EditorDocument>) held::keep).accept(displaced);
         }
         disposeEditors(displaced != null ? displaced : kept);
         rightSide = null;
@@ -381,6 +424,8 @@ final class DiffPane extends BorderPane implements DiffContent {
         comparedVersion = -1;
         edited.set(editable ? right : null);
         if (editable) {
+            // Edited here again: the editor kept for this file has nothing more to keep.
+            held.releaseSharing(right);
             this.edits = right.textVersionProperty().subscribe((was, now) -> edited());
         }
         updateRevert();
@@ -625,8 +670,25 @@ final class DiffPane extends BorderPane implements DiffContent {
 
     @Override
     public void save() throws IOException {
-        if (editable && right != null) {
-            right.save();
+        IOException failed = null;
+        try {
+            if (editable && right != null) {
+                right.save();
+            }
+        } catch (IOException ex) {
+            failed = ex;
+        }
+        try {
+            held.save();
+        } catch (IOException ex) {
+            if (failed == null) {
+                failed = ex;
+            } else {
+                failed.addSuppressed(ex);
+            }
+        }
+        if (failed != null) {
+            throw failed;
         }
     }
 
@@ -844,6 +906,12 @@ final class DiffPane extends BorderPane implements DiffContent {
         // file as it was read, whose blocks are not where those of the editor are. They are
         // shown, and none is reverted.
         boolean revertible = !editable || to != rightSource;
+        if (!revertible) {
+            // From now, not from when the comparison is back: the blocks shown are not to be put back.
+            rightCompared = null;
+            comparedVersion = -1;
+            updateRevert();
+        }
         // How the lines of the file end is told by the file as it was read, not by its editor.
         DiffSource onDisk = rightSource;
         long version = version();
@@ -952,7 +1020,11 @@ final class DiffPane extends BorderPane implements DiffContent {
     public void dispose() {
         EditorDocument kept = disposeKeepingEdits();
         if (kept != null) {
-            kept.dispose();
+            try {
+                kept.dispose();
+            } catch (RuntimeException ex) {
+                LOG.log(Level.INFO, "An editor of the diff could not be released", ex);
+            }
         }
     }
 
@@ -979,6 +1051,8 @@ final class DiffPane extends BorderPane implements DiffContent {
             }
         }
         disposeEditors(kept);
+        // Closed: the user was asked, and what is left was not to be saved.
+        held.releaseAll();
         return kept;
     }
 
@@ -1067,9 +1141,14 @@ final class DiffPane extends BorderPane implements DiffContent {
         if (quiet) {
             // Compared again as the text is edited: the view is the user's, and stays.
             mark(index);
+        } else if (firstBlock >= 0 && !none && right != null) {
+            // Shown again: where it was left, not at its first block.
+            mark(Math.min(firstBlock, found.size() - 1));
+            right.scrollToParagraph(firstTop);
         } else {
             select(index);
         }
+        firstBlock = -1;
     }
 
     /** Puts in place what the tab chosen is of; the block the view is at is not touched. */
@@ -1256,7 +1335,11 @@ final class DiffPane extends BorderPane implements DiffContent {
             textualBands = List.of();
             content.getChildren().remove(was.getNode());
             // Not held any more, whatever becomes of releasing it.
-            was.dispose();
+            try {
+                was.dispose();
+            } catch (RuntimeException ex) {
+                LOG.log(Level.INFO, "The editor of the unified diff could not be released", ex);
+            }
         }
     }
 

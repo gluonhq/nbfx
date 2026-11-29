@@ -232,16 +232,18 @@ final class GitDiff {
             return "";
         }
         if (file.conflicted()) {
-            return message("Git.kind." + VcsChangeKind.CONFLICTED.name());
+            return GitStatusPane.label(VcsChangeKind.CONFLICTED);
         }
         if (mode == VcsCompareMode.HEAD_VS_WORKING_TREE) {
-            return kindText(file.staged()) + "/" + kindText(file.unstaged());
+            return NbBundle.getMessage(GitDiff.class, "Git.status.pair", kindText(file.staged()),
+                    kindText(file.unstaged()));
         }
         return file.change(mode).map(GitDiff::kindText).orElse("");
     }
 
+    /** As the Git window names a change; what stands for none, where there is none. */
     private static String kindText(VcsChangeKind kind) {
-        return kind == null ? "-" : message("Git.kind." + kind.name());
+        return kind == null ? message("Git.status.none") : GitStatusPane.label(kind);
     }
 
     /**

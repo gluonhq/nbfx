@@ -242,6 +242,11 @@
     -fx-text-fill: -nbfx-accent;
 }
 
+/* A file edited here and not saved: as the title of a tab with edits. */
+.diff-files .diff-file-cell.diff-file-unsaved {
+    -fx-font-weight: bold;
+}
+
 .diff-files .diff-file-cell.diff-file-added {
     -fx-text-fill: -nbfx-output-success;
 }

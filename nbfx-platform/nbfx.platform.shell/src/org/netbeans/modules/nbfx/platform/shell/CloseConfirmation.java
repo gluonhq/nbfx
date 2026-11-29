@@ -90,7 +90,9 @@ public final class CloseConfirmation {
         List<EditorDocument> unsaved = new ArrayList<>();
         for (EditorDocument document : closing) {
             if (!document.isModified()
-                    || unsaved.stream().anyMatch(document::sharesContentWith)
+                    // Asked of both, as of the clones outside: in whatever order the two are closed.
+                    || unsaved.stream().anyMatch(other -> document.sharesContentWith(other)
+                            || other.sharesContentWith(document))
                     || hasOpenCloneOutside(document, closing)) {
                 continue;
             }

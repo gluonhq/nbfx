@@ -213,13 +213,14 @@ public class DiffBrowserTest {
         Files files = new Files();
         DiffBrowser browser = browser(files, ALL);
         int[] told = new int[1];
-        JavaFxTestSupport.onFx(() -> {
-            browser.setTextual(true);
-            browser.setOnLayoutChanged(() -> told[0]++);
-        });
+        JavaFxTestSupport.onFx(() -> browser.setTextual(true));
         await(browser);
+        // Once the diff is there and laid out: only what the tab chosen tells is counted.
+        JavaFxTestSupport.onFx(() -> { });
+        JavaFxTestSupport.onFx(() -> browser.setOnLayoutChanged(() -> told[0]++));
 
         JavaFxTestSupport.onFx(() -> {
+            told[0] = 0;
             assertTrue(browser.isTextual());
             assertTrue(browser.pane().isTextual());
             browser.pane().graphicalTab().fire();

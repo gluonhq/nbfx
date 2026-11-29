@@ -20,6 +20,7 @@ package org.netbeans.modules.nbfx.ide.diff;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -128,6 +129,15 @@ final class DiffBrowser extends BorderPane implements DiffContent {
     /** Set while a mode is selected because it was asked for with the diff, not chosen by the user. */
     private boolean settingMode;
     private DiffPane pane;
+    /** The location of the file whose diff is shown, and of the one whose diff is about to be. */
+    private String shownAt;
+    private String comingAt;
+    /** Where the diff of each file was left - its block, the line at its top - by location, for when it is shown again. */
+    private final Map<String, double[]> views = new HashMap<>();
+    /** The editor each file was last edited in, by location: shown, or kept for its edits. */
+    private final Map<String, EditorDocument> editorsAt = new HashMap<>();
+    /** The locations of the files with edits that are not saved, as the table marks them. */
+    private Set<String> unsavedAt = Set.of();
     /** Set while the diff shown is put in place of another; see {@link #show(DiffPane, String)}. */
     private boolean showing;
     /** The location of the file to show when the provider first answers; {@code null} once it has. */
@@ -168,6 +178,9 @@ final class DiffBrowser extends BorderPane implements DiffContent {
         // it has nothing more to keep, and the file is saved - and named, if that fails - once.
         editor.subscribe(shown -> {
             if (shown != null) {
+                if (shownAt != null) {
+                    editorsAt.put(shownAt, shown);
+                }
                 List.copyOf(unsaved).stream().filter(kept -> kept != shown && kept.sharesContentWith(shown))
                         .forEach(this::release);
                 updateModified();
@@ -511,20 +524,9 @@ final class DiffBrowser extends BorderPane implements DiffContent {
     /** Asks the provider again, and shows again the file that was selected if it is still there. */
     @Override
     public void refresh() {
-        refresh(false);
-    }
-
-    /**
-     * @param keep whether the diff shown stays as it is when its file is still listed - its texts
-     *        are not read again - as after its edits were saved, which changes what the table
-     *        says of the file, not what the diff shows
-     */
-    private void refresh(boolean keep) {
         long asked = listing.incrementAndGet();
-        if (!keep) {
-            // The texts being read are of the list before this one, and maybe of another mode: not shown.
-            loading.incrementAndGet();
-        }
+        // The texts being read are of the list before this one, and maybe of another mode: not shown.
+        loading.incrementAndGet();
         DiffMode compared = mode;
         busy(1);
         if (pane == null) {
@@ -555,7 +557,7 @@ final class DiffBrowser extends BorderPane implements DiffContent {
             Platform.runLater(() -> {
                 busy(-1);
                 if (asked == listing.get()) {
-                    list(entries, why, keep);
+                    list(entries, why);
                 }
             });
         });
@@ -659,7 +661,11 @@ final class DiffBrowser extends BorderPane implements DiffContent {
 
     /** Lets go of an editor kept for its edits, and of what listened to it. */
     private void release(EditorDocument kept) {
-        unsaved.remove(kept);
+        if (!unsaved.remove(kept)) {
+            // Let go of already: saved, and with that no longer kept.
+            return;
+        }
+        editorsAt.values().removeIf(edited -> edited == kept);
         Subscription listening = watched.remove(kept);
         if (listening != null) {
             listening.unsubscribe();
@@ -669,6 +675,11 @@ final class DiffBrowser extends BorderPane implements DiffContent {
         } catch (RuntimeException ex) {
             LOG.log(Level.INFO, "An editor kept for its edits could not be released", ex);
         }
+    }
+
+    /** The locations of the files the table marks as having edits that are not saved. */
+    Set<String> unsavedLocations() {
+        return Set.copyOf(unsavedAt);
     }
 
     /** The editors kept for their edits, of files not shown. */
@@ -684,11 +695,26 @@ final class DiffBrowser extends BorderPane implements DiffContent {
         if (showing) {
             return;
         }
+        // Saved in another editor of its file: nothing more to keep it for.
+        List.copyOf(unsaved).stream().filter(kept -> !kept.isModified()).forEach(this::release);
         boolean was = modified.get();
-        modified.set(shownModified.get() || unsaved.stream().anyMatch(EditorDocument::isModified));
+        modified.set(shownModified.get() || !unsaved.isEmpty());
+        Set<String> marked = new HashSet<>();
+        editorsAt.forEach((location, edited) -> {
+            if ((edited == editor.get() || unsaved.contains(edited)) && edited.isModified()) {
+                marked.add(location);
+            }
+        });
+        if (!marked.equals(unsavedAt)) {
+            // Said in the table, of each file: which have edits that Save would write.
+            unsavedAt = marked;
+            table.refresh();
+        }
         if (was && !modified.get() && pane != null && !closed) {
-            // Saved, here or in an editor of the file: it may be listed otherwise now, or no longer.
-            refresh(true);
+            // Saved, here or in an editor of the file: it may be listed otherwise now, or no
+            // longer, and what is on disk - how its lines end - is what was written. Listed and
+            // read again, in place: the diff shown takes the texts and stays where it is.
+            refresh();
         }
         // A file that is locked is not saved by saving the tab: one that takes edits is.
         takesEdits.set(shownTakesEdits.get()
@@ -720,7 +746,11 @@ final class DiffBrowser extends BorderPane implements DiffContent {
     /** Keeps the editor of a file left with edits, unless one of that file is kept already. */
     private void keep(EditorDocument left) {
         if (unsaved.stream().anyMatch(left::sharesContentWith)) {
-            left.dispose();
+            try {
+                left.dispose();
+            } catch (RuntimeException ex) {
+                LOG.log(Level.INFO, "An editor of a file kept already could not be released", ex);
+            }
         } else {
             unsaved.add(left);
             watched.put(left, left.modifiedProperty().subscribe(now -> updateModified())
@@ -767,7 +797,7 @@ final class DiffBrowser extends BorderPane implements DiffContent {
         }
     }
 
-    private void list(List<DiffEntry> found, String failure, boolean keep) {
+    private void list(List<DiffEntry> found, String failure) {
         DiffEntry was = selected();
         entries = found;
         // The file shown, if it is still there; when the diff opens, the one it was asked to show.
@@ -801,13 +831,9 @@ final class DiffBrowser extends BorderPane implements DiffContent {
             loading.incrementAndGet();
             show((DiffPane) null, failure != null ? failure : message("Diff.noChanges"));
         } else {
-            boolean same = was != null && pane != null && now.name().equals(was.name())
-                    && now.location().equals(was.location());
-            // Listed again for what the table says, and the file shown still there: its diff stays.
-            if (!(keep && same)) {
-                // The file that was shown, compared again where it is; another one, in its place.
-                load(now, same);
-            }
+            // The file that was shown, compared again where it is; another one, in its place.
+            load(now, was != null && pane != null && now.name().equals(was.name())
+                    && now.location().equals(was.location()));
         }
     }
 
@@ -897,7 +923,14 @@ final class DiffBrowser extends BorderPane implements DiffContent {
                 } else if (inPlace && pane != null) {
                     pane.setSources(read.left(), read.right(), read.note());
                 } else {
-                    show(new DiffPane(read.left(), read.right(), read.note(), false), "");
+                    DiffPane made = new DiffPane(read.left(), read.right(), read.note(), false);
+                    double[] left = views.get(entry.location());
+                    if (left != null) {
+                        // Shown before, in this tab: where it was left.
+                        made.setFirstView((int) left[0], left[1]);
+                    }
+                    comingAt = entry.location();
+                    show(made, "");
                 }
             });
         });
@@ -922,6 +955,9 @@ final class DiffBrowser extends BorderPane implements DiffContent {
                 // The keyboard was in the diff that goes: it waits for the one that comes.
                 park();
             }
+            if (shownAt != null && shown != pane && pane.current() >= 0 && pane.top() >= 0) {
+                views.put(shownAt, new double[] {pane.current(), pane.top()});
+            }
             // The next file is shown as this one was: side by side, or as a unified diff.
             textual = pane.isTextual();
             previous.disableProperty().unbind();
@@ -941,7 +977,8 @@ final class DiffBrowser extends BorderPane implements DiffContent {
             }
         }
         pane = shown;
-        updateModified();
+        shownAt = shown == null ? null : comingAt;
+        comingAt = null;
         activeEditor.unbind();
         if (pane == null) {
             activeEditor.set(null);
@@ -1021,7 +1058,7 @@ final class DiffBrowser extends BorderPane implements DiffContent {
         table.setPlaceholder(new Label(""));
         TreeTableColumn<DiffTree.Row, DiffTree.Row> file = new TreeTableColumn<>(message("Diff.column.file"));
         file.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().getValue()));
-        file.setCellFactory(column -> new FileCell());
+        file.setCellFactory(column -> new FileCell(location -> unsavedAt.contains(location)));
         file.setId("file");
         file.setPrefWidth(280);
         // Always shown: the table's column menu disables the entry of a column whose visibility is bound.
@@ -1029,6 +1066,15 @@ final class DiffBrowser extends BorderPane implements DiffContent {
         TreeTableColumn<DiffTree.Row, String> status = new TreeTableColumn<>(message("Diff.column.status"));
         status.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
                 cell.getValue().getValue() instanceof DiffTree.File row ? row.entry().status() : ""));
+        // In full under the pointer: two changes in one cell may not fit it.
+        status.setCellFactory(column -> new TreeTableCell<>() {
+            @Override
+            protected void updateItem(String text, boolean empty) {
+                super.updateItem(text, empty);
+                setText(empty ? null : text);
+                setTooltip(empty || text == null || text.isEmpty() ? null : new Tooltip(text));
+            }
+        });
         status.setId("status");
         status.setPrefWidth(140);
         TreeTableColumn<DiffTree.Row, String> path = new TreeTableColumn<>(message("Diff.column.location"));
@@ -1064,7 +1110,11 @@ final class DiffBrowser extends BorderPane implements DiffContent {
         private static final List<String> KINDS = List.of("diff-file-added", "diff-file-modified",
                 "diff-file-deleted", "diff-file-conflicted");
 
-        FileCell() {
+        private final java.util.function.Predicate<String> unsaved;
+
+        /** @param unsaved whether the file at a location has edits that are not saved */
+        FileCell(java.util.function.Predicate<String> unsaved) {
+            this.unsaved = unsaved;
             getStyleClass().add("diff-file-cell");
         }
 
@@ -1072,12 +1122,20 @@ final class DiffBrowser extends BorderPane implements DiffContent {
         protected void updateItem(DiffTree.Row row, boolean empty) {
             super.updateItem(row, empty);
             getStyleClass().removeAll(KINDS);
+            getStyleClass().remove("diff-file-unsaved");
+            setAccessibleText(null);
             if (empty || row == null) {
                 setText(null);
                 setGraphic(null);
                 return;
             }
             setText(row.name());
+            if (row instanceof DiffTree.File file && unsaved.test(file.entry().location())) {
+                // As a tab with edits is: in bold - and said, for who does not see the weight.
+                getStyleClass().add("diff-file-unsaved");
+                setText(NbBundle.getMessage(DiffBrowser.class, "Diff.file.unsaved", row.name()));
+                setAccessibleText(NbBundle.getMessage(DiffBrowser.class, "Diff.file.unsaved.said", row.name()));
+            }
             setGraphic(icon(row));
             if (row instanceof DiffTree.File file) {
                 switch (file.entry().kind()) {
