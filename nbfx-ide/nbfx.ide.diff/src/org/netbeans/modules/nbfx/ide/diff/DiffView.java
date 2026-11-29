@@ -34,6 +34,11 @@ import org.openide.util.NbBundle;
  * Opens diff tabs in the editor area: two texts side by side with their differences marked. What
  * the two texts are - a file and its last commit, two revisions - is the caller's; this module
  * knows nothing of version control.
+ * <p>
+ * The text on the right is edited in the diff when its {@link DiffSource} says so - it is of a
+ * file on disk that can be written - as in an editor of that file and sharing its text with them;
+ * a block of it, or all of it, can be reverted to the text on the left. Any other text is only
+ * shown.
  */
 public final class DiffView {
 
@@ -136,7 +141,19 @@ public final class DiffView {
         // Known here from now on, not from when its tab is there: asked for twice in a row, before
         // the editor area has it, a diff is still opened once.
         OPEN.put(key, document);
-        content.openDocument(document, icon);
+        try {
+            content.openDocument(document, icon);
+        } catch (RuntimeException ex) {
+            // No tab for it: not the diff to bring to the front when asked for again, and what
+            // it holds - its editors, its provider - is released.
+            OPEN.remove(key, document);
+            try {
+                document.dispose();
+            } catch (RuntimeException failed) {
+                ex.addSuppressed(failed);
+            }
+            throw ex;
+        }
     }
 
     private static String title(String name) {

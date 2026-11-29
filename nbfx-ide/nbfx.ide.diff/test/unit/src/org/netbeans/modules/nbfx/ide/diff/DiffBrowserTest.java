@@ -34,6 +34,8 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import javafx.scene.control.Label;
 import javafx.scene.layout.Region;
+import org.netbeans.junit.MockServices;
+import org.junit.Before;
 import org.junit.Test;
 import org.netbeans.api.nbfx.editor.SavedDocument;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
@@ -50,6 +52,12 @@ import static org.junit.Assert.assertTrue;
  * lists, the diff of the one selected, and what choosing a way to compare and Refresh ask for.
  */
 public class DiffBrowserTest {
+
+    /** Without editors: these tests are of what is around the two texts, not of the texts. */
+    @Before
+    public void noEditors() {
+        MockServices.setServices(NoEditors.class);
+    }
 
     private static final DiffMode ALL = new DiffMode("all", "Everything", Region::new);
     private static final DiffMode STAGED = new DiffMode("staged", "Staged", Region::new);
@@ -483,6 +491,33 @@ public class DiffBrowserTest {
             browser.dispose();
             assertNull(browser.pane());
         });
+    }
+
+    @Test
+    public void aProviderStillAskedWhenItsDiffIsClosedIsReleasedOnceItHasAnswered() throws Exception {
+        Files files = new Files();
+        DiffBrowser browser = browser(files, ALL);
+        await(browser);
+        files.listHeld = new CountDownLatch(1);
+        CountDownLatch held = files.listHeld;
+        JavaFxTestSupport.onFx(browser::refresh);
+        for (int i = 0; i < 200 && files.asked.size() < 2; i++) {
+            Thread.sleep(10);
+        }
+        assertEquals(2, files.asked.size());
+
+        // Closed while the provider lists, on another thread: not released under it.
+        JavaFxTestSupport.onFx(browser::dispose);
+        assertEquals(0, files.disposed);
+        held.countDown();
+        files.listHeld = null;
+        for (int i = 0; i < 200 && files.disposed == 0; i++) {
+            Thread.sleep(10);
+        }
+        assertEquals(1, files.disposed);
+        // And once only, however it is closed again.
+        JavaFxTestSupport.onFx(browser::dispose);
+        assertEquals(1, files.disposed);
     }
 
     private static DiffBrowser browser(DiffProvider provider, DiffMode mode) throws Exception {
