@@ -1237,6 +1237,24 @@ final class DefaultWindowManager implements WindowManager {
                 DockPlacement.FLOAT, TransferMode.MOVE, Set.of())).allowed();
     }
 
+    /** Releases an emptied floating window without invoking its HIDE/REDOCK close policy. */
+    boolean closeEmptyFloatingWindow(NbfxTabPane pane) {
+        if (!pane.getTabs().isEmpty() || !NbfxTabPane.isFloatingPane(pane)) {
+            return false;
+        }
+        FloatingWindow window = floating.get(pane);
+        if (window == null) {
+            return false;
+        }
+        floating.remove(pane, window);
+        window.markClosed();
+        window.detachClosePolicy();
+        undoStack.clear();
+        redoStack.clear();
+        NbfxTabPane.closeFloatingPane(pane, false, false);
+        return true;
+    }
+
     boolean closeFloatingWindow(FloatingWindow window) {
         if (window.owner() != this) {
             throw new IllegalArgumentException("Window belongs to another manager");
