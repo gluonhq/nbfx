@@ -34,17 +34,51 @@ interface DiffContent {
     /** Releases the editors. */
     void dispose();
 
-    /** What opens the diff again in a later session, or {@code null} when it is not restored. */
-    default SavedDocument savedState() {
-        return null;
-    }
+    /**
+     * Gives the keyboard to the text compared to, so that the keys scroll the diff as soon as its
+     * tab is chosen.
+     */
+    void focusEditor();
 
     /**
-     * The editor of the side that is edited in the diff shown, which the tab hands what is asked
-     * of it - undo, paste, find; holds {@code null} when neither side is.
+     * The editor the keyboard is in, or was in last, of the two texts shown: the one Copy is of.
+     * Its value is {@code null} while no text is shown.
+     */
+    ObservableValue<EditorDocument> activeEditorProperty();
+
+    /**
+     * The editor of the side that is edited in the diff shown, which the tab hands what changes a
+     * text - undo, redo, and cut and paste while the keyboard is in it; its value is {@code null}
+     * while neither side is. It is that editor on the Textual tab too, where it is not seen: what
+     * is undone there shows in the unified diff, which is of that text.
      */
     default ObservableValue<EditorDocument> editorProperty() {
         return new SimpleObjectProperty<>(null);
+    }
+
+    /**
+     * Whether what is edited in this diff takes edits and can be saved by now: not for a text
+     * that is only shown, nor for a file that was locked - changed on disk under edits not saved.
+     */
+    default ObservableValue<Boolean> editableProperty() {
+        return new SimpleBooleanProperty(false);
+    }
+
+    /**
+     * Whether the keyboard is in the text edited here, now: what is cut, pasted or replaced goes
+     * there only then - not while it is in a button, in the table of the files or in a text that
+     * is only shown.
+     */
+    default boolean isEditing() {
+        return false;
+    }
+
+    /**
+     * Whether closing this diff loses nothing while {@code other} stays open: every file with
+     * edits made here and not saved is the one {@code other} is an editor of.
+     */
+    default boolean losesNothingBeside(EditorDocument other) {
+        return false;
     }
 
     /** Whether there are edits made in this diff that are not saved. */
@@ -52,12 +86,12 @@ interface DiffContent {
         return new SimpleBooleanProperty(false);
     }
 
-    /** Whether this diff keeps edits of the text {@code other} shows that are not saved, in an editor not shown. */
-    default boolean keepsEditsOf(EditorDocument other) {
-        return false;
-    }
-
     /** Writes the edits made in this diff to their files. */
     default void save() throws IOException {
+    }
+
+    /** What opens the diff again in a later session, or {@code null} when it is not restored. */
+    default SavedDocument savedState() {
+        return null;
     }
 }

@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.ide.diff;
 
+import java.util.function.BooleanSupplier;
 import java.io.IOException;
 import java.util.List;
 import org.netbeans.api.nbfx.editor.SavedDocument;
@@ -26,8 +27,15 @@ import org.netbeans.api.nbfx.editor.SavedDocument;
  * What a diff tab shows when it is of more than two fixed texts: the files that differ, each with
  * its two texts, and the ways to compare them the user can choose from. The diff view asks again
  * when a mode is chosen and when it is refreshed.
- *
- * @since 1.1
+ * <p>
+ * {@link #modes()}, {@link #listed()}, {@link #savedState} and {@link #modeChosen} are called on
+ * the JavaFX Application Thread: they answer at once, from what the provider already has, and
+ * throw nothing - a provider that does is taken to have no modes, to list its files, and not to
+ * be restored. {@link #entries} and the {@linkplain DiffEntry.Loader loaders} of its entries are
+ * called off that thread, one at a time, and may read the disk or run a command; what they throw
+ * is shown in the diff as a comparison that failed. A request the user no longer waits for - the
+ * mode was changed again, the tab closed - is not started, its answer is not shown, and while it
+ * runs it is told so by the {@code cancelled} it was given, to give up what it reads or runs.
  */
 public interface DiffProvider {
 
@@ -40,8 +48,13 @@ public interface DiffProvider {
      * The files that differ in {@code mode}. Called off the JavaFX Application Thread.
      *
      * @param mode one of {@link #modes()}, or {@code null} when there are none
+     * @param cancelled whether the list is no longer wanted - another mode was chosen, the files
+     *        were asked for again, the tab was closed; asked as often as the work can be given
+     *        up, and never {@code null}
+     * @throws java.util.concurrent.CancellationException when {@code cancelled} answered
+     *         {@code true} and the work was given up; nothing is shown of it, nor said
      */
-    List<DiffEntry> entries(DiffMode mode) throws IOException;
+    List<DiffEntry> entries(DiffMode mode, BooleanSupplier cancelled) throws IOException;
 
     /**
      * What opens this diff again in a later session, comparing as {@code mode}: the id of a
@@ -56,6 +69,20 @@ public interface DiffProvider {
     }
 
     /**
+     * As {@link #savedState(DiffMode)}, with the file whose diff is shown, for the diff to open
+     * again at it: its {@link DiffEntry#location() location} is what
+     * {@link DiffView#open(Object, String, javafx.scene.Node, DiffProvider, DiffMode, String)} takes.
+     * The default leaves the file out.
+     *
+     * @param mode the way the diff compares now
+     * @param selected the file whose diff is shown, or {@code null}
+     * @return who can open it again and what of, or {@code null}
+     */
+    default SavedDocument savedState(DiffMode mode, DiffEntry selected) {
+        return savedState(mode);
+    }
+
+    /**
      * Whether the files are listed in a table above the diff, to choose from. A provider of the
      * diff of one file says no, and always has that one entry.
      */
@@ -64,17 +91,19 @@ public interface DiffProvider {
     }
 
     /**
-     * As {@link #savedState(DiffMode)}, with the file whose diff is shown, for the diff to open
-     * again at it: its {@link DiffEntry#location() location} is what
-     * {@link DiffView#open(Object, String, javafx.scene.Node, DiffProvider, DiffMode, String)} takes.
-     * The default leaves the file out.
+     * Told when the user chooses {@code mode} with its toggle - not when a diff is opened in a
+     * mode, compared again or opened again with the session - so that a provider can make it the
+     * mode its next diff opens in. The default does nothing.
      *
-     * @param mode the way to compare the diff is in
-     * @param selected the file whose diff is shown, or {@code null}
-     * @return who can open it again and what of, or {@code null}
-     * @since 1.3
+     * @param mode one of {@link #modes()}
      */
-    default SavedDocument savedState(DiffMode mode, DiffEntry selected) {
-        return savedState(mode);
+    default void modeChosen(DiffMode mode) {
+    }
+
+    /**
+     * Told when the tab of the diff is closed: nothing is asked of the provider afterwards, and
+     * it lets go of what it holds. The default does nothing.
+     */
+    default void dispose() {
     }
 }
