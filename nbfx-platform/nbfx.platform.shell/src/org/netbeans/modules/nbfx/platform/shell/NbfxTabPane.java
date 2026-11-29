@@ -1882,7 +1882,7 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         }
         Objects.requireNonNull(tabPane).getSelectionModel().select(Objects.requireNonNull(tab));
         if (tabPane.getScene() != null && tabPane.getScene().getWindow() instanceof Stage stage) {
-            stage.toFront();
+            WindowActivation.show(stage);
         }
     }
 
