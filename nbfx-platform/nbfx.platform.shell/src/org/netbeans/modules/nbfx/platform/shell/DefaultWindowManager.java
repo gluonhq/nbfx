@@ -69,6 +69,9 @@ import org.netbeans.api.nbfx.shell.WindowOptions;
 import org.netbeans.api.nbfx.shell.WindowState;
 import org.netbeans.api.nbfx.views.ViewContent;
 import org.netbeans.modules.nbfx.platform.workspace.DockArea;
+import org.netbeans.modules.nbfx.platform.workspace.DockArea.Anchor;
+import org.netbeans.modules.nbfx.platform.workspace.DockTree;
+import org.netbeans.modules.nbfx.platform.workspace.DockTrees;
 import org.netbeans.modules.nbfx.platform.workspace.DropTarget;
 import org.openide.util.Lookup;
 
@@ -1338,10 +1341,7 @@ final class DefaultWindowManager implements WindowManager {
         boolean closed = false;
         switch (window.options().closePolicy()) {
             case HIDE -> window.hide();
-            case REDOCK -> {
-                redockFloatingOnClose(window);
-                closed = !window.stage().isShowing();
-            }
+            case REDOCK -> closed = redockFloatingOnClose(window);
             case CLOSE_CONTENT -> {
                 if (closeConfirmation.test(NbfxTabPane.documentsOf(window.pane()))) {
                     NbfxTabPane.closeFloatingPane(window.pane(), false, false);
@@ -1382,16 +1382,29 @@ final class DefaultWindowManager implements WindowManager {
         redoStack.clear();
     }
 
-    private void redockFloatingOnClose(FloatingWindow window) {
+    /** Whether the live tree still has the structure captured when the group was floated. */
+    private static boolean isAnchorUsable(FloatingWindow window, DockArea<TabPane> area) {
+        Anchor<TabPane> anchor = window.anchor();
+        return anchor != null && !anchor.joins() && window.anchorShape() != null
+                && window.anchorLeaves() != null && window.anchorLeaves().equals(area.leaves())
+                && DockTrees.sameShape(area.tree(), window.anchorShape())
+                && area.contains(anchor.leaf()) && area.contains(anchor.farLeaf());
+    }
+
+    /** Returns whether the window was fully redocked; hidden state is not a success signal. */
+    private boolean redockFloatingOnClose(FloatingWindow window) {
         List<Tab> tabs = List.copyOf(window.pane().getTabs());
+        Tab selected = window.pane().getSelectionModel().getSelectedItem();
+        boolean activate = window.stage().isShowing() && window.stage().isFocused();
         if (tabs.isEmpty()) {
             NbfxTabPane.closeFloatingPane(window.pane(), true, false);
-            window.markClosed();
-            floating.remove(window.pane());
-            return;
+            if (window.pane().role() == PaneRole.DETACHED || window.pane().role() == PaneRole.DOCKED) {
+                NbfxTabPane.unregister(window.pane());
+            }
+            return true;
         }
         DockArea<TabPane> area = Docking.area();
-        boolean restoreAtAnchor = area != null && window.anchor() != null
+        boolean restoreAtAnchor = area != null && isAnchorUsable(window, area)
                 && window.pane() != area.mainPane() && !area.contains(window.pane())
                 && !area.isMinimized(window.pane()) && !area.isSetAside(window.pane());
         Map<Tab, TabPane> targets = null;
@@ -1409,7 +1422,7 @@ final class DefaultWindowManager implements WindowManager {
                 }
                 if (target == null || target == window.pane()) {
                     DropAccessibility.dockRejected(window.pane(), "dock.target.missing");
-                    return;
+                    return false;
                 }
                 targets.put(tab, target);
             }
@@ -1427,38 +1440,50 @@ final class DefaultWindowManager implements WindowManager {
                         TransferMode.MOVE, Set.of()));
                 if (!decision.allowed()) {
                     DropAccessibility.dockRejected(window.pane(), decision.reasonKey());
-                    return;
+                    return false;
                 }
             }
         }
         if (restoreAtAnchor) {
-            Tab selectedTab = window.pane().getSelectionModel().getSelectedItem();
-            NbfxTabPane.closeFloatingPane(window.pane(), true);
-            area.reattach(window.pane(), window.anchor());
-            window.markClosed();
-            floating.remove(window.pane());
-            if (selectedTab != null) {
-                NbfxTabPane.selectTabAndMoveToFront(selectedTab);
+            Anchor<TabPane> anchor = window.anchor();
+            NbfxTabPane.closeFloatingPane(window.pane(), true, false);
+            area.reattach(window.pane(), anchor);
+            window.pane().markDocked();
+            if (selected != null) {
+                if (activate) {
+                    NbfxTabPane.selectTabAndMoveToFront(selected);
+                } else {
+                    NbfxTabPane.selectTabWithoutActivation(selected);
+                }
             }
-            return;
+            return true;
         }
-        Tab selected = window.pane().getSelectionModel().getSelectedItem();
-        targets.forEach((tab, target) -> NbfxTabPane.moveTab(target, tab, target.getTabs().size()));
+        targets.forEach((tab, target) -> NbfxTabPane.moveTabWithoutActivation(
+                target, tab, target.getTabs().size()));
         NbfxTabPane.closeFloatingPane(window.pane(), true, false);
-        window.markClosed();
         if (window.pane().role() == PaneRole.DETACHED || window.pane().role() == PaneRole.DOCKED) {
             NbfxTabPane.unregister(window.pane());
         }
-        floating.remove(window.pane());
         if (selected != null) {
-            NbfxTabPane.selectTabAndMoveToFront(selected);
+            if (activate) {
+                NbfxTabPane.selectTabAndMoveToFront(selected);
+            } else {
+                NbfxTabPane.selectTabWithoutActivation(selected);
+            }
         }
+        return true;
     }
 
     /** Effective options retained by a manager-owned floating pane, or {@code null} for raw panes. */
     WindowOptions floatingOptions(NbfxTabPane pane) {
         FloatingWindow window = floating.get(pane);
         return window == null ? null : window.options();
+    }
+
+    /** Original whole-group anchor retained by a manager-owned floating pane, if any. */
+    Anchor<TabPane> floatingAnchor(NbfxTabPane pane) {
+        FloatingWindow window = floating.get(pane);
+        return window == null ? null : window.anchor();
     }
 
     /** Resolves neutral restored-window options before the restored stage is shown. */
@@ -1480,6 +1505,11 @@ final class DefaultWindowManager implements WindowManager {
 
     /** Adopts a pane recreated by session restore without recording a user gesture. */
     FloatingWindow adoptRestoredFloating(NbfxTabPane pane, WindowOptions options) {
+        return adoptRestoredFloating(pane, options, null);
+    }
+
+    /** Adopts a restored pane together with its resolved original whole-group anchor. */
+    FloatingWindow adoptRestoredFloating(NbfxTabPane pane, WindowOptions options, Anchor<TabPane> anchor) {
         WindowOptions checked = requireFloatingOptions(options);
         if (floating.containsKey(pane)) {
             throw new IllegalStateException("Floating pane is already registered");
@@ -1489,7 +1519,7 @@ final class DefaultWindowManager implements WindowManager {
         }
         Stage stage = NbfxTabPane.stageOf(pane);
         windowStageConfigurator(checked, stage.getX(), stage.getY()).accept(stage);
-        FloatingWindow window = registerFloating(pane, null, checked);
+        FloatingWindow window = registerFloating(pane, anchor, checked);
         undoStack.clear();
         redoStack.clear();
         return window;
@@ -1505,7 +1535,11 @@ final class DefaultWindowManager implements WindowManager {
             throw new IllegalStateException("Floating pane has no stage");
         }
         pane.markFloating();
-        FloatingWindow window = new FloatingWindow(this, pane, stage, anchor, options);
+        DockTree anchorShape = anchor == null || Docking.area() == null ? null : Docking.area().tree();
+        List<TabPane> anchorLeaves = anchor == null || Docking.area() == null
+                ? null : List.copyOf(Docking.area().leaves());
+        FloatingWindow window = new FloatingWindow(
+                this, pane, stage, anchor, anchorShape, anchorLeaves, options);
         floating.put(pane, window);
         stage.addEventFilter(WindowEvent.WINDOW_HIDDEN, _ -> {
             if (NbfxTabPane.isClosingWindow(stage)) {
