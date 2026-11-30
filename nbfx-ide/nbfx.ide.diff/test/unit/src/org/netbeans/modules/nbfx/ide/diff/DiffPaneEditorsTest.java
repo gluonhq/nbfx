@@ -57,6 +57,7 @@ import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 /**
  * Verifies what the diff pane does with its two editors, over stand-ins for them that keep what
@@ -437,22 +438,63 @@ public class DiffPaneEditorsTest {
         Content.OPENED.clear();
         Object key = new Object();
         int[] disposed = new int[2];
+        CountDownLatch released = new CountDownLatch(1);
 
         JavaFxTestSupport.onFx(() -> {
-            DiffView.open(key, "src", null, provider(disposed, 0), null);
+            DiffView.open(key, "src", null, provider(disposed, 0, released), null);
             DiffView.open(key, "src", null, provider(disposed, 1), null);
         });
 
         assertSame(Content.OPENED.get(0), Content.OPENED.get(1));
         assertEquals(0, disposed[0]);
         assertEquals(1, disposed[1]);
-        // Its own, when its tab is closed.
+        // Its own, when its tab is closed - once what it was still asked is back.
         JavaFxTestSupport.onFx(() -> Content.OPENED.get(0).dispose());
+        assertTrue("the provider was not let go of", released.await(10, TimeUnit.SECONDS));
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals(1, disposed[0]);
+            assertEquals(1, disposed[1]);
+        });
+    }
+
+    @Test
+    public void aDiffOfNothingIsRefusedBeforeItsProviderIsLetGoOf() throws Exception {
+        // With an editor area or without: what the diff is of is asked for either way.
+        for (Class<?>[] services : new Class<?>[][] {{Editors.class}, {Editors.class, Content.class}}) {
+            MockServices.setServices(services);
+            int[] disposed = new int[1];
+            JavaFxTestSupport.onFx(() -> {
+                try {
+                    DiffView.open(null, "src", null, provider(disposed, 0), null, null);
+                    fail("opened a diff of nothing");
+                } catch (NullPointerException expected) {
+                    // Not taken: still the caller's to let go of.
+                    assertEquals(0, disposed[0]);
+                }
+            });
+        }
+    }
+
+    @Test
+    public void aProviderGivenWhereThereIsNoEditorAreaIsLetGoOf() throws Exception {
+        MockServices.setServices(Editors.class);
+        int[] disposed = new int[1];
+        Object key = new Object();
+
+        boolean shown = JavaFxTestSupport.onFx(() -> DiffView.open(key, "src", null, provider(disposed, 0), null, null));
+
+        // No diff was made of it, and nobody else would let go of it.
+        assertFalse(shown);
         assertEquals(1, disposed[0]);
-        assertEquals(1, disposed[1]);
+        assertNull(JavaFxTestSupport.onFx(() -> DiffView.openFor(key)));
     }
 
     private static DiffProvider provider(int[] disposed, int index) {
+        return provider(disposed, index, new CountDownLatch(1));
+    }
+
+    /** Counts at {@code index} how often it is let go of, on the FX thread, and tells {@code released} of it. */
+    private static DiffProvider provider(int[] disposed, int index, CountDownLatch released) {
         return new DiffProvider() {
             @Override
             public List<DiffMode> modes() {
@@ -467,6 +509,7 @@ public class DiffPaneEditorsTest {
             @Override
             public void dispose() {
                 disposed[index]++;
+                released.countDown();
             }
         };
     }
