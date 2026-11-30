@@ -42,6 +42,11 @@ record GitHistory(List<Commit> commits, boolean more) {
         commits = List.copyOf(commits);
     }
 
+    /** The start of {@code id}, the id of a commit, as the user is told one. */
+    static String shortId(String id) {
+        return id.length() <= SHORT_ID_LENGTH ? id : id.substring(0, SHORT_ID_LENGTH);
+    }
+
     /**
      * One commit.
      *
@@ -66,7 +71,7 @@ record GitHistory(List<Commit> commits, boolean more) {
 
         /** The start of the id, as the user is told a commit. */
         String shortId() {
-            return id.length() <= SHORT_ID_LENGTH ? id : id.substring(0, SHORT_ID_LENGTH);
+            return GitHistory.shortId(id);
         }
 
         /**
