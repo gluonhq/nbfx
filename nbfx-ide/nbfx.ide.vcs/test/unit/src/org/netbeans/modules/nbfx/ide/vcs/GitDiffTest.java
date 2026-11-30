@@ -213,6 +213,10 @@ public class GitDiffTest {
             assertNotNull(GitDiff.read(GitDiff.state(VcsCompareMode.INDEX_VS_WORKING_TREE, false, root.resolve("src"))));
             GitDiff.Saved at = GitDiff.read(GitDiff.state(VcsCompareMode.HEAD_VS_WORKING_TREE, false, root, "src/App.java"));
             assertEquals(new GitDiff.Saved(root, "", false, VcsCompareMode.HEAD_VS_WORKING_TREE, "src/App.java"), at);
+            // Of one file there is no other to be at: none is written, and none is read.
+            String single = GitDiff.state(VcsCompareMode.HEAD_VS_INDEX, true, gone, "src/App.java");
+            assertEquals(GitDiff.state(VcsCompareMode.HEAD_VS_INDEX, true, gone), single);
+            assertNull(GitDiff.read("at:src/App.java\n" + single).selected());
             // Read, and yet not opened where there is no editor area to open it in: said so.
             assertFalse(GitDiff.restore(GitDiff.state(VcsCompareMode.HEAD_VS_INDEX, true, gone)));
 
