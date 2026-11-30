@@ -24,6 +24,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Assume;
 import org.junit.Rule;
 import org.junit.Test;
@@ -37,6 +39,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 /**
  * What {@link GitRefs} makes of what git prints, and what it reads of real repositories; those
@@ -184,6 +187,31 @@ public class GitRefsTest {
         } catch (IOException expected) {
             assertFalse(expected.getMessage().isBlank());
         }
+    }
+
+    @Test
+    public void aReadNoLongerWantedIsGivenUpAndStartsNoOtherCommand() throws Exception {
+        Assume.assumeTrue("git is not installed", gitAvailable());
+        Path root = temp.newFolder("given-up").toPath();
+        git(root, "init", "--quiet");
+
+        // Not wanted from the start: nothing is run, not even to find that there is a repository.
+        try {
+            GitRefs.read(temp.newFolder("none").toPath(), () -> true);
+            fail("read what nobody wanted");
+        } catch (CancellationException expected) {
+            // As asked.
+        }
+        // Given up on its way: after the commands that were asked whether to go on.
+        AtomicInteger asked = new AtomicInteger();
+        try {
+            GitRefs.read(root, () -> asked.incrementAndGet() > 2);
+            fail("read what nobody wanted any more");
+        } catch (CancellationException expected) {
+            assertTrue(asked.get() > 2);
+        }
+        // And wanted to its end, it is read as ever.
+        assertEquals(GitRefs.read(root), GitRefs.read(root, () -> false));
     }
 
     @Test

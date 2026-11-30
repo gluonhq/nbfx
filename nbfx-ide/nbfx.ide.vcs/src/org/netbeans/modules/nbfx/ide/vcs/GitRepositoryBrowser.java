@@ -28,11 +28,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javafx.application.Platform;
 import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
 import javafx.css.PseudoClass;
+import javafx.scene.Node;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.MenuItem;
@@ -60,6 +65,7 @@ import org.openide.util.RequestProcessor;
  */
 final class GitRepositoryBrowser extends StackPane {
 
+    private static final Logger LOG = Logger.getLogger(GitRepositoryBrowser.class.getName());
     private static final RequestProcessor RP = new RequestProcessor("nbfx-git-browser", 1);
     /** How long a read waits for another to be asked for, in milliseconds: one read serves them all. */
     private static final int READ_DELAY = 100;
@@ -70,6 +76,8 @@ final class GitRepositoryBrowser extends StackPane {
     /** The open projects, or {@code null} without a registry of them; kept with its listener. */
     private final ObservableList<OpenProject> projects;
     private final ListChangeListener<OpenProject> projectsListener = change -> showOpenProjects();
+    /** The open projects as they were last shown: one that is not among them is one opened since. On the FX thread. */
+    private Set<OpenProject> shownFor = Set.of();
     /** The working trees shown, in the order of their rows. On the FX thread. */
     private List<Path> roots = List.of();
     /** The working trees there are to show, those closed among them. On the FX thread. */
@@ -90,6 +98,18 @@ final class GitRepositoryBrowser extends StackPane {
     private final ContextMenu menu = new ContextMenu();
 
     GitRepositoryBrowser() {
+        this(openProjects());
+    }
+
+    /** The open projects there are, or {@code null} without a registry of them. */
+    private static ObservableList<OpenProject> openProjects() {
+        ProjectRegistry registry = Lookup.getDefault().lookup(ProjectRegistry.class);
+        return registry == null ? null : registry.getOpenProjects();
+    }
+
+    /** A browser of the repositories of {@code projects}, or of none for {@code null}; for tests. */
+    GitRepositoryBrowser(ObservableList<OpenProject> projects) {
+        this.projects = projects;
         getStylesheets().add(Objects.requireNonNull(
                 GitRepositoryBrowser.class.getResource("repository-browser.css")).toExternalForm());
         tree.setShowRoot(false);
@@ -99,9 +119,12 @@ final class GitRepositoryBrowser extends StackPane {
         refresh.setOnAction(event -> reload());
         menu.getItems().add(refresh);
         tree.setContextMenu(menu);
-        // Asked for with the mouse or the keyboard, the menu is that of the row selected by then.
+        // Asked for with the keyboard, the menu is that of the row selected; with the mouse, that
+        // of the row under it - beside the rows, of none: not of one selected before.
         tree.setOnContextMenuRequested(event -> {
-            List<MenuItem> items = new ArrayList<>(actions(tree.getSelectionModel().getSelectedItem()));
+            TreeItem<RepositoryTree.Row> target = event.isKeyboardTrigger()
+                    ? tree.getSelectionModel().getSelectedItem() : itemAt(event.getPickResult().getIntersectedNode());
+            List<MenuItem> items = new ArrayList<>(actions(target));
             if (!items.isEmpty()) {
                 items.add(new SeparatorMenuItem());
             }
@@ -111,8 +134,6 @@ final class GitRepositoryBrowser extends StackPane {
         empty.getStyleClass().add("git-repository-empty");
         getChildren().addAll(tree, empty);
 
-        ProjectRegistry registry = Lookup.getDefault().lookup(ProjectRegistry.class);
-        projects = registry == null ? null : registry.getOpenProjects();
         if (projects != null) {
             projects.addListener(projectsListener);
         }
@@ -123,6 +144,16 @@ final class GitRepositoryBrowser extends StackPane {
             }
         });
         showOpenProjects();
+    }
+
+    /** The item of the row that {@code node} is in, or {@code null} for one beside the rows. */
+    private TreeItem<RepositoryTree.Row> itemAt(Node node) {
+        for (Node at = node; at != null && at != tree; at = at.getParent()) {
+            if (at instanceof TreeCell<?> cell) {
+                return cell.isEmpty() ? null : tree.getTreeItem(cell.getIndex());
+            }
+        }
+        return null;
     }
 
     /** What can be done with the row of {@code item}, beside reading again: the entries of its menu. */
@@ -149,6 +180,7 @@ final class GitRepositoryBrowser extends StackPane {
      */
     void setRepositories(List<Path> folders) {
         // A repository that came among them since is one opened: closed before, it is shown again.
+        // So is one a project is opened in while it is among them: the projects tell of that.
         Set<Path> opened = new LinkedHashSet<>(folders);
         available.forEach(opened::remove);
         closed.removeAll(opened);
@@ -208,18 +240,29 @@ final class GitRepositoryBrowser extends StackPane {
         reader.schedule(READ_DELAY);
     }
 
-    /** Shows the repositories the open projects are in: a repository shared by several of them once. */
+    /**
+     * Shows the repositories the open projects are in: a repository shared by several of them once,
+     * and one that was closed again when a project was opened in it since.
+     */
     private void showOpenProjects() {
         Set<Path> folders = new LinkedHashSet<>();
+        Set<OpenProject> open = new HashSet<>();
         if (projects != null) {
             for (OpenProject project : projects) {
                 Path folder = GitMenus.folderOf(project);
                 Path root = folder == null ? null : GitMenus.workingTreeOf(folder.toFile());
                 if (root != null) {
                     folders.add(root);
+                    if (!shownFor.contains(project)) {
+                        // Opened since: its repository is asked for, also one of other projects
+                        // that was closed while they stay open.
+                        closed.remove(root);
+                    }
                 }
+                open.add(project);
             }
         }
+        shownFor = open;
         setRepositories(List.copyOf(folders));
     }
 
@@ -227,15 +270,23 @@ final class GitRepositoryBrowser extends StackPane {
         long read = reads.get();
         List<Path> asked = requested;
         Map<Path, RepositoryTree.Row> rows = new HashMap<>();
+        // Asked again meanwhile, that read follows: this one ends the command it runs, and starts no other.
+        BooleanSupplier stale = () -> read != reads.get();
         for (Path root : asked) {
-            if (read != reads.get()) {
-                // Asked again meanwhile: that read follows.
+            if (stale.getAsBoolean()) {
                 return;
             }
             try {
-                rows.put(root, RepositoryTree.of(GitRefs.read(root)));
-            } catch (IOException | RuntimeException ex) {
+                rows.put(root, RepositoryTree.of(GitRefs.read(root, stale)));
+            } catch (CancellationException ex) {
+                return;
+            } catch (IOException ex) {
                 // No repository any more, or one git cannot read: its row says so, and holds nothing.
+                rows.put(root, RepositoryTree.unread(root, ex.getMessage()));
+            } catch (RuntimeException ex) {
+                // Not what git said: what it wrote could not be made sense of here. Told in the
+                // log, as the row has no more to say of it than of a repository that is gone.
+                LOG.log(Level.INFO, "Cannot read the repository at " + root, ex);
                 rows.put(root, RepositoryTree.unread(root, ex.getMessage()));
             }
         }
@@ -318,10 +369,18 @@ final class GitRepositoryBrowser extends StackPane {
                 setText(null);
                 setGraphic(null);
                 pseudoClassStateChanged(ACTIVE, false);
+                setAccessibleText(null);
+                setAccessibleHelp(null);
             } else {
+                boolean active = row.kind() == RepositoryTree.Kind.ACTIVE_BRANCH;
                 setText(row.text());
                 setGraphic(GitIcons.view(row.kind().icon()));
-                pseudoClassStateChanged(ACTIVE, row.kind() == RepositoryTree.Kind.ACTIVE_BRANCH);
+                pseudoClassStateChanged(ACTIVE, active);
+                // Said too of the branch checked out, which is told by its look alone otherwise;
+                // and what the tooltip says, which is not read while the menu is open.
+                setAccessibleText(active
+                        ? NbBundle.getMessage(GitRepositoryBrowser.class, "Git.browser.checkedOut", row.text()) : row.text());
+                setAccessibleHelp(row.tooltip());
             }
             updateTooltip();
         }

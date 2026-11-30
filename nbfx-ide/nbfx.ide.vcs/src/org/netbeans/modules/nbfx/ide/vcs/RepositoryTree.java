@@ -113,8 +113,11 @@ final class RepositoryTree {
         List<Row> remotes = new ArrayList<>();
         for (GitRepositoryInfo.Remote remote : repository.remotes()) {
             List<Row> urls = new ArrayList<>();
-            remote.fetchUrls().forEach(url -> urls.add(leaf(Kind.FETCH_URL, url, url, message("Git.browser.fetchUrl"), remote)));
-            remote.pushUrls().forEach(url -> urls.add(leaf(Kind.PUSH_URL, url, url, message("Git.browser.pushUrl"), remote)));
+            // An address a remote has twice is shown once: its rows are told apart by it.
+            remote.fetchUrls().stream().distinct()
+                    .forEach(url -> urls.add(leaf(Kind.FETCH_URL, url, url, message("Git.browser.fetchUrl"), remote)));
+            remote.pushUrls().stream().distinct()
+                    .forEach(url -> urls.add(leaf(Kind.PUSH_URL, url, url, message("Git.browser.pushUrl"), remote)));
             remotes.add(new Row(Kind.REMOTE, Kind.REMOTE + ":" + remote.name(), remote.name(), null, remote, urls));
         }
         return new Row(Kind.REPOSITORY, key(repository.root()),
