@@ -75,7 +75,8 @@ public class GitMenusTest {
         assertTrue(GitMenus.inWorkingTree(source));
         Menu menu = contextMenu(source);
         assertEquals("Git", menu.getText());
-        assertEquals(List.of("Show Changes"), texts(menu));
+        // Of a folder too: the diff of the files changed in it.
+        assertEquals(List.of("Show Changes", "Diff"), texts(menu));
     }
 
     @Test
@@ -99,12 +100,14 @@ public class GitMenusTest {
             return created;
         });
 
-        assertEquals(List.of("Show Changes", "Repository", "Git"), items.stream().map(MenuItem::getText).toList());
+        assertEquals(List.of("Show Changes", "Diff", "Repository", "Git"),
+                items.stream().map(MenuItem::getText).toList());
         assertFalse(items.get(0).isVisible());
         assertFalse(items.get(1).isVisible());
-        assertEquals(List.of("Repository Browser"), texts((Menu) items.get(1)));
-        assertTrue(items.get(2).isVisible());
-        assertEquals(List.of("Initialize Repository..."), texts((Menu) items.get(2)));
+        assertFalse(items.get(2).isVisible());
+        assertEquals(List.of("Repository Browser"), texts((Menu) items.get(2)));
+        assertTrue(items.get(3).isVisible());
+        assertEquals(List.of("Initialize Repository..."), texts((Menu) items.get(3)));
     }
 
     @Test
