@@ -173,10 +173,12 @@ public class ContentManagerService implements ContentManager {
         Tab tab = new Tab();
         Label titleLabel = new Label();
         titleLabel.getStyleClass().add("tab-title");
-        // Gray the title out (":readonly" styling) while the document does not accept edits,
-        // e.g. when it is locked after a conflicting external modification.
+        // Gray the title out (":readonly" styling) while the editor of a file does not accept
+        // edits, e.g. when it is locked after a conflicting external modification. A document
+        // that is the editor of no file - a history, a diff of what cannot be edited - is not
+        // locked for taking none: its title reads as any other.
         document.editableProperty().subscribe(editable ->
-                titleLabel.pseudoClassStateChanged(READONLY, !Boolean.TRUE.equals(editable)));
+                titleLabel.pseudoClassStateChanged(READONLY, fileObject != null && !Boolean.TRUE.equals(editable)));
         // Prefix the title with a dirty marker while the document has unsaved changes, and let
         // it follow the open documents: a file whose name also exists in another open project
         // is shown with its project name.

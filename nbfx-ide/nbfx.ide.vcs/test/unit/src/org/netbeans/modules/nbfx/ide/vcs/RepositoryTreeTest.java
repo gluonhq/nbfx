@@ -115,6 +115,20 @@ public class RepositoryTreeTest {
                 List.of(), List.of(), List.of(), List.of());
     }
 
+    @Test
+    public void anAddressARemoteHasTwiceIsShownOnce() {
+        Row repository = RepositoryTree.of(new GitRepositoryInfo(ROOT, "main", List.of(), List.of(), List.of(), List.of(),
+                List.of(new Remote("origin", List.of("https://example.invalid/a.git", "https://example.invalid/a.git"),
+                        List.of("https://example.invalid/a.git", "ssh://example.invalid/b.git", "ssh://example.invalid/b.git")))));
+
+        Row origin = repository.children().get(3).children().get(0);
+        // The same address to fetch from and to push to is two rows; the rows are all told apart.
+        assertEquals(List.of("https://example.invalid/a.git", "https://example.invalid/a.git",
+                "ssh://example.invalid/b.git"), texts(origin));
+        assertEquals(List.of(Kind.FETCH_URL, Kind.PUSH_URL, Kind.PUSH_URL), kinds(origin));
+        assertEquals(3, origin.children().stream().map(Row::key).distinct().count());
+    }
+
     private static List<String> texts(Row row) {
         return row.children().stream().map(Row::text).toList();
     }

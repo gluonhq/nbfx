@@ -878,7 +878,8 @@ public final class SessionRestorer {
     }
 
     private static String pathOf(FileObject fo) {
-        // A document that is no file's editor - a diff - has none, and is not restored.
+        // A document that is no file's editor - a diff, a history - has none: it is restored by
+        // who made it, from what it says of itself, not from a path.
         File f = fo == null ? null : FileUtil.toFile(fo);
         return f != null ? f.getAbsolutePath() : null;
     }

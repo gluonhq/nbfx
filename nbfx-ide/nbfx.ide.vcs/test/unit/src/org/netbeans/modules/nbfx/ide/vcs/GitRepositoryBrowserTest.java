@@ -21,9 +21,16 @@ package org.netbeans.modules.nbfx.ide.vcs;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
+import javafx.event.Event;
+import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.input.ContextMenuEvent;
+import javafx.scene.input.PickResult;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.Tooltip;
 import javafx.scene.control.TreeCell;
@@ -35,9 +42,11 @@ import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import org.netbeans.api.nbfx.project.OpenProject;
 import org.netbeans.modules.nbfx.ide.vcs.RepositoryTree.Kind;
 import org.netbeans.modules.nbfx.ide.vcs.RepositoryTree.Row;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
+import org.openide.filesystems.LocalFileSystem;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -72,7 +81,7 @@ public class GitRepositoryBrowserTest {
     @Test
     public void showsTheRepositoriesAndWhatChangesInThem() throws Exception {
         String branch = GitRefsTest.git(first, "symbolic-ref", "--short", "HEAD").trim();
-        GitRepositoryBrowser browser = JavaFxTestSupport.onFx(GitRepositoryBrowser::new);
+        GitRepositoryBrowser browser = JavaFxTestSupport.onFx(() -> new GitRepositoryBrowser());
         // No project is open here.
         assertTrue(JavaFxTestSupport.onFx(() -> repositories(browser).isEmpty() && !browser.tree().isVisible()));
 
@@ -140,7 +149,7 @@ public class GitRepositoryBrowserTest {
     public void aFolderThatIsNoRepositoryAnyMoreHoldsNothing() throws Exception {
         Path gone = temp.newFolder("gone").toPath();
         Assume.assumeTrue("the temporary folder is in a repository", GitMenus.workingTreeOf(gone.toFile()) == null);
-        GitRepositoryBrowser browser = JavaFxTestSupport.onFx(GitRepositoryBrowser::new);
+        GitRepositoryBrowser browser = JavaFxTestSupport.onFx(() -> new GitRepositoryBrowser());
 
         JavaFxTestSupport.onFx(() -> browser.setRepositories(List.of(gone, second)));
         await(() -> texts(browser.tree().getRoot()).get(1).startsWith("second ["));
@@ -156,7 +165,7 @@ public class GitRepositoryBrowserTest {
     @Test
     public void aRepositoryClosedIsBackWhenItIsOpenedAgain() throws Exception {
         Path gone = temp.newFolder("unread").toPath();
-        GitRepositoryBrowser browser = JavaFxTestSupport.onFx(GitRepositoryBrowser::new);
+        GitRepositoryBrowser browser = JavaFxTestSupport.onFx(() -> new GitRepositoryBrowser());
         JavaFxTestSupport.onFx(() -> browser.setRepositories(List.of(first, second, gone)));
         await(() -> texts(browser.tree().getRoot()).get(1).startsWith("second ["));
 
@@ -171,7 +180,8 @@ public class GitRepositoryBrowserTest {
             assertEquals(1, repositories(browser).size());
             assertTrue(texts(browser.tree().getRoot()).get(0).startsWith("second ["));
 
-            // Still closed while it stays among the repositories there are: as when another project opens.
+            // Still closed while it stays among the repositories there are: as when a project of
+            // another repository opens, or one is closed.
             browser.setRepositories(List.of(first, second));
             assertEquals(1, repositories(browser).size());
             // Asked for, it is back, where it was.
@@ -190,6 +200,129 @@ public class GitRepositoryBrowserTest {
             browser.close(second);
             assertFalse(browser.tree().isVisible());
         });
+    }
+
+    @Test
+    public void aRepositoryClosedIsBackWhenAnotherProjectIsOpenedInIt() throws Exception {
+        Path one = Files.createDirectories(first.resolve("one"));
+        Path two = Files.createDirectories(first.resolve("two"));
+        ObservableList<OpenProject> projects = FXCollections.observableArrayList(project(one), project(second));
+        OpenProject other = project(two);
+        GitRepositoryBrowser browser = JavaFxTestSupport.onFx(() -> new GitRepositoryBrowser(projects));
+        await(() -> texts(browser.tree().getRoot()).size() == 2 && texts(browser.tree().getRoot()).get(1).startsWith("second ["));
+
+        JavaFxTestSupport.onFx(() -> {
+            browser.close(first);
+            assertEquals(List.of(RepositoryTree.key(second)), keys(browser));
+            // A project of another repository goes: nothing was opened in the one closed.
+            projects.remove(1);
+            assertTrue(keys(browser).isEmpty());
+            // Another project of the same repository, which was among those there are all along.
+            projects.add(other);
+            assertEquals(List.of(RepositoryTree.key(first)), keys(browser));
+
+            // Closed again, it stays so while its projects stay; one opened again brings it back.
+            browser.close(first);
+            projects.remove(1);
+            assertTrue(keys(browser).isEmpty());
+            projects.add(other);
+            assertEquals(List.of(RepositoryTree.key(first)), keys(browser));
+        });
+    }
+
+    @Test
+    public void theMenuIsOfTheRowUnderTheMouseAndOfTheOneSelectedFromTheKeyboard() throws Exception {
+        GitRepositoryBrowser browser = JavaFxTestSupport.onFx(() -> {
+            GitRepositoryBrowser created = new GitRepositoryBrowser();
+            Stage stage = new Stage();
+            stage.setScene(new Scene(created, 400, 300));
+            stage.show();
+            created.setRepositories(List.of(first));
+            return created;
+        });
+        await(() -> texts(browser.tree().getRoot()).get(0).startsWith("first ["));
+        JavaFxTestSupport.onFx(() -> {
+            browser.applyCss();
+            browser.layout();
+            browser.tree().getSelectionModel().select(0);
+            TreeCell<?> row = cell(browser, 0);
+            TreeCell<?> beside = browser.tree().lookupAll(".tree-cell").stream().map(cell -> (TreeCell<?>) cell)
+                    .filter(TreeCell::isEmpty).findFirst().orElseThrow();
+
+            // What can be done with the repository, and reading again after it.
+            List<String> ofRepository = new ArrayList<>(browser.actions(repositories(browser).get(0)).stream()
+                    .map(item -> item.getText() == null ? "" : item.getText()).toList());
+            ofRepository.addAll(List.of("", "Refresh"));
+            assertTrue(ofRepository.toString(), ofRepository.contains("Close Repository"));
+            // Beside the rows: not the menu of the repository selected before.
+            assertEquals(List.of("Refresh"), menuAsked(browser, beside, false));
+            assertEquals(List.of("Refresh"), menuAsked(browser, browser.tree(), false));
+            assertEquals(ofRepository, menuAsked(browser, row, false));
+            // From the keyboard there is no row under anything: that of the one selected.
+            assertEquals(ofRepository, menuAsked(browser, browser.tree(), true));
+            browser.tree().getSelectionModel().clearSelection();
+            assertEquals(List.of("Refresh"), menuAsked(browser, browser.tree(), true));
+            assertEquals(ofRepository, menuAsked(browser, row, false));
+        });
+    }
+
+    /** What the menu holds when it is asked for on {@code on}, with the mouse or from the keyboard. */
+    private static List<String> menuAsked(GitRepositoryBrowser browser, Node on, boolean keyboard) {
+        Event.fireEvent(on, new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED, 0, 0, 0, 0, keyboard,
+                new PickResult(on, 0, 0)));
+        List<String> texts = browser.tree().getContextMenu().getItems().stream()
+                .map(item -> item.getText() == null ? "" : item.getText()).toList();
+        browser.tree().getContextMenu().hide();
+        return texts;
+    }
+
+    @Test
+    public void theBranchCheckedOutIsToldSoToWhoCannotSeeIt() throws Exception {
+        String branch = GitRefsTest.git(first, "symbolic-ref", "--short", "HEAD").trim();
+        GitRefsTest.git(first, "branch", "zz-other");
+        GitRepositoryBrowser browser = JavaFxTestSupport.onFx(() -> {
+            GitRepositoryBrowser created = new GitRepositoryBrowser();
+            Stage stage = new Stage();
+            stage.setScene(new Scene(created, 400, 300));
+            stage.show();
+            created.setRepositories(List.of(first));
+            return created;
+        });
+        await(() -> texts(browser.tree().getRoot()).get(0).startsWith("first ["));
+        JavaFxTestSupport.onFx(() -> {
+            TreeItem<Row> repository = repositories(browser).get(0);
+            repository.setExpanded(true);
+            repository.getChildren().get(0).setExpanded(true);
+            repository.getChildren().get(0).getChildren().get(0).setExpanded(true);
+            browser.applyCss();
+            browser.layout();
+            // The repository, Branches, Local, and its two branches.
+            assertEquals("first [" + branch + "]", cell(browser, 0).getAccessibleText());
+            assertEquals(first.toString(), cell(browser, 0).getAccessibleHelp());
+            List<TreeCell<?>> branches = List.of(cell(browser, 3), cell(browser, 4));
+            TreeCell<?> active = branches.stream().filter(cell -> cell.getText().startsWith(branch + " - "))
+                    .findFirst().orElseThrow();
+            TreeCell<?> other = branches.stream().filter(cell -> cell.getText().startsWith("zz-other - "))
+                    .findFirst().orElseThrow();
+            assertEquals(active.getText() + ", checked out", active.getAccessibleText());
+            assertEquals(other.getText(), other.getAccessibleText());
+        });
+    }
+
+    private static TreeCell<?> cell(GitRepositoryBrowser browser, int index) {
+        return browser.tree().lookupAll(".tree-cell").stream().map(cell -> (TreeCell<?>) cell)
+                .filter(cell -> !cell.isEmpty() && cell.getIndex() == index).findFirst().orElseThrow();
+    }
+
+    private static List<String> keys(GitRepositoryBrowser browser) {
+        return repositories(browser).stream().map(item -> item.getValue().key()).toList();
+    }
+
+    /** A project in {@code folder}, as one of a file system of the disk. */
+    private static OpenProject project(Path folder) throws Exception {
+        LocalFileSystem disk = new LocalFileSystem();
+        disk.setRootDirectory(folder.toFile());
+        return new OpenProject(disk.getRoot());
     }
 
     @Test

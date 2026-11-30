@@ -22,11 +22,20 @@ import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import javafx.event.Event;
+import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
+import javafx.scene.input.PickResult;
 import javafx.stage.Stage;
 import org.junit.After;
 import org.junit.Test;
@@ -62,6 +71,12 @@ public class GitHistoryPaneTest {
     /** What the stand-in was asked: the criteria of each search, with what was skipped. */
     private final List<String> asked = new CopyOnWriteArrayList<>();
     private volatile String failure;
+    /** What reading more commits, or the other files of one, fails with; {@code null} when it does not. */
+    private volatile String moreFailure;
+    private volatile String changesFailure;
+    /** While set, a search is not answered: it waits to be given up. */
+    private volatile boolean held;
+    private final AtomicInteger givenUp = new AtomicInteger();
 
     @After
     public void hideWindows() throws InterruptedException {
@@ -101,10 +116,179 @@ public class GitHistoryPaneTest {
         assertEquals(List.of(new CommitRow(NEWEST, false), new CommitRow(MIDDLE, false), new CommitRow(OLDEST, false)),
                 JavaFxTestSupport.onFx(() -> List.copyOf(pane.rows())));
         assertTrue(asked.toString(), asked.get(1).endsWith(" skip 2"));
-        // Nothing more to ask for.
+        // Nothing more to ask for: what is asked next is the search that follows.
+        JavaFxTestSupport.onFx(() -> {
+            pane.showMore();
+            pane.search();
+        });
+        await(() -> pane.rows().size() == 3 && pane.rows().get(2) instanceof MoreRow);
+        assertEquals(3, asked.size());
+        assertTrue(asked.toString(), asked.get(2).endsWith(" skip 0"));
+    }
+
+    @Test
+    public void moreCommitsThatCannotBeReadAreSaidSoAndAskedForAgain() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        assertEquals(null, JavaFxTestSupport.onFx(pane::problemText));
+
+        moreFailure = "fatal: unable to read tree";
+        JavaFxTestSupport.onFx(() -> {
+            pane.list().getSelectionModel().select(2);
+            pane.showMore();
+        });
+        await(() -> pane.problemText() != null);
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals("No more commits could be read: fatal: unable to read tree", pane.problemText());
+            // What was found stays, with the row to ask again.
+            assertEquals(List.of(new CommitRow(NEWEST, false), new CommitRow(MIDDLE, false), new MoreRow()),
+                    List.copyOf(pane.rows()));
+        });
+
+        moreFailure = null;
         JavaFxTestSupport.onFx(pane::showMore);
-        Thread.sleep(200);
-        assertEquals(2, asked.size());
+        await(() -> pane.rows().size() == 3 && !(pane.rows().get(2) instanceof MoreRow));
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals(null, pane.problemText());
+            // The row that asked is gone: the first commit it brought is selected in its place.
+            assertEquals(new CommitRow(OLDEST, false), pane.list().getSelectionModel().getSelectedItem());
+        });
+    }
+
+    @Test
+    public void aSearchGivenUpForAnotherIsEndedAndWhatTheOtherFindsIsShown() throws Exception {
+        held = true;
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> asked.size() == 1);
+        assertEquals(0, givenUp.get());
+
+        // Searched again while the first is still on its way: that one is told, and gives up.
+        JavaFxTestSupport.onFx(() -> pane.option("message").setText("guide"));
+        JavaFxTestSupport.onFx(pane::search);
+        awaitOff(() -> givenUp.get() == 1);
+        assertTrue(JavaFxTestSupport.onFx(() -> pane.rows().isEmpty()));
+        // And once more, while the second is on its way too: given up as the first was, before
+        // the third is let go on - let go on first, the second could answer and not give up.
+        JavaFxTestSupport.onFx(pane::search);
+        awaitOff(() -> givenUp.get() == 2);
+        assertTrue(JavaFxTestSupport.onFx(() -> pane.rows().isEmpty()));
+        held = false;
+        await(() -> pane.rows().size() == 3);
+        assertEquals(3, asked.size());
+        assertEquals(2, givenUp.get());
+    }
+
+    @Test
+    public void aPaneThatIsClosedGivesUpWhatItReadsAndReadsNothingMore() throws Exception {
+        held = true;
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> asked.size() == 1);
+
+        JavaFxTestSupport.onFx(pane::dispose);
+        awaitOff(() -> givenUp.get() == 1);
+        held = false;
+        JavaFxTestSupport.onFx(() -> {
+            pane.search();
+            pane.showMore();
+            pane.toggle(NEWEST);
+            pane.showAll().setSelected(true);
+        });
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(1, asked.size());
+        assertTrue(JavaFxTestSupport.onFx(() -> pane.rows().isEmpty()));
+    }
+
+    @Test
+    public void theOtherFilesOfACommitThatCouldNotBeReadAreAskedForAgain() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+
+        changesFailure = "fatal: bad object";
+        JavaFxTestSupport.onFx(() -> {
+            pane.showAll().setSelected(true);
+            pane.toggle(NEWEST);
+        });
+        await(() -> pane.problemText() != null);
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals("The other files of 3333333 could not be read: fatal: bad object", pane.problemText());
+            // The files the search listed are shown meanwhile.
+            assertEquals(List.of(new CommitRow(NEWEST, true), new FileRow(NEWEST, APP), new CommitRow(MIDDLE, false),
+                    new MoreRow()), List.copyOf(pane.rows()));
+        });
+
+        // Not taken for read: closed and opened again, it is asked for again.
+        changesFailure = null;
+        JavaFxTestSupport.onFx(() -> {
+            pane.toggle(NEWEST);
+            pane.toggle(NEWEST);
+        });
+        await(() -> pane.rows().size() == 5);
+        assertEquals(null, JavaFxTestSupport.onFx(pane::problemText));
+        assertEquals(List.of("changes " + NEWEST.id(), "changes " + NEWEST.id()), asked.subList(1, 3));
+    }
+
+    @Test
+    public void theArrowOpensACommitWithOneClickOfTheButtonThatOpens() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            Node arrow = pane.list().lookupAll(".git-history-arrow-box").iterator().next();
+            click(arrow, MouseButton.SECONDARY, 1);
+            click(arrow, MouseButton.MIDDLE, 1);
+            assertEquals(new CommitRow(NEWEST, false), pane.rows().get(0));
+            // Clicked twice: opened by the first, and left so by the second.
+            click(arrow, MouseButton.PRIMARY, 1);
+            assertEquals(new CommitRow(NEWEST, true), pane.rows().get(0));
+            pane.applyCss();
+            pane.layout();
+            click(pane.list().lookupAll(".git-history-arrow-box").iterator().next(), MouseButton.PRIMARY, 2);
+            assertEquals(new CommitRow(NEWEST, true), pane.rows().get(0));
+        });
+    }
+
+    private static void click(Node on, MouseButton button, int count) {
+        Event.fireEvent(on, new MouseEvent(MouseEvent.MOUSE_CLICKED, 0, 0, 0, 0, button, count, false, false, false,
+                false, button == MouseButton.PRIMARY, button == MouseButton.MIDDLE, button == MouseButton.SECONDARY,
+                true, false, true, new PickResult(on, 0, 0)));
+    }
+
+    @Test
+    public void aLongMessageIsReadWholeWhenItsCommitIsOpened() throws Exception {
+        String line = "A first line that goes on and on, far past what a row of the list has room for, "
+                + "and then some more of it so that it cannot fit in nine hundred pixels by any means at all";
+        Commit wordy = commit("4444444ddd", "Ada Lovelace", line + "\n\n" + line + " " + line, APP);
+        GitHistoryPane pane = show(List.of("src"), new GitHistory(List.of(wordy), false));
+        await(() -> pane.rows().size() == 1);
+
+        double closed = JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            ListCell<?> cell = cell(pane, 0);
+            // No wider than the list, whatever it holds; its first line is there whole when pointed at.
+            assertTrue(cell.getWidth() + " in " + pane.list().getWidth(), cell.getWidth() <= pane.list().getWidth());
+            Label summary = (Label) cell.lookup(".git-history-summary");
+            assertEquals(line, summary.getTooltip().getText());
+            assertTrue(cell.getAccessibleText(), cell.getAccessibleText().endsWith(", collapsed"));
+            return cell.getHeight();
+        });
+        JavaFxTestSupport.onFx(() -> pane.toggle(wordy));
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            ListCell<?> cell = cell(pane, 0);
+            // Opened, it takes the lines it needs.
+            assertTrue(cell.getHeight() + " over " + closed, cell.getHeight() > closed * 2);
+            assertTrue(cell.getWidth() <= pane.list().getWidth());
+            assertTrue(cell.getAccessibleText(), cell.getAccessibleText().endsWith(", expanded"));
+        });
+    }
+
+    private static ListCell<?> cell(GitHistoryPane pane, int index) {
+        return pane.list().lookupAll(".list-cell").stream().map(cell -> (ListCell<?>) cell)
+                .filter(cell -> !cell.isEmpty() && cell.getIndex() == index).findFirst().orElseThrow();
     }
 
     @Test
@@ -134,15 +318,20 @@ public class GitHistoryPaneTest {
                 asked.get(1));
         // A new search starts with every commit closed.
         assertEquals(new CommitRow(NEWEST, false), JavaFxTestSupport.onFx(() -> pane.rows().get(0)));
-        // The whole repository has no other files to show.
-        assertTrue(JavaFxTestSupport.onFx(() -> pane.showAll().isDisabled()));
+        // The whole repository has no other files to show: none are offered.
+        assertFalse(JavaFxTestSupport.onFx(() -> pane.showAll().isVisible() || pane.showAll().isManaged()));
+        // The options are closed until asked for, and say once what From and To take.
+        JavaFxTestSupport.onFx(() -> {
+            assertFalse(pane.options().isExpanded());
+            assertEquals(1, pane.options().getContent().lookupAll(".git-history-hint").size());
+        });
     }
 
     @Test
     public void showAllFilesReadsTheOtherFilesOfAnOpenedCommit() throws Exception {
         GitHistoryPane pane = show(List.of("src"));
         await(() -> pane.rows().size() == 3);
-        assertFalse(JavaFxTestSupport.onFx(() -> pane.showAll().isDisabled()));
+        assertTrue(JavaFxTestSupport.onFx(() -> pane.showAll().isVisible() && !pane.showAll().isDisabled()));
 
         JavaFxTestSupport.onFx(() -> {
             pane.toggle(NEWEST);
@@ -176,12 +365,21 @@ public class GitHistoryPaneTest {
             pane.filterText().setText("grace");
             assertEquals(List.of(new CommitRow(NEWEST, false), new MoreRow()), List.copyOf(pane.rows()));
             pane.filterField().setValue(Field.MESSAGE);
-            // None left: said so, and not with a lone row to ask for more.
-            assertTrue(pane.rows().isEmpty());
-            assertEquals("No commit among those found has that text", pane.placeholderText());
+            // None left of those read so far, and there are more to read: the row to ask for
+            // them stays, and says why it is alone.
+            assertEquals(List.of(new MoreRow()), List.copyOf(pane.rows()));
+            assertEquals("None of the 2 commits found so far has that text. Show more...", pane.moreText());
             pane.filterText().setText("");
             assertEquals(3, pane.rows().size());
+            assertEquals("Show more...", pane.moreText());
+            pane.filterText().setText("grace");
+            pane.showMore();
         });
+        // None in the rest either, and no more to read: said in place of the rows.
+        await(() -> pane.rows().isEmpty());
+        assertEquals("No commit among those found has that text", JavaFxTestSupport.onFx(pane::placeholderText));
+        JavaFxTestSupport.onFx(() -> pane.filterText().setText(""));
+        assertEquals(3, (int) JavaFxTestSupport.onFx(() -> pane.rows().size()));
     }
 
     @Test
@@ -228,6 +426,11 @@ public class GitHistoryPaneTest {
         await(() -> "fatal: bad revision 'nowhere'".equals(pane.placeholderText()));
         assertTrue(JavaFxTestSupport.onFx(() -> pane.rows().isEmpty()));
 
+        // One that says nothing is said to have failed, not shown as nothing.
+        failure = "";
+        JavaFxTestSupport.onFx(pane::search);
+        await(() -> "The history could not be read".equals(pane.placeholderText()));
+
         failure = null;
         JavaFxTestSupport.onFx(pane::search);
         await(() -> pane.rows().size() == 3);
@@ -247,20 +450,39 @@ public class GitHistoryPaneTest {
 
     /** A pane over a history of three commits, found two at a time. */
     private GitHistoryPane show(List<String> paths) throws InterruptedException {
+        return show(paths, new GitHistory(List.of(NEWEST, MIDDLE), true));
+    }
+
+    /** A pane whose search finds {@code first}, and {@code OLDEST} past it. */
+    private GitHistoryPane show(List<String> paths, GitHistory first) throws InterruptedException {
         GitHistoryPane.Reader reader = new GitHistoryPane.Reader() {
             @Override
-            public GitHistory read(Criteria criteria, int skip) throws IOException {
+            public GitHistory read(Criteria criteria, int skip, BooleanSupplier cancelled) throws IOException {
                 asked.add(criteria + " skip " + skip);
-                if (failure != null) {
-                    throw new IOException(failure);
+                while (held && !cancelled.getAsBoolean()) {
+                    try {
+                        Thread.sleep(5);
+                    } catch (InterruptedException ex) {
+                        throw new IllegalStateException(ex);
+                    }
                 }
-                return skip == 0 ? new GitHistory(List.of(NEWEST, MIDDLE), true)
-                        : new GitHistory(List.of(OLDEST), false);
+                if (cancelled.getAsBoolean()) {
+                    givenUp.incrementAndGet();
+                    throw new CancellationException();
+                }
+                String failed = skip == 0 ? failure : moreFailure;
+                if (failed != null) {
+                    throw new IOException(failed.isEmpty() ? null : failed);
+                }
+                return skip == 0 ? first : new GitHistory(List.of(OLDEST), false);
             }
 
             @Override
-            public List<Change> changes(String id) {
+            public List<Change> changes(String id, BooleanSupplier cancelled) throws IOException {
                 asked.add("changes " + id);
+                if (changesFailure != null) {
+                    throw new IOException(changesFailure);
+                }
                 return List.of(README, APP);
             }
         };
@@ -282,6 +504,18 @@ public class GitHistoryPaneTest {
         long end = System.currentTimeMillis() + 10_000;
         while (System.currentTimeMillis() < end) {
             if (JavaFxTestSupport.onFx(reached::getAsBoolean)) {
+                return;
+            }
+            Thread.sleep(20);
+        }
+        throw new AssertionError("not reached");
+    }
+
+    /** Waits for what happens off the FX thread. */
+    private static void awaitOff(BooleanSupplier reached) throws InterruptedException {
+        long end = System.currentTimeMillis() + 10_000;
+        while (System.currentTimeMillis() < end) {
+            if (reached.getAsBoolean()) {
                 return;
             }
             Thread.sleep(20);

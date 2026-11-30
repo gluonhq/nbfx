@@ -27,7 +27,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BiConsumer;
 import java.util.function.Supplier;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import java.util.regex.Pattern;
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.beans.value.ObservableValue;
@@ -91,11 +95,44 @@ final class GitBrowserActions {
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM)
             .withZone(ZoneId.systemDefault());
 
+    private static final Logger LOG = Logger.getLogger(GitBrowserActions.class.getName());
+    /** The name, the password or the token an address has before its host. */
+    private static final Pattern PASSWORD = Pattern.compile("\\b([a-z][a-z0-9+.-]*://[^/@\\s:]*):[^/@\\s]*@",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern WEB_USER = Pattern.compile("\\b(https?://)[^/@\\s]+@", Pattern.CASE_INSENSITIVE);
+
     /** Run on the FX thread after a command, whether or not it failed: something may have changed. */
     private final Runnable done;
+    /** Says on the FX thread what failed: given the title, and what git said. */
+    private final BiConsumer<String, String> failed;
 
     GitBrowserActions(Runnable done) {
+        this(done, (title, said) -> ErrorReporter.report(title, message("Git.error"), said, null));
+    }
+
+    /** As {@link #GitBrowserActions(Runnable)}, with what a failure is told to; for tests. */
+    GitBrowserActions(Runnable done, BiConsumer<String, String> failed) {
         this.done = Objects.requireNonNull(done);
+        this.failed = Objects.requireNonNull(failed);
+    }
+
+    /**
+     * {@code text} without what an address in it has to sign in with: a password, and whatever
+     * comes before the host of a web address, which is often a token. What git says of a remote
+     * names its address as it is configured.
+     */
+    static String withoutCredentials(String text) {
+        return WEB_USER.matcher(PASSWORD.matcher(text).replaceAll("$1:***@")).replaceAll("$1***@");
+    }
+
+    /** What {@code command} answers, or the failure of one that could not be run to its end. */
+    private static GitClient.Result attempt(Supplier<GitClient.Result> command) {
+        try {
+            return command.get();
+        } catch (RuntimeException ex) {
+            LOG.log(Level.INFO, "A git command could not be run", ex);
+            return new GitClient.Result(1, ex.getMessage() == null ? ex.toString() : ex.getMessage());
+        }
     }
 
     /**
@@ -151,8 +188,11 @@ final class GitBrowserActions {
             boolean all = untracked.isSelected();
             Path root = repository.root();
             RP.post(() -> {
-                GitClient.Result result = GitStashes.save(root, said, all);
-                FileUtil.refreshFor(root.toFile());
+                GitClient.Result result = attempt(() -> {
+                    GitClient.Result saved = GitStashes.save(root, said, all);
+                    FileUtil.refreshFor(root.toFile());
+                    return saved;
+                });
                 Platform.runLater(() -> {
                     if (GitStashes.nothingSaved(result)) {
                         inform("Git.stash.save.title", message("Git.stash.nothing"));
@@ -273,23 +313,30 @@ final class GitBrowserActions {
                 () -> GitRemotes.fetchAll(repository.root()));
     }
 
-    /** Pull: merges into the branch that is checked out the one it tracks, once that is agreed to. */
+    /**
+     * Pull: merges into the branch that is checked out the one it tracks, once that is agreed to.
+     * What is agreed to is what the browser last read: the command reads again, and does nothing
+     * when another branch is checked out by then, or another one tracked.
+     */
     void pull(GitRepositoryInfo repository) {
         Branch branch = current(repository);
         if (branch != null && branch.upstream() != null && confirmed("Git.remote.pull.title", NbBundle.getMessage(
                 GitBrowserActions.class, "Git.remote.pull.question", branch.upstream(), branch.name()))) {
             runRemote("Git.remote.pull.title", "Git.remote.pulling", "Git.remote.pulled", repository, branch.upstream(), true,
-                    () -> GitRemotes.pull(repository.root()));
+                    () -> GitRemotes.pull(repository.root(), branch));
         }
     }
 
-    /** Push: pushes the branch that is checked out to the one it tracks, once that is agreed to. */
+    /**
+     * Push: pushes the branch that is checked out to the one it tracks, once that is agreed to; as
+     * {@link #pull(GitRepositoryInfo)}, nothing of a repository that changed since.
+     */
     void push(GitRepositoryInfo repository) {
         Branch branch = current(repository);
         if (branch != null && branch.upstream() != null && confirmed("Git.remote.push.title", NbBundle.getMessage(
                 GitBrowserActions.class, "Git.remote.push.question", branch.name(), branch.upstream()))) {
             runRemote("Git.remote.push.title", "Git.remote.pushing", "Git.remote.pushed", repository, branch.upstream(), false,
-                    () -> GitRemotes.push(repository.root()));
+                    () -> GitRemotes.push(repository.root(), branch));
         }
     }
 
@@ -375,7 +422,7 @@ final class GitBrowserActions {
         if (branch != null && confirmed("Git.remote.pull.title", NbBundle.getMessage(GitBrowserActions.class,
                 "Git.remote.pull.question", remote.name(), branch.name()))) {
             runRemote("Git.remote.pull.title", "Git.remote.pulling", "Git.remote.pulled", repository, remote.name(), true,
-                    () -> GitRemotes.pull(repository.root(), remote));
+                    () -> GitRemotes.pull(repository.root(), remote, branch));
         }
     }
 
@@ -417,13 +464,18 @@ final class GitBrowserActions {
             status.setMessage(NbBundle.getMessage(GitBrowserActions.class, runningKey, from));
         }
         run(titleKey, repository, changesFiles, () -> {
-            GitClient.Result result = command.get();
-            if (status != null) {
-                String said = result.exitCode() == 0
-                        ? NbBundle.getMessage(GitBrowserActions.class, doneKey, from) : null;
-                Platform.runLater(() -> status.setMessage(said));
+            GitClient.Result result = null;
+            try {
+                result = command.get();
+                return result;
+            } finally {
+                // Also of a command that could not be run: the status bar does not go on saying it runs.
+                if (status != null) {
+                    String said = result != null && result.exitCode() == 0
+                            ? NbBundle.getMessage(GitBrowserActions.class, doneKey, from) : null;
+                    Platform.runLater(() -> status.setMessage(said));
+                }
             }
-            return result;
         });
     }
 
@@ -437,7 +489,8 @@ final class GitBrowserActions {
         boolean active = revision instanceof Branch branch && branch.active();
         CheckBox asNew = new CheckBox(message("Git.branch.checkout.asNew"));
         TextField name = nameField(revision instanceof Branch branch && branch.remote() ? branch.localName() : "");
-        asNew.setSelected(!proposed.isEmpty());
+        // So is the branch that is checked out, which is only checked out as another one.
+        asNew.setSelected(!proposed.isEmpty() || active);
         name.disableProperty().bind(asNew.selectedProperty().not());
         Form form = new Form("Git.branch.checkout.title", repository, revision, "Git.branch.checkout.prompt");
         form.add(asNew);
@@ -518,13 +571,14 @@ final class GitBrowserActions {
      * no other branch.
      */
     void delete(GitRepositoryInfo repository, Branch branch) {
-        if (branch.active() || !confirmed("Git.branch.delete.title",
-                NbBundle.getMessage(GitBrowserActions.class, "Git.branch.delete.question", branch.name()))) {
+        // Of a branch of a remote only what the repository knows of it goes: said, before it is agreed to.
+        if (branch.active() || !confirmed("Git.branch.delete.title", NbBundle.getMessage(GitBrowserActions.class,
+                branch.remote() ? "Git.branch.delete.remoteQuestion" : "Git.branch.delete.question", branch.name()))) {
             return;
         }
         Path root = repository.root();
         RP.post(() -> {
-            GitClient.Result result = GitBranches.delete(root, branch, false);
+            GitClient.Result result = attempt(() -> GitBranches.delete(root, branch, false));
             if (!GitBranches.notMerged(result)) {
                 Platform.runLater(() -> finish("Git.branch.delete.title", result));
                 return;
@@ -593,20 +647,31 @@ final class GitBrowserActions {
      */
     void run(String titleKey, GitRepositoryInfo repository, boolean changesFiles, Supplier<GitClient.Result> command) {
         RP.post(() -> {
-            GitClient.Result result = command.get();
-            if (changesFiles) {
-                // Changed behind the filesystem's back, also by a merge that stopped at a conflict.
-                FileUtil.refreshFor(repository.root().toFile());
-            }
+            // One that could not be run to its end is a failure like any other: said, and followed
+            // by the browser reading again.
+            GitClient.Result result = attempt(() -> {
+                try {
+                    return command.get();
+                } finally {
+                    if (changesFiles) {
+                        // Changed behind the filesystem's back, also by a merge that stopped at a conflict.
+                        FileUtil.refreshFor(repository.root().toFile());
+                    }
+                }
+            });
             Platform.runLater(() -> finish(titleKey, result));
         });
     }
 
     private void finish(String titleKey, GitClient.Result result) {
-        if (result.exitCode() != 0) {
-            ErrorReporter.report(message(titleKey), message("Git.error"), result.output().strip(), null);
+        try {
+            if (result.exitCode() != 0) {
+                // In git's words, but for what its addresses sign in with.
+                failed.accept(message(titleKey), withoutCredentials(result.output().strip()));
+            }
+        } finally {
+            done.run();
         }
-        done.run();
     }
 
     /**

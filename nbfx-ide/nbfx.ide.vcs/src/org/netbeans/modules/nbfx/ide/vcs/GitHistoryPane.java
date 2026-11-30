@@ -30,7 +30,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import javafx.application.Platform;
 import javafx.css.PseudoClass;
@@ -48,6 +50,7 @@ import javafx.scene.control.MenuItem;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TitledPane;
 import javafx.scene.control.Tooltip;
+import javafx.scene.control.skin.VirtualFlow;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
@@ -90,11 +93,15 @@ final class GitHistoryPane extends BorderPane {
     /** What reads the history: git in the IDE, a stand-in in a test. Called off the FX thread. */
     interface Reader {
 
-        /** The commits {@code criteria} asks for, past the first {@code skip} of them. */
-        GitHistory read(Criteria criteria, int skip) throws IOException;
+        /**
+         * The commits {@code criteria} asks for, past the first {@code skip} of them. Gives up,
+         * with a {@link CancellationException}, once {@code cancelled} says they are no longer
+         * wanted: searched for again, or the pane closed.
+         */
+        GitHistory read(Criteria criteria, int skip, BooleanSupplier cancelled) throws IOException;
 
-        /** All the files the commit {@code id} changed. */
-        List<Change> changes(String id) throws IOException;
+        /** All the files the commit {@code id} changed; gives up as {@link #read} does. */
+        List<Change> changes(String id, BooleanSupplier cancelled) throws IOException;
     }
 
     /**
@@ -106,7 +113,14 @@ final class GitHistoryPane extends BorderPane {
     record CommitAction(String text, Runnable action) {
     }
 
-    private static final RequestProcessor RP = new RequestProcessor("nbfx-git-history", 1);
+    /**
+     * Several at a time: a search that is given up ends its git and makes way, and one History
+     * does not wait for another, nor the files of a commit for a search.
+     */
+    private static final RequestProcessor RP = new RequestProcessor("nbfx-git-history", 4);
+    private static final PseudoClass FAILED = PseudoClass.getPseudoClass("failed");
+    /** What of the width of the list the text of a commit does not have: arrow, padding, scroll bar. */
+    private static final double TEXT_INSET = 48;
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
             .withZone(ZoneId.systemDefault());
     private static final PseudoClass ADDED = PseudoClass.getPseudoClass("vcs-added");
@@ -118,6 +132,8 @@ final class GitHistoryPane extends BorderPane {
     private final List<String> paths;
     private final ListView<Row> list = new ListView<>();
     private final Label placeholder = new Label();
+    /** What failed of what was asked for beside the search: more commits, the other files of one. */
+    private final Label problem = new Label();
     private final CheckBox showAll = new CheckBox(message("Git.history.showAll"));
     private final ComboBox<Field> field = new ComboBox<>();
     private final TextField contains = new TextField();
@@ -137,6 +153,8 @@ final class GitHistoryPane extends BorderPane {
     private final Set<String> expanded = new HashSet<>();
     /** All the files of the commits they were read for, by id. */
     private final Map<String, List<Change>> allChanges = new HashMap<>();
+    /** The ids of the commits whose files are being read: asked for once, and again if that fails. */
+    private final Set<String> readingChanges = new HashSet<>();
     /** What the commits shown were searched with. */
     private Criteria searched;
     /** Counts the searches: what an earlier one finds is no longer wanted. */
@@ -148,18 +166,20 @@ final class GitHistoryPane extends BorderPane {
     private boolean searching;
     private boolean readingMore;
     private String failure;
+    /** Whether the pane is closed: nothing more is read for it. */
+    private boolean closed;
 
     /** The history of {@code paths}, relative to {@code root}, in the repository at {@code root}. */
     GitHistoryPane(Path root, List<String> paths) {
         this(new Reader() {
             @Override
-            public GitHistory read(Criteria criteria, int skip) throws IOException {
-                return GitLog.read(root, criteria, skip);
+            public GitHistory read(Criteria criteria, int skip, BooleanSupplier cancelled) throws IOException {
+                return GitLog.read(root, criteria, skip, cancelled);
             }
 
             @Override
-            public List<Change> changes(String id) throws IOException {
-                return GitLog.changes(root, id);
+            public List<Change> changes(String id, BooleanSupplier cancelled) throws IOException {
+                return GitLog.changes(root, id, cancelled);
             }
         }, paths);
     }
@@ -170,14 +190,44 @@ final class GitHistoryPane extends BorderPane {
         getStylesheets().add(Objects.requireNonNull(GitHistoryPane.class.getResource("history.css")).toExternalForm());
         getStyleClass().add("git-history");
         setTop(createBar());
-        setCenter(createList());
+        problem.getStyleClass().add("git-history-problem");
+        problem.setWrapText(true);
+        problem.setMnemonicParsing(false);
+        problem.setMaxWidth(Double.MAX_VALUE);
+        say(null);
+        VBox.setVgrow(createList(), Priority.ALWAYS);
+        setCenter(new VBox(list, problem));
         setBottom(createOptions());
         search();
     }
 
+    /**
+     * Closes the pane: what is being read for it is given up, and nothing it finds is shown. Must
+     * run on the JavaFX Application Thread.
+     */
+    void dispose() {
+        closed = true;
+        searches.incrementAndGet();
+    }
+
+    /** Says below the rows what failed, or nothing for {@code null}. */
+    private void say(String text) {
+        problem.setText(text == null ? "" : text);
+        problem.setVisible(text != null);
+        problem.setManaged(text != null);
+    }
+
+    /** What git said of {@code ex}, or that the history could not be read when it said nothing. */
+    private static String said(Exception ex) {
+        String text = ex.getMessage();
+        return text == null || text.isBlank() ? message("Git.history.failed") : text.strip();
+    }
+
     private HBox createBar() {
-        // Nothing more to show when the history is that of the whole repository.
-        showAll.setDisable(paths.isEmpty());
+        // Nothing more to show when the history is that of the whole repository: not offered, as
+        // one that cannot be chosen has no way to say why.
+        showAll.setVisible(!paths.isEmpty());
+        showAll.setManaged(!paths.isEmpty());
         showAll.setTooltip(new Tooltip(message("Git.history.showAll.tooltip")));
         showAll.selectedProperty().subscribe(selected -> {
             if (selected) {
@@ -216,6 +266,9 @@ final class GitHistoryPane extends BorderPane {
         list.getStyleClass().add("git-history-list");
         list.setCellFactory(view -> new RowCell());
         placeholder.getStyleClass().add("git-history-empty");
+        // What git says takes lines, and is user data.
+        placeholder.setWrapText(true);
+        placeholder.setMnemonicParsing(false);
         list.setPlaceholder(placeholder);
         // The actions of a commit, for the keyboard too: the menu of its row, or of one of its rows.
         list.setContextMenu(menu);
@@ -271,13 +324,14 @@ final class GitHistoryPane extends BorderPane {
         limited.setAlignment(Pos.CENTER_LEFT);
         grid.addRow(0, labelFor("Git.history.message", message), message, labelFor("Git.history.branch", branch), branch);
         grid.addRow(1, labelFor("Git.history.author", author), author, labelFor("Git.history.from", from), from);
-        grid.addRow(2, labelFor("Git.history.limit", limit), limited, new Region(), hint());
-        grid.add(labelFor("Git.history.to", to), 2, 3);
-        grid.add(to, 3, 3);
-        grid.add(hint(), 3, 4);
+        grid.addRow(2, labelFor("Git.history.limit", limit), limited, labelFor("Git.history.to", to), to);
         search.setOnAction(event -> search());
-        grid.add(search, 3, 5);
-        GridPane.setHalignment(search, HPos.RIGHT);
+        // What From and To take, said once below the two of them, beside the button.
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        HBox last = new HBox(8, hint(), gap, search);
+        last.setAlignment(Pos.CENTER_LEFT);
+        grid.add(last, 3, 3);
         for (TextField text : List.of(message, author, limit, branch, from, to)) {
             // Enter in a field searches, as the button does.
             text.setOnAction(event -> search());
@@ -285,6 +339,9 @@ final class GitHistoryPane extends BorderPane {
         TitledPane options = new TitledPane(message("Git.history.options"), grid);
         options.getStyleClass().add("git-history-options");
         options.setAnimated(false);
+        // The history is searched as it is opened: the options are there for another search, and
+        // the commits have the room until then.
+        options.setExpanded(false);
         return options;
     }
 
@@ -325,17 +382,26 @@ final class GitHistoryPane extends BorderPane {
         more = false;
         expanded.clear();
         allChanges.clear();
+        readingChanges.clear();
         failure = null;
         searching = true;
         readingMore = false;
+        say(null);
         showRows();
+        if (closed) {
+            return;
+        }
+        // Searched again, or closed: the git of this search is ended, and makes way for the next.
+        BooleanSupplier cancelled = () -> searches.get() != asked;
         RP.post(() -> {
             GitHistory found = null;
             String said = null;
             try {
-                found = reader.read(criteria, 0);
+                found = reader.read(criteria, 0, cancelled);
+            } catch (CancellationException ex) {
+                return;
             } catch (IOException | RuntimeException ex) {
-                said = String.valueOf(ex.getMessage());
+                said = said(ex);
             }
             GitHistory history = found;
             String failed = said;
@@ -356,30 +422,48 @@ final class GitHistoryPane extends BorderPane {
 
     /** Show more: the next commits of the search, after those shown. */
     void showMore() {
-        if (!more || searching || readingMore) {
+        if (!more || searching || readingMore || closed) {
             return;
         }
         long asked = searches.get();
         Criteria criteria = searched;
         int skip = commits.size();
         readingMore = true;
+        say(null);
+        BooleanSupplier cancelled = () -> searches.get() != asked;
         RP.post(() -> {
             GitHistory found = null;
+            String said = null;
             try {
-                found = reader.read(criteria, skip);
+                found = reader.read(criteria, skip, cancelled);
+            } catch (CancellationException ex) {
+                return;
             } catch (IOException | RuntimeException ex) {
-                // The commits found stay, and the row to ask again.
+                said = said(ex);
             }
             GitHistory history = found;
+            String failed = said;
             Platform.runLater(() -> {
                 if (searches.get() != asked) {
                     return;
                 }
                 readingMore = false;
-                if (history != null) {
-                    commits.addAll(history.commits());
-                    more = history.more();
-                    showRows();
+                if (history == null) {
+                    // The commits found stay, and the row to ask again: with what git said, so
+                    // that it is not taken for a row that does nothing.
+                    say(NbBundle.getMessage(GitHistoryPane.class, "Git.history.more.failed", failed));
+                    return;
+                }
+                boolean wasAsking = list.getSelectionModel().getSelectedItem() instanceof MoreRow;
+                Commit next = history.commits().isEmpty() ? null : history.commits().get(0);
+                commits.addAll(history.commits());
+                more = history.more();
+                say(null);
+                showRows();
+                if (wasAsking && next != null && !(list.getSelectionModel().getSelectedItem() instanceof MoreRow)) {
+                    // The row that asked is gone, or further down: the first commit it brought is
+                    // where the selection goes on from.
+                    select(indexOf(list.getItems(), new CommitRow(next, false)));
                 }
             });
         });
@@ -414,22 +498,34 @@ final class GitHistoryPane extends BorderPane {
 
     /** Reads all the files of {@code commit}, once; until they are read it lists those of the search. */
     private void readAllChanges(Commit commit) {
-        if (paths.isEmpty() || allChanges.containsKey(commit.id())) {
+        if (paths.isEmpty() || closed || allChanges.containsKey(commit.id()) || !readingChanges.add(commit.id())) {
             return;
         }
-        // Marked as asked for with what is known, so that it is read once.
-        allChanges.put(commit.id(), commit.changes());
         long asked = searches.get();
+        BooleanSupplier cancelled = () -> searches.get() != asked;
         RP.post(() -> {
-            List<Change> all;
+            List<Change> found = null;
+            String said = null;
             try {
-                all = reader.changes(commit.id());
-            } catch (IOException | RuntimeException ex) {
+                found = reader.changes(commit.id(), cancelled);
+            } catch (CancellationException ex) {
                 return;
+            } catch (IOException | RuntimeException ex) {
+                said = said(ex);
             }
+            List<Change> all = found;
+            String failed = said;
             Platform.runLater(() -> {
-                if (searches.get() == asked) {
+                if (searches.get() != asked) {
+                    return;
+                }
+                // Read, or not: asked for again the next time the commit is opened, if not.
+                readingChanges.remove(commit.id());
+                if (all == null) {
+                    say(NbBundle.getMessage(GitHistoryPane.class, "Git.history.changes.failed", commit.shortId(), failed));
+                } else {
                     allChanges.put(commit.id(), all);
+                    say(null);
                     showRows();
                 }
             });
@@ -452,14 +548,47 @@ final class GitHistoryPane extends BorderPane {
         } else {
             placeholder.setText(message(commits.isEmpty() ? "Git.history.none" : "Git.history.filtered"));
         }
-        // With no commit to show, the row to ask for more says nothing: the placeholder does.
-        list.getItems().setAll(rows.stream().anyMatch(CommitRow.class::isInstance) ? rows : List.of());
+        placeholder.pseudoClassStateChanged(FAILED, !searching && failure != null);
+        // With no commit the filter leaves, the row to ask for more stays, and says why it is
+        // alone: the text may be in the commits that were not read yet.
+        list.getItems().setAll(rows);
         int again = selected == null ? -1 : indexOf(list.getItems(), selected);
         if (again >= 0) {
-            list.getSelectionModel().select(again);
+            select(again);
         } else {
             list.getSelectionModel().clearSelection();
         }
+    }
+
+    /** Selects the row at {@code index}, and brings it into view if it is out of it. */
+    private void select(int index) {
+        if (index < 0) {
+            return;
+        }
+        list.getSelectionModel().select(index);
+        if (list.lookup(".virtual-flow") instanceof VirtualFlow<?> flow && flow.getFirstVisibleCell() != null
+                && flow.getLastVisibleCell() != null
+                && (index < flow.getFirstVisibleCell().getIndex() || index > flow.getLastVisibleCell().getIndex())) {
+            // Rows came or went above it: not moved while it is in view.
+            list.scrollTo(index);
+        }
+    }
+
+    /** What the row that asks for more says: also why it is alone, when the filter left no commit. */
+    String moreText() {
+        boolean alone = list.getItems().stream().noneMatch(CommitRow.class::isInstance);
+        return alone ? NbBundle.getMessage(GitHistoryPane.class, "Git.history.more.filtered", commits.size())
+                : message("Git.history.more");
+    }
+
+    /** What is said below the rows of what failed beside the search, or {@code null}. */
+    String problemText() {
+        return problem.isVisible() ? problem.getText() : null;
+    }
+
+    /** The Search Options, closed until they are asked for. */
+    TitledPane options() {
+        return (TitledPane) getBottom();
     }
 
     /** Where the row for what {@code row} stood for is now: the same commit, opened or not, the same file. */
@@ -563,14 +692,19 @@ final class GitHistoryPane extends BorderPane {
         private final Hyperlink moreLink = new Hyperlink(message("Git.history.more"));
         private final HBox actionsBox = new HBox();
         private final Tooltip moved = new Tooltip();
+        private final Tooltip whole = new Tooltip();
 
         RowCell() {
             arrow.getStyleClass().add("git-history-arrow");
             StackPane arrowBox = new StackPane(arrow);
             arrowBox.getStyleClass().add("git-history-arrow-box");
             arrowBox.setOnMouseClicked(event -> {
-                if (getItem() instanceof CommitRow row) {
-                    toggle(row.commit());
+                // With the button that opens, once: clicked twice it is opened or closed once, not
+                // both, and the other buttons leave it as it is.
+                if (event.getButton() == MouseButton.PRIMARY && getItem() instanceof CommitRow row) {
+                    if (event.getClickCount() == 1) {
+                        toggle(row.commit());
+                    }
                     event.consume();
                 }
             });
@@ -582,6 +716,17 @@ final class GitHistoryPane extends BorderPane {
             HBox.setHgrow(text, Priority.ALWAYS);
             commitBox = new HBox(arrowBox, text);
             commitBox.setAlignment(Pos.TOP_LEFT);
+            // As wide as the list, not as its longest text: a message that is opened takes lines,
+            // and one that is not says the whole of its first line when pointed at.
+            setPrefWidth(0);
+            text.setMinWidth(0);
+            body.setWrapText(true);
+            // The list asks a row how high it is before it says how wide: the lines are counted
+            // for the room the list has, less the arrow, the padding and a scroll bar.
+            summary.maxWidthProperty().bind(list.widthProperty().subtract(TEXT_INSET));
+            body.maxWidthProperty().bind(list.widthProperty().subtract(TEXT_INSET));
+            whole.setWrapText(true);
+            whole.setMaxWidth(600);
             kind.getStyleClass().add("git-history-kind");
             folder.getStyleClass().add("git-history-folder");
             // Names are user data: an underscore in one is no mnemonic.
@@ -610,6 +755,7 @@ final class GitHistoryPane extends BorderPane {
                 case FileRow file -> showFile(file.change());
                 case MoreRow ignored -> {
                     getStyleClass().add("git-history-more");
+                    moreLink.setText(moreText());
                     setGraphic(moreLink);
                     setAccessibleText(moreLink.getText());
                 }
@@ -627,15 +773,20 @@ final class GitHistoryPane extends BorderPane {
             id.setText(commit.shortId());
             who.setText(who(commit));
             summary.setText(commit.summary());
-            // Opened, the rest of the message follows its first line.
-            int firstLineEnd = commit.message().indexOf('\n');
-            String rest = firstLineEnd < 0 ? "" : commit.message().substring(firstLineEnd).strip();
+            // Opened, the first line is there whole, and the rest of the message follows it.
+            summary.setWrapText(row.expanded());
+            whole.setText(commit.summary());
+            summary.setTooltip(commit.summary().isEmpty() ? null : whole);
+            int firstLineEnd = commit.message().indexOf(commit.summary()) + commit.summary().length();
+            String rest = commit.message().substring(Math.min(firstLineEnd, commit.message().length())).strip();
             boolean shown = row.expanded() && !rest.isEmpty();
             body.setText(shown ? rest : "");
             body.setVisible(shown);
             body.setManaged(shown);
             setGraphic(commitBox);
-            setAccessibleText(commit.shortId() + " " + commit.summary() + ", " + who(commit));
+            setAccessibleText(NbBundle.getMessage(GitHistoryPane.class,
+                    row.expanded() ? "Git.history.commit.expanded" : "Git.history.commit.collapsed",
+                    commit.shortId() + " " + commit.summary() + ", " + who(commit)));
         }
 
         private void showActions(Commit commit) {
@@ -671,6 +822,10 @@ final class GitHistoryPane extends BorderPane {
             if (change.originalPath() != null) {
                 moved.setText(NbBundle.getMessage(GitHistoryPane.class, "Git.history.file.moved",
                         change.originalPath(), change.path()));
+                setTooltip(moved);
+            } else {
+                // Where it is, whole, for a row too narrow to say it.
+                moved.setText(change.path());
                 setTooltip(moved);
             }
             setGraphic(fileBox);

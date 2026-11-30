@@ -28,6 +28,9 @@ import org.netbeans.api.nbfx.editor.CaretInfo;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.editor.SavedDocument;
 import org.openide.filesystems.FileObject;
+import org.openide.filesystems.FileUtil;
+import org.openide.util.Lookup;
+import org.openide.util.lookup.Lookups;
 
 /**
  * The document of a History tab in the editor area: a {@link GitHistoryPane} that the shell treats
@@ -42,14 +45,31 @@ final class GitHistoryDocument implements EditorDocument {
     private final GitHistoryView.Scope scope;
     private final String title;
     private final GitHistoryPane pane;
+    private final Runnable onClose;
     private final ReadOnlyBooleanWrapper never = new ReadOnlyBooleanWrapper(this, "never", false);
     private final ObservableValue<CaretInfo> noCaret = new SimpleObjectProperty<>();
     private final ObservableValue<String> noLineSeparator = new SimpleObjectProperty<>();
 
     GitHistoryDocument(GitHistoryView.Scope scope, String title, GitHistoryPane pane) {
+        this(scope, title, pane, () -> { });
+    }
+
+    /** As the other, with what to run when the tab is closed. */
+    GitHistoryDocument(GitHistoryView.Scope scope, String title, GitHistoryPane pane, Runnable onClose) {
         this.scope = Objects.requireNonNull(scope);
         this.title = Objects.requireNonNull(title);
         this.pane = Objects.requireNonNull(pane);
+        this.onClose = Objects.requireNonNull(onClose);
+    }
+
+    /**
+     * The history itself and what it is the history of: with its tab active, the project of that
+     * file or folder is still the one selected, and what is done with a file is done with it.
+     */
+    @Override
+    public Lookup getLookup() {
+        FileObject subject = FileUtil.toFileObject(scope.root().resolve(scope.path()).toFile());
+        return subject == null ? Lookups.fixed(this) : Lookups.fixed(this, subject);
     }
 
     /** What this is the history of: opening the history of the same shows this tab again. */
@@ -75,6 +95,13 @@ final class GitHistoryDocument implements EditorDocument {
     @Override
     public Node getNode() {
         return pane;
+    }
+
+    /** The tab is closed: what is being read for the history is given up, and nothing more is. */
+    @Override
+    public void dispose() {
+        pane.dispose();
+        onClose.run();
     }
 
     @Override

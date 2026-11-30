@@ -25,6 +25,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -65,13 +67,25 @@ final class GitRefs {
      * @throws IOException with what git said, when {@code root} is no repository or git cannot be run
      */
     static GitRepositoryInfo read(Path root) throws IOException {
+        return read(root, () -> false);
+    }
+
+    /**
+     * As {@link #read(Path)}, unless {@code cancelled} says meanwhile that what is read is no longer
+     * wanted: the command that runs is then ended, and no other is started.
+     *
+     * @throws IOException with what git said, when {@code root} is no repository or git cannot be run
+     * @throws CancellationException when cancelled, or interrupted
+     */
+    static GitRepositoryInfo read(Path root, BooleanSupplier cancelled) throws IOException {
         List<GitRepositoryInfo.Branch> local = new ArrayList<>();
         List<GitRepositoryInfo.Branch> remote = new ArrayList<>();
-        parseBranches(git(root, "for-each-ref", BRANCH_FORMAT, LOCAL, REMOTE), local, remote);
-        List<GitRepositoryInfo.Tag> tags = parseTags(git(root, "for-each-ref", TAG_FORMAT, TAGS));
-        List<GitRepositoryInfo.Stash> stashes = parseStashes(git(root, "stash", "list", "--format=%gd%x09%H%x09%gs"));
-        List<GitRepositoryInfo.Remote> remotes = parseRemotes(git(root, "remote", "-v"));
-        return new GitRepositoryInfo(root, head(root, tags), local, remote, tags, stashes, remotes);
+        parseBranches(git(root, cancelled, "for-each-ref", BRANCH_FORMAT, LOCAL, REMOTE), local, remote);
+        List<GitRepositoryInfo.Tag> tags = parseTags(git(root, cancelled, "for-each-ref", TAG_FORMAT, TAGS));
+        List<GitRepositoryInfo.Stash> stashes = parseStashes(
+                git(root, cancelled, "stash", "list", "--format=%gd%x09%H%x09%gs"));
+        List<GitRepositoryInfo.Remote> remotes = parseRemotes(git(root, cancelled, "remote", "-v"));
+        return new GitRepositoryInfo(root, head(root, tags, cancelled), local, remote, tags, stashes, remotes);
     }
 
     /**
@@ -137,14 +151,15 @@ final class GitRefs {
      * What is checked out: the branch - also one without a commit yet - or, on none, the tags of the
      * commit, or the start of its id.
      */
-    private static String head(Path root, List<GitRepositoryInfo.Tag> tags) throws IOException {
+    private static String head(Path root, List<GitRepositoryInfo.Tag> tags, BooleanSupplier cancelled)
+            throws IOException {
         // The full ref: its short name is not that of the branch where a tag has the same one.
-        GitClient.Result branch = GitClient.result(root, Map.of(), "symbolic-ref", "--quiet", "HEAD");
+        GitClient.Result branch = GitClient.result(root, Map.of(), cancelled, "symbolic-ref", "--quiet", "HEAD");
         if (branch.exitCode() == 0) {
             String ref = branch.output().trim();
             return ref.startsWith(LOCAL) ? ref.substring(LOCAL.length()) : ref;
         }
-        return detachedHead(git(root, "rev-parse", "HEAD").trim(), tags);
+        return detachedHead(git(root, cancelled, "rev-parse", "HEAD").trim(), tags);
     }
 
     /** What a head on no branch is called: the tags of its commit {@code id}, or the start of the id. */
@@ -247,7 +262,11 @@ final class GitRefs {
     }
 
     private static String git(Path root, String... args) throws IOException {
-        GitClient.Result result = GitClient.result(root, Map.of(), args);
+        return git(root, () -> false, args);
+    }
+
+    private static String git(Path root, BooleanSupplier cancelled, String... args) throws IOException {
+        GitClient.Result result = GitClient.result(root, Map.of(), cancelled, args);
         if (result.exitCode() != 0) {
             throw new IOException(result.output().trim());
         }

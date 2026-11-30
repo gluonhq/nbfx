@@ -57,6 +57,7 @@ import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 /**
  * Verifies what the diff pane does with its two editors, over stand-ins for them that keep what
@@ -437,22 +438,63 @@ public class DiffPaneEditorsTest {
         Content.OPENED.clear();
         Object key = new Object();
         int[] disposed = new int[2];
+        CountDownLatch released = new CountDownLatch(1);
 
         JavaFxTestSupport.onFx(() -> {
-            DiffView.open(key, "src", null, provider(disposed, 0), null);
+            DiffView.open(key, "src", null, provider(disposed, 0, released), null);
             DiffView.open(key, "src", null, provider(disposed, 1), null);
         });
 
         assertSame(Content.OPENED.get(0), Content.OPENED.get(1));
         assertEquals(0, disposed[0]);
         assertEquals(1, disposed[1]);
-        // Its own, when its tab is closed.
+        // Its own, when its tab is closed - once what it was still asked is back.
         JavaFxTestSupport.onFx(() -> Content.OPENED.get(0).dispose());
+        assertTrue("the provider was not let go of", released.await(10, TimeUnit.SECONDS));
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals(1, disposed[0]);
+            assertEquals(1, disposed[1]);
+        });
+    }
+
+    @Test
+    public void aDiffOfNothingIsRefusedBeforeItsProviderIsLetGoOf() throws Exception {
+        // With an editor area or without: what the diff is of is asked for either way.
+        for (Class<?>[] services : new Class<?>[][] {{Editors.class}, {Editors.class, Content.class}}) {
+            MockServices.setServices(services);
+            int[] disposed = new int[1];
+            JavaFxTestSupport.onFx(() -> {
+                try {
+                    DiffView.open(null, "src", null, provider(disposed, 0), null, null);
+                    fail("opened a diff of nothing");
+                } catch (NullPointerException expected) {
+                    // Not taken: still the caller's to let go of.
+                    assertEquals(0, disposed[0]);
+                }
+            });
+        }
+    }
+
+    @Test
+    public void aProviderGivenWhereThereIsNoEditorAreaIsLetGoOf() throws Exception {
+        MockServices.setServices(Editors.class);
+        int[] disposed = new int[1];
+        Object key = new Object();
+
+        boolean shown = JavaFxTestSupport.onFx(() -> DiffView.open(key, "src", null, provider(disposed, 0), null, null));
+
+        // No diff was made of it, and nobody else would let go of it.
+        assertFalse(shown);
         assertEquals(1, disposed[0]);
-        assertEquals(1, disposed[1]);
+        assertNull(JavaFxTestSupport.onFx(() -> DiffView.openFor(key)));
     }
 
     private static DiffProvider provider(int[] disposed, int index) {
+        return provider(disposed, index, new CountDownLatch(1));
+    }
+
+    /** Counts at {@code index} how often it is let go of, on the FX thread, and tells {@code released} of it. */
+    private static DiffProvider provider(int[] disposed, int index, CountDownLatch released) {
         return new DiffProvider() {
             @Override
             public List<DiffMode> modes() {
@@ -467,6 +509,7 @@ public class DiffPaneEditorsTest {
             @Override
             public void dispose() {
                 disposed[index]++;
+                released.countDown();
             }
         };
     }
@@ -608,6 +651,28 @@ public class DiffPaneEditorsTest {
             assertNull(pane.textualEditor());
             assertNull(pane.activeEditorProperty().getValue());
             assertFalse(pane.connectorsListening());
+        });
+    }
+
+    @Test
+    public void aUnifiedTextThatCanBeNeitherSetUpNorReleasedIsNotShownAndNothingIsThrown() throws Exception {
+        MockServices.setServices(Editors.class, Content.class);
+        DiffPane pane = pane(head("a\nb\nc\n"), working("a\nx\nc\n"));
+        awaitComparison(pane);
+        int made = EDITORS.size();
+        Editors.breaksNext = true;
+        try {
+            JavaFxTestSupport.onFx(() -> pane.setTextual(true));
+            awaitTextual(pane);
+        } finally {
+            Editors.breaksNext = false;
+        }
+        Editor textual = EDITORS.get(made);
+        // Made, could not be set up, and could not be released either: tried once, and left.
+        assertEquals(1, textual.disposed);
+        JavaFxTestSupport.onFx(() -> {
+            assertNull(pane.textualEditor());
+            pane.dispose();
         });
     }
 
@@ -837,9 +902,15 @@ public class DiffPaneEditorsTest {
     /** Makes the stand-ins: documents that keep what the pane tells them, and do nothing else. */
     public static final class Editors implements EditorService {
 
+        /** While set, the next editor made takes no bands and cannot be released. */
+        static volatile boolean breaksNext;
+
         @Override
         public EditorDocument createDocument(FileObject file) {
             Editor editor = new Editor(file);
+            boolean broken = breaksNext;
+            breaksNext = false;
+            editor.failsToDispose = broken;
             InvocationHandler handler = (proxy, method, args) -> {
                 switch (method.getName()) {
                     case "getNode":
@@ -865,6 +936,9 @@ public class DiffPaneEditorsTest {
                         editor.top.set(Math.min((Double) args[0], editor.lastTop));
                         return null;
                     case "setLineBands":
+                        if (broken) {
+                            throw new IllegalStateException("cannot be set up");
+                        }
                         editor.bands = new ArrayList<>((List<LineBand>) args[0]);
                         // As an editor does: a region for each band, new ones each time, under
                         // the node that what is drawn beside the editor finds them by.
