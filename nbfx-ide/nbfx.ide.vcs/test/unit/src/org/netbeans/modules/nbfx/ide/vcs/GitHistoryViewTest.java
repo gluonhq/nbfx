@@ -19,10 +19,12 @@
 package org.netbeans.modules.nbfx.ide.vcs;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import org.junit.After;
@@ -30,9 +32,17 @@ import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import javafx.beans.property.SimpleObjectProperty;
+import javafx.beans.value.ObservableValue;
+import javafx.scene.Node;
+import org.netbeans.api.nbfx.editor.ContentManager;
+import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.editor.SavedDocument;
+import org.netbeans.junit.MockServices;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistoryView.Scope;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
+import org.openide.filesystems.FileObject;
+import org.openide.filesystems.FileUtil;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -54,16 +64,180 @@ public class GitHistoryViewTest {
 
     @Before
     public void createWorkingTree() throws Exception {
-        root = temp.newFolder("repo").toPath();
-        // Told from its .git entry, as the menus do: no git is run.
+        // As the disk has it, which is how a scope names its working tree.
+        root = temp.newFolder("repo").toPath().toRealPath();
+        // Told from its .git entry, as the menus do: git is not run to find it. A history that
+        // is opened asks git, which knows no repository here and says so in its pane.
         Files.createDirectories(root.resolve(".git"));
+        MockServices.setServices(Content.class);
+        Content.OPENED.clear();
         source = Files.createDirectories(root.resolve("ui/src")).resolve("App.java").toFile();
         Files.writeString(source.toPath(), "class App {}");
     }
 
     @After
     public void hideWindows() throws InterruptedException {
+        // Closed, as their tabs would be: none is left for the next test to find open.
+        JavaFxTestSupport.onFx(() -> List.copyOf(Content.OPENED).forEach(EditorDocument::dispose));
         JavaFxTestSupport.hideWindows();
+    }
+
+    /** The editor area: keeps what it was asked to open, in the order it was asked. */
+    public static final class Content implements ContentManager {
+
+        static final List<EditorDocument> OPENED = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void openDocument(EditorDocument document, Node graphic) {
+            OPENED.add(document);
+        }
+
+        @Override
+        public void openFile(FileObject file, Node graphic) {
+        }
+
+        @Override
+        public void openFile(FileObject file, int start, int end) {
+        }
+
+        @Override
+        public void closeAll() {
+        }
+
+        @Override
+        public List<EditorDocument> getMainPaneDocuments() {
+            return List.of();
+        }
+
+        @Override
+        public ObservableValue<EditorDocument> mainPaneActiveDocument() {
+            return new SimpleObjectProperty<>();
+        }
+
+        @Override
+        public FileObject getActiveFile() {
+            return null;
+        }
+
+        @Override
+        public void selectFile(FileObject file) {
+        }
+
+        @Override
+        public void focusActiveEditor() {
+        }
+
+        @Override
+        public void closeFile(FileObject file) {
+        }
+
+        @Override
+        public void closeDocument(EditorDocument document) {
+        }
+
+        @Override
+        public EditorDocument cloneDocument(EditorDocument document) {
+            return null;
+        }
+
+        @Override
+        public EditorDocument documentForFile(FileObject file) {
+            return null;
+        }
+
+        @Override
+        public void deleteFile(FileObject file) {
+        }
+
+        @Override
+        public void deleteFolder(FileObject folder) {
+        }
+    }
+
+    @Test
+    public void aHistoryAskedForTwiceInARowIsOpenedOnce() throws Exception {
+        Scope scope = GitHistoryView.scopeOf(source, null);
+
+        JavaFxTestSupport.onFx(() -> {
+            // Before the editor area has shown the first: it is still the one opened.
+            assertTrue(GitHistoryView.open(scope));
+            assertTrue(GitHistoryView.open(new Scope(root, "ui/src/App.java", "called otherwise")));
+        });
+
+        assertEquals(2, Content.OPENED.size());
+        assertSame(Content.OPENED.get(0), Content.OPENED.get(1));
+        GitHistoryDocument document = (GitHistoryDocument) Content.OPENED.get(0);
+        assertEquals("Show History - App.java", document.getTitle());
+        assertSame(document, JavaFxTestSupport.onFx(() -> GitHistoryView.openFor(scope)));
+
+        // Closed, it is forgotten: asked for again, another one is opened.
+        JavaFxTestSupport.onFx(document::dispose);
+        assertNull(JavaFxTestSupport.onFx(() -> GitHistoryView.openFor(scope)));
+        JavaFxTestSupport.onFx(() -> GitHistoryView.open(scope));
+        assertEquals(3, Content.OPENED.size());
+        assertFalse(document == Content.OPENED.get(2));
+    }
+
+    @Test
+    public void historiesCalledTheSameAreToldApartByWhereTheyAre() throws Exception {
+        File other = Files.createDirectories(root.resolve("core/src")).resolve("App.java").toFile();
+        Files.writeString(other.toPath(), "class App {}");
+
+        JavaFxTestSupport.onFx(() -> {
+            GitHistoryView.open(GitHistoryView.scopeOf(source, null));
+            GitHistoryView.open(GitHistoryView.scopeOf(other, null));
+            GitHistoryView.open(GitHistoryView.scopeOf(root.resolve("ui").toFile(), null));
+        });
+
+        assertEquals(List.of("Show History - App.java", "Show History - App.java [repo/core/src]", "Show History - ui"),
+                Content.OPENED.stream().map(EditorDocument::getTitle).toList());
+    }
+
+    @Test
+    public void withNoEditorAreaNoHistoryIsOpenedNorRead() throws Exception {
+        MockServices.setServices();
+        Scope scope = GitHistoryView.scopeOf(source, null);
+
+        assertFalse(JavaFxTestSupport.onFx(() -> GitHistoryView.open(scope)));
+
+        assertNull(JavaFxTestSupport.onFx(() -> GitHistoryView.openFor(scope)));
+        assertTrue(Content.OPENED.isEmpty());
+    }
+
+    @Test
+    public void aHistoryIsOfTheSameWorkingTreeHoweverItIsReached() throws Exception {
+        Path link = temp.getRoot().toPath().resolve("link");
+        try {
+            Files.createSymbolicLink(link, root);
+        } catch (IOException | UnsupportedOperationException ex) {
+            org.junit.Assume.assumeNoException("no links to make here", ex);
+        }
+
+        Scope direct = GitHistoryView.scopeOf(source, null);
+        Scope linked = GitHistoryView.scopeOf(link.resolve("ui/src/App.java").toFile(), null);
+
+        assertEquals(direct, linked);
+        JavaFxTestSupport.onFx(() -> {
+            GitHistoryView.open(direct);
+            GitHistoryView.open(linked);
+        });
+        assertSame(Content.OPENED.get(0), Content.OPENED.get(1));
+    }
+
+    @Test
+    public void withItsTabActiveWhatAHistoryIsOfIsStillWhatIsSelected() throws Exception {
+        Scope scope = GitHistoryView.scopeOf(root.resolve("ui").toFile(), "My UI");
+        GitHistoryDocument document = JavaFxTestSupport.onFx(() -> GitHistoryView.document(scope));
+        try {
+            // The history itself, for what is done with the tab.
+            assertSame(document, document.getLookup().lookup(EditorDocument.class));
+            FileObject subject = FileUtil.toFileObject(root.resolve("ui").toFile());
+            org.junit.Assume.assumeNotNull(subject);
+            // And the folder it is of: the project of that folder is the one selected.
+            assertEquals(subject, document.getLookup().lookup(FileObject.class));
+        } finally {
+            JavaFxTestSupport.onFx(document::dispose);
+        }
     }
 
     @Test
@@ -107,6 +281,12 @@ public class GitHistoryViewTest {
         assertNull(Scope.ofSaved("only a root"));
         assertNull(Scope.ofSaved("\nui\nname"));
         assertNull(Scope.ofSaved(root + "\nui\n"));
+        assertNull(Scope.ofSaved(root + "\nui\nname\nand more"));
+
+        // Whatever a folder or a file is called: with a line end, a backslash, or nothing but spaces.
+        Scope odd = new Scope(root.resolve("two\nlines"), "a\\n/b\nc", "  ");
+        assertEquals(3, odd.saved().lines().count());
+        assertEquals(odd, Scope.ofSaved(odd.saved()));
 
         // The same history, whatever it is called; another one, elsewhere.
         assertTrue(scope.sameAs(new Scope(root, "ui/src/App.java", "other name")));
@@ -179,14 +359,37 @@ public class GitHistoryViewTest {
     }
 
     @Test
+    public void aHistoryIsOpenedAgainWithTheSessionWhileItIsStillOfAWorkingTree() throws Exception {
+        Scope scope = new Scope(root, "ui", "My UI");
+
+        JavaFxTestSupport.onFx(() -> {
+            new GitHistoryView.Restorer().restore(scope.saved());
+            // Asked for meanwhile, before its tab is there: the one the session opened.
+            GitHistoryView.open(scope);
+        });
+
+        assertEquals(2, Content.OPENED.size());
+        assertSame(Content.OPENED.get(0), Content.OPENED.get(1));
+        GitHistoryDocument restored = (GitHistoryDocument) Content.OPENED.get(0);
+        assertEquals(scope, restored.scope());
+        assertEquals("Show History - My UI", restored.getTitle());
+        // What it is saved as is what it was opened from: the session finds its tab by it.
+        assertEquals(new SavedDocument("git-history", scope.saved()), restored.getSavedState());
+    }
+
+    @Test
     public void restoringWhatIsNoWorkingTreeAnyMoreDoesNothing() throws Exception {
         Scope scope = new Scope(root, "ui", "My UI");
         Files.delete(root.resolve(".git"));
+        org.junit.Assume.assumeFalse("the temporary folder is in a repository", GitMenus.inWorkingTree(root.toFile()));
 
-        // Neither does a state that cannot be read; with no editor area, as here, nothing opens either way.
+        // Neither does a state that cannot be read.
         JavaFxTestSupport.onFx(() -> {
             new GitHistoryView.Restorer().restore(scope.saved());
             new GitHistoryView.Restorer().restore("not a scope");
         });
+
+        assertTrue(Content.OPENED.toString(), Content.OPENED.isEmpty());
+        assertNull(JavaFxTestSupport.onFx(() -> GitHistoryView.openFor(scope)));
     }
 }
