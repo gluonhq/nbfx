@@ -89,44 +89,89 @@ final class GitDiff {
      * {@code mode}: the mode, whether it is of one file, and the path, each on a line.
      */
     static String state(VcsCompareMode mode, boolean single, Path target) {
-        return mode.name() + "\n" + (single ? "file" : "folder") + "\n" + target;
+        return state(mode, single, target, null);
     }
+
+    /**
+     * As {@link #state(VcsCompareMode, boolean, Path)}, with the file shown: its path in the
+     * repository goes first of all, on a line of its own after {@code at:}, so that the path of
+     * what the diff is of stays the last and whole.
+     */
+    static String state(VcsCompareMode mode, boolean single, Path target, String selected) {
+        String state = mode.name() + "\n" + (single ? "file" : "folder") + "\n" + target;
+        // A path with a line break is left out: the diff opens at its first file.
+        return selected == null || selected.contains("\n") ? state : SELECTED + selected + "\n" + state;
+    }
+
+    /** What starts a state that names the file shown. */
+    private static final String SELECTED = "at:";
 
     /**
      * Opens the diff saved as {@code state}, if what it was of is still in a working tree. Must
      * run on the FX thread.
      *
-     * @return whether it was opened
+     * @return whether it was opened: not for a state that is of no diff any more, nor when there
+     *         is no editor area to open it in
      */
     static boolean restore(String state) {
+        Saved saved = read(state);
+        if (saved == null) {
+            return false;
+        }
+        Path target = saved.root().resolve(saved.path());
+        FileObject file = FileUtil.toFileObject(target.toFile());
+        String name = target.getFileName() == null ? target.toString() : target.getFileName().toString();
+        return open(saved.root(), saved.path(), saved.single(), name, file == null ? null : icon(file), saved.mode(),
+                saved.selected());
+    }
+
+    /**
+     * What a state is of.
+     *
+     * @param root the working tree
+     * @param path the path in it of the file or the folder the diff is of
+     * @param single whether it is of one file
+     * @param mode how it compares
+     * @param selected the path of the file it shows, or {@code null}
+     */
+    record Saved(Path root, String path, boolean single, VcsCompareMode mode, String selected) {
+    }
+
+    /** What {@code state} is of, or {@code null} when it is not read whole or is of nothing in a working tree any more. */
+    static Saved read(String state) {
+        String selected = null;
+        if (state.startsWith(SELECTED) && state.indexOf('\n') > 0) {
+            selected = state.substring(SELECTED.length(), state.indexOf('\n'));
+            state = state.substring(state.indexOf('\n') + 1);
+        }
         String[] lines = state.split("\n", 3);
         if (lines.length < 3) {
-            return false;
+            return null;
         }
         VcsCompareMode mode;
         try {
             mode = VcsCompareMode.valueOf(lines[0]);
         } catch (IllegalArgumentException ex) {
-            return false;
+            return null;
         }
         // The path is the last of the three, and whole: with the line breaks a name may have.
         if (!"file".equals(lines[1]) && !"folder".equals(lines[1])) {
-            return false;
+            return null;
         }
         boolean single = "file".equals(lines[1]);
         Path target;
         try {
             target = Path.of(lines[2]);
         } catch (InvalidPathException ex) {
-            return false;
+            return null;
         }
         if (!target.isAbsolute()) {
-            return false;
+            return null;
         }
         if (single && Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
             // What was a file is a folder by now: not the diff that was saved. A link to a folder
             // is a file to git, and its diff is restored.
-            return false;
+            return null;
         }
         // A file may be gone - deleted, its diff shows what it held - but not its folder.
         Path folder = single ? target.getParent() : target;
@@ -134,13 +179,10 @@ final class GitDiff {
         Path root = folder == null || !folder.toFile().isDirectory() ? null
                 : GitMenus.workingTreeOf(folder.toFile());
         if (root == null) {
-            return false;
+            return null;
         }
-        FileObject file = FileUtil.toFileObject(target.toFile());
-        String name = target.getFileName() == null ? target.toString() : target.getFileName().toString();
-        String path = root.relativize(target).toString().replace(File.separatorChar, '/');
-        open(root, path, single, name, file == null ? null : icon(file), mode);
-        return true;
+        return new Saved(root, root.relativize(target).toString().replace(File.separatorChar, '/'), single, mode,
+                selected);
     }
 
     /** Opens the Git diffs of the last session again. */
@@ -186,7 +228,7 @@ final class GitDiff {
             return;
         }
         String path = root.relativize(onDisk.toPath()).toString().replace(File.separatorChar, '/');
-        open(root, path, file.isData(), file.getNameExt(), icon(file), lastMode());
+        open(root, path, file.isData(), file.getNameExt(), icon(file), lastMode(), null);
     }
 
     /**
@@ -194,12 +236,37 @@ final class GitDiff {
      * be gone from disk - comparing as {@code mode}. Must run on the FX thread.
      */
     static void open(Path root, String path, String name, Node icon, VcsCompareMode mode) {
-        open(root, path, true, name, icon, mode);
+        open(root, path, true, name, icon, mode, null);
     }
 
-    private static void open(Path root, String path, boolean single, String name, Node icon, VcsCompareMode mode) {
+    private static boolean open(Path root, String path, boolean single, String name, Node icon, VcsCompareMode mode,
+            String selected) {
         Provider provider = new Provider(root, path, single);
-        DiffView.open(root.resolve(path), name, icon, provider, provider.mode(mode));
+        return DiffView.open(root.resolve(path), name, icon, provider, provider.mode(mode), selected);
+    }
+
+    /**
+     * What the table of a diff says of {@code file} compared as {@code mode}: how it is changed in
+     * that comparison - and, of the last commit with the working tree, in the index and in the
+     * working tree, as NetBeans does, with a dash where it is not: "Added/-", "-/Modified".
+     */
+    static String statusText(VcsFileStatus file, VcsCompareMode mode) {
+        if (file == null) {
+            return "";
+        }
+        if (file.conflicted()) {
+            return GitStatusPane.label(VcsChangeKind.CONFLICTED);
+        }
+        if (mode == VcsCompareMode.HEAD_VS_WORKING_TREE) {
+            return NbBundle.getMessage(GitDiff.class, "Git.status.pair", kindText(file.staged()),
+                    kindText(file.unstaged()));
+        }
+        return file.change(mode).map(GitDiff::kindText).orElse("");
+    }
+
+    /** As the Git window names a change; what stands for none, where there is none. */
+    private static String kindText(VcsChangeKind kind) {
+        return kind == null ? message("Git.status.none") : GitStatusPane.label(kind);
     }
 
     /**
@@ -287,8 +354,13 @@ final class GitDiff {
 
         @Override
         public SavedDocument savedState(DiffMode chosen) {
-            return new SavedDocument(RESTORER_ID,
-                    state(VcsCompareMode.valueOf(chosen.id()), single, root.resolve(scope)));
+            return savedState(chosen, (String) null);
+        }
+
+        @Override
+        public SavedDocument savedState(DiffMode chosen, String location) {
+            return new SavedDocument(RESTORER_ID, state(VcsCompareMode.valueOf(chosen.id()), single,
+                    root.resolve(scope), single ? null : location));
         }
 
         @Override
@@ -309,7 +381,7 @@ final class GitDiff {
             VcsChangeKind kind = file == null ? null : file.change(mode).orElse(null);
             // A renamed file is in the last commit under its old name; a copied one is not in it.
             String committed = file == null ? path : headPath(file, mode);
-            return new DiffEntry(name, path, kind == null ? "" : message("Git.kind." + kind.name()),
+            return new DiffEntry(name, path, statusText(file, mode),
                     entryKind(kind), () -> fileIcon(path),
                     cancelled -> {
                         // Not wanted before it starts: neither git nor the disk is asked anything.
