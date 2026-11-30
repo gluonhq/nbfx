@@ -103,8 +103,12 @@ public interface DiffProvider {
     }
 
     /**
-     * Told when the tab of the diff is closed: nothing is asked of the provider afterwards, and
-     * it lets go of what it holds. The default does nothing.
+     * Told when the provider is no longer used: nothing is asked of it afterwards, and it lets
+     * go of what it holds. That is when the tab of its diff is closed, once what it was still
+     * being asked is back - or at once, when no diff is made of it: given to
+     * {@link DiffView#open(Object, String, javafx.scene.Node, DiffProvider, DiffMode) DiffView.open}
+     * for a diff that is open already, which keeps the provider it has, or where there is no
+     * editor area to open it in. Told once. The default does nothing.
      */
     default void dispose() {
     }

@@ -33,6 +33,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseEvent;
 import javafx.beans.binding.Bindings;
 import javafx.application.Platform;
 import javafx.beans.value.ObservableValue;
@@ -53,6 +54,7 @@ import javafx.scene.control.Tooltip;
 import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeTableCell;
 import javafx.scene.control.TreeTableColumn;
+import javafx.scene.control.TreeTableRow;
 import javafx.scene.control.TreeTableView;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
@@ -141,10 +143,12 @@ final class DiffBrowser extends BorderPane implements DiffContent {
     /** Set while the diff shown is put in place of another; see {@link #show(DiffPane, String)}. */
     private boolean showing;
     /**
-     * The location of the file to show when the provider first answers with files; {@code null}
-     * once it has. Kept through an answer that fails or has none, for the next one.
+     * The location of the file the diff is at: the one it was asked to open at, then the one
+     * shown or chosen last. Kept whatever is selected in the table - through an answer of the
+     * provider that fails or has no files, which leaves none selected - for the next answer to
+     * show it again, and to tell where the diff is at meanwhile.
      */
-    private String preferred;
+    private String at;
     /**
      * The location the diff was asked to open at, told as the file shown - whatever the provider
      * has answered, or not yet - until the user chooses a file or a way to compare: a diff opened
@@ -157,8 +161,9 @@ final class DiffBrowser extends BorderPane implements DiffContent {
     private boolean relist;
     /** Set while the files are saved: what became of them is told once, when all were tried. */
     private boolean saving;
-    /** Whether the file shown had edits not saved when that was last told. */
+    /** Whether the file shown had edits not saved when that was last told, and the editor they were in. */
     private boolean shownWas;
+    private EditorDocument shownIn;
     private Runnable onTabChanged = () -> { };
     /** Whether the diff shown last was on its Textual tab. */
     private boolean textual;
@@ -191,17 +196,27 @@ final class DiffBrowser extends BorderPane implements DiffContent {
      */
     DiffBrowser(DiffProvider provider, DiffMode initial, String location) {
         this.provider = Objects.requireNonNull(provider);
-        this.preferred = location;
+        this.at = location;
         this.restoredAt = location;
         // A file left with edits and shown again is edited in the editor shown: the one kept for
         // it has nothing more to keep, and the file is saved - and named, if that fails - once.
         editor.subscribe(shown -> {
             if (shown != null) {
-                if (shownAt != null) {
-                    editorsAt.put(shownAt, shown);
-                }
                 List.copyOf(unsaved).stream().filter(kept -> kept != shown && kept.sharesContentWith(shown))
                         .forEach(this::release);
+                if (shownAt != null) {
+                    // Unless an editor of another text is kept for the edits made at this file:
+                    // that one tells of them, until they are saved.
+                    EditorDocument mapped = editorsAt.get(shownAt);
+                    if (mapped == null || !unsaved.contains(mapped)) {
+                        editorsAt.put(shownAt, shown);
+                    }
+                }
+                updateModified();
+            } else if (!showing && shownAt != null) {
+                // The side edited gave way, in the diff shown, to one that is not: its editor is
+                // held on to only if it was kept for its edits.
+                editorsAt.computeIfPresent(shownAt, (file, edited) -> unsaved.contains(edited) ? edited : null);
                 updateModified();
             }
         });
@@ -231,7 +246,7 @@ final class DiffBrowser extends BorderPane implements DiffContent {
                 group.selectToggle(was);
             } else if (!now.getUserData().equals(mode)) {
                 mode = (DiffMode) now.getUserData();
-                if (!settingMode) {
+                if (!settingMode && !closed) {
                     // Chosen by the user, not asked for with the diff: what the provider may keep.
                     restoredAt = null;
                     try {
@@ -555,6 +570,10 @@ final class DiffBrowser extends BorderPane implements DiffContent {
     /** Asks the provider again, and shows again the file that was selected if it is still there. */
     @Override
     public void refresh() {
+        if (closed) {
+            // The tab is closed: its provider is let go of, or about to be, and asked nothing more.
+            return;
+        }
         long asked = listing.incrementAndGet();
         // The texts being read are of the list before this one, and maybe of another mode: not shown.
         loading.incrementAndGet();
@@ -616,11 +635,15 @@ final class DiffBrowser extends BorderPane implements DiffContent {
 
     @Override
     public SavedDocument savedState() {
+        if (closed) {
+            return null;
+        }
         try {
             DiffEntry shown = selected();
             // As it was asked to open, until the user chose otherwise: not as the provider has
-            // answered by now, which who looks for this diff by what it was saved as cannot wait for.
-            return provider.savedState(mode, restoredAt != null ? restoredAt : shown == null ? null : shown.location());
+            // answered by now, which who looks for this diff by what it was saved as cannot wait
+            // for. With no file selected - not listed yet, or the list failed - the one it is at.
+            return provider.savedState(mode, restoredAt != null ? restoredAt : shown == null ? at : shown.location());
         } catch (RuntimeException ex) {
             // Asked as the session is kept: a provider that fails is not restored, and nothing else is lost.
             LOG.log(Level.INFO, "The provider could not tell how to open its diff again", ex);
@@ -709,6 +732,11 @@ final class DiffBrowser extends BorderPane implements DiffContent {
             return;
         }
         editorsAt.values().removeIf(edited -> edited == kept);
+        if (shownAt != null && editor.get() != null && editor.get() != kept) {
+            // It told of the edits made at the file shown, in another text of it: the editor
+            // shown tells of its own from here on.
+            editorsAt.putIfAbsent(shownAt, editor.get());
+        }
         Subscription listening = watched.remove(kept);
         if (listening != null) {
             listening.unsubscribe();
@@ -750,9 +778,13 @@ final class DiffBrowser extends BorderPane implements DiffContent {
                 relist = true;
             }
         }
-        // The file shown, saved in another editor of it while others here still have edits.
-        relist |= shownWas && !shownModified.get();
+        // The file shown, saved in another editor of it while others here still have edits: in
+        // the same editor, that is - one that gave way with its edits to another side, or to
+        // none, is kept with them and was not saved.
+        EditorDocument shownNow = pane == null ? null : pane.editor();
+        relist |= shownWas && !shownModified.get() && shownNow == shownIn;
         shownWas = shownModified.get();
+        shownIn = shownNow;
         boolean was = modified.get();
         modified.set(shownModified.get() || !unsaved.isEmpty());
         Set<String> marked = new HashSet<>();
@@ -768,11 +800,12 @@ final class DiffBrowser extends BorderPane implements DiffContent {
         }
         boolean again = relist || was && !modified.get();
         relist = false;
-        if (again && pane != null && !closed) {
+        if (again && !closed) {
             // Saved, here or in an editor of the file - all of them, or one while others keep
             // their edits: it may be listed otherwise now, or no longer, and what is on disk -
             // how its lines end - is what was written. Listed and read again, once and in
-            // place: the diff shown takes the texts and stays where it is.
+            // place: the diff shown takes the texts and stays where it is. With no diff shown
+            // too - another is on its way, or could not be read - as the table is of all.
             refresh();
         }
         // A file that is locked is not saved by saving the tab: one that takes edits is.
@@ -822,6 +855,11 @@ final class DiffBrowser extends BorderPane implements DiffContent {
 
     @Override
     public void dispose() {
+        // From here on nothing more is asked of the provider: not by what letting go of the
+        // editors tells, nor by who still holds this diff afterwards. What it is being asked on
+        // another thread is told that it is no longer wanted, and may have started just before:
+        // the provider is let go of once that is back, not under it.
+        closed = true;
         listing.incrementAndGet();
         loading.incrementAndGet();
         try {
@@ -830,7 +868,6 @@ final class DiffBrowser extends BorderPane implements DiffContent {
             // The tab is closed: the user was asked, and what is left was not to be saved.
             List.copyOf(unsaved).forEach(this::release);
             updateModified();
-            closed = true;
             if (busy == 0) {
                 releaseProvider();
             }
@@ -862,15 +899,17 @@ final class DiffBrowser extends BorderPane implements DiffContent {
     private void list(List<DiffEntry> found, String failure) {
         DiffEntry was = selected();
         entries = found;
-        // The file shown, if it is still there; when the diff opens, the one it was asked to show.
-        String location = was != null ? was.location() : preferred;
+        // The file shown, if it is still there; with none - when the diff opens, or after an
+        // answer that failed - the one the diff is at.
+        String location = was != null ? was.location() : at;
         DiffEntry now = found.stream()
                 .filter(entry -> entry.location().equals(location) && (was == null || entry.name().equals(was.name())))
                 .findFirst().orElse(found.isEmpty() ? null : found.getFirst());
         if (now != null) {
             // Answered with files, and one of them is shown: the one asked for, or the first
-            // without it. An answer that failed, or had none, leaves it for the next.
-            preferred = null;
+            // without it. An answer that failed, or had none, leaves where the diff is at for
+            // the next.
+            at = now.location();
             if (now.location().equals(restoredAt)) {
                 // The file shown tells where the diff is at, from here on.
                 restoredAt = null;
@@ -963,6 +1002,9 @@ final class DiffBrowser extends BorderPane implements DiffContent {
      *        diff shown gives way at once to the word that another is on its way
      */
     private void load(DiffEntry entry, boolean inPlace) {
+        if (closed) {
+            return;
+        }
         long asked = loading.incrementAndGet();
         busy(1);
         if (!inPlace) {
@@ -1017,6 +1059,7 @@ final class DiffBrowser extends BorderPane implements DiffContent {
             showing = false;
             // Of the diff that is shown now: one that came with no edits did not just lose any.
             shownWas = shownModified.get();
+            shownIn = pane == null ? null : pane.editor();
             updateModified();
         }
     }
@@ -1177,10 +1220,24 @@ final class DiffBrowser extends BorderPane implements DiffContent {
         }
         table.getColumns().addListener((ListChangeListener<TreeTableColumn<DiffTree.Row, ?>>) change -> layoutChanged());
         table.getSelectionModel().selectedItemProperty().subscribe(item -> {
-            if (!filling && item != null && item.getValue() instanceof DiffTree.File row) {
+            if (!filling && !closed && item != null && item.getValue() instanceof DiffTree.File row) {
                 // Chosen by the user: where the diff is at from now on.
                 restoredAt = null;
+                at = row.entry().location();
                 load(row.entry());
+            }
+        });
+        // The file selected already, clicked: no other is selected by that, and it is chosen all
+        // the same - the one shown in place of a file that is gone is where the diff is at.
+        table.addEventHandler(MouseEvent.MOUSE_CLICKED, event -> {
+            Node clicked = event.getPickResult().getIntersectedNode();
+            while (clicked != null && clicked != table && !(clicked instanceof TreeTableRow)) {
+                clicked = clicked.getParent();
+            }
+            TreeItem<DiffTree.Row> selected = table.getSelectionModel().getSelectedItem();
+            if (!closed && selected != null && clicked instanceof TreeTableRow<?> row && row.getTreeItem() == selected
+                    && selected.getValue() instanceof DiffTree.File) {
+                restoredAt = null;
             }
         });
     }
