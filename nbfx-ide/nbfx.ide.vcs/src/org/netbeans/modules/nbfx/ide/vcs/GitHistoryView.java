@@ -230,13 +230,16 @@ final class GitHistoryView {
             pane.search();
         });
         pane.setCommitActions(actions::actions);
+        // As the last history was left: the summary or the diff, and how the diff is laid out.
+        GitHistorySettings.attach(pane);
         return new GitHistoryDocument(scope, title(scope), pane, onClose);
     }
 
     /**
-     * The title of the tab of {@code scope}: "Show History - name", and where it is while another
-     * history that is open is called the same - a file of that name in another folder, or another
-     * repository - so that the two are told apart.
+     * The title of the tab of {@code scope}: "Show History - name", and the folder it is in while
+     * another history that is open is called the same - a file of that name in another folder,
+     * or another repository - so that the two are told apart. The folder by its name, not by the
+     * way to it: a title is read at a glance.
      */
     static String title(Scope scope) {
         String plain = NbBundle.getMessage(GitHistoryView.class, "Git.history.title", scope.name());
@@ -247,8 +250,9 @@ final class GitHistoryView {
         }
         int end = scope.path().lastIndexOf('/');
         Path folder = scope.root().getFileName();
-        String where = (folder == null ? scope.root().toString() : folder.toString())
-                + (end < 0 ? "" : "/" + scope.path().substring(0, end));
+        // In the repository itself, that one; else the folder it is in.
+        String where = end >= 0 ? scope.path().substring(scope.path().lastIndexOf('/', end - 1) + 1, end)
+                : folder == null ? scope.root().toString() : folder.toString();
         return NbBundle.getMessage(GitHistoryView.class, "Git.history.title.where", scope.name(), where);
     }
 
