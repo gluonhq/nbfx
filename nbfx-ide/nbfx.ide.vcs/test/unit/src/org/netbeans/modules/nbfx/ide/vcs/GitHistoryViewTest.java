@@ -22,6 +22,9 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -129,6 +132,50 @@ public class GitHistoryViewTest {
         // Opened again with the session, from its scope.
         assertEquals(new SavedDocument("git-history", scope.saved()), document.getSavedState());
         assertEquals("git-history", new GitHistoryView.Restorer().id());
+    }
+
+    @Test
+    public void aTabThatIsClosedGivesUpWhatItsHistoryReads() throws Exception {
+        AtomicInteger asked = new AtomicInteger();
+        AtomicInteger givenUp = new AtomicInteger();
+        GitHistoryPane.Reader reader = new GitHistoryPane.Reader() {
+            @Override
+            public GitHistory read(GitHistory.Criteria criteria, int skip, BooleanSupplier cancelled) {
+                asked.incrementAndGet();
+                // As a search that takes long: until it is no longer wanted.
+                for (int i = 0; i < 2000 && !cancelled.getAsBoolean(); i++) {
+                    try {
+                        Thread.sleep(5);
+                    } catch (InterruptedException ex) {
+                        throw new IllegalStateException(ex);
+                    }
+                }
+                givenUp.incrementAndGet();
+                throw new CancellationException();
+            }
+
+            @Override
+            public List<GitHistory.Change> changes(String id, BooleanSupplier cancelled) {
+                asked.incrementAndGet();
+                return List.of();
+            }
+        };
+        GitHistoryDocument document = JavaFxTestSupport.onFx(() -> new GitHistoryDocument(
+                new Scope(root, "", "repo"), "repo [ History ]", new GitHistoryPane(reader, List.of("src"))));
+        for (int i = 0; i < 400 && asked.get() == 0; i++) {
+            Thread.sleep(10);
+        }
+        assertEquals(1, asked.get());
+
+        JavaFxTestSupport.onFx(document::dispose);
+        for (int i = 0; i < 400 && givenUp.get() == 0; i++) {
+            Thread.sleep(10);
+        }
+        assertEquals(1, givenUp.get());
+        // And nothing more is read for it, whatever is still asked of it.
+        JavaFxTestSupport.onFx(() -> document.pane().search());
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(1, asked.get());
     }
 
     @Test
