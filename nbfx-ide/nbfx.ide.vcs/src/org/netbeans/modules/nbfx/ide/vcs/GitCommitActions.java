@@ -48,7 +48,7 @@ import org.openide.util.RequestProcessor;
  * Commit, Cherry Pick, Export Commit and Revert Commit. Each asks what it needs in a dialog, runs
  * git off the FX thread, says what git refused, and has the view search again.
  *
- * @since 1.5
+ * @since 1.8
  */
 final class GitCommitActions {
 

@@ -60,7 +60,7 @@ import org.openide.util.RequestProcessor;
  * their actions in their context menu ({@link GitBrowserActions}); a double click checks a branch or
  * a tag out, and applies a stash.
  *
- * @since 1.4
+ * @since 1.6
  */
 final class GitRepositoryBrowser extends StackPane {
 

@@ -35,7 +35,7 @@ import org.openide.filesystems.FileObject;
  * editor of no file. There is nothing in it to save, undo or paste. It is told apart from other
  * histories by its {@link #scope()}, and opened again with the session from it.
  *
- * @since 1.4
+ * @since 1.7
  */
 final class GitHistoryDocument implements EditorDocument {
 

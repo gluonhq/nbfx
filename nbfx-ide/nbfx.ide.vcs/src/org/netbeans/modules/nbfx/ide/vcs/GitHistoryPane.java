@@ -83,7 +83,7 @@ import org.openide.util.RequestProcessor;
  * commits that changed them; Show All Files lists, for those commits, the files outside those
  * paths too. Must be made and used on the JavaFX Application Thread.
  *
- * @since 1.4
+ * @since 1.7
  */
 final class GitHistoryPane extends BorderPane {
 

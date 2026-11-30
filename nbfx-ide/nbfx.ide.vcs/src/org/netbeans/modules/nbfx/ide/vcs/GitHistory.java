@@ -28,7 +28,7 @@ import org.netbeans.modules.nbfx.ide.vcs.model.VcsChangeKind;
  *
  * @param commits the commits found, no more than the limit of the search
  * @param more whether the search would have found more commits with a higher limit
- * @since 1.4
+ * @since 1.7
  */
 record GitHistory(List<Commit> commits, boolean more) {
 

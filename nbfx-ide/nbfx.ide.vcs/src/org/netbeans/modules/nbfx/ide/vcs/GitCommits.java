@@ -33,7 +33,7 @@ import org.openide.util.NbBundle;
  * A commit that merges others is applied again and undone as what it brought to the first of the
  * lines it joined, which is how the history lists its files.
  *
- * @since 1.5
+ * @since 1.8
  */
 final class GitCommits {
 
