@@ -168,6 +168,187 @@ public class DiffBrowserTest {
     }
 
     @Test
+    public void opensAtTheFileAskedForAndSavesTheOneShown() throws Exception {
+        Files files = new Files();
+        List<String> saved = new CopyOnWriteArrayList<>();
+        DiffProvider provider = new DiffProvider() {
+            @Override
+            public List<DiffMode> modes() {
+                return files.modes();
+            }
+
+            @Override
+            public List<DiffEntry> entries(DiffMode mode, BooleanSupplier cancelled) {
+                return files.entries(mode, cancelled);
+            }
+
+            @Override
+            public SavedDocument savedState(DiffMode mode, String selected) {
+                saved.add(selected == null ? "none" : selected);
+                return new SavedDocument("test-diff", mode.id());
+            }
+        };
+        DiffBrowser browser = JavaFxTestSupport.onFx(() -> new DiffBrowser(provider, ALL, "src/B.txt"));
+        await(browser);
+
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals("B.txt", browser.selected().name());
+            assertEquals("2 differences", browser.summary());
+            browser.savedState();
+            assertEquals(List.of("src/B.txt"), saved);
+            browser.dispose();
+        });
+
+        // One it does not have: its first, as without.
+        DiffBrowser other = JavaFxTestSupport.onFx(() -> new DiffBrowser(files, ALL, "src/Gone.txt"));
+        await(other);
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals("A.txt", other.selected().name());
+            other.dispose();
+        });
+    }
+
+    @Test
+    public void theTabChosenIsToldAndKeptForTheDiffsToCome() throws Exception {
+        Files files = new Files();
+        DiffBrowser browser = browser(files, ALL);
+        int[] told = new int[1];
+        JavaFxTestSupport.onFx(() -> browser.setTextual(true));
+        await(browser);
+        // Once the diff is there and laid out: only what the tab chosen tells is counted.
+        JavaFxTestSupport.onFx(() -> { });
+        int[] laidOut = new int[1];
+        JavaFxTestSupport.onFx(() -> {
+            browser.setOnTabChanged(() -> told[0]++);
+            browser.setOnLayoutChanged(() -> laidOut[0]++);
+        });
+
+        JavaFxTestSupport.onFx(() -> {
+            told[0] = 0;
+            laidOut[0] = 0;
+            assertTrue(browser.isTextual());
+            assertTrue(browser.pane().isTextual());
+            browser.pane().graphicalTab().fire();
+            assertFalse(browser.isTextual());
+            // Told at once, and by itself: not with the layout, which is told later.
+            assertEquals(1, told[0]);
+        });
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals(1, told[0]);
+            assertEquals(0, laidOut[0]);
+            // The layout, in turn, tells nothing of the tab.
+            browser.treeToggle().fire();
+        });
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals(1, told[0]);
+            assertEquals(1, laidOut[0]);
+            // Changed and closed at once: what is told later is not of a diff that is gone.
+            browser.listToggle().fire();
+            browser.dispose();
+        });
+        JavaFxTestSupport.onFx(() -> assertEquals(1, laidOut[0]));
+    }
+
+    /** Says where the diff is at with how it compares, as a provider restored with the session does. */
+    private static final class Located implements DiffProvider {
+        final Files files = new Files();
+
+        @Override
+        public List<DiffMode> modes() {
+            return files.modes();
+        }
+
+        @Override
+        public List<DiffEntry> entries(DiffMode mode, BooleanSupplier cancelled) {
+            return files.entries(mode, cancelled);
+        }
+
+        @Override
+        public SavedDocument savedState(DiffMode mode, String location) {
+            return new SavedDocument("test-diff", mode.id() + "@" + location);
+        }
+    }
+
+    @Test
+    public void aDiffOpenedAtAFileIsKnownByItBeforeItsFilesAreListed() throws Exception {
+        Located provider = new Located();
+        provider.files.listHeld = new CountDownLatch(1);
+        SavedDocument saved = new SavedDocument("test-diff", "all@src/B.txt");
+        DiffBrowser browser = JavaFxTestSupport.onFx(() -> new DiffBrowser(provider, ALL, "src/B.txt"));
+        try {
+            // Not listed yet, and no file is selected: it is what it was saved as all the same,
+            // which is how the session finds its tab.
+            JavaFxTestSupport.onFx(() -> {
+                assertNull(browser.selected());
+                assertEquals(saved, browser.savedState());
+            });
+        } finally {
+            provider.files.listHeld.countDown();
+        }
+        await(browser);
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals("B.txt", browser.selected().name());
+            assertEquals(saved, browser.savedState());
+            // Another file chosen: that one, from then on.
+            browser.select(0);
+            assertEquals(new SavedDocument("test-diff", "all@src/A.txt"), browser.savedState());
+        });
+        await(browser);
+        JavaFxTestSupport.onFx(browser::dispose);
+    }
+
+    @Test
+    public void aDiffOpenedAtAFileThatIsGoneStaysWhatItWasSavedAsUntilTheUserChooses() throws Exception {
+        Located provider = new Located();
+        SavedDocument saved = new SavedDocument("test-diff", "all@src/Gone.txt");
+        DiffBrowser browser = JavaFxTestSupport.onFx(() -> new DiffBrowser(provider, ALL, "src/Gone.txt"));
+        await(browser);
+        JavaFxTestSupport.onFx(() -> {
+            // The first file is shown in its place; the tab is still the one that was saved.
+            assertEquals("A.txt", browser.selected().name());
+            assertEquals(saved, browser.savedState());
+            browser.refresh();
+        });
+        await(browser);
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals("A.txt", browser.selected().name());
+            assertEquals(saved, browser.savedState());
+            browser.select(1);
+            assertEquals(new SavedDocument("test-diff", "all@src/B.txt"), browser.savedState());
+        });
+        await(browser);
+        JavaFxTestSupport.onFx(() -> {
+            // Or another way to compare: of that way, at the file shown in it.
+            browser.modeToggles().get(1).fire();
+        });
+        await(browser);
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals(new SavedDocument("test-diff", "staged@src/B.txt"), browser.savedState());
+            browser.dispose();
+        });
+    }
+
+    @Test
+    public void theFileAskedForIsShownByTheFirstAnswerThatHasFiles() throws Exception {
+        Located provider = new Located();
+        provider.files.empty = true;
+        DiffBrowser browser = JavaFxTestSupport.onFx(() -> new DiffBrowser(provider, ALL, "src/B.txt"));
+        await(browser);
+        JavaFxTestSupport.onFx(() -> {
+            assertNull(browser.selected());
+            assertEquals(new SavedDocument("test-diff", "all@src/B.txt"), browser.savedState());
+            provider.files.empty = false;
+            browser.refresh();
+        });
+        await(browser);
+        JavaFxTestSupport.onFx(() -> {
+            // Not the first file: the one it was opened at, though the first answer had none.
+            assertEquals("B.txt", browser.selected().name());
+            browser.dispose();
+        });
+    }
+
+    @Test
     public void listsTheFilesAndShowsTheDiffOfTheFirst() throws Exception {
         Files files = new Files();
         DiffBrowser browser = browser(files, null);

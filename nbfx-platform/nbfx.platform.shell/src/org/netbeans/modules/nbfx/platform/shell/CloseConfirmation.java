@@ -90,7 +90,9 @@ public final class CloseConfirmation {
         List<EditorDocument> unsaved = new ArrayList<>();
         for (EditorDocument document : closing) {
             if (!document.isModified()
-                    || unsaved.stream().anyMatch(document::sharesContentWith)
+                    // Asked of both, as of the clones outside: in whatever order the two are closed.
+                    || unsaved.stream().anyMatch(other -> document.sharesContentWith(other)
+                            || other.sharesContentWith(document))
                     || hasOpenCloneOutside(document, closing)) {
                 continue;
             }
@@ -101,8 +103,10 @@ public final class CloseConfirmation {
 
     private static boolean hasOpenCloneOutside(EditorDocument document, List<EditorDocument> closing) {
         return EditorContexts.documentsSnapshot().stream()
-                .anyMatch(open -> open != document && document.sharesContentWith(open)
-                        && !closing.contains(open));
+                // Asked of both: a tab that shows the text among others - a diff - knows of the
+                // editor of the file, which does not know of it.
+                .anyMatch(open -> open != document && !closing.contains(open)
+                        && (document.sharesContentWith(open) || open.sharesContentWith(document)));
     }
 
     /**

@@ -66,7 +66,12 @@ public final class DiffView {
     public static void open(Object key, String name, Node icon, DiffSource left, DiffSource right) {
         Objects.requireNonNull(left, "left");
         Objects.requireNonNull(right, "right");
-        open(key, name, icon, onDispose -> new DiffDocument(key, title(name), new DiffPane(left, right), onDispose),
+        open(key, name, icon, onDispose -> {
+            DiffPane pane = new DiffPane(left, right);
+            // On the tab the last diff was left on.
+            DiffSettings.attach(pane);
+            return new DiffDocument(key, title(name), pane, onDispose);
+        },
                 // What it is of by now, not what it was of when it was opened.
                 open -> {
                     if (open.content() instanceof DiffPane pane) {
@@ -93,9 +98,28 @@ public final class DiffView {
      *        for its first
      */
     public static void open(Object key, String name, Node icon, DiffProvider provider, DiffMode mode) {
+        open(key, name, icon, provider, mode, null);
+    }
+
+    /**
+     * As {@link #open(Object, String, Node, DiffProvider, DiffMode)}, showing at first the diff of
+     * the file at {@code location} when the provider has it - as a diff restored from the last
+     * session does - not that of its first file. A diff already open stays at the file it shows.
+     *
+     * @param key what the diff is of, by {@code equals}
+     * @param name the name in the title of the tab
+     * @param icon the icon of the tab, or {@code null}
+     * @param provider what differs, and how it can be compared
+     * @param mode the way to compare the diff opens in, or {@code null} for the provider's first
+     * @param location the {@link DiffEntry#location() location} of the file to show at first, or
+     *        {@code null} for the first
+     * @return whether the diff is shown: not when there is no editor area to show it in
+     */
+    public static boolean open(Object key, String name, Node icon, DiffProvider provider, DiffMode mode,
+            String location) {
         Objects.requireNonNull(provider, "provider");
-        open(key, name, icon, onDispose -> {
-            DiffBrowser browser = new DiffBrowser(provider, mode);
+        return open(key, name, icon, onDispose -> {
+            DiffBrowser browser = new DiffBrowser(provider, mode, location);
             // As the last diff was left: a list or a tree, and the columns.
             DiffSettings.attach(browser);
             return new DiffDocument(key, title(name), browser, onDispose);
@@ -124,18 +148,18 @@ public final class DiffView {
      * is of by now, or opens the one {@code factory} makes, given what to run when its tab is
      * closed.
      */
-    private static void open(Object key, String name, Node icon, Function<Runnable, DiffDocument> factory,
+    private static boolean open(Object key, String name, Node icon, Function<Runnable, DiffDocument> factory,
             Consumer<DiffDocument> again) {
         Objects.requireNonNull(key, "key");
         ContentManager content = Lookup.getDefault().lookup(ContentManager.class);
         if (content == null) {
-            return;
+            return false;
         }
         DiffDocument open = OPEN.get(key);
         if (open != null) {
             again.accept(open);
             content.openDocument(open, icon);
-            return;
+            return true;
         }
         DiffDocument document = factory.apply(() -> OPEN.remove(key));
         // Known here from now on, not from when its tab is there: asked for twice in a row, before
@@ -154,6 +178,7 @@ public final class DiffView {
             }
             throw ex;
         }
+        return true;
     }
 
     private static String title(String name) {

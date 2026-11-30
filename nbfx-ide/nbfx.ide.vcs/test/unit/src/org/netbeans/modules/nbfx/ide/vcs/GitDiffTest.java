@@ -30,6 +30,8 @@ import org.netbeans.modules.nbfx.ide.vcs.model.VcsStatus;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 
 /** Which files the diff of a folder lists, and how it colours them. */
 public class GitDiffTest {
@@ -75,11 +77,35 @@ public class GitDiffTest {
         assertEquals("INDEX_VS_WORKING_TREE\nfolder\n" + Path.of("/repo"),
                 GitDiff.state(VcsCompareMode.INDEX_VS_WORKING_TREE, false, Path.of("/repo")));
         assertEquals("git-diff", new GitDiff.Restorer().id());
+        // Of a folder, with the file shown.
+        assertEquals("at:src/App.java\nHEAD_VS_INDEX\nfolder\n" + Path.of("/repo"),
+                GitDiff.state(VcsCompareMode.HEAD_VS_INDEX, false, Path.of("/repo"), "src/App.java"));
+        // A file whose path has a line break is left out, and none is as without.
+        assertEquals(GitDiff.state(VcsCompareMode.HEAD_VS_INDEX, false, Path.of("/repo")),
+                GitDiff.state(VcsCompareMode.HEAD_VS_INDEX, false, Path.of("/repo"), "src/A\npp.java"));
+        assertFalse(GitDiff.restore("at:src/App.java\nSIDEWAYS\nfolder\n/repo"));
+        assertFalse(GitDiff.restore("at:src/App.java"));
 
         assertFalse(GitDiff.restore(""));
         assertFalse(GitDiff.restore("SIDEWAYS\nfile\n/repo/src/App.java"));
         // No such folder, so no working tree.
         assertFalse(GitDiff.restore("HEAD_VS_INDEX\nfile\n/no/such/folder/of/a/diff/App.java"));
+    }
+
+    @Test
+    public void theStatusTellsTheIndexAndTheWorkingTreeApartWhenBothAreCompared() {
+        VcsFileStatus both = new VcsFileStatus("A.java", null, VcsChangeKind.ADDED, VcsChangeKind.MODIFIED, false);
+        VcsFileStatus unstaged = new VcsFileStatus("B.java", null, null, VcsChangeKind.MODIFIED, false);
+        VcsFileStatus conflict = new VcsFileStatus("C.java", null, null, null, true);
+
+        assertEquals("Added/Modified", GitDiff.statusText(both, VcsCompareMode.HEAD_VS_WORKING_TREE));
+        assertEquals("-/Modified", GitDiff.statusText(unstaged, VcsCompareMode.HEAD_VS_WORKING_TREE));
+        assertEquals("Added", GitDiff.statusText(both, VcsCompareMode.HEAD_VS_INDEX));
+        assertEquals("Modified", GitDiff.statusText(unstaged, VcsCompareMode.INDEX_VS_WORKING_TREE));
+        // The same on both sides of the mode, or not changed at all.
+        assertEquals("", GitDiff.statusText(unstaged, VcsCompareMode.HEAD_VS_INDEX));
+        assertEquals("", GitDiff.statusText(null, VcsCompareMode.HEAD_VS_WORKING_TREE));
+        assertEquals("Conflicted", GitDiff.statusText(conflict, VcsCompareMode.HEAD_VS_WORKING_TREE));
     }
 
     private static List<String> paths(String scope, VcsCompareMode mode) {
@@ -183,11 +209,15 @@ public class GitDiffTest {
             java.nio.file.Files.createDirectory(root.resolve("src"));
             // A deleted file, and a name with a line break in it: the path is the rest of the state.
             Path gone = root.resolve("src").resolve("two\nlines.txt");
-            assertTrue(GitDiff.restore(GitDiff.state(VcsCompareMode.HEAD_VS_INDEX, true, gone)));
-            assertTrue(GitDiff.restore(GitDiff.state(VcsCompareMode.INDEX_VS_WORKING_TREE, false, root.resolve("src"))));
+            assertNotNull(GitDiff.read(GitDiff.state(VcsCompareMode.HEAD_VS_INDEX, true, gone)));
+            assertNotNull(GitDiff.read(GitDiff.state(VcsCompareMode.INDEX_VS_WORKING_TREE, false, root.resolve("src"))));
+            GitDiff.Saved at = GitDiff.read(GitDiff.state(VcsCompareMode.HEAD_VS_WORKING_TREE, false, root, "src/App.java"));
+            assertEquals(new GitDiff.Saved(root, "", false, VcsCompareMode.HEAD_VS_WORKING_TREE, "src/App.java"), at);
+            // Read, and yet not opened where there is no editor area to open it in: said so.
+            assertFalse(GitDiff.restore(GitDiff.state(VcsCompareMode.HEAD_VS_INDEX, true, gone)));
 
             // Saved as a file, and a folder by now: not the diff that was saved.
-            assertFalse(GitDiff.restore(GitDiff.state(VcsCompareMode.HEAD_VS_INDEX, true, root.resolve("src"))));
+            assertNull(GitDiff.read(GitDiff.state(VcsCompareMode.HEAD_VS_INDEX, true, root.resolve("src"))));
 
             // A link to a folder is a file to git: the diff of it is restored.
             Path link = root.resolve("link");
@@ -199,16 +229,16 @@ public class GitDiffTest {
             }
             if (linked) {
                 try {
-                    assertTrue(GitDiff.restore(GitDiff.state(VcsCompareMode.HEAD_VS_INDEX, true, link)));
+                    assertNotNull(GitDiff.read(GitDiff.state(VcsCompareMode.HEAD_VS_INDEX, true, link)));
                 } finally {
                     java.nio.file.Files.delete(link);
                 }
             }
 
             // Neither a file nor a folder; and a path that is not whole.
-            assertFalse(GitDiff.restore("HEAD_VS_INDEX\nlink\n" + root.resolve("src")));
-            assertFalse(GitDiff.restore("HEAD_VS_INDEX\nfolder\nsrc"));
-            assertFalse(GitDiff.restore("HEAD_VS_INDEX\nfolder\n" + root.resolve("src") + "\u0000"));
+            assertNull(GitDiff.read("HEAD_VS_INDEX\nlink\n" + root.resolve("src")));
+            assertNull(GitDiff.read("HEAD_VS_INDEX\nfolder\nsrc"));
+            assertNull(GitDiff.read("HEAD_VS_INDEX\nfolder\n" + root.resolve("src") + "\u0000"));
         } finally {
             java.nio.file.Files.delete(root.resolve("src"));
             java.nio.file.Files.delete(root.resolve(".git"));
