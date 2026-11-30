@@ -21,6 +21,7 @@ package org.netbeans.modules.nbfx.ide.vcs;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import javafx.collections.FXCollections;
@@ -105,11 +106,11 @@ public class GitRepositoryBrowserTest {
             return folder;
         });
         assertEquals(List.of(Kind.ACTIVE_BRANCH), JavaFxTestSupport.onFx(() -> kinds(local)));
-        // A repository is closed from its menu; the rows in it have nothing of their own there.
+        // A branch has its actions; a row that only holds others has none.
         JavaFxTestSupport.onFx(() -> {
-            assertTrue(browser.actions(local.getChildren().get(0)).isEmpty());
+            assertEquals(6, browser.actions(local.getChildren().get(0)).size());
             assertTrue(browser.actions(local).isEmpty());
-            assertEquals(1, browser.actions(repositories(browser).get(1)).size());
+            assertEquals(12, browser.actions(repositories(browser).get(1)).size());
             assertTrue(browser.actions(null).isEmpty());
         });
 
@@ -127,6 +128,13 @@ public class GitRepositoryBrowserTest {
             assertTrue(texts(local).toString(), texts(local).get(0).startsWith("feature - "));
             assertEquals(branch, selected(browser).key().substring("BRANCH:".length()));
             assertEquals(1, repository.getChildren().get(1).getChildren().size());
+            assertEquals(12, browser.actions(repository).size());
+            // The stashes have theirs, with none saved yet.
+            assertEquals(1, browser.actions(repository.getChildren().get(2)).size());
+            // And the remotes, with none added yet.
+            assertEquals(1, browser.actions(repository.getChildren().get(3)).size());
+            // The tag has its actions too.
+            assertEquals(5, browser.actions(repository.getChildren().get(1).getChildren().get(0)).size());
         });
 
         // A repository that is no longer among them goes, the other stays as it is.
@@ -162,7 +170,7 @@ public class GitRepositoryBrowserTest {
         await(() -> texts(browser.tree().getRoot()).get(1).startsWith("second ["));
 
         JavaFxTestSupport.onFx(() -> {
-            // Closed by its menu, also one that could not be read.
+            // Closed by its menu, also one that could not be read, which has nothing else in it.
             List<MenuItem> ofUnread = browser.actions(repositories(browser).get(2));
             assertEquals(List.of("Close Repository"), ofUnread.stream().map(MenuItem::getText).toList());
             ofUnread.get(0).fire();
@@ -241,15 +249,20 @@ public class GitRepositoryBrowserTest {
             TreeCell<?> beside = browser.tree().lookupAll(".tree-cell").stream().map(cell -> (TreeCell<?>) cell)
                     .filter(TreeCell::isEmpty).findFirst().orElseThrow();
 
+            // What can be done with the repository, and reading again after it.
+            List<String> ofRepository = new ArrayList<>(browser.actions(repositories(browser).get(0)).stream()
+                    .map(item -> item.getText() == null ? "" : item.getText()).toList());
+            ofRepository.addAll(List.of("", "Refresh"));
+            assertTrue(ofRepository.toString(), ofRepository.contains("Close Repository"));
             // Beside the rows: not the menu of the repository selected before.
             assertEquals(List.of("Refresh"), menuAsked(browser, beside, false));
             assertEquals(List.of("Refresh"), menuAsked(browser, browser.tree(), false));
-            assertEquals(List.of("Close Repository", "", "Refresh"), menuAsked(browser, row, false));
+            assertEquals(ofRepository, menuAsked(browser, row, false));
             // From the keyboard there is no row under anything: that of the one selected.
-            assertEquals(List.of("Close Repository", "", "Refresh"), menuAsked(browser, browser.tree(), true));
+            assertEquals(ofRepository, menuAsked(browser, browser.tree(), true));
             browser.tree().getSelectionModel().clearSelection();
             assertEquals(List.of("Refresh"), menuAsked(browser, browser.tree(), true));
-            assertEquals(List.of("Close Repository", "", "Refresh"), menuAsked(browser, row, false));
+            assertEquals(ofRepository, menuAsked(browser, row, false));
         });
     }
 
