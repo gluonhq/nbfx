@@ -39,7 +39,7 @@ import org.netbeans.modules.nbfx.ide.vcs.model.VcsChangeKind;
  * A merge is compared with its first parent, so that it lists what it brought to the line of
  * history it was merged into; a moved file is told as renamed.
  *
- * @since 1.4
+ * @since 1.7
  */
 final class GitLog {
 
