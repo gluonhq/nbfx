@@ -113,11 +113,22 @@ public final class DiffView {
      * @param mode the way to compare the diff opens in, or {@code null} for the provider's first
      * @param location the {@link DiffEntry#location() location} of the file to show at first, or
      *        {@code null} for the first
-     * @return whether the diff is shown: not when there is no editor area to show it in
+     * @return whether the diff was handed to the editor area, which shows it in a later step:
+     *         not when there is no editor area. The provider is then let go of here, as it is
+     *         by the diff when its tab is closed
      */
     public static boolean open(Object key, String name, Node icon, DiffProvider provider, DiffMode mode,
             String location) {
         Objects.requireNonNull(provider, "provider");
+        if (Lookup.getDefault().lookup(ContentManager.class) == null) {
+            // No diff is made of it: nobody else would let go of it.
+            try {
+                provider.dispose();
+            } catch (RuntimeException ex) {
+                Logger.getLogger(DiffView.class.getName()).log(Level.INFO, "The provider could not be released", ex);
+            }
+            return false;
+        }
         return open(key, name, icon, onDispose -> {
             DiffBrowser browser = new DiffBrowser(provider, mode, location);
             // As the last diff was left: a list or a tree, and the columns.

@@ -329,6 +329,78 @@ public class DiffBrowserTest {
     }
 
     @Test
+    public void theFileShownIsShownAgainAfterAnAnswerThatHadNone() throws Exception {
+        Located provider = new Located();
+        DiffBrowser browser = JavaFxTestSupport.onFx(() -> new DiffBrowser(provider, ALL));
+        await(browser);
+        JavaFxTestSupport.onFx(() -> browser.select(1));
+        await(browser);
+        JavaFxTestSupport.onFx(() -> {
+            provider.files.empty = true;
+            browser.refresh();
+        });
+        await(browser);
+        JavaFxTestSupport.onFx(() -> {
+            // None listed, none selected: the diff is still at the file it was at.
+            assertNull(browser.selected());
+            assertEquals(new SavedDocument("test-diff", "all@src/B.txt"), browser.savedState());
+            provider.files.empty = false;
+            browser.refresh();
+        });
+        await(browser);
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals("B.txt", browser.selected().name());
+            browser.dispose();
+        });
+    }
+
+    @Test
+    public void aWayToCompareChosenBeforeTheFilesAreListedKeepsTheFileAskedFor() throws Exception {
+        Located provider = new Located();
+        provider.files.listHeld = new CountDownLatch(1);
+        DiffBrowser browser = JavaFxTestSupport.onFx(() -> new DiffBrowser(provider, ALL, "src/B.txt"));
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                browser.modeToggles().get(1).fire();
+                // Of the way chosen, and still at the file it was opened at.
+                assertEquals(new SavedDocument("test-diff", "staged@src/B.txt"), browser.savedState());
+            });
+        } finally {
+            provider.files.listHeld.countDown();
+        }
+        await(browser);
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals("B.txt", browser.selected().name());
+            assertEquals(new SavedDocument("test-diff", "staged@src/B.txt"), browser.savedState());
+            browser.dispose();
+        });
+    }
+
+    @Test
+    public void nothingIsAskedOfTheProviderOfADiffThatIsClosed() throws Exception {
+        Files files = new Files();
+        DiffBrowser browser = browser(files, ALL);
+        await(browser);
+        int asked = files.asked.size();
+        int loads = files.loads.get();
+        JavaFxTestSupport.onFx(() -> {
+            browser.dispose();
+            assertEquals(1, files.disposed);
+            // By who still holds it: asked again, another file, another way to compare, its state.
+            browser.refresh();
+            browser.select(1);
+            browser.modeToggles().get(1).fire();
+            assertNull(browser.savedState());
+            assertFalse(browser.isBusy());
+        });
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(asked, files.asked.size());
+        assertEquals(loads, files.loads.get());
+        assertTrue(files.chosen.isEmpty());
+        assertEquals(1, files.disposed);
+    }
+
+    @Test
     public void theFileAskedForIsShownByTheFirstAnswerThatHasFiles() throws Exception {
         Located provider = new Located();
         provider.files.empty = true;

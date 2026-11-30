@@ -99,8 +99,9 @@ final class GitDiff {
      */
     static String state(VcsCompareMode mode, boolean single, Path target, String selected) {
         String state = mode.name() + "\n" + (single ? "file" : "folder") + "\n" + target;
-        // A path with a line break is left out: the diff opens at its first file.
-        return selected == null || selected.contains("\n") ? state : SELECTED + selected + "\n" + state;
+        // A path with a line break is left out: the diff opens at its first file. So is that of
+        // a diff of one file, which shows no other: its state is the same however it is told.
+        return single || selected == null || selected.contains("\n") ? state : SELECTED + selected + "\n" + state;
     }
 
     /** What starts a state that names the file shown. */
@@ -181,8 +182,9 @@ final class GitDiff {
         if (root == null) {
             return null;
         }
+        // Of one file, there is no other to be at: what such a diff is saved as names none.
         return new Saved(root, root.relativize(target).toString().replace(File.separatorChar, '/'), single, mode,
-                selected);
+                single ? null : selected);
     }
 
     /** Opens the Git diffs of the last session again. */

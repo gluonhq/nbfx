@@ -446,10 +446,28 @@ public class DiffPaneEditorsTest {
         assertSame(Content.OPENED.get(0), Content.OPENED.get(1));
         assertEquals(0, disposed[0]);
         assertEquals(1, disposed[1]);
-        // Its own, when its tab is closed.
+        // Its own, when its tab is closed - once what it was still asked is back.
         JavaFxTestSupport.onFx(() -> Content.OPENED.get(0).dispose());
+        for (int i = 0; i < 100 && disposed[0] == 0; i++) {
+            Thread.sleep(50);
+            JavaFxTestSupport.onFx(() -> { });
+        }
         assertEquals(1, disposed[0]);
         assertEquals(1, disposed[1]);
+    }
+
+    @Test
+    public void aProviderGivenWhereThereIsNoEditorAreaIsLetGoOf() throws Exception {
+        MockServices.setServices(Editors.class);
+        int[] disposed = new int[1];
+        Object key = new Object();
+
+        boolean shown = JavaFxTestSupport.onFx(() -> DiffView.open(key, "src", null, provider(disposed, 0), null, null));
+
+        // No diff was made of it, and nobody else would let go of it.
+        assertFalse(shown);
+        assertEquals(1, disposed[0]);
+        assertNull(DiffView.openFor(key));
     }
 
     private static DiffProvider provider(int[] disposed, int index) {
