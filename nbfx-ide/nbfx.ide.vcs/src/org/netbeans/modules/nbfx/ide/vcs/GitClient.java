@@ -243,7 +243,20 @@ final class GitClient {
 
     /** As {@link #result(Path, String...)}, with {@code environment} added to that of the command. */
     static Result result(Path dir, Map<String, String> environment, String... args) {
-        Output output = run(dir, environment, args);
+        return result(run(dir, environment, args));
+    }
+
+    /**
+     * As {@link #result(Path, Map, String...)}, unless {@code cancelled} says meanwhile that the
+     * result is no longer wanted: the command is then ended, or not started.
+     *
+     * @throws CancellationException when cancelled or interrupted; the thread stays interrupted
+     */
+    static Result result(Path dir, Map<String, String> environment, BooleanSupplier cancelled, String... args) {
+        return result(run(dir, environment, cancelled, args));
+    }
+
+    private static Result result(Output output) {
         // Read as is: the status records end with a NUL and their paths may hold any other character.
         return new Result(output.exitCode(), output.exitCode() == 0 || output.error().isBlank()
                 ? new String(output.output(), StandardCharsets.UTF_8) : output.error());

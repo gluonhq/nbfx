@@ -69,6 +69,22 @@ public interface DiffProvider {
     }
 
     /**
+     * As {@link #savedState(DiffMode)}, with the file whose diff is shown, for the diff to open
+     * again at it: by its {@link DiffEntry#location() location}, which is what
+     * {@link DiffView#open(Object, String, javafx.scene.Node, DiffProvider, DiffMode, String)} takes.
+     * A diff opened at a location tells that one until the user chooses a file or a way to
+     * compare - before its files are listed, and when that file is not among them: what is
+     * answered for it must not depend on what the provider lists. The default leaves the file out.
+     *
+     * @param mode the way the diff compares now
+     * @param location the location of the file whose diff is shown, or {@code null}
+     * @return who can open it again and what of, or {@code null}
+     */
+    default SavedDocument savedState(DiffMode mode, String location) {
+        return savedState(mode);
+    }
+
+    /**
      * Whether the files are listed in a table above the diff, to choose from. A provider of the
      * diff of one file says no, and always has that one entry.
      */
@@ -87,8 +103,12 @@ public interface DiffProvider {
     }
 
     /**
-     * Told when the tab of the diff is closed: nothing is asked of the provider afterwards, and
-     * it lets go of what it holds. The default does nothing.
+     * Told when the provider is no longer used: nothing is asked of it afterwards, and it lets
+     * go of what it holds. That is when the tab of its diff is closed, once what it was still
+     * being asked is back - or at once, when no diff is made of it: given to
+     * {@link DiffView#open(Object, String, javafx.scene.Node, DiffProvider, DiffMode) DiffView.open}
+     * for a diff that is open already, which keeps the provider it has, or where there is no
+     * editor area to open it in. Told once. The default does nothing.
      */
     default void dispose() {
     }

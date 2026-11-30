@@ -23,6 +23,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -52,8 +54,12 @@ import static org.junit.Assert.assertTrue;
 public class GitLogTest {
 
     private static final long DAY = 24 * 60 * 60;
-    /** 2026-03-01 12:00 UTC: the day of the first commit. */
-    private static final long START = Instant.parse("2026-03-01T12:00:00Z").getEpochSecond();
+    /**
+     * Noon of 2026-03-01, the day of the first commit, in the time of the machine: git takes the
+     * days a search is limited to for days of that time, wherever the machine is.
+     */
+    private static final long START = LocalDate.of(2026, 3, 1).atTime(12, 0).atZone(ZoneId.systemDefault())
+            .toEpochSecond();
 
     @Rule
     public final TemporaryFolder temp = new TemporaryFolder();
@@ -150,6 +156,109 @@ public class GitLogTest {
     }
 
     @Test
+    public void aFileMovedBetweenFoldersIsToldAsMovedWhicheverOfThemIsSearched() throws Exception {
+        git(5, "mv", "src/moved.txt", "docs/moved.txt");
+        write("src/b.txt", "b\nchanged\nagain\n");
+        git(5, "commit", "--quiet", "-am", "Out of src");
+        Change moved = new Change(VcsChangeKind.RENAMED, "docs/moved.txt", "src/moved.txt");
+
+        // Where it went: not a file added there. What else the commit changed is of another folder.
+        assertEquals(List.of(moved), GitLog.read(root, Criteria.of(List.of("docs"))).commits().get(0).changes());
+        assertEquals(List.of(moved), GitLog.read(root, Criteria.of(List.of("docs/moved.txt"))).commits().get(0).changes());
+        // Where it was: not a file deleted there.
+        assertEquals(List.of(moved, new Change(VcsChangeKind.MODIFIED, "src/b.txt", null)),
+                GitLog.read(root, Criteria.of(List.of("src/"))).commits().get(0).changes());
+        // A folder whose name only starts the same is another.
+        assertEquals(List.of(), summaries(GitLog.read(root, Criteria.of(List.of("doc")))));
+    }
+
+    @Test
+    public void aCopyOfAFileChangedWithItIsToldAsCopied() throws Exception {
+        write("src/b.txt", "b\nchanged\nand more\n");
+        Files.copy(root.resolve("src/moved.txt"), root.resolve("docs/copy.txt"));
+        write("src/moved.txt", "one\ntwo\nthree\nfour\nfive\nsix\n");
+        Files.copy(root.resolve("docs/guide.txt"), root.resolve("docs/guide2.txt"));
+        git(5, "add", "-A");
+        git(5, "commit", "--quiet", "-m", "Copies");
+
+        Commit copies = GitLog.read(root, all()).commits().get(0);
+
+        // Of the file changed in the same commit; one of a file left as it was is one added.
+        assertEquals(List.of(new Change(VcsChangeKind.COPIED, "docs/copy.txt", "src/moved.txt"),
+                new Change(VcsChangeKind.ADDED, "docs/guide2.txt", null),
+                new Change(VcsChangeKind.MODIFIED, "src/b.txt", null),
+                new Change(VcsChangeKind.MODIFIED, "src/moved.txt", null)), copies.changes());
+        assertEquals(copies.changes(), GitLog.changes(root, copies.id()));
+    }
+
+    @Test
+    public void thePathsSearchedAreNamesAndNotPatterns() throws Exception {
+        Assume.assumeFalse("names a file cannot have there", System.getProperty("os.name").startsWith("Windows"));
+        for (String odd : List.of(":(exclude)src", "*", "a?.txt", "[ab].txt")) {
+            write(odd, "odd\n");
+        }
+        git(5, "add", "-A");
+        git(5, "commit", "--quiet", "-m", "Odd names");
+
+        for (String odd : List.of(":(exclude)src", "*", "a?.txt", "[ab].txt")) {
+            // The file of that name, and nothing a pattern of it would be of.
+            GitHistory found = GitLog.read(root, Criteria.of(List.of(odd)));
+            assertEquals(odd, List.of("Odd names"), summaries(found));
+            assertEquals(List.of(new Change(VcsChangeKind.ADDED, odd, null)), found.commits().get(0).changes());
+        }
+    }
+
+    @Test
+    public void whatAMessageOrANameHoldsIsNotTakenForTheStartOfACommit() throws Exception {
+        Assume.assumeFalse("names a file cannot have there", System.getProperty("os.name").startsWith("Windows"));
+        write("docs/od\u0001d\u0002.txt", "odd\n");
+        git(5, "add", "-A");
+        git(5, "commit", "--quiet", "-m", "Marks \u0001 and \u0002 in it");
+
+        GitHistory history = GitLog.read(root, all());
+
+        assertEquals(6, history.commits().size());
+        assertEquals("Marks \u0001 and \u0002 in it", history.commits().get(0).message());
+        assertEquals(List.of(new Change(VcsChangeKind.ADDED, "docs/od\u0001d\u0002.txt", null)),
+                history.commits().get(0).changes());
+        assertEquals("merge", history.commits().get(1).summary());
+    }
+
+    @Test
+    public void lettersThatAreNotAsciiAreSearchedWhateverTheirCaseAndReadWhateverTheyAreWrittenIn() throws Exception {
+        Assume.assumeFalse("no UTF-8 locale to run git in", System.getProperty("os.name").startsWith("Windows"));
+        write("docs/cafe.txt", "café\n");
+        git(5, "add", "-A");
+        git(5, "commit", "--quiet", "--author=Élodie Martin <elodie@example.invalid>", "-m", "Résumé Café");
+        // Written in another encoding where the configuration says so: read as it is all the same.
+        git(5, "config", "i18n.logOutputEncoding", "ISO-8859-1");
+
+        assertEquals(List.of("Résumé Café"), summaries(GitLog.read(root, search("RÉSUMÉ", null))));
+        assertEquals(List.of("Résumé Café"), summaries(GitLog.read(root, search("résumé café", null))));
+        assertEquals(List.of("Résumé Café"), summaries(GitLog.read(root, search(null, "élodie"))));
+        assertEquals("Élodie Martin", GitLog.read(root, search(null, "ÉLODIE")).commits().get(0).author());
+    }
+
+    @Test
+    public void aDayIsOfWhenACommitWasMadeNotOfWhenItWasWritten() throws Exception {
+        // Written on the first day, committed on the sixth: as one rebased or picked is.
+        write("docs/late.txt", "late\n");
+        git(5, "add", "-A");
+        List<String> command = List.of("git", "-C", root.toString(), "commit", "--quiet", "-m", "Written before");
+        ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
+        builder.environment().putAll(Map.of("GIT_AUTHOR_DATE", START + " +0000", "GIT_COMMITTER_DATE", (START + 5 * DAY) + " +0000"));
+        Process process = builder.start();
+        process.getInputStream().readAllBytes();
+        assertEquals(0, process.waitFor());
+
+        GitHistory late = GitLog.read(root, between("2026-03-06", "2026-03-06"));
+
+        assertEquals(List.of("Written before"), summaries(late));
+        assertEquals(Instant.ofEpochSecond(START), late.commits().get(0).date());
+        assertFalse(summaries(GitLog.read(root, between("2026-03-01", "2026-03-01"))).contains("Written before"));
+    }
+
+    @Test
     public void messageAndAuthorAreSearchedAsTypedWhateverTheCase() throws Exception {
         assertEquals(List.of("Add the guide"), summaries(GitLog.read(root, search("GUIDE", null))));
         assertEquals(List.of("first"), summaries(GitLog.read(root, search("body of", null))));
@@ -197,7 +306,19 @@ public class GitLogTest {
         assertEquals(List.of("Add the guide", "Move and change"),
                 summaries(GitLog.read(root, between("2026-03-02", "v1"))));
 
+        // With a revision to search to, the branch is left aside: the history is that revision's.
+        List<String> both = List.of(GitLog.arguments(new Criteria("side", null, null, null, "v1", 50, true, List.of()), 0));
+        assertTrue(both.toString(), both.contains("v1") && !both.contains("side"));
+        assertEquals(List.of("Add the guide", "Move and change", "first"),
+                summaries(GitLog.read(root, new Criteria("side", null, null, null, "v1", 50, true, List.of()))));
+        // To a day, it is the branch that is searched.
+        List<String> toDay = List.of(GitLog.arguments(new Criteria("side", null, null, null, "2026-03-04", 50, true, List.of()), 0));
+        assertTrue(toDay.toString(), toDay.contains("side") && toDay.contains("--until=2026-03-04 23:59:59"));
+
         assertTrue(GitLog.isDate("2026-03-02"));
+        // A day there is none of is no day: taken for a revision, which git knows none of.
+        assertFalse(GitLog.isDate("2026-02-30"));
+        assertThrows(IOException.class, () -> GitLog.read(root, between("2026-02-30", null)));
         assertFalse(GitLog.isDate("2026-13-02"));
         assertFalse(GitLog.isDate("v1"));
         assertFalse(GitLog.isDate(null));
@@ -223,8 +344,19 @@ public class GitLogTest {
 
         Path fresh = temp.newFolder("fresh").toPath();
         root = fresh;
-        git(0, "init", "--quiet");
-        assertEquals(new GitHistory(List.of(), false), GitLog.read(fresh, all()));
+        git(0, "init", "--quiet", "--initial-branch=main");
+        GitHistory none = new GitHistory(List.of(), false);
+        assertEquals(none, GitLog.read(fresh, all()));
+        // Also when the branch it will have is asked for by its name, or what is checked out; and to a day.
+        for (String unborn : List.of("main", "refs/heads/main", "HEAD")) {
+            assertEquals(none, GitLog.read(fresh, new Criteria(unborn, null, null, null, null, 50, true, List.of())));
+            assertEquals(none, GitLog.read(fresh, new Criteria(null, null, null, null, unborn, 50, true, List.of("src"))));
+        }
+        assertEquals(none, GitLog.read(fresh, new Criteria("main", null, null, null, "2026-03-02", 50, true, List.of())));
+        // Another branch is none there is: said, as in a repository with commits.
+        IOException other = assertThrows(IOException.class,
+                () -> GitLog.read(fresh, new Criteria("other", null, null, null, null, 50, true, List.of())));
+        assertTrue(other.getMessage(), other.getMessage().contains("other"));
 
         Path plain = Files.createTempDirectory("nbfx-no-repository");
         try {
@@ -249,9 +381,9 @@ public class GitLogTest {
 
     @Test
     public void whatGitWritesIsParsedAndWhatItWouldNotWriteIsRefused() throws Exception {
-        String log = "\u0001abc\u0000p1 p2\u0000Ada\u0000ada@x\u000010\u0000subject\n\nbody\n\u0002\u0000\n"
+        String log = "\u0001abc\u0000p1 p2\u0000Ada\u0000ada@x\u000010\u0000subject\n\nbody\n\u0000\u0000\n"
                 + "M\u0000a.txt\u0000R100\u0000old.txt\u0000new.txt\u0000"
-                + "\u0001def\u0000\u0000Ada\u0000ada@x\u000020\u0000root\n\u0002";
+                + "\u0001def\u0000\u0000Ada\u0000ada@x\u000020\u0000root\n\u0000\u0000";
 
         List<Commit> commits = GitLog.parse(log);
 
@@ -262,7 +394,20 @@ public class GitLogTest {
         assertEquals(new Commit("def", List.of(), "Ada", "ada@x", Instant.ofEpochSecond(20), "root", List.of()),
                 commits.get(1));
         assertEquals(List.of(), GitLog.parse(""));
-        assertThrows(IOException.class, () -> GitLog.parse("\u0001abc\u0000only\u0002"));
+        assertThrows(IOException.class, () -> GitLog.parse("\u0001abc\u0000only\u0000"));
+        assertThrows(IOException.class, () -> GitLog.parse("abc"));
+        // A mark where no commit can start is of the message, or of the name of a file.
+        List<Commit> marked = GitLog.parse("\u0001abc\u0000\u0000Ada\u0000ada@x\u000010\u0000a\u0001b\u0002c\n\u0000\u0000\n"
+                + "A\u0000\u0001odd.txt\u0000R090\u0000\u0001from\u0000\u0001to\u0000"
+                + "\u0001def\u0000abc\u0000Ada\u0000ada@x\u000020\u0000next\n\u0000\u0000");
+        assertEquals(List.of("a\u0001b\u0002c", "next"), marked.stream().map(Commit::message).toList());
+        assertEquals(List.of(new Change(VcsChangeKind.ADDED, "\u0001odd.txt", null),
+                new Change(VcsChangeKind.RENAMED, "\u0001to", "\u0001from")), marked.get(0).changes());
+        // Only the line end git adds is taken off a message, and its first line that says something names it.
+        Commit spaced = GitLog.parse("\u0001abc\u0000\u0000Ada\u0000ada@x\u000010\u0000\n  \nsubject \n\nbody\n\n\u0000\u0000").get(0);
+        assertEquals("\n  \nsubject \n\nbody\n", spaced.message());
+        assertEquals("subject", spaced.summary());
+        assertEquals("", GitLog.parse("\u0001abc\u0000\u0000Ada\u0000ada@x\u000010\u0000\n\u0000\u0000").get(0).summary());
         assertThrows(IOException.class, () -> GitLog.parseChanges("X\u0000a.txt\u0000"));
         assertThrows(IOException.class, () -> GitLog.parseChanges("R100\u0000old.txt\u0000"));
     }

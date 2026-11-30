@@ -170,6 +170,7 @@ public class DiffEditingTest {
     public void theEditsOfAFileLeftAreKeptUntilSaved() throws Exception {
         File first = onDisk("First.txt", "a\n");
         File second = onDisk("Second.txt", "b\n");
+        java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
         DiffProvider provider = new DiffProvider() {
             @Override
             public List<DiffMode> modes() {
@@ -178,6 +179,7 @@ public class DiffEditingTest {
 
             @Override
             public List<DiffEntry> entries(DiffMode mode, BooleanSupplier cancelled) {
+                asked.incrementAndGet();
                 return List.of(entry(first, "old a\n"), entry(second, "old b\n"));
             }
         };
@@ -196,8 +198,9 @@ public class DiffEditingTest {
                 && "Second.txt".equals(browser.selected().name()) && browser.pane().differences().size() == 1);
 
         JavaFxTestSupport.onFx(() -> {
-            // The first file is not shown, its edits are not lost.
+            // The first file is not shown, its edits are not lost - and the table says whose they are.
             assertEquals(1, browser.unsaved().size());
+            assertEquals(java.util.Set.of("First.txt"), browser.unsavedLocations());
             assertTrue(document.isModified());
             assertEquals("a\n", read(first));
             EditorDocument shown = browser.pane().editor();
@@ -209,6 +212,15 @@ public class DiffEditingTest {
             assertEquals("b\n", read(second));
             assertFalse(document.isModified());
             assertTrue(browser.unsaved().isEmpty());
+            assertTrue(browser.unsavedLocations().isEmpty());
+        });
+        // Saved: the files are listed again - they may be changed otherwise now - and the diff
+        // shown stays, as its texts are the same.
+        DiffPane shown = JavaFxTestSupport.onFx(browser::pane);
+        until(() -> asked.get() == 2 && !browser.isBusy());
+        JavaFxTestSupport.onFx(() -> {
+            assertSame(shown, browser.pane());
+            assertEquals("Second.txt", browser.selected().name());
             browser.dispose();
         });
     }
@@ -222,6 +234,7 @@ public class DiffEditingTest {
     private final class TwoWays implements DiffProvider {
         private final Map<File, FileObject> files = new HashMap<>();
         private final List<File> listed;
+        final java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
 
         TwoWays(File... listed) {
             this.listed = List.of(listed);
@@ -239,6 +252,7 @@ public class DiffEditingTest {
 
         @Override
         public List<DiffEntry> entries(DiffMode mode, BooleanSupplier cancelled) {
+            asked.incrementAndGet();
             return listed.stream().map(file -> new DiffEntry(file.getName(), file.getName(), "Modified",
                     DiffEntry.Kind.MODIFIED, null, stop -> new DiffPair(
                             DiffSource.of("HEAD", file.getName(), "old " + read(file)),
@@ -261,12 +275,20 @@ public class DiffEditingTest {
             browser.show(INDEX);
         });
         until(() -> !browser.isBusy() && browser.pane() != null && browser.pane().editor() == null);
+        JavaFxTestSupport.onFx(() -> { });
         JavaFxTestSupport.onFx(() -> {
             // No other editor of the file is open: the one that was edited is kept, with its edits.
             assertEquals(1, browser.unsaved().size());
             assertTrue(browser.unsaved().get(0).isModified());
             assertTrue(document.isModified());
             assertEquals("a\n", read(file));
+            // Said of its file in the table still, by the editor kept.
+            assertEquals(java.util.Set.of("First.txt"), browser.unsavedLocations());
+            assertEquals(java.util.Set.of("First.txt"), browser.editorLocations());
+            // It gave way, and was not saved: the files are not listed again for it - once when
+            // the diff was opened, once for the way to compare.
+            assertFalse(browser.isBusy());
+            assertEquals(2, provider.asked.get());
             browser.show(ALL);
         });
         until(() -> !browser.isBusy() && browser.pane() != null && browser.pane().editor() != null);
@@ -278,6 +300,91 @@ public class DiffEditingTest {
             save(document);
             assertEquals("typed\n", read(file));
             assertFalse(document.isModified());
+            browser.dispose();
+        });
+    }
+
+    /** One file listed, that is another text on disk in each way to compare, edited in both. */
+    private final class TwoTexts implements DiffProvider {
+        private final Map<DiffMode, File> texts;
+
+        TwoTexts(File all, File index) {
+            texts = Map.of(ALL, all, INDEX, index);
+        }
+
+        @Override
+        public List<DiffMode> modes() {
+            return List.of(ALL, INDEX);
+        }
+
+        @Override
+        public List<DiffEntry> entries(DiffMode mode, BooleanSupplier cancelled) {
+            File text = texts.get(mode);
+            FileObject file = onDisk(text);
+            return List.of(new DiffEntry("File.txt", "File.txt", "Modified", DiffEntry.Kind.MODIFIED, null,
+                    stop -> new DiffPair(DiffSource.of("HEAD", "File.txt", "old " + read(text)),
+                            DiffSource.editable("Working Tree", file, read(text)))));
+        }
+    }
+
+    @Test
+    public void theEditsOfTheTextShownAreStillToldOfOnceThoseOfAnotherTextOfItsFileAreSaved() throws Exception {
+        File all = onDisk("First.txt", "a\n");
+        File index = onDisk("Second.txt", "b\n");
+        TwoTexts provider = new TwoTexts(all, index);
+        DiffBrowser browser = JavaFxTestSupport.onFx(() -> new DiffBrowser(provider, ALL));
+        until(() -> browser.pane() != null && !browser.isBusy() && browser.pane().editor() != null);
+        DiffDocument document = JavaFxTestSupport.onFx(() -> new DiffDocument("key", "Diff", browser));
+        EditorDocument first = JavaFxTestSupport.onFx(() -> {
+            EditorDocument edited = browser.pane().editor();
+            assertTrue(edited.replaceRange(0, 1, "typed"));
+            // The same file of the list, in another text: the one edited is kept with its edits.
+            browser.show(INDEX);
+            return edited;
+        });
+        until(() -> !browser.isBusy() && browser.pane() != null && browser.pane().editor() != null
+                && browser.pane().editor() != first);
+        JavaFxTestSupport.onFx(() -> { });
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals(List.of(first), browser.unsaved());
+            assertTrue(browser.pane().editor().replaceRange(0, 1, "other"));
+            assertEquals(java.util.Set.of("File.txt"), browser.unsavedLocations());
+            // The one kept is saved, and let go of: the one shown has edits of its own still.
+            save(first);
+            assertEquals("typed\n", read(all));
+            assertTrue(browser.unsaved().isEmpty());
+            assertEquals(java.util.Set.of("File.txt"), browser.editorLocations());
+            assertEquals(java.util.Set.of("File.txt"), browser.unsavedLocations());
+            assertTrue(document.isModified());
+        });
+        // Listed again for what was saved: the text shown keeps what was typed in it.
+        until(() -> !browser.isBusy() && browser.pane() != null && browser.pane().editor() != null);
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals(java.util.Set.of("File.txt"), browser.unsavedLocations());
+            assertTrue(document.isModified());
+            save(document);
+            assertEquals("other\n", read(index));
+            assertFalse(document.isModified());
+            assertTrue(browser.unsavedLocations().isEmpty());
+            browser.dispose();
+        });
+    }
+
+    @Test
+    public void noEditorIsHeldOnToOfASideThatGaveWayWithoutEdits() throws Exception {
+        File file = onDisk("First.txt", "a\n");
+        TwoWays provider = new TwoWays(file);
+        DiffBrowser browser = JavaFxTestSupport.onFx(() -> new DiffBrowser(provider, ALL));
+        until(() -> browser.pane() != null && !browser.isBusy() && browser.pane().editor() != null);
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals(java.util.Set.of("First.txt"), browser.editorLocations());
+            browser.show(INDEX);
+        });
+        until(() -> !browser.isBusy() && browser.pane() != null && browser.pane().editor() == null);
+        JavaFxTestSupport.onFx(() -> {
+            // The same diff, of a side that is only shown: the editor it had is gone from here too.
+            assertTrue(browser.editorLocations().isEmpty());
+            assertTrue(browser.unsaved().isEmpty());
             browser.dispose();
         });
     }
@@ -367,6 +474,308 @@ public class DiffEditingTest {
         public String textOf(FileObject file) {
             return null;
         }
+    }
+
+    @Test
+    public void aDiffShownAloneKeepsTheEditsOfASideThatGivesWay() throws Exception {
+        File file = onDisk("App.txt", "a\n");
+        FileObject onDisk = onDisk(file);
+        DiffSource head = DiffSource.of("HEAD", "App.txt", "old a\n");
+        DiffPane pane = JavaFxTestSupport.onFx(() -> new DiffPane(head, DiffSource.editable("Working Tree", onDisk, "a\n")));
+        until(() -> pane.differences().size() == 1 && !pane.revertAllButton().isDisable());
+        DiffDocument document = JavaFxTestSupport.onFx(() -> new DiffDocument("key", "App.txt [ Diff ]", pane));
+        JavaFxTestSupport.onFx(() -> {
+            assertTrue(pane.editor().replaceRange(0, 1, "typed"));
+            // Asked for again, as it was staged: a text only shown, and no other editor of the file.
+            pane.setSources(head, DiffSource.of("Index", "App.txt", "a\n"));
+            assertNull(pane.editor());
+            assertEquals(1, pane.held().size());
+            assertTrue(pane.held().get(0).isModified());
+            assertTrue(document.isModified());
+            // Saving the tab writes them: it takes edits, and who closes it is offered to save.
+            assertTrue(document.editableProperty().get());
+            assertFalse(document.sharesContentWith(null));
+            // And again as it is on disk: edited where it was, in an editor of the same text.
+            pane.setSources(head, DiffSource.editable("Working Tree", onDisk, "a\n"));
+            assertTrue(pane.held().isEmpty());
+            assertTrue(pane.editor().isModified());
+            pane.setSources(head, DiffSource.of("Index", "App.txt", "a\n"));
+            assertEquals(1, pane.held().size());
+            // Saved from the tab though it is not shown.
+            save(document);
+            assertEquals("typed\n", read(file));
+            assertTrue(pane.held().isEmpty());
+            assertFalse(document.isModified());
+            // Nothing more to save, and the side shown is not edited.
+            assertFalse(document.editableProperty().get());
+            document.dispose();
+        });
+    }
+
+    @Test
+    public void anEditorKeptForItsEditsIsLetGoOfOnceTheyAreSavedElsewhere() throws Exception {
+        File file = onDisk("App.txt", "a\n");
+        FileObject onDisk = onDisk(file);
+        DiffSource head = DiffSource.of("HEAD", "App.txt", "old a\n");
+        DiffPane pane = JavaFxTestSupport.onFx(() -> new DiffPane(head, DiffSource.editable("Working Tree", onDisk, "a\n")));
+        until(() -> pane.differences().size() == 1 && !pane.revertAllButton().isDisable());
+        DiffDocument document = JavaFxTestSupport.onFx(() -> new DiffDocument("key", "App.txt [ Diff ]", pane));
+        EditorService editors = Lookup.getDefault().lookup(EditorService.class);
+        EditorDocument outside = JavaFxTestSupport.onFx(() -> editors.createDocument(onDisk));
+        JavaFxTestSupport.onFx(() -> {
+            assertTrue(pane.editor().replaceRange(0, 1, "typed"));
+            pane.setSources(head, DiffSource.of("Index", "App.txt", "a\n"));
+            assertEquals(1, pane.held().size());
+            assertTrue(document.isModified());
+            // Saved in the editor of the file: the diff has nothing more to keep, or to save.
+            save(outside);
+            assertEquals("typed\n", read(file));
+            assertTrue(pane.held().isEmpty());
+            assertFalse(document.isModified());
+            assertFalse(document.editableProperty().get());
+            // What is typed there afterwards is that editor's, not the diff's.
+            assertTrue(outside.replaceRange(0, 5, "later"));
+            assertTrue(outside.isModified());
+            assertFalse(document.isModified());
+            save(document);
+            assertEquals("typed\n", read(file));
+            document.dispose();
+            outside.dispose();
+        });
+    }
+
+    /** Lists the files that are not as they were committed, as a provider that reads the disk does. */
+    private final class Changed implements DiffProvider {
+        private final Map<File, FileObject> files = new HashMap<>();
+        private final List<File> all;
+        final java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+        /** While set, the texts of a file are not read. */
+        volatile java.util.concurrent.CountDownLatch held;
+
+        Changed(File... all) {
+            this.all = List.of(all);
+            this.all.forEach(file -> files.put(file, onDisk(file)));
+        }
+
+        @Override
+        public List<DiffMode> modes() {
+            return List.of(ALL);
+        }
+
+        @Override
+        public List<DiffEntry> entries(DiffMode mode, BooleanSupplier cancelled) {
+            asked.incrementAndGet();
+            return all.stream().filter(file -> !read(file).startsWith("old ")).map(file -> new DiffEntry(
+                    file.getName(), file.getName(), "Modified", DiffEntry.Kind.MODIFIED, null, stop -> {
+                        java.util.concurrent.CountDownLatch wait = held;
+                        try {
+                            if (wait != null && !wait.await(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                                throw new IllegalStateException("never let go");
+                            }
+                        } catch (InterruptedException ex) {
+                            throw new IllegalStateException(ex);
+                        }
+                        return new DiffPair(DiffSource.of("HEAD", file.getName(), "old " + read(file)),
+                                DiffSource.editable("Working Tree", files.get(file), read(file)));
+                    })).toList();
+        }
+    }
+
+    @Test
+    public void aFileSavedWhileNoDiffIsShownIsListedAgainAllTheSame() throws Exception {
+        File first = onDisk("First.txt", "a\n");
+        File second = onDisk("Second.txt", "b\n");
+        Changed provider = new Changed(first, second);
+        DiffBrowser browser = JavaFxTestSupport.onFx(() -> new DiffBrowser(provider, ALL));
+        until(() -> browser.pane() != null && !browser.isBusy() && !browser.revertAllButton().isDisable());
+        EditorService editors = Lookup.getDefault().lookup(EditorService.class);
+        EditorDocument ofFirst = JavaFxTestSupport.onFx(() -> editors.createDocument(provider.files.get(first)));
+        provider.held = new java.util.concurrent.CountDownLatch(1);
+        int asked = provider.asked.get();
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                browser.revertAllButton().fire();
+                // The second file is on its way, and not read yet: no diff is shown.
+                browser.select(1);
+                assertNull(browser.pane());
+                assertEquals(1, browser.unsaved().size());
+                save(ofFirst);
+                assertTrue(browser.unsaved().isEmpty());
+            });
+        } finally {
+            provider.held.countDown();
+        }
+        until(() -> provider.asked.get() > asked && !browser.isBusy() && browser.pane() != null);
+        JavaFxTestSupport.onFx(() -> {
+            // Listed again: the file saved is as it was committed, and gone from the table.
+            assertEquals(List.of("Second.txt"), browser.entries().stream().map(DiffEntry::name).toList());
+            assertEquals("Second.txt", browser.selected().name());
+            browser.dispose();
+            ofFirst.dispose();
+        });
+    }
+
+    @Test
+    public void aFileSavedWhileAnotherKeepsItsEditsIsListedAgainAndGoneWhenItIsAsCommitted() throws Exception {
+        File first = onDisk("First.txt", "a\n");
+        File second = onDisk("Second.txt", "b\n");
+        Changed provider = new Changed(first, second);
+        DiffBrowser browser = JavaFxTestSupport.onFx(() -> new DiffBrowser(provider, ALL));
+        until(() -> browser.pane() != null && !browser.isBusy() && !browser.revertAllButton().isDisable());
+        EditorService editors = Lookup.getDefault().lookup(EditorService.class);
+        EditorDocument ofFirst = JavaFxTestSupport.onFx(() -> editors.createDocument(provider.files.get(first)));
+        JavaFxTestSupport.onFx(() -> {
+            // All of the first file put back as it was committed, and left without saving.
+            browser.revertAllButton().fire();
+            browser.select(1);
+        });
+        until(() -> browser.pane() != null && !browser.isBusy() && "Second.txt".equals(browser.selected().name())
+                && browser.pane().editor() != null);
+        DiffPane shown = JavaFxTestSupport.onFx(browser::pane);
+        int asked = provider.asked.get();
+        JavaFxTestSupport.onFx(() -> {
+            assertTrue(browser.pane().editor().replaceRange(0, 1, "typed"));
+            assertEquals(java.util.Set.of("First.txt", "Second.txt"), browser.unsavedLocations());
+            // The first one saved, in the editor of the file: the second still has its edits.
+            save(ofFirst);
+            assertEquals("old a\n", read(first));
+            assertTrue(browser.modifiedProperty().getValue());
+            assertEquals(java.util.Set.of("Second.txt"), browser.unsavedLocations());
+        });
+        // Listed again all the same, once: the file saved is as it was committed, and is gone.
+        until(() -> provider.asked.get() > asked && !browser.isBusy());
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals(asked + 1, provider.asked.get());
+            assertEquals(List.of("Second.txt"), browser.entries().stream().map(DiffEntry::name).toList());
+            // The one shown stays, with its editor and what was typed in it.
+            assertSame(shown, browser.pane());
+            assertTrue(browser.pane().editor().isModified());
+            assertTrue(browser.modifiedProperty().getValue());
+            assertEquals(java.util.Set.of("Second.txt"), browser.editorLocations());
+            browser.dispose();
+            ofFirst.dispose();
+        });
+    }
+
+    @Test
+    public void noEditorIsHeldOnToOfAFileLeftWithoutEdits() throws Exception {
+        File first = onDisk("First.txt", "a\n");
+        File second = onDisk("Second.txt", "b\n");
+        File third = onDisk("Third.txt", "c\n");
+        TwoWays provider = new TwoWays(first, second, third);
+        DiffBrowser browser = JavaFxTestSupport.onFx(() -> new DiffBrowser(provider, ALL));
+        for (int i = 0; i < 3; i++) {
+            int index = i;
+            until(() -> browser.pane() != null && !browser.isBusy() && browser.selected() == browser.entries().get(index)
+                    && browser.pane().editor() != null);
+            JavaFxTestSupport.onFx(() -> {
+                // Of the file shown, and of no file left as it was: the first is gone from here.
+                assertEquals(index < 2 ? java.util.Set.of(browser.selected().location())
+                        : java.util.Set.of("Second.txt", "Third.txt"), browser.editorLocations());
+                if (index == 1) {
+                    assertTrue(browser.pane().editor().replaceRange(0, 1, "typed"));
+                }
+                if (index < 2) {
+                    browser.select(index + 1);
+                }
+            });
+        }
+        JavaFxTestSupport.onFx(() -> {
+            // And of the one left with edits, for as long as it has them.
+            assertEquals(java.util.Set.of("Second.txt", "Third.txt"), browser.editorLocations());
+            save((DiffContent) browser);
+            assertEquals(java.util.Set.of("Third.txt"), browser.editorLocations());
+            browser.dispose();
+        });
+    }
+
+    @Test
+    public void aDiffShownAgainIsAtTheBlockItWasLeftAtThoughAnotherCameBeforeIt() throws Exception {
+        File first = onDisk("First.txt", "a\nb\nc\nd\ne\n");
+        File second = onDisk("Second.txt", "b\n");
+        String[] committed = {"A\nb\nc\nd\nE\n"};
+        DiffProvider provider = new DiffProvider() {
+            @Override
+            public List<DiffMode> modes() {
+                return List.of(ALL);
+            }
+
+            @Override
+            public List<DiffEntry> entries(DiffMode mode, BooleanSupplier cancelled) {
+                return List.of(entry(first, committed[0]), entry(second, "old b\n"));
+            }
+        };
+        DiffBrowser browser = JavaFxTestSupport.onFx(() -> new DiffBrowser(provider, ALL));
+        until(() -> browser.pane() != null && !browser.isBusy() && browser.pane().differences().size() == 2);
+        JavaFxTestSupport.onFx(() -> {
+            browser.pane().select(1);
+            browser.select(1);
+        });
+        until(() -> browser.pane() != null && !browser.isBusy() && "Second.txt".equals(browser.selected().name())
+                && browser.pane().differences().size() == 1);
+        JavaFxTestSupport.onFx(() -> {
+            // Committed otherwise meanwhile: a block more, above the one the view was at.
+            committed[0] = "A\nb\nC\nd\nE\n";
+            browser.refresh();
+        });
+        until(() -> !browser.isBusy());
+        JavaFxTestSupport.onFx(() -> browser.select(0));
+        until(() -> browser.pane() != null && !browser.isBusy() && "First.txt".equals(browser.selected().name())
+                && browser.pane().differences().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            // The same block, the third by now: found by its line, not by its number.
+            assertEquals(2, browser.pane().current());
+            browser.dispose();
+        });
+    }
+
+    @Test
+    public void aDiffShownAgainIsAtTheBlockItWasLeftAt() throws Exception {
+        File first = onDisk("First.txt", "a\nb\nc\nd\ne\n");
+        File second = onDisk("Second.txt", "b\n");
+        DiffProvider provider = new DiffProvider() {
+            @Override
+            public List<DiffMode> modes() {
+                return List.of(ALL);
+            }
+
+            @Override
+            public List<DiffEntry> entries(DiffMode mode, BooleanSupplier cancelled) {
+                return List.of(entry(first, "A\nb\nc\nd\nE\n"), entry(second, "old b\n"));
+            }
+        };
+        DiffBrowser browser = JavaFxTestSupport.onFx(() -> new DiffBrowser(provider, ALL));
+        until(() -> browser.pane() != null && !browser.isBusy() && browser.pane().differences().size() == 2);
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals(0, browser.pane().current());
+            browser.pane().select(1);
+            browser.select(1);
+        });
+        until(() -> browser.pane() != null && !browser.isBusy() && "Second.txt".equals(browser.selected().name())
+                && browser.pane().differences().size() == 1);
+        JavaFxTestSupport.onFx(() -> browser.select(0));
+        until(() -> browser.pane() != null && !browser.isBusy() && "First.txt".equals(browser.selected().name())
+                && browser.pane().differences().size() == 2);
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals(1, browser.pane().current());
+            browser.dispose();
+        });
+    }
+
+    @Test
+    public void noBlockIsRevertedFromTheMomentWhatTheEditorHoldsCannotBeToldAnyMore() throws Exception {
+        File file = onDisk("App.txt", "a\nx\nc\n");
+        DiffPane pane = pane("a\nb\nc\n", file);
+        until(() -> pane.differences().size() == 1 && !pane.revertAllButton().isDisable());
+        MockServices.setServices(NoOpenSources.class);
+        JavaFxTestSupport.onFx(() -> {
+            pane.refresh();
+            // At once, not when the comparison is back.
+            assertTrue(pane.revertAllButton().isDisable());
+            pane.revertAll();
+            assertTrue(ASKED.isEmpty());
+            pane.dispose();
+        });
     }
 
     @Test
@@ -789,6 +1198,7 @@ public class DiffEditingTest {
         File first = onDisk("First.txt", "a\n");
         File second = onDisk("Second.txt", "b\n");
         File third = onDisk("Third.txt", "c\n");
+        java.util.concurrent.atomic.AtomicInteger listed = new java.util.concurrent.atomic.AtomicInteger();
         DiffProvider provider = new DiffProvider() {
             @Override
             public List<DiffMode> modes() {
@@ -797,6 +1207,7 @@ public class DiffEditingTest {
 
             @Override
             public List<DiffEntry> entries(DiffMode mode, BooleanSupplier cancelled) {
+                listed.incrementAndGet();
                 return List.of(entry(first, "old a\n"), entry(second, "old b\n"), entry(third, "old c\n"));
             }
         };
@@ -836,6 +1247,8 @@ public class DiffEditingTest {
                 assertEquals(2, browser.unsaved().size());
                 assertTrue(browser.modifiedProperty().getValue());
             });
+            // And the one that was written is listed again - with the others, once - as it is now.
+            until(() -> listed.get() == 2 && !browser.isBusy());
         } finally {
             first.setWritable(true);
             second.setWritable(true);

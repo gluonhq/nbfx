@@ -1,0 +1,152 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+package org.netbeans.modules.nbfx.ide.vcs;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import org.junit.Assume;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import org.netbeans.api.nbfx.status.StatusMessageService;
+import org.netbeans.junit.MockServices;
+import org.netbeans.modules.nbfx.ide.vcs.GitRepositoryInfo.Remote;
+import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * How the actions of the Repository Browser end: what failed is said, the status bar stops saying
+ * that a command runs, and the browser is told to read again - also when the command could not be
+ * run at all. Skipped where git is not installed.
+ */
+public class GitBrowserActionsTest {
+
+    @Rule
+    public final TemporaryFolder temp = new TemporaryFolder();
+
+    private Path root;
+    private final List<String> failures = new CopyOnWriteArrayList<>();
+    private CountDownLatch done;
+    private GitBrowserActions actions;
+
+    /** The status bar: keeps all it was told to say. */
+    public static final class Status implements StatusMessageService {
+        static final List<String> SAID = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void setMessage(String message) {
+            SAID.add(String.valueOf(message));
+        }
+
+        @Override
+        public String getMessage() {
+            return SAID.isEmpty() ? null : SAID.get(SAID.size() - 1);
+        }
+
+        @Override
+        public void addListener(Consumer<String> listener) {
+        }
+
+        @Override
+        public void removeListener(Consumer<String> listener) {
+        }
+    }
+
+    @Before
+    public void createRepository() throws Exception {
+        Assume.assumeTrue("git is not installed", GitRefsTest.gitAvailable());
+        MockServices.setServices(Status.class);
+        Status.SAID.clear();
+        root = temp.newFolder("repository").toPath();
+        GitRefsTest.git(root, "init", "--quiet");
+        GitRefsTest.git(root, "config", "user.name", "nbfx test");
+        GitRefsTest.git(root, "config", "user.email", "test@example.invalid");
+        GitRefsTest.git(root, "config", "commit.gpgsign", "false");
+        Files.writeString(root.resolve("a.txt"), "first\n", StandardCharsets.UTF_8);
+        GitRefsTest.git(root, "add", "-A");
+        GitRefsTest.git(root, "commit", "--quiet", "-m", "initial");
+        done = new CountDownLatch(1);
+        actions = new GitBrowserActions(done::countDown, (title, said) -> failures.add(title + ": " + said));
+    }
+
+    @Test
+    public void aCommandThatCouldNotBeRunIsAFailureAndTheBrowserReadsAgain() throws Exception {
+        GitRepositoryInfo repository = GitRefs.read(root);
+
+        JavaFxTestSupport.onFx(() -> actions.run("Git.branch.merge.title", repository, true, () -> {
+            throw new IllegalStateException("could not be run");
+        }));
+
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(List.of("Merge Revision: could not be run"), failures);
+    }
+
+    @Test
+    public void aCommandThatSucceedsSaysNothingAndTheBrowserReadsAgain() throws Exception {
+        GitRepositoryInfo repository = GitRefs.read(root);
+
+        JavaFxTestSupport.onFx(() -> actions.run("Git.branch.merge.title", repository, false,
+                () -> new GitClient.Result(0, "fine")));
+
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+    }
+
+    @Test
+    public void theStatusBarStopsSayingThatACommandRunsWhenItFailed() throws Exception {
+        GitRepositoryInfo repository = GitRefs.read(root);
+        // No such remote, at an address that signs in: git fails, and names neither.
+        Remote gone = new Remote("gone", List.of(), List.of());
+
+        JavaFxTestSupport.onFx(() -> actions.fetch(repository, gone));
+
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        JavaFxTestSupport.onFx(() -> { });
+        // Said to run, then nothing more: not that it was done.
+        assertEquals(List.of("Fetching from gone...", "null"), Status.SAID);
+        assertEquals(1, failures.size());
+        assertTrue(failures.get(0), failures.get(0).startsWith("Fetch: ") && failures.get(0).length() > "Fetch: ".length());
+    }
+
+    @Test
+    public void theStatusBarSaysThatACommandIsDoneWhenItIs() throws Exception {
+        Path other = temp.newFolder("other.git").toPath();
+        GitRefsTest.git(other, "init", "--quiet", "--bare");
+        GitRefsTest.git(root, "remote", "add", "backup", other.toString());
+        GitRepositoryInfo repository = GitRefs.read(root);
+
+        JavaFxTestSupport.onFx(() -> actions.fetch(repository, repository.remotes().get(0)));
+
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(List.of("Fetching from backup...", "Fetched from backup"), Status.SAID);
+        assertTrue(failures.toString(), failures.isEmpty());
+    }
+}
