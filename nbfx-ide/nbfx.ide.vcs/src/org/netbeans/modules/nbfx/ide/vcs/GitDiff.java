@@ -95,7 +95,8 @@ final class GitDiff {
     /**
      * As {@link #state(VcsCompareMode, boolean, Path)}, with the file shown: its path in the
      * repository goes first of all, on a line of its own after {@code at:}, so that the path of
-     * what the diff is of stays the last and whole.
+     * what the diff is of stays the last and whole. A diff of one file shows no other:
+     * {@code selected} is left out of its state, which is the same whatever is given here.
      */
     static String state(VcsCompareMode mode, boolean single, Path target, String selected) {
         String state = mode.name() + "\n" + (single ? "file" : "folder") + "\n" + target;
@@ -133,7 +134,8 @@ final class GitDiff {
      * @param path the path in it of the file or the folder the diff is of
      * @param single whether it is of one file
      * @param mode how it compares
-     * @param selected the path of the file it shows, or {@code null}
+     * @param selected the path of the file it shows, or {@code null}: always {@code null} for a
+     *        diff of one file, whatever its state names
      */
     record Saved(Path root, String path, boolean single, VcsCompareMode mode, String selected) {
     }

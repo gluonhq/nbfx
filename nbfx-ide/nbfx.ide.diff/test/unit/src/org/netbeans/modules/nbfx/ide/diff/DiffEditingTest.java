@@ -304,6 +304,72 @@ public class DiffEditingTest {
         });
     }
 
+    /** One file listed, that is another text on disk in each way to compare, edited in both. */
+    private final class TwoTexts implements DiffProvider {
+        private final Map<DiffMode, File> texts;
+
+        TwoTexts(File all, File index) {
+            texts = Map.of(ALL, all, INDEX, index);
+        }
+
+        @Override
+        public List<DiffMode> modes() {
+            return List.of(ALL, INDEX);
+        }
+
+        @Override
+        public List<DiffEntry> entries(DiffMode mode, BooleanSupplier cancelled) {
+            File text = texts.get(mode);
+            FileObject file = onDisk(text);
+            return List.of(new DiffEntry("File.txt", "File.txt", "Modified", DiffEntry.Kind.MODIFIED, null,
+                    stop -> new DiffPair(DiffSource.of("HEAD", "File.txt", "old " + read(text)),
+                            DiffSource.editable("Working Tree", file, read(text)))));
+        }
+    }
+
+    @Test
+    public void theEditsOfTheTextShownAreStillToldOfOnceThoseOfAnotherTextOfItsFileAreSaved() throws Exception {
+        File all = onDisk("First.txt", "a\n");
+        File index = onDisk("Second.txt", "b\n");
+        TwoTexts provider = new TwoTexts(all, index);
+        DiffBrowser browser = JavaFxTestSupport.onFx(() -> new DiffBrowser(provider, ALL));
+        until(() -> browser.pane() != null && !browser.isBusy() && browser.pane().editor() != null);
+        DiffDocument document = JavaFxTestSupport.onFx(() -> new DiffDocument("key", "Diff", browser));
+        EditorDocument first = JavaFxTestSupport.onFx(() -> {
+            EditorDocument edited = browser.pane().editor();
+            assertTrue(edited.replaceRange(0, 1, "typed"));
+            // The same file of the list, in another text: the one edited is kept with its edits.
+            browser.show(INDEX);
+            return edited;
+        });
+        until(() -> !browser.isBusy() && browser.pane() != null && browser.pane().editor() != null
+                && browser.pane().editor() != first);
+        JavaFxTestSupport.onFx(() -> { });
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals(List.of(first), browser.unsaved());
+            assertTrue(browser.pane().editor().replaceRange(0, 1, "other"));
+            assertEquals(java.util.Set.of("File.txt"), browser.unsavedLocations());
+            // The one kept is saved, and let go of: the one shown has edits of its own still.
+            save(first);
+            assertEquals("typed\n", read(all));
+            assertTrue(browser.unsaved().isEmpty());
+            assertEquals(java.util.Set.of("File.txt"), browser.editorLocations());
+            assertEquals(java.util.Set.of("File.txt"), browser.unsavedLocations());
+            assertTrue(document.isModified());
+        });
+        // Listed again for what was saved: the text shown keeps what was typed in it.
+        until(() -> !browser.isBusy() && browser.pane() != null && browser.pane().editor() != null);
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals(java.util.Set.of("File.txt"), browser.unsavedLocations());
+            assertTrue(document.isModified());
+            save(document);
+            assertEquals("other\n", read(index));
+            assertFalse(document.isModified());
+            assertTrue(browser.unsavedLocations().isEmpty());
+            browser.dispose();
+        });
+    }
+
     @Test
     public void noEditorIsHeldOnToOfASideThatGaveWayWithoutEdits() throws Exception {
         File file = onDisk("First.txt", "a\n");

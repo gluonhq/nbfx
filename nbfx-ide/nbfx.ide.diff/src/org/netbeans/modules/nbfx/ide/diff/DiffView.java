@@ -119,6 +119,7 @@ public final class DiffView {
      */
     public static boolean open(Object key, String name, Node icon, DiffProvider provider, DiffMode mode,
             String location) {
+        Objects.requireNonNull(key, "key");
         Objects.requireNonNull(provider, "provider");
         if (Lookup.getDefault().lookup(ContentManager.class) == null) {
             // No diff is made of it: nobody else would let go of it.

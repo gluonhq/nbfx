@@ -22,6 +22,11 @@ import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 import javafx.stage.Stage;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
+import javafx.scene.input.PickResult;
+import javafx.scene.control.TreeTableRow;
+import javafx.event.Event;
 import javafx.scene.input.KeyCode;
 import javafx.scene.Scene;
 import javafx.scene.Node;
@@ -68,6 +73,8 @@ public class DiffBrowserTest {
         final List<String> asked = new CopyOnWriteArrayList<>();
         volatile boolean listed = true;
         volatile boolean empty;
+        /** Whether listing the files fails. */
+        volatile boolean broken;
         volatile String secondText = "a\nx\nc\ny\n";
         /** The modes the user chose, as the provider was told; and whether it was let go of. */
         final List<String> chosen = new CopyOnWriteArrayList<>();
@@ -155,6 +162,9 @@ public class DiffBrowserTest {
             asked.add(mode.id());
             hold(listHeld);
             listCancelled.add(cancelled.getAsBoolean());
+            if (broken) {
+                throw new IllegalStateException("cannot list");
+            }
             List<DiffEntry> entries = new ArrayList<>();
             if (empty) {
                 return entries;
@@ -352,6 +362,82 @@ public class DiffBrowserTest {
             assertEquals("B.txt", browser.selected().name());
             browser.dispose();
         });
+    }
+
+    @Test
+    public void theFileShownIsShownAgainAfterTheFilesCouldNotBeListed() throws Exception {
+        Located provider = new Located();
+        DiffBrowser browser = JavaFxTestSupport.onFx(() -> new DiffBrowser(provider, ALL));
+        await(browser);
+        JavaFxTestSupport.onFx(() -> browser.select(1));
+        await(browser);
+        JavaFxTestSupport.onFx(() -> {
+            provider.files.broken = true;
+            browser.refresh();
+        });
+        await(browser);
+        JavaFxTestSupport.onFx(() -> {
+            // The provider failed: nothing listed, and the diff is still at the file it was at.
+            assertNull(browser.selected());
+            assertNull(browser.pane());
+            assertTrue(browser.entries().isEmpty());
+            assertEquals(new SavedDocument("test-diff", "all@src/B.txt"), browser.savedState());
+            provider.files.broken = false;
+            browser.refresh();
+        });
+        await(browser);
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals("B.txt", browser.selected().name());
+            assertNotNull(browser.pane());
+            browser.dispose();
+        });
+    }
+
+    @Test
+    public void theFileShownInPlaceOfOneThatIsGoneIsChosenWhenItIsClicked() throws Exception {
+        Located provider = new Located();
+        Stage[] stage = new Stage[1];
+        DiffBrowser browser = JavaFxTestSupport.onFx(() -> {
+            DiffBrowser made = new DiffBrowser(provider, ALL, "src/Gone.txt");
+            stage[0] = new Stage();
+            stage[0].setScene(new Scene(made, 600, 400));
+            stage[0].show();
+            return made;
+        });
+        try {
+            await(browser);
+            JavaFxTestSupport.onFx(() -> {
+                browser.applyCss();
+                browser.layout();
+                assertEquals("A.txt", browser.selected().name());
+                assertEquals(new SavedDocument("test-diff", "all@src/Gone.txt"), browser.savedState());
+                int asked = provider.files.loads.get();
+                // Clicked beside the rows: nothing is chosen by that.
+                click(browser.table(), browser.table());
+                assertEquals(new SavedDocument("test-diff", "all@src/Gone.txt"), browser.savedState());
+                // The row selected already: no other is selected, and it is the user's choice.
+                Node row = browser.table().lookupAll(".tree-table-row-cell").stream()
+                        .filter(cell -> cell instanceof TreeTableRow<?> shown && shown.getTreeItem() != null
+                                && shown.getTreeItem() == browser.table().getSelectionModel().getSelectedItem())
+                        .findFirst().orElseThrow();
+                click(browser.table(), row);
+                assertEquals(new SavedDocument("test-diff", "all@src/A.txt"), browser.savedState());
+                // Shown already: not read again for it.
+                assertFalse(browser.isBusy());
+                assertEquals(asked, provider.files.loads.get());
+            });
+        } finally {
+            JavaFxTestSupport.onFx(() -> {
+                browser.dispose();
+                stage[0].hide();
+            });
+        }
+    }
+
+    /** A click of the mouse in {@code table}, on {@code on}. */
+    private static void click(Node table, Node on) {
+        Event.fireEvent(on, new MouseEvent(MouseEvent.MOUSE_CLICKED, 0, 0, 0, 0, MouseButton.PRIMARY, 1, false, false,
+                false, false, true, false, false, true, false, true, new PickResult(on, 0, 0)));
     }
 
     @Test

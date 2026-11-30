@@ -33,6 +33,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseEvent;
 import javafx.beans.binding.Bindings;
 import javafx.application.Platform;
 import javafx.beans.value.ObservableValue;
@@ -53,6 +54,7 @@ import javafx.scene.control.Tooltip;
 import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeTableCell;
 import javafx.scene.control.TreeTableColumn;
+import javafx.scene.control.TreeTableRow;
 import javafx.scene.control.TreeTableView;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
@@ -730,6 +732,11 @@ final class DiffBrowser extends BorderPane implements DiffContent {
             return;
         }
         editorsAt.values().removeIf(edited -> edited == kept);
+        if (shownAt != null && editor.get() != null && editor.get() != kept) {
+            // It told of the edits made at the file shown, in another text of it: the editor
+            // shown tells of its own from here on.
+            editorsAt.putIfAbsent(shownAt, editor.get());
+        }
         Subscription listening = watched.remove(kept);
         if (listening != null) {
             listening.unsubscribe();
@@ -848,8 +855,10 @@ final class DiffBrowser extends BorderPane implements DiffContent {
 
     @Override
     public void dispose() {
-        // From here on nothing is asked of the provider: not by what letting go of the editors
-        // tells, nor by who still holds this diff afterwards.
+        // From here on nothing more is asked of the provider: not by what letting go of the
+        // editors tells, nor by who still holds this diff afterwards. What it is being asked on
+        // another thread is told that it is no longer wanted, and may have started just before:
+        // the provider is let go of once that is back, not under it.
         closed = true;
         listing.incrementAndGet();
         loading.incrementAndGet();
@@ -1216,6 +1225,19 @@ final class DiffBrowser extends BorderPane implements DiffContent {
                 restoredAt = null;
                 at = row.entry().location();
                 load(row.entry());
+            }
+        });
+        // The file selected already, clicked: no other is selected by that, and it is chosen all
+        // the same - the one shown in place of a file that is gone is where the diff is at.
+        table.addEventHandler(MouseEvent.MOUSE_CLICKED, event -> {
+            Node clicked = event.getPickResult().getIntersectedNode();
+            while (clicked != null && clicked != table && !(clicked instanceof TreeTableRow)) {
+                clicked = clicked.getParent();
+            }
+            TreeItem<DiffTree.Row> selected = table.getSelectionModel().getSelectedItem();
+            if (!closed && selected != null && clicked instanceof TreeTableRow<?> row && row.getTreeItem() == selected
+                    && selected.getValue() instanceof DiffTree.File) {
+                restoredAt = null;
             }
         });
     }
