@@ -37,25 +37,43 @@ import org.netbeans.modules.nbfx.ide.vcs.model.VcsChangeKind;
  * that draws.
  * <p>
  * A merge is compared with its first parent, so that it lists what it brought to the line of
- * history it was merged into; a moved file is told as renamed.
+ * history it was merged into; a moved file is told as renamed, also when the search is for the
+ * folder it came from or went to only.
+ * <p>
+ * What git writes is read as UTF-8, which it is asked to write the messages in; the name of a
+ * file that is not UTF-8 is not read as it is.
  *
  * @since 1.7
  */
 final class GitLog {
 
     private static final char COMMIT_START = '\u0001';
-    private static final char MESSAGE_END = '\u0002';
-    /** Id, parents, author, address, author time and message, between marks no path can hold. */
-    private static final String FORMAT = "--format=%x01%H%x00%P%x00%an%x00%ae%x00%at%x00%B%x02";
+    private static final char END = '\u0000';
+    /**
+     * A mark, then id, parents, author, address, author time and message, each ended by a NUL,
+     * which none of them can hold. The mark is looked for only where a commit can start, so that
+     * a message or the name of a file may hold it.
+     */
+    private static final String FORMAT = "--format=%x01%H%x00%P%x00%an%x00%ae%x00%at%x00%B%x00";
     private static final int FIELDS = 6;
     private static final String FIRST_PARENT = "--diff-merges=first-parent";
-    /** Messages are matched as said, not translated. */
-    private static final Map<String, String> ENVIRONMENT = Map.of("LC_ALL", "C");
+    /**
+     * Not translated, and with letters that are not ASCII taken for letters, whose case a search
+     * leaves aside: in the UTF-8 locale every machine of its kind has, where it has one. And the
+     * paths searched are the names they read, not patterns.
+     */
+    private static final Map<String, String> ENVIRONMENT = Map.of(
+            "LC_ALL", System.getProperty("os.name", "").startsWith("Mac") ? "en_US.UTF-8" : "C.UTF-8", "GIT_LITERAL_PATHSPECS", "1");
 
     private GitLog() {
     }
 
-    /** The commits {@code criteria} asks for in the repository at {@code root}, the newest first. */
+    /**
+     * The commits {@code criteria} asks for in the repository at {@code root}, the newest first.
+     *
+     * @param root the folder of the working tree, which the paths searched are relative to: not
+     *        a folder in it
+     */
     static GitHistory read(Path root, Criteria criteria) throws IOException {
         return read(root, criteria, 0);
     }
@@ -73,14 +91,21 @@ final class GitLog {
         }
         GitClient.Result result = GitClient.result(root, ENVIRONMENT, arguments(criteria, skip));
         if (result.exitCode() != 0) {
-            boolean fromHead = blank(criteria.revision()) && (blank(criteria.to()) || isDate(criteria.to()));
-            if (fromHead && !hasCommits(root)) {
-                // A repository just made: no history yet, and that is no failure.
+            if (!hasCommits(root) && isCheckedOut(root, start(criteria))) {
+                // A repository just made: no history yet, and that is no failure - also when the
+                // branch it will have is asked for by its name.
                 return new GitHistory(List.of(), false);
             }
             throw new IOException(result.output().strip());
         }
         List<Commit> commits = parse(result.output());
+        if (!criteria.paths().isEmpty()) {
+            // Read with all each commit changed, so that a file moved is told as moved: what is
+            // not of the paths searched is left out here.
+            commits = commits.stream().map(commit -> new Commit(commit.id(), commit.parents(), commit.author(),
+                    commit.email(), commit.date(), commit.message(), commit.changes().stream()
+                            .filter(change -> within(change, criteria.paths())).toList())).toList();
+        }
         // One more than the limit was asked for, to tell whether there is more.
         boolean more = commits.size() > criteria.limit();
         return new GitHistory(more ? commits.subList(0, criteria.limit()) : commits, more);
@@ -91,7 +116,7 @@ final class GitLog {
      * for.
      */
     static List<Change> changes(Path root, String id) throws IOException {
-        GitClient.Result result = GitClient.result(root, ENVIRONMENT, "diff-tree", "-r", "-z", "-M", "--root",
+        GitClient.Result result = GitClient.result(root, ENVIRONMENT, "diff-tree", "-r", "-z", "-M", "-C", "--root",
                 "--no-commit-id", "--name-status", FIRST_PARENT, revision(id));
         if (result.exitCode() != 0) {
             throw new IOException(result.output().strip());
@@ -101,8 +126,14 @@ final class GitLog {
 
     /** The arguments of the {@code git log} that answers {@code criteria}. */
     static String[] arguments(Criteria criteria, int skip) throws IOException {
-        List<String> args = new ArrayList<>(List.of("--no-pager", "log", "-z", "-M", "--name-status", FIRST_PARENT,
-                FORMAT, "-n", String.valueOf(criteria.limit() + 1L)));
+        // The messages as UTF-8, which is how they are read, whatever the configuration writes them in.
+        List<String> args = new ArrayList<>(List.of("--no-pager", "-c", "i18n.logOutputEncoding=UTF-8", "log", "-z",
+                "-M", "-C", "--name-status", FIRST_PARENT, FORMAT, "-n", String.valueOf(criteria.limit() + 1L)));
+        if (!criteria.paths().isEmpty()) {
+            // All a commit found changed, not only what is in the paths: a file moved out of them
+            // or into them is one moved, not one deleted or added.
+            args.add("--full-diff");
+        }
         if (skip > 0) {
             args.add("--skip=" + skip);
         }
@@ -126,12 +157,7 @@ final class GitLog {
         if (isDate(criteria.to())) {
             args.add("--until=" + criteria.to().strip() + " 23:59:59");
         }
-        // Searched from the newest commit wanted, or from the branch, or from what is checked out.
-        if (!blank(criteria.to()) && !isDate(criteria.to())) {
-            args.add(revision(criteria.to()));
-        } else {
-            args.add(blank(criteria.revision()) ? "HEAD" : revision(criteria.revision()));
-        }
+        args.add(start(criteria));
         if (!blank(criteria.from()) && !isDate(criteria.from())) {
             // Down to the oldest wanted, itself included: not what it follows.
             args.add("--not");
@@ -141,6 +167,39 @@ final class GitLog {
         args.add("--");
         args.addAll(criteria.paths());
         return args.toArray(String[]::new);
+    }
+
+    /** Where the search starts: the newest commit wanted, or the branch, or what is checked out. */
+    private static String start(Criteria criteria) throws IOException {
+        if (!blank(criteria.to()) && !isDate(criteria.to())) {
+            return revision(criteria.to());
+        }
+        return blank(criteria.revision()) ? "HEAD" : revision(criteria.revision());
+    }
+
+    /**
+     * Whether {@code revision} names what is checked out: {@code HEAD}, or the branch it is on,
+     * which has no commit to be named by while the repository has none.
+     */
+    private static boolean isCheckedOut(Path root, String revision) {
+        if (revision.equals("HEAD")) {
+            return true;
+        }
+        GitClient.Result head = GitClient.result(root, ENVIRONMENT, "symbolic-ref", "--quiet", "HEAD");
+        String ref = head.output().strip();
+        return head.exitCode() == 0 && (revision.equals(ref) || ("refs/heads/" + revision).equals(ref));
+    }
+
+    /** Whether {@code change} is of one of {@code paths}, or of a file moved or copied from one. */
+    private static boolean within(Change change, List<String> paths) {
+        return paths.stream().anyMatch(path -> within(change.path(), path)
+                || change.originalPath() != null && within(change.originalPath(), path));
+    }
+
+    /** Whether {@code file} is {@code path}, or in the folder it is. */
+    private static boolean within(String file, String path) {
+        String folder = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+        return folder.isEmpty() || folder.equals(".") || file.equals(folder) || file.startsWith(folder + "/");
     }
 
     /** {@code text} as a revision git is given: not something it would take for an option. */
@@ -171,33 +230,46 @@ final class GitLog {
         return !(head.exitCode() == 1 && head.output().isBlank());
     }
 
-    /** The commits in the output of the {@code git log} of {@link #arguments}. */
+    /**
+     * The commits in the output of the {@code git log} of {@link #arguments}: read one after the
+     * other, each for as many fields as it has and then for its files, so that nothing a message
+     * or the name of a file holds is taken for the start of the next.
+     */
     static List<Commit> parse(String output) throws IOException {
         List<Commit> commits = new ArrayList<>();
-        int start = output.indexOf(COMMIT_START);
-        while (start >= 0) {
-            int next = output.indexOf(COMMIT_START, start + 1);
-            commits.add(parseCommit(output.substring(start + 1, next < 0 ? output.length() : next)));
-            start = next;
+        int at = 0;
+        while (at < output.length()) {
+            if (output.charAt(at) != COMMIT_START) {
+                throw new IOException("Unexpected git log record: " + output.substring(at));
+            }
+            String[] fields = new String[FIELDS];
+            int from = at + 1;
+            for (int i = 0; i < FIELDS; i++) {
+                int end = output.indexOf(END, from);
+                if (end < 0) {
+                    throw new IOException("Unexpected git log record: " + output.substring(at));
+                }
+                fields[i] = output.substring(from, end);
+                from = end + 1;
+            }
+            if (from < output.length() && output.charAt(from) == END) {
+                // The one git ends what it was told to write with, before the files.
+                from++;
+            }
+            Instant date;
+            try {
+                date = Instant.ofEpochSecond(Long.parseLong(fields[4]));
+            } catch (NumberFormatException ex) {
+                throw new IOException("Unexpected git log date: " + fields[4], ex);
+            }
+            List<String> parents = fields[1].isBlank() ? List.of() : List.of(fields[1].split(" "));
+            List<Change> changes = new ArrayList<>();
+            at = readChanges(output, from, changes);
+            // Without the line end git adds after the message, and nothing else of it.
+            String message = fields[5].endsWith("\n") ? fields[5].substring(0, fields[5].length() - 1) : fields[5];
+            commits.add(new Commit(fields[0], parents, fields[2], fields[3], date, message, changes));
         }
         return commits;
-    }
-
-    private static Commit parseCommit(String record) throws IOException {
-        int end = record.indexOf(MESSAGE_END);
-        String[] fields = end < 0 ? new String[0] : record.substring(0, end).split("\u0000", FIELDS);
-        if (fields.length != FIELDS) {
-            throw new IOException("Unexpected git log record: " + record);
-        }
-        Instant date;
-        try {
-            date = Instant.ofEpochSecond(Long.parseLong(fields[4]));
-        } catch (NumberFormatException ex) {
-            throw new IOException("Unexpected git log date: " + fields[4], ex);
-        }
-        List<String> parents = fields[1].isBlank() ? List.of() : List.of(fields[1].split(" "));
-        return new Commit(fields[0], parents, fields[2], fields[3], date, fields[5].stripTrailing(),
-                parseChanges(record.substring(end + 1)));
     }
 
     /**
@@ -206,23 +278,53 @@ final class GitLog {
      */
     static List<Change> parseChanges(String output) throws IOException {
         List<Change> changes = new ArrayList<>();
-        String[] tokens = output.split("\u0000");
-        int i = 0;
-        while (i < tokens.length) {
-            // Between the message and the first status git leaves a NUL and a line end.
-            String status = tokens[i++].strip();
+        int end = readChanges(output, 0, changes);
+        if (end < output.length()) {
+            throw new IOException("Unexpected git status record: " + output.substring(end));
+        }
+        return changes;
+    }
+
+    /**
+     * Reads into {@code changes} those listed in {@code output} from {@code from} on, up to its end
+     * or to where the next commit starts, and answers where that is.
+     */
+    private static int readChanges(String output, int from, List<Change> changes) throws IOException {
+        int at = from;
+        while (true) {
+            // Between the message and the first status git leaves a line end.
+            while (at < output.length() && Character.isWhitespace(output.charAt(at))) {
+                at++;
+            }
+            if (at >= output.length() || output.charAt(at) == COMMIT_START) {
+                return at;
+            }
+            int[] next = {at};
+            String status = token(output, next).strip();
             if (status.isEmpty()) {
+                at = next[0];
                 continue;
             }
             VcsChangeKind kind = kind(status);
             boolean moved = kind == VcsChangeKind.RENAMED || kind == VcsChangeKind.COPIED;
-            if (i + (moved ? 1 : 0) >= tokens.length) {
+            if (next[0] >= output.length()) {
                 throw new IOException("Unexpected git status record: " + status);
             }
-            String original = moved ? tokens[i++] : null;
-            changes.add(new Change(kind, tokens[i++], original));
+            String original = moved ? token(output, next) : null;
+            if (next[0] >= output.length()) {
+                throw new IOException("Unexpected git status record: " + status);
+            }
+            changes.add(new Change(kind, token(output, next), original));
+            at = next[0];
         }
-        return changes;
+    }
+
+    /** What {@code output} has from {@code at[0]} to the next NUL, or to its end; moves past it. */
+    private static String token(String output, int[] at) {
+        int end = output.indexOf(END, at[0]);
+        String token = output.substring(at[0], end < 0 ? output.length() : end);
+        at[0] = end < 0 ? output.length() : end + 1;
+        return token;
     }
 
     private static VcsChangeKind kind(String status) throws IOException {
