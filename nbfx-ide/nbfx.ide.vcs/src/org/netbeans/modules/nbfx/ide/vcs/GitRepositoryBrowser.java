@@ -127,7 +127,9 @@ final class GitRepositoryBrowser extends StackPane {
             if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 2 && repository != null
                     && event.getTarget() instanceof Node target && isInCell(target)) {
                 if (item.getValue().item() instanceof GitRepositoryInfo.Revision revision) {
-                    rowActions.checkout(repository, revision);
+                    if (checkedOutWhenOpened(revision)) {
+                        rowActions.checkout(repository, revision);
+                    }
                 } else if (item.getValue().item() instanceof GitRepositoryInfo.Stash stash) {
                     rowActions.apply(repository, stash);
                 }
@@ -162,6 +164,14 @@ final class GitRepositoryBrowser extends StackPane {
             }
         });
         showOpenProjects();
+    }
+
+    /**
+     * Whether opening the row of {@code revision} checks it out: not the branch that is checked
+     * out already, which there is nothing to do with by opening it.
+     */
+    static boolean checkedOutWhenOpened(GitRepositoryInfo.Revision revision) {
+        return !(revision instanceof GitRepositoryInfo.Branch branch && branch.active());
     }
 
     /** The item of the row that {@code node} is in, or {@code null} for one beside the rows. */

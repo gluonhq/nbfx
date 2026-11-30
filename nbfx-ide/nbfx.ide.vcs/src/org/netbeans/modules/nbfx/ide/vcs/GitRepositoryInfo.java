@@ -64,6 +64,9 @@ record GitRepositoryInfo(Path root, String head, List<Branch> localBranches, Lis
 
         /** The full name of its ref, which is no other branch or tag of the same name. */
         String ref();
+
+        /** The id of the commit it named when it was read. */
+        String id();
     }
 
     /**

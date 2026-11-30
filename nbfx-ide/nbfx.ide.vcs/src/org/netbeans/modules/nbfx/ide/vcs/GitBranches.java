@@ -22,6 +22,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.openide.util.NbBundle;
 import org.netbeans.modules.nbfx.ide.vcs.GitRepositoryInfo.Branch;
 import org.netbeans.modules.nbfx.ide.vcs.GitRepositoryInfo.Revision;
 import org.netbeans.modules.nbfx.ide.vcs.GitRepositoryInfo.Tag;
@@ -44,6 +45,10 @@ final class GitBranches {
      * out, on no branch.
      */
     static GitClient.Result checkout(Path root, Revision revision) {
+        GitClient.Result moved = moved(root, revision);
+        if (moved != null) {
+            return moved;
+        }
         // By its full ref a local branch would be taken for a revision too, and not be the one checked out.
         return revision instanceof Branch branch && !branch.remote() ? git(root, "checkout", branch.name(), "--")
                 : git(root, "checkout", "--detach", revision.ref());
@@ -56,6 +61,10 @@ final class GitBranches {
      * @param checkout whether the new branch is checked out as well
      */
     static GitClient.Result create(Path root, String name, Revision from, boolean checkout) {
+        GitClient.Result moved = moved(root, from);
+        if (moved != null) {
+            return moved;
+        }
         return checkout ? git(root, "checkout", "-b", name, from.ref()) : git(root, "branch", "--", name, from.ref());
     }
 
@@ -65,6 +74,10 @@ final class GitBranches {
      * @param message what the tag says; with none the tag is a plain name of the commit
      */
     static GitClient.Result tag(Path root, String name, Branch branch, String message) {
+        GitClient.Result moved = moved(root, branch);
+        if (moved != null) {
+            return moved;
+        }
         if (message == null || message.isBlank()) {
             return git(root, "tag", "--", name, branch.ref());
         }
@@ -76,12 +89,14 @@ final class GitBranches {
      * git proposes; one that conflicts fails, and leaves the conflicts in the working tree.
      */
     static GitClient.Result merge(Path root, Revision revision) {
-        return git(root, "merge", "--no-edit", revision.ref());
+        GitClient.Result moved = moved(root, revision);
+        return moved != null ? moved : git(root, "merge", "--no-edit", revision.ref());
     }
 
     /** Renames the local branch {@code branch} to {@code name}. */
     static GitClient.Result rename(Path root, Branch branch, String name) {
-        return git(root, "branch", "-m", "--", branch.name(), name);
+        GitClient.Result moved = moved(root, branch);
+        return moved != null ? moved : git(root, "branch", "-m", "--", branch.name(), name);
     }
 
     /**
@@ -92,6 +107,10 @@ final class GitBranches {
      *        and {@link #notMerged} tells that refusal
      */
     static GitClient.Result delete(Path root, Branch branch, boolean force) {
+        GitClient.Result moved = moved(root, branch);
+        if (moved != null) {
+            return moved;
+        }
         List<String> args = new ArrayList<>(List.of("branch", force ? "-D" : "-d"));
         if (branch.remote()) {
             args.add("-r");
@@ -103,7 +122,20 @@ final class GitBranches {
 
     /** Deletes {@code tag} in the repository; in no remote it was pushed to. */
     static GitClient.Result deleteTag(Path root, Tag tag) {
-        return git(root, "tag", "-d", "--", tag.name());
+        GitClient.Result moved = moved(root, tag);
+        return moved != null ? moved : git(root, "tag", "-d", "--", tag.name());
+    }
+
+    /**
+     * The failure of a branch or a tag that is no longer what was read of it - gone, or at another
+     * commit - or {@code null} when it is: what was agreed to of the one is not done with the other.
+     */
+    static GitClient.Result moved(Path root, Revision revision) {
+        GitClient.Result at = git(root, "rev-parse", "--quiet", "--verify", revision.ref() + "^{commit}");
+        if (at.exitCode() == 0 && at.output().trim().equals(revision.id())) {
+            return null;
+        }
+        return new GitClient.Result(1, NbBundle.getMessage(GitBranches.class, "Git.revision.outdated", revision.name()));
     }
 
     /** Whether {@code result} is git refusing to delete a branch that is not merged. */

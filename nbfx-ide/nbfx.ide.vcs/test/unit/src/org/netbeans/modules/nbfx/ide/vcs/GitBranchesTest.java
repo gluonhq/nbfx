@@ -251,7 +251,7 @@ public class GitBranchesTest {
         Branch fetched = local(GitRefs.read(root), main);
         assertEquals(1, fetched.behind());
         assertEquals("first\n", Files.readString(root.resolve("a.txt")));
-        ok(GitRemotes.pull(root, cloned));
+        ok(GitRemotes.pull(root, cloned, fetched));
         assertEquals(second, GitRefsTest.git(root, "rev-parse", "HEAD").trim());
         assertEquals("theirs\n", Files.readString(root.resolve("a.txt")));
 
@@ -281,19 +281,131 @@ public class GitBranchesTest {
         ok(GitBranches.checkout(root, local(left, main)));
         ok(GitRemotes.fetchAll(root));
         assertEquals(1, local(GitRefs.read(root), main).behind());
-        // Both have a commit the other has not, and nothing says how they are brought together: merged.
-        ok(GitRemotes.pull(root));
+        // Both have a commit the other has not: merged, as the repository says here, whatever the
+        // machine says of it.
+        GitRefsTest.git(root, "config", "pull.rebase", "false");
+        assertTrue(GitRemotes.reconciles(root));
+        ok(GitRemotes.pull(root, local(GitRefs.read(root), main)));
         assertTrue(Files.exists(root.resolve("c.txt")));
         assertTrue(Files.exists(root.resolve("b.txt")));
         assertEquals(GitRefsTest.git(origin, "rev-parse", "HEAD").trim(), GitRefsTest.git(root, "rev-parse", "HEAD^2").trim());
         GitRefsTest.git(origin, "checkout", "--quiet", "--detach");
-        ok(GitRemotes.push(root));
+        ok(GitRemotes.push(root, local(GitRefs.read(root), main)));
         assertEquals(GitRefsTest.git(root, "rev-parse", "HEAD").trim(),
                 GitRefsTest.git(origin, "rev-parse", "refs/heads/" + main).trim());
 
         // Where there is nothing to fetch from, git says so, and asks no one.
         GitClient.Result nowhere = GitRemotes.fetch(root, new Remote("gone", List.of(), List.of()));
         assertTrue(nowhere.output(), nowhere.exitCode() != 0 && !nowhere.output().isBlank());
+    }
+
+    @Test
+    public void aPullThatNothingSaysHowToBringTogetherIsAMerge() {
+        Remote origin = new Remote("origin", List.of(), List.of());
+        // What git is told does not depend on the machine: only whether its configuration says how.
+        assertEquals(List.of("pull", "--no-edit", "--no-rebase"), List.of(GitRemotes.pullArguments(false, null)));
+        assertEquals(List.of("pull", "--no-edit"), List.of(GitRemotes.pullArguments(true, null)));
+        assertEquals(List.of("pull", "--no-edit", "--no-rebase", "--", "origin"),
+                List.of(GitRemotes.pullArguments(false, origin)));
+        assertEquals(List.of("pull", "--no-edit", "--", "origin"), List.of(GitRemotes.pullArguments(true, origin)));
+    }
+
+    @Test
+    public void whatWasAgreedToOfTheBranchCheckedOutIsNotDoneWithAnother() throws Exception {
+        GitRepositoryInfo read = GitRefs.read(root);
+        Branch agreed = local(read, main);
+        Remote origin = read.remotes().get(0);
+        assertEquals(null, GitRemotes.changed(root, agreed));
+        Path upstream = temp.getRoot().toPath().resolve("origin");
+        GitRefsTest.git(upstream, "checkout", "--quiet", "--detach");
+        String there = GitRefsTest.git(upstream, "rev-parse", "refs/heads/" + main).trim();
+
+        // Another branch is checked out meanwhile, outside the IDE: with commits of its own.
+        GitRefsTest.git(root, "checkout", "--quiet", "-b", "elsewhere");
+        commit(root, "b.txt", "ours\n", "elsewhere");
+        String here = GitRefsTest.git(root, "rev-parse", "HEAD").trim();
+        for (GitClient.Result refused : List.of(GitRemotes.pull(root, agreed), GitRemotes.push(root, agreed),
+                GitRemotes.pull(root, origin, agreed), GitRemotes.push(root, origin, agreed))) {
+            assertTrue(refused.output(), refused.exitCode() != 0 && refused.output().contains("Refresh the repository")
+                    && refused.output().contains(main));
+        }
+        // Nothing went anywhere.
+        assertEquals(here, GitRefsTest.git(root, "rev-parse", "HEAD").trim());
+        assertEquals(there, GitRefsTest.git(upstream, "rev-parse", "refs/heads/" + main).trim());
+        assertTrue(GitRefsTest.git(upstream, "for-each-ref", "refs/heads/elsewhere").isBlank());
+
+        // The same branch again, that tracks none by now: not what was agreed to either.
+        GitRefsTest.git(root, "checkout", "--quiet", main);
+        assertEquals(null, GitRemotes.changed(root, agreed));
+        GitRefsTest.git(root, "branch", "--unset-upstream");
+        GitClient.Result untracked = GitRemotes.push(root, origin, agreed);
+        assertTrue(untracked.output(), untracked.exitCode() != 0 && untracked.output().contains("Refresh the repository"));
+        // Read again, it is what it is: pushed, and tracking from then on.
+        commit(root, "c.txt", "ours\n", "second");
+        ok(GitRemotes.push(root, origin, local(GitRefs.read(root), main)));
+        assertEquals("origin/" + main, local(GitRefs.read(root), main).upstream());
+        assertEquals(GitRefsTest.git(root, "rev-parse", "HEAD").trim(),
+                GitRefsTest.git(upstream, "rev-parse", "refs/heads/" + main).trim());
+    }
+
+    @Test
+    public void nothingIsDoneWithABranchOrATagThatIsGoneOrMoved() throws Exception {
+        GitRefsTest.git(root, "tag", "v1.0");
+        GitRefsTest.git(root, "branch", "feature");
+        GitRepositoryInfo read = GitRefs.read(root);
+        Branch feature = local(read, "feature");
+        Tag tag = read.tags().get(0);
+        assertEquals(null, GitBranches.moved(root, feature));
+        assertEquals(null, GitBranches.moved(root, tag));
+
+        // Both are elsewhere by now: the branch has a commit more, the tag names it.
+        GitRefsTest.git(root, "checkout", "--quiet", "feature");
+        commit(root, "b.txt", "more\n", "second");
+        GitRefsTest.git(root, "checkout", "--quiet", main);
+        GitRefsTest.git(root, "tag", "--force", "v1.0", "feature");
+        String at = GitRefsTest.git(root, "rev-parse", "HEAD").trim();
+        for (GitClient.Result refused : List.of(GitBranches.checkout(root, feature), GitBranches.merge(root, feature),
+                GitBranches.create(root, "other", feature, true), GitBranches.tag(root, "v2.0", feature, ""),
+                GitBranches.rename(root, feature, "renamed"), GitBranches.delete(root, feature, true),
+                GitBranches.checkout(root, tag), GitBranches.merge(root, tag), GitBranches.deleteTag(root, tag))) {
+            assertTrue(refused.output(), refused.exitCode() != 0 && refused.output().contains("Refresh the repository"));
+            // Not what git says of a branch that is not merged: that is asked about, this is not.
+            assertFalse(GitBranches.notMerged(refused));
+        }
+        GitRepositoryInfo left = GitRefs.read(root);
+        assertEquals(main, left.head());
+        assertEquals(at, GitRefsTest.git(root, "rev-parse", "HEAD").trim());
+        assertEquals(List.of("feature", main).stream().sorted().toList(),
+                left.localBranches().stream().map(Branch::name).toList());
+        assertEquals(List.of("v1.0"), left.tags().stream().map(Tag::name).toList());
+
+        // Gone altogether, the same; read again, each is what it is.
+        GitRefsTest.git(root, "tag", "-d", "v1.0");
+        assertTrue(GitBranches.checkout(root, new Tag("v1.0", left.tags().get(0).id(), "")).exitCode() != 0);
+        ok(GitBranches.delete(root, local(left, "feature"), true));
+    }
+
+    @Test
+    public void whatAnAddressSignsInWithIsNotShown() {
+        assertEquals("fatal: unable to access 'https://***@example.invalid/a.git/': denied",
+                GitBrowserActions.withoutCredentials("fatal: unable to access 'https://user:secret@example.invalid/a.git/': denied"));
+        assertEquals("https://***@example.invalid/a.git",
+                GitBrowserActions.withoutCredentials("https://ghp_token@example.invalid/a.git"));
+        assertEquals("ssh://deploy:***@example.invalid/a.git",
+                GitBrowserActions.withoutCredentials("ssh://deploy:secret@example.invalid/a.git"));
+        // Who it signs in as over ssh is no secret, nor is an address without any of it.
+        assertEquals("ssh://git@example.invalid/a.git and git@example.invalid:a.git",
+                GitBrowserActions.withoutCredentials("ssh://git@example.invalid/a.git and git@example.invalid:a.git"));
+        assertEquals("https://example.invalid/a@b.git", GitBrowserActions.withoutCredentials("https://example.invalid/a@b.git"));
+    }
+
+    @Test
+    public void openingTheBranchCheckedOutChecksNothingOut() throws Exception {
+        GitRefsTest.git(root, "tag", "v1.0");
+        GitRepositoryInfo read = GitRefs.read(root);
+        assertFalse(GitRepositoryBrowser.checkedOutWhenOpened(local(read, main)));
+        assertTrue(GitRepositoryBrowser.checkedOutWhenOpened(remote("origin/topic")));
+        assertTrue(GitRepositoryBrowser.checkedOutWhenOpened(read.tags().get(0)));
     }
 
     @Test

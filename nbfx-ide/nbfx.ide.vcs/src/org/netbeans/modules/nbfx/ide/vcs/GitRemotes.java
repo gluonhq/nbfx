@@ -22,6 +22,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.openide.util.NbBundle;
 import org.netbeans.modules.nbfx.ide.vcs.GitRepositoryInfo.Branch;
 import org.netbeans.modules.nbfx.ide.vcs.GitRepositoryInfo.Remote;
 
@@ -59,35 +60,73 @@ final class GitRemotes {
     }
 
     /**
-     * Fetches and brings into the branch that is checked out the one it tracks, as {@code git pull}
-     * does; a merge that needs a commit gets the message git proposes.
+     * Fetches and brings into {@code branch}, the branch that is checked out, the one it tracks, as
+     * {@code git pull} does; a merge that needs a commit gets the message git proposes. Nothing is
+     * pulled when the branch is no longer the one checked out, or tracks another by now
+     * ({@link #changed}).
      */
-    static GitClient.Result pull(Path root) {
-        return git(root, pullArguments(root, null));
-    }
-
-    /** Pushes the branch that is checked out to the one it tracks, as {@code git push} does. */
-    static GitClient.Result push(Path root) {
-        return git(root, "push");
+    static GitClient.Result pull(Path root, Branch branch) {
+        GitClient.Result changed = changed(root, branch);
+        return changed != null ? changed : git(root, pullArguments(reconciles(root), null));
     }
 
     /**
-     * Fetches from {@code remote} and brings into what is checked out the branch that one tracks
-     * there, as git has it; a merge that needs a commit gets the message git proposes.
+     * Pushes {@code branch}, the branch that is checked out, to the one it tracks, as
+     * {@code git push} does. Nothing is pushed when the branch is no longer the one checked out, or
+     * tracks another by now ({@link #changed}).
      */
-    static GitClient.Result pull(Path root, Remote remote) {
-        return git(root, pullArguments(root, remote));
+    static GitClient.Result push(Path root, Branch branch) {
+        GitClient.Result changed = changed(root, branch);
+        return changed != null ? changed : git(root, "push");
+    }
+
+    /**
+     * Fetches from {@code remote} and brings into {@code branch}, the branch that is checked out,
+     * the branch that one tracks there, as git has it; a merge that needs a commit gets the message
+     * git proposes. Nothing is pulled when the branch is no longer the one checked out, or tracks
+     * another by now ({@link #changed}).
+     */
+    static GitClient.Result pull(Path root, Remote remote, Branch branch) {
+        GitClient.Result changed = changed(root, branch);
+        return changed != null ? changed : git(root, pullArguments(reconciles(root), remote));
+    }
+
+    /**
+     * The failure of a branch that is not what was read of it by now - no longer the one checked
+     * out, or tracking another branch, or none - or {@code null} when it is. What is pulled into
+     * and pushed is what git has checked out when it runs: what was agreed to of one branch is not
+     * done with another.
+     */
+    static GitClient.Result changed(Path root, Branch branch) {
+        GitClient.Result head = git(root, "symbolic-ref", "--quiet", "HEAD");
+        if (head.exitCode() == 0 && head.output().trim().equals(branch.ref())) {
+            GitClient.Result tracked = git(root, "for-each-ref", "--format=%(upstream:short)", branch.ref());
+            if (tracked.exitCode() == 0
+                    && tracked.output().trim().equals(branch.upstream() == null ? "" : branch.upstream())) {
+                return null;
+            }
+        }
+        return new GitClient.Result(1, NbBundle.getMessage(GitRemotes.class, "Git.repository.outdated", branch.name()));
+    }
+
+    /**
+     * Whether the configuration of git - of the repository, the user or the machine - says how
+     * branches that both have commits the other has not are brought together by a pull.
+     */
+    static boolean reconciles(Path root) {
+        return git(root, "config", "--get", "pull.rebase").exitCode() == 0
+                || git(root, "config", "--get", "pull.ff").exitCode() == 0;
     }
 
     /**
      * The arguments of a pull, from {@code remote} or as the branch has it. Branches that both have
      * commits the other has not are merged or rebased as the configuration of git says; where it
-     * says neither, git refuses to choose, and they are merged, as git did before it asked.
+     * says neither ({@code reconciles} is not so), git refuses to choose, and they are merged, as
+     * git did before it asked.
      */
-    private static String[] pullArguments(Path root, Remote remote) {
+    static String[] pullArguments(boolean reconciles, Remote remote) {
         List<String> args = new ArrayList<>(List.of("pull", "--no-edit"));
-        if (git(root, "config", "--get", "pull.rebase").exitCode() != 0
-                && git(root, "config", "--get", "pull.ff").exitCode() != 0) {
+        if (!reconciles) {
             args.add("--no-rebase");
         }
         if (remote != null) {
@@ -100,9 +139,14 @@ final class GitRemotes {
     /**
      * Pushes {@code branch}, the branch that is checked out, to {@code remote}. A branch that tracks
      * one of this remote is pushed as git has it, to that one. Any other is pushed to the branch of
-     * its own name, and one that tracks none tracks that one from then on.
+     * its own name, and one that tracks none tracks that one from then on. Nothing is pushed when
+     * the branch is no longer the one checked out, or tracks another by now ({@link #changed}).
      */
     static GitClient.Result push(Path root, Remote remote, Branch branch) {
+        GitClient.Result changed = changed(root, branch);
+        if (changed != null) {
+            return changed;
+        }
         if (tracks(branch, remote)) {
             return git(root, "push", "--", remote.name());
         }
