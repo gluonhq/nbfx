@@ -1247,10 +1247,12 @@ final class DefaultWindowManager implements WindowManager {
                 return;
             }
             Map<String, String> payload = previous == null ? Map.of() : previous.contentState();
+            org.netbeans.api.nbfx.layout.LayoutNode layout = previous == null ? null : previous.layout();
             try {
                 WindowContentState contentState = window.content().saveState();
                 if (contentState != null) {
                     payload = contentState.payload();
+                    layout = contentState.layout();
                 }
             } catch (RuntimeException ex) {
                 LOG.log(Level.WARNING, "Cannot save custom-window content state for " + id, ex);
@@ -1263,7 +1265,7 @@ final class DefaultWindowManager implements WindowManager {
                     new AppState.WindowBounds(stage.getX(), stage.getY(),
                             stage.getWidth(), stage.getHeight(), false),
                     options.rememberBounds(), options.profile() == null ? null : options.profile().id(),
-                    options.title(), options.decoration(), options.closePolicy(), options.resizable(), payload));
+                    options.title(), options.decoration(), options.closePolicy(), options.resizable(), payload, layout));
         }
         for (WindowId id : unresolvedCustomWindows) {
             if (!custom.containsKey(id)) {
@@ -1323,7 +1325,7 @@ final class DefaultWindowManager implements WindowManager {
             CustomWindowRestoration restoration = null;
             try {
                 WindowContentState contentState = new WindowContentState(
-                        state.id(), null, state.contentState());
+                        state.id(), state.layout(), state.contentState());
                 restoration = providers.getFirst().restore(state.id(), contentState);
                 restoreCustomWindow(state, restoration);
                 unresolvedCustomWindows.remove(state.id());
