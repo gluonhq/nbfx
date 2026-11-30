@@ -63,25 +63,35 @@ final class CustomWindow implements DockWindow {
             throw new IllegalArgumentException("Custom window content root is already attached");
         }
         this.stage = new Stage();
-        Parent sceneRoot = root instanceof Parent parent ? parent : new StackPane(root);
-        Scene scene = new Scene(sceneRoot, options.width(), options.height());
-        scene.getStylesheets().add(NbfxTabPane.stylesheet());
-        NbfxTheme.apply(scene);
-        stage.setScene(scene);
-        Objects.requireNonNull(configure, "configure").accept(stage);
-        stage.setWidth(options.width());
-        stage.setHeight(options.height());
-        stage.addEventFilter(WindowEvent.WINDOW_CLOSE_REQUEST, event -> {
-            if (disposing) {
-                return;
+        try {
+            Parent sceneRoot = root instanceof Parent parent ? parent : new StackPane(root);
+            Scene scene = new Scene(sceneRoot, options.width(), options.height());
+            scene.getStylesheets().add(NbfxTabPane.stylesheet());
+            NbfxTheme.apply(scene);
+            stage.setScene(scene);
+            Objects.requireNonNull(configure, "configure").accept(stage);
+            stage.setWidth(options.width());
+            stage.setHeight(options.height());
+            stage.addEventFilter(WindowEvent.WINDOW_CLOSE_REQUEST, event -> {
+                if (disposing) {
+                    return;
+                }
+                event.consume();
+                if (options.closePolicy() == WindowClosePolicy.HIDE) {
+                    hide();
+                } else {
+                    close();
+                }
+            });
+        } catch (RuntimeException | Error ex) {
+            stage.setOnCloseRequest(null);
+            try {
+                stage.close();
+            } catch (RuntimeException closeFailure) {
+                ex.addSuppressed(closeFailure);
             }
-            event.consume();
-            if (options.closePolicy() == WindowClosePolicy.HIDE) {
-                hide();
-            } else {
-                close();
-            }
-        });
+            throw ex;
+        }
     }
 
     DefaultWindowManager owner() {
