@@ -56,7 +56,7 @@ import org.openide.util.RequestProcessor;
  * and keeps the rows that are still there as they were: expanded, and selected. A repository
  * is closed from its context menu.
  *
- * @since 1.4
+ * @since 1.6
  */
 final class GitRepositoryBrowser extends StackPane {
 
