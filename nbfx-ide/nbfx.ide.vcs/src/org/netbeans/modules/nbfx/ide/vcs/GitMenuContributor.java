@@ -30,7 +30,9 @@ import org.openide.util.lookup.ServiceProvider;
 /**
  * The version control submenu on the files, folders and projects of the Projects and Files views, as
  * in NetBeans. In a Git working tree it is Git &#9656; Show Changes, which opens the Git status
- * window, and Show History, which opens the history of the node in a tab; outside one it is Versioning &#9656; Initialize Git Repository..., which creates one.
+ * window, for a file Git &#9656; Diff, which shows what changed in it since the last commit, and
+ * Show History, which opens the history of the node in a tab; outside one it is Versioning &#9656;
+ * Initialize Git Repository..., which creates one.
  *
  * @since 1.2
  */
@@ -66,10 +68,17 @@ public final class GitMenuContributor implements FileContextMenuContributor {
                 view.show(file);
             }
         });
+        Menu menu = new Menu(message("Git.menu"), null, showChanges);
+        if (GitDiff.canDiff(file)) {
+            MenuItem diff = new MenuItem(message("Git.diff"));
+            diff.setOnAction(event -> GitDiff.open(file));
+            menu.getItems().add(diff);
+        }
         MenuItem showHistory = new MenuItem(message("Git.history.menu"));
         // The history of the clicked node: of the file, or of all in the folder or the project.
         showHistory.setOnAction(event -> GitHistoryView.show(file));
-        return new Menu(message("Git.menu"), null, showChanges, showHistory);
+        menu.getItems().add(showHistory);
+        return menu;
     }
 
     private static Menu versioningMenu(FileObject file) {

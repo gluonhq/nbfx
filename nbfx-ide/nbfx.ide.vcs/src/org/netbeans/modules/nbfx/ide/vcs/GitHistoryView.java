@@ -40,7 +40,7 @@ import org.openide.util.lookup.ServiceProvider;
  * titled "Show History - name", as in NetBeans. The history of the same is opened once: asked for
  * again, its tab is brought to the front. The tab is opened again with the session.
  *
- * @since 1.4
+ * @since 1.7
  */
 final class GitHistoryView {
 

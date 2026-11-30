@@ -41,8 +41,8 @@ import org.openide.util.NbBundle;
 import org.openide.util.lookup.ServiceProvider;
 
 /**
- * The Git entries of the Team menu, as in NetBeans: Show Changes and Show History while the selected
- * project is in a Git working tree, and Git &#9656; Initialize Repository... while it is not.
+ * The Git entries of the Team menu, as in NetBeans: Show Changes, Diff and Show History while the
+ * selected project is in a Git working tree, and Git &#9656; Initialize Repository... while it is not.
  *
  * @since 1.2
  */
@@ -64,10 +64,12 @@ public final class GitTeamMenuFactory implements DynamicMenu.Factory {
 
         private final MenuItem showChanges = new MenuItem(message("CTL_SelectGitCommand"),
                 GitIcons.menuView(GitIcons.SHOW_CHANGES));
+        private final MenuItem diff = new MenuItem(message("Git.diff"));
         private final MenuItem showHistory = new MenuItem(message("Git.history.menu"));
         private final MenuItem initialize = new MenuItem(message("Git.init.menu"));
         private final Menu git = new Menu(message("Git.menu"), null, initialize);
-        private final ObservableList<MenuItem> items = FXCollections.observableArrayList(showChanges, showHistory, git);
+        private final ObservableList<MenuItem> items = FXCollections.observableArrayList(showChanges, diff,
+                showHistory, git);
         private final List<Lookup.Result<?>> contextResults = new ArrayList<>();
         private final LookupListener contextListener = event -> Platform.runLater(this::refresh);
         private final EventHandler<Event> showing = event -> refresh();
@@ -80,6 +82,7 @@ public final class GitTeamMenuFactory implements DynamicMenu.Factory {
                     view.show(ProjectContext.selectedProject());
                 }
             });
+            diff.setOnAction(event -> GitDiff.open(diffTarget()));
             showHistory.setOnAction(event -> GitHistoryView.show(ProjectContext.selectedProject()));
             initialize.setOnAction(event -> GitInitDialog.show(GitMenus.folderOf(ProjectContext.selectedProject()),
                     this::refresh));
@@ -116,8 +119,29 @@ public final class GitTeamMenuFactory implements DynamicMenu.Factory {
             Path folder = GitMenus.folderOf(project);
             boolean repository = folder != null && GitMenus.inWorkingTree(folder.toFile());
             showChanges.setVisible(repository);
+            // Shown for what choosing it would compare: the file in the context, or the project.
+            diff.setVisible(diffTarget() != null);
             showHistory.setVisible(repository);
             git.setVisible(!repository);
+        }
+
+        /**
+         * What Diff is of: the file or the folder selected - the file of the editor, when it has
+         * the focus - when it is in a working tree, else the selected project.
+         */
+        private static FileObject diffTarget() {
+            ActionContext context = ActionContext.getDefault();
+            FileObject selected = context == null ? null : context.lookup(FileObject.class);
+            if (selected == null && context != null) {
+                EditorDocument document = context.lookup(EditorDocument.class);
+                selected = document == null ? null : document.getFileObject();
+            }
+            if (GitDiff.canDiff(selected)) {
+                return selected;
+            }
+            OpenProject project = ProjectContext.selectedProject();
+            FileObject root = project == null ? null : project.getRoot();
+            return GitDiff.canDiff(root) ? root : null;
         }
 
         private void follow(Menu menu) {

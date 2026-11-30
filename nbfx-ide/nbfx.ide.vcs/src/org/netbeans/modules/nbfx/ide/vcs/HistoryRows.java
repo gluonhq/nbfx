@@ -31,7 +31,7 @@ import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Commit;
  * below it while it is expanded, and at the end a row to ask for more when the search has more. It
  * arranges the commits it is given and reads nothing.
  *
- * @since 1.4
+ * @since 1.7
  */
 final class HistoryRows {
 
