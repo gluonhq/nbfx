@@ -25,6 +25,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
@@ -56,14 +57,22 @@ final class GitCommitActions {
 
     private final Path root;
     private final Runnable done;
+    /** Says on the FX thread what failed: given the title, and what git said. */
+    private final BiConsumer<String, String> failed;
 
     /**
      * @param root the root of the working tree of the commits
      * @param done run on the FX thread after an action that may have changed the repository
      */
     GitCommitActions(Path root, Runnable done) {
+        this(root, done, (title, said) -> ErrorReporter.report(title, message("Git.error"), said, null));
+    }
+
+    /** As the other, with what a failure is told to; for tests. */
+    GitCommitActions(Path root, Runnable done, BiConsumer<String, String> failed) {
         this.root = Objects.requireNonNull(root);
         this.done = Objects.requireNonNull(done);
+        this.failed = Objects.requireNonNull(failed);
     }
 
     /** The actions of {@code commit}, in the order of their links. */
@@ -146,22 +155,24 @@ final class GitCommitActions {
     /** Writes {@code commit} as a patch to {@code file}, off the FX thread, and says so. */
     void export(Commit commit, Path file) {
         RP.post(() -> {
-            GitClient.Result patch = GitCommits.patch(root, commit);
-            String failed = null;
-            if (patch.exitCode() != 0) {
-                failed = patch.output().strip();
-            } else {
+            // What could not be run, or written, is a failure like what git refuses: said.
+            GitClient.Result written = GitBrowserActions.attempt(() -> {
+                GitClient.Result patch = GitCommits.patch(root, commit);
+                if (patch.exitCode() != 0) {
+                    return patch;
+                }
                 try {
                     Files.writeString(file, patch.output(), StandardCharsets.UTF_8);
                     FileUtil.refreshFor(file.toFile());
+                    return new GitClient.Result(0, "");
                 } catch (IOException ex) {
-                    failed = String.valueOf(ex.getMessage());
+                    return new GitClient.Result(1, ex.getMessage() == null ? ex.toString() : ex.getMessage());
                 }
-            }
-            String said = failed;
+            });
             Platform.runLater(() -> {
-                if (said != null) {
-                    ErrorReporter.report(message("Git.commit.export.title"), message("Git.error"), said, null);
+                if (written.exitCode() != 0) {
+                    failed.accept(message("Git.commit.export.title"),
+                            GitBrowserActions.withoutCredentials(written.output().strip()));
                     return;
                 }
                 StatusMessageService status = Lookup.getDefault().lookup(StatusMessageService.class);
@@ -180,16 +191,27 @@ final class GitCommitActions {
      */
     void run(String titleKey, boolean changesFiles, Supplier<GitClient.Result> command) {
         RP.post(() -> {
-            GitClient.Result result = command.get();
-            if (changesFiles) {
-                // Changed behind the filesystem's back, also by a cherry-pick that stopped at a conflict.
-                FileUtil.refreshFor(root.toFile());
-            }
-            Platform.runLater(() -> {
-                if (result.exitCode() != 0) {
-                    ErrorReporter.report(message(titleKey), message("Git.error"), result.output().strip(), null);
+            // One that could not be run to its end is a failure like any other: said, and followed
+            // by the view searching again.
+            GitClient.Result result = GitBrowserActions.attempt(() -> {
+                try {
+                    return command.get();
+                } finally {
+                    if (changesFiles) {
+                        // Changed behind the filesystem's back, also by a cherry-pick that stopped at a conflict.
+                        FileUtil.refreshFor(root.toFile());
+                    }
                 }
-                done.run();
+            });
+            Platform.runLater(() -> {
+                try {
+                    if (result.exitCode() != 0) {
+                        // In git's words, but for what its addresses sign in with.
+                        failed.accept(message(titleKey), GitBrowserActions.withoutCredentials(result.output().strip()));
+                    }
+                } finally {
+                    done.run();
+                }
             });
         });
     }

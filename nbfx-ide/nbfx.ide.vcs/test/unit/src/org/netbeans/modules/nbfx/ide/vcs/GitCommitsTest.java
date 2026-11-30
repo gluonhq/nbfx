@@ -24,6 +24,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.After;
 import org.junit.Assume;
 import org.junit.Before;
@@ -200,6 +203,48 @@ public class GitCommitsTest {
 
         assertEquals(1, (int) JavaFxTestSupport.onFx(() -> done[0]));
         assertEquals(first.id(), gitOutput("rev-parse", "refs/tags/v1^{commit}"));
+    }
+
+    @Test
+    public void anActionThatCouldNotBeRunOrThatGitRefusesIsSaidAndTheViewSearchesAgain() throws Exception {
+        JavaFxTestSupport.onFx(() -> { });
+        List<String> failures = new CopyOnWriteArrayList<>();
+        CountDownLatch done = new CountDownLatch(3);
+        GitCommitActions actions = new GitCommitActions(root, done::countDown,
+                (title, said) -> failures.add(title + ": " + said));
+
+        // One that throws, one git refuses with an address in what it says, and one that is fine.
+        actions.run("Git.branch.tag.title", true, () -> {
+            throw new IllegalStateException("could not be run");
+        });
+        actions.run("Git.commit.revert.title", false,
+                () -> new GitClient.Result(1, " fatal: unable to access 'https://user:secret@example.invalid/a.git/' \n"));
+        actions.run("Git.branch.tag.title", false, () -> GitCommits.tag(root, "v2", first, null));
+
+        assertTrue("the view was not told to search again", done.await(10, TimeUnit.SECONDS));
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(List.of("Create Tag: could not be run",
+                "Revert Commit: fatal: unable to access 'https://***@example.invalid/a.git/'"), failures);
+        assertEquals(first.id(), gitOutput("rev-parse", "refs/tags/v2^{commit}"));
+    }
+
+    @Test
+    public void aPatchThatCannotBeWrittenIsSaid() throws Exception {
+        JavaFxTestSupport.onFx(() -> { });
+        List<String> failures = new CopyOnWriteArrayList<>();
+        GitCommitActions actions = new GitCommitActions(root, () -> { }, (title, said) -> failures.add(title + ": " + said));
+
+        // Into a folder there is none of; and of a merge, which git has no patch for.
+        actions.export(second, temp.getRoot().toPath().resolve("no-such-folder/second.patch"));
+        actions.export(merge, temp.newFolder("merged").toPath().resolve("merge.patch"));
+        for (int i = 0; i < 200 && failures.size() < 2; i++) {
+            Thread.sleep(50);
+            JavaFxTestSupport.onFx(() -> { });
+        }
+
+        assertEquals(failures.toString(), 2, failures.size());
+        assertTrue(failures.toString(), failures.stream().allMatch(said -> said.startsWith("Export Commit: ")
+                && said.length() > "Export Commit: ".length()));
     }
 
     private void write(String name, String content) throws IOException {

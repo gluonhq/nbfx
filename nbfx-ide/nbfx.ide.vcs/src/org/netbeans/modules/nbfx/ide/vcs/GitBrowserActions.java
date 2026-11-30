@@ -126,7 +126,7 @@ final class GitBrowserActions {
     }
 
     /** What {@code command} answers, or the failure of one that could not be run to its end. */
-    private static GitClient.Result attempt(Supplier<GitClient.Result> command) {
+    static GitClient.Result attempt(Supplier<GitClient.Result> command) {
         try {
             return command.get();
         } catch (RuntimeException ex) {
