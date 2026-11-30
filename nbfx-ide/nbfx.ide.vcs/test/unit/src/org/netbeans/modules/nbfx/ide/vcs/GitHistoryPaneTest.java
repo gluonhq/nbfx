@@ -164,11 +164,15 @@ public class GitHistoryPaneTest {
         JavaFxTestSupport.onFx(pane::search);
         awaitOff(() -> givenUp.get() == 1);
         assertTrue(JavaFxTestSupport.onFx(() -> pane.rows().isEmpty()));
-        held = false;
+        // And once more, while the second is on its way too: given up as the first was, before
+        // the third is let go on - let go on first, the second could answer and not give up.
         JavaFxTestSupport.onFx(pane::search);
-        await(() -> pane.rows().size() == 3);
         awaitOff(() -> givenUp.get() == 2);
+        assertTrue(JavaFxTestSupport.onFx(() -> pane.rows().isEmpty()));
+        held = false;
+        await(() -> pane.rows().size() == 3);
         assertEquals(3, asked.size());
+        assertEquals(2, givenUp.get());
     }
 
     @Test
