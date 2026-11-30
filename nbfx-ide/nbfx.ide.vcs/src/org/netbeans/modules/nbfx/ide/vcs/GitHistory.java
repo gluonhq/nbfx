@@ -99,7 +99,9 @@ record GitHistory(List<Commit> commits, boolean more) {
     /**
      * What to search the history for. Every text may be {@code null} or blank for no such limit.
      *
-     * @param revision the branch, tag or commit whose history is searched; that checked out if none
+     * @param revision the branch, tag or commit whose history is searched; that checked out if
+     *        none. Left aside when {@code to} is a revision: the history searched is then that
+     *        one's, whatever branch it is of
      * @param message text the message of a commit holds, whatever the case of its letters - of all
      *        letters where the machine has the UTF-8 locale git is run in, else of those of ASCII
      * @param author text the name or the address of the author holds, whatever the case, as

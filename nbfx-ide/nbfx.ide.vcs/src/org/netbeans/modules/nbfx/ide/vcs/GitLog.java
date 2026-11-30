@@ -26,6 +26,8 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.function.BooleanSupplier;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Change;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Commit;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Criteria;
@@ -86,10 +88,21 @@ final class GitLog {
      *         revision
      */
     static GitHistory read(Path root, Criteria criteria, int skip) throws IOException {
+        return read(root, criteria, skip, () -> false);
+    }
+
+    /**
+     * As {@link #read(Path, Criteria, int)}, unless {@code cancelled} says meanwhile that what is
+     * read is no longer wanted: git is then ended, or not started.
+     *
+     * @throws IOException with what git said, when it could not search
+     * @throws CancellationException when cancelled, or interrupted
+     */
+    static GitHistory read(Path root, Criteria criteria, int skip, BooleanSupplier cancelled) throws IOException {
         if (criteria.limit() < 1) {
             return new GitHistory(List.of(), false);
         }
-        GitClient.Result result = GitClient.result(root, ENVIRONMENT, arguments(criteria, skip));
+        GitClient.Result result = GitClient.result(root, ENVIRONMENT, cancelled, arguments(criteria, skip));
         if (result.exitCode() != 0) {
             if (!hasCommits(root) && isCheckedOut(root, start(criteria))) {
                 // A repository just made: no history yet, and that is no failure - also when the
@@ -116,7 +129,17 @@ final class GitLog {
      * for.
      */
     static List<Change> changes(Path root, String id) throws IOException {
-        GitClient.Result result = GitClient.result(root, ENVIRONMENT, "diff-tree", "-r", "-z", "-M", "-C", "--root",
+        return changes(root, id, () -> false);
+    }
+
+    /**
+     * As {@link #changes(Path, String)}, unless {@code cancelled} says meanwhile that what is read
+     * is no longer wanted.
+     *
+     * @throws CancellationException when cancelled, or interrupted
+     */
+    static List<Change> changes(Path root, String id, BooleanSupplier cancelled) throws IOException {
+        GitClient.Result result = GitClient.result(root, ENVIRONMENT, cancelled, "diff-tree", "-r", "-z", "-M", "-C", "--root",
                 "--no-commit-id", "--name-status", FIRST_PARENT, revision(id));
         if (result.exitCode() != 0) {
             throw new IOException(result.output().strip());
