@@ -32,7 +32,10 @@ import org.netbeans.modules.nbfx.ide.vcs.model.VcsChangeKind;
  */
 record GitHistory(List<Commit> commits, boolean more) {
 
-    /** How many characters of the id of a commit tell it to the user, as git abbreviates it. */
+    /**
+     * How many characters of the id of a commit tell it to the user: the seven git starts from,
+     * whatever more it would take to tell the commit from every other in a large repository.
+     */
     private static final int SHORT_ID_LENGTH = 7;
 
     GitHistory {
@@ -47,10 +50,11 @@ record GitHistory(List<Commit> commits, boolean more) {
      *        more for a merge
      * @param author who wrote the change
      * @param email the address of the author
-     * @param date when the author wrote it
-     * @param message the whole message, without the line ends git adds after it
+     * @param date when the author wrote it: not when it was committed, which is later for a
+     *        commit that was rebased or picked from another branch
+     * @param message the whole message, without the line end git adds after it
      * @param changes the files it changed, compared with its first parent; when the search was
-     *        for some paths, only those among them
+     *        for some paths, only those among them, and those moved or copied from or to them
      */
     record Commit(String id, List<String> parents, String author, String email, Instant date, String message,
             List<Change> changes) {
@@ -65,10 +69,12 @@ record GitHistory(List<Commit> commits, boolean more) {
             return id.length() <= SHORT_ID_LENGTH ? id : id.substring(0, SHORT_ID_LENGTH);
         }
 
-        /** The first line of the message: what the commit is called in a list. */
+        /**
+         * The first line of the message that says something: what the commit is called in a list.
+         * Empty for a commit without a message.
+         */
         String summary() {
-            int end = message.indexOf('\n');
-            return (end < 0 ? message : message.substring(0, end)).strip();
+            return message.lines().map(String::strip).filter(line -> !line.isEmpty()).findFirst().orElse("");
         }
 
         /** Whether the commit joins two or more lines of history. */
@@ -80,7 +86,9 @@ record GitHistory(List<Commit> commits, boolean more) {
     /**
      * A file a commit changed.
      *
-     * @param kind how: added, modified, deleted, renamed, copied, or changed in type
+     * @param kind how: added, modified, deleted, renamed, copied, or changed in type. A file is
+     *        told as copied when what it was copied from changed in the same commit, which is
+     *        where git looks for it; a copy of a file left as it was is one added
      * @param path the file, relative to the repository root, with {@code /} between its folders
      * @param originalPath where a renamed file was, or what a copied one was copied from; else
      *        {@code null}
@@ -92,15 +100,19 @@ record GitHistory(List<Commit> commits, boolean more) {
      * What to search the history for. Every text may be {@code null} or blank for no such limit.
      *
      * @param revision the branch, tag or commit whose history is searched; that checked out if none
-     * @param message text the message of a commit holds, whatever the case of its letters
-     * @param author text the name or the address of the author holds, whatever the case
+     * @param message text the message of a commit holds, whatever the case of its letters - of all
+     *        letters where the machine has the UTF-8 locale git is run in, else of those of ASCII
+     * @param author text the name or the address of the author holds, whatever the case, as
+     *        {@code message}
      * @param from the oldest commit wanted: a revision, itself included, or a date as
-     *        {@code YYYY-MM-DD}, that day included
+     *        {@code YYYY-MM-DD}, that day included. A day is one of the time of the machine, and
+     *        of when the commit was made, as git has it: not of the date of the author a commit
+     *        is {@link Commit#date() told with}, which is another for one rebased or picked
      * @param to the newest commit wanted: a revision or a date, as {@code from}
      * @param limit how many commits to find at most; none for less than one
      * @param merges whether the commits that merge others are wanted too
      * @param paths the files and folders, relative to the repository root, whose changes are
-     *        searched; all the repository if empty
+     *        searched; all the repository if empty. Each is the name it reads, not a pattern
      */
     record Criteria(String revision, String message, String author, String from, String to, int limit,
             boolean merges, List<String> paths) {
