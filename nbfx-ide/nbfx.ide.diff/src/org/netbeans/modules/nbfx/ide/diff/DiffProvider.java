@@ -70,15 +70,17 @@ public interface DiffProvider {
 
     /**
      * As {@link #savedState(DiffMode)}, with the file whose diff is shown, for the diff to open
-     * again at it: its {@link DiffEntry#location() location} is what
+     * again at it: by its {@link DiffEntry#location() location}, which is what
      * {@link DiffView#open(Object, String, javafx.scene.Node, DiffProvider, DiffMode, String)} takes.
-     * The default leaves the file out.
+     * A diff opened at a location tells that one until the user chooses a file or a way to
+     * compare - before its files are listed, and when that file is not among them: what is
+     * answered for it must not depend on what the provider lists. The default leaves the file out.
      *
      * @param mode the way the diff compares now
-     * @param selected the file whose diff is shown, or {@code null}
+     * @param location the location of the file whose diff is shown, or {@code null}
      * @return who can open it again and what of, or {@code null}
      */
-    default SavedDocument savedState(DiffMode mode, DiffEntry selected) {
+    default SavedDocument savedState(DiffMode mode, String location) {
         return savedState(mode);
     }
 

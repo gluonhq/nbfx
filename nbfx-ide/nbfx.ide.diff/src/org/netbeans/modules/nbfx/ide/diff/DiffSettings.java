@@ -47,8 +47,10 @@ final class DiffSettings {
         // None kept yet: the table takes the height of its rows.
         browser.setTableShare(preferences.getDouble(KEY_SHARE, -1));
         browser.setTextual(preferences.getBoolean(KEY_TEXTUAL, false));
+        // The tab, when it is chosen and of the diff it is chosen in: not with the layout of
+        // another diff, told later, which would put back the tab that one is on.
+        browser.setOnTabChanged(() -> preferences.putBoolean(KEY_TEXTUAL, browser.isTextual()));
         browser.setOnLayoutChanged(() -> {
-            preferences.putBoolean(KEY_TEXTUAL, browser.isTextual());
             preferences.putBoolean(KEY_TREE, browser.isTree());
             preferences.put(KEY_COLUMNS, format(browser.columns()));
             if (browser.tableShare() > 0) {

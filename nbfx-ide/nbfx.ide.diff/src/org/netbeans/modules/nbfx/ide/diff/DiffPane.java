@@ -129,7 +129,11 @@ final class DiffPane extends BorderPane implements DiffContent {
     private boolean editable;
     /** The editor of the right side while it is edited here; of none else. */
     private final ReadOnlyObjectWrapper<EditorDocument> edited = new ReadOnlyObjectWrapper<>(this, "edited");
+    /** Whether saving the diff writes anything: the side shown takes edits, or one kept for its edits does. */
     private final ReadOnlyBooleanWrapper takesEdits = new ReadOnlyBooleanWrapper(this, "takesEdits", false);
+    /** Whether the side shown takes edits: what its blocks are reverted by. */
+    private final ReadOnlyBooleanWrapper shownTakesEdits = new ReadOnlyBooleanWrapper(this, "shownTakesEdits", false);
+    private final ReadOnlyBooleanWrapper heldTakesEdits = new ReadOnlyBooleanWrapper(this, "heldTakesEdits", false);
     /** Asks before all of a file is reverted, given what to ask; tests answer for the user. */
     static Predicate<String> confirmation = DiffPane::ask;
     private final ReadOnlyBooleanWrapper modified = new ReadOnlyBooleanWrapper(this, "modified", false);
@@ -163,12 +167,17 @@ final class DiffPane extends BorderPane implements DiffContent {
     /** The two sides, or what is said in their place when they cannot be shown. */
     private Node sides;
     private Runnable onTabChanged = () -> { };
-    /** Where the view is put when the texts are first compared - the block, the top line - or less than zero. */
-    private int firstBlock = -1;
+    /**
+     * Where the view is put when the texts are first compared - the line of the right text its
+     * block starts at, the top line - or less than zero.
+     */
+    private int firstLine = -1;
     private double firstTop = -1;
+    /** Set when the right editor stayed and the left one is new: brought beside it once compared. */
+    private boolean realign;
     private final ReadOnlyBooleanWrapper heldModified = new ReadOnlyBooleanWrapper(this, "heldModified", false);
     /** The editors of sides that gave way with edits not saved, when the pane has no keeper for them. */
-    private final KeptEditors held = new KeptEditors(() -> heldModified.set(!heldEdits().isEmpty()));
+    private final KeptEditors held = new KeptEditors(this::heldChanged);
     private EditorDocument left;
     private EditorDocument right;
     /** The right side as it is laid out, to tell whether the keyboard is in it. */
@@ -240,9 +249,12 @@ final class DiffPane extends BorderPane implements DiffContent {
         // With those of a side that gave way, when nobody else keeps them.
         modified.bind(javafx.beans.binding.Bindings.createBooleanBinding(
                 () -> shownModified.getValue() || heldModified.get(), shownModified, heldModified));
-        takesEdits.bind(edited.flatMap(EditorDocument::editableProperty).orElse(false));
+        shownTakesEdits.bind(edited.flatMap(EditorDocument::editableProperty).orElse(false));
+        // A side that gave way to one that is only shown is still saved with the tab: the tab
+        // takes edits while it does, and who closes it is offered to save them.
+        takesEdits.bind(shownTakesEdits.or(heldTakesEdits));
         // A file that is locked, or one that takes edits again: its blocks are reverted or not.
-        takesEdits.subscribe(now -> updateRevert());
+        shownTakesEdits.subscribe(now -> updateRevert());
         HBox bar = new HBox(previous, next, new Separator(Orientation.VERTICAL), revertAll, summary);
         bar.getStyleClass().add("diff-bar");
         bar.setAlignment(Pos.CENTER_LEFT);
@@ -313,7 +325,10 @@ final class DiffPane extends BorderPane implements DiffContent {
         if (!same) {
             showEditors(stays);
         }
-        refresh();
+        // Read again under an editor that stays - after a save - the view is the user's, and
+        // stays too: the block it was at is found by its line, the left text is brought beside.
+        realign = stays && !same;
+        refresh(realign);
     }
 
     /**
@@ -331,7 +346,7 @@ final class DiffPane extends BorderPane implements DiffContent {
      */
     @Override
     public boolean isEditing() {
-        return editable && right != null && takesEdits.get() && !isTextual() && rightSide != null
+        return editable && right != null && shownTakesEdits.get() && !isTextual() && rightSide != null
                 && rightSide.isFocusWithin();
     }
 
@@ -352,18 +367,31 @@ final class DiffPane extends BorderPane implements DiffContent {
         return held.modified();
     }
 
+    private void heldChanged() {
+        heldModified.set(!heldEdits().isEmpty());
+        // One that is locked is not saved by saving the tab: one that takes edits is.
+        heldTakesEdits.set(heldEdits().stream().anyMatch(kept -> kept.editableProperty().get()));
+    }
+
     /** The editors this pane keeps itself for their edits, of sides it does not show any more. */
     List<EditorDocument> held() {
         return held.all();
     }
 
     /**
-     * Has the view put, when the texts are first compared, where it was left: at {@code block},
-     * with the line {@code top} of the right text at the top. Nothing for a block less than zero.
+     * Has the view put, when the texts are first compared, where it was left: at the block that
+     * is at line {@code line} of the right text - found by where it was, not by its number, which
+     * a block coming or going changes - with the line {@code top} of that text at the top.
+     * Nothing for a line less than zero.
      */
-    void setFirstView(int block, double top) {
-        firstBlock = block;
+    void setFirstView(int line, double top) {
+        firstLine = line;
         firstTop = top;
+    }
+
+    /** The line of the right text the block the view is at starts at; less than zero without one. */
+    int currentLine() {
+        return current < 0 ? -1 : currentLine;
     }
 
     /** The line of the right text at the top of the view, to a fraction; less than zero with no editor. */
@@ -649,7 +677,7 @@ final class DiffPane extends BorderPane implements DiffContent {
     private boolean canRevert() {
         // Not against a side that is missing: to put back none of its lines would leave the file
         // there, empty - which is not what the left side shows.
-        return editable && right != null && takesEdits.get() && rightCompared != null && leftSource.isComparable()
+        return editable && right != null && shownTakesEdits.get() && rightCompared != null && leftSource.isComparable()
                 && !leftSource.isMissing() && comparedVersion == version();
     }
 
@@ -658,7 +686,7 @@ final class DiffPane extends BorderPane implements DiffContent {
         boolean can = canRevert();
         // No button at all for a text that is not edited, or is locked; one that waits, while
         // the blocks are found again.
-        connectors.setOnRevert(editable && takesEdits.get() ? this::revert : null);
+        connectors.setOnRevert(editable && shownTakesEdits.get() ? this::revert : null);
         connectors.setRevertDisabled(!can);
         revertAll.setDisable(!can || differences.isEmpty());
     }
@@ -1141,14 +1169,19 @@ final class DiffPane extends BorderPane implements DiffContent {
         if (quiet) {
             // Compared again as the text is edited: the view is the user's, and stays.
             mark(index);
-        } else if (firstBlock >= 0 && !none && right != null) {
+            if (realign && right != null) {
+                // The left text is new, and at its top: beside where the right one is.
+                follow(right.topParagraphProperty().getValue().doubleValue());
+            }
+        } else if (firstLine >= 0 && !none && right != null) {
             // Shown again: where it was left, not at its first block.
-            mark(Math.min(firstBlock, found.size() - 1));
+            mark(DiffLines.blockAt(found, firstLine));
             right.scrollToParagraph(firstTop);
         } else {
             select(index);
         }
-        firstBlock = -1;
+        realign = false;
+        firstLine = -1;
     }
 
     /** Puts in place what the tab chosen is of; the block the view is at is not touched. */
@@ -1286,8 +1319,13 @@ final class DiffPane extends BorderPane implements DiffContent {
         } catch (IOException | RuntimeException ex) {
             LOG.log(Level.INFO, "Cannot show the unified diff", ex);
             if (editor != null) {
-                // Made, and not set up: released, not left behind.
-                editor.dispose();
+                // Made, and not set up: released, not left behind - and what fails at that is
+                // not thrown either, over what failed first.
+                try {
+                    editor.dispose();
+                } catch (RuntimeException failed) {
+                    LOG.log(Level.INFO, "The editor of the unified diff could not be released", failed);
+                }
             }
             textualLines = List.of();
             textualBands = List.of();

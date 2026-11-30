@@ -31,8 +31,9 @@ import org.netbeans.api.nbfx.editor.EditorDocument;
 /**
  * The editors a diff shown alone keeps though it does not show them any more: of a side that gave
  * way to another while it had edits not saved, which would be lost with the last editor of the
- * file. Each is kept until it is saved, shown again, or the diff is closed. Used on the JavaFX
- * Application Thread.
+ * file. Each is kept until it is saved - here, or in another editor of its file: it has nothing
+ * more to keep then, and what is typed in that editor later is not this diff's to save - shown
+ * again, or the diff is closed. Used on the JavaFX Application Thread.
  */
 final class KeptEditors {
 
@@ -42,7 +43,7 @@ final class KeptEditors {
     private final Map<EditorDocument, Subscription> watched = new IdentityHashMap<>();
     private final Runnable changed;
 
-    /** @param changed run when an editor is kept or released, or one kept is saved elsewhere */
+    /** @param changed run when an editor is kept or released, or one kept is locked or takes edits again */
     KeptEditors(Runnable changed) {
         this.changed = changed;
     }
@@ -53,7 +54,12 @@ final class KeptEditors {
             dispose(editor);
         } else {
             kept.add(editor);
-            watched.put(editor, editor.modifiedProperty().subscribe(now -> changed.run()));
+            watched.put(editor, editor.modifiedProperty().subscribe((was, now) -> {
+                if (!now) {
+                    // Saved in another editor of its file: nothing more to keep it for.
+                    release(editor);
+                }
+            }).and(editor.editableProperty().subscribe((was, now) -> changed.run())));
         }
         changed.run();
     }

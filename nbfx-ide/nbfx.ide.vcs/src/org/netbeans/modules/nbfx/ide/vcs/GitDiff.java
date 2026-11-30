@@ -110,9 +110,35 @@ final class GitDiff {
      * Opens the diff saved as {@code state}, if what it was of is still in a working tree. Must
      * run on the FX thread.
      *
-     * @return whether it was opened
+     * @return whether it was opened: not for a state that is of no diff any more, nor when there
+     *         is no editor area to open it in
      */
     static boolean restore(String state) {
+        Saved saved = read(state);
+        if (saved == null) {
+            return false;
+        }
+        Path target = saved.root().resolve(saved.path());
+        FileObject file = FileUtil.toFileObject(target.toFile());
+        String name = target.getFileName() == null ? target.toString() : target.getFileName().toString();
+        return open(saved.root(), saved.path(), saved.single(), name, file == null ? null : icon(file), saved.mode(),
+                saved.selected());
+    }
+
+    /**
+     * What a state is of.
+     *
+     * @param root the working tree
+     * @param path the path in it of the file or the folder the diff is of
+     * @param single whether it is of one file
+     * @param mode how it compares
+     * @param selected the path of the file it shows, or {@code null}
+     */
+    record Saved(Path root, String path, boolean single, VcsCompareMode mode, String selected) {
+    }
+
+    /** What {@code state} is of, or {@code null} when it is not read whole or is of nothing in a working tree any more. */
+    static Saved read(String state) {
         String selected = null;
         if (state.startsWith(SELECTED) && state.indexOf('\n') > 0) {
             selected = state.substring(SELECTED.length(), state.indexOf('\n'));
@@ -120,32 +146,32 @@ final class GitDiff {
         }
         String[] lines = state.split("\n", 3);
         if (lines.length < 3) {
-            return false;
+            return null;
         }
         VcsCompareMode mode;
         try {
             mode = VcsCompareMode.valueOf(lines[0]);
         } catch (IllegalArgumentException ex) {
-            return false;
+            return null;
         }
         // The path is the last of the three, and whole: with the line breaks a name may have.
         if (!"file".equals(lines[1]) && !"folder".equals(lines[1])) {
-            return false;
+            return null;
         }
         boolean single = "file".equals(lines[1]);
         Path target;
         try {
             target = Path.of(lines[2]);
         } catch (InvalidPathException ex) {
-            return false;
+            return null;
         }
         if (!target.isAbsolute()) {
-            return false;
+            return null;
         }
         if (single && Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
             // What was a file is a folder by now: not the diff that was saved. A link to a folder
             // is a file to git, and its diff is restored.
-            return false;
+            return null;
         }
         // A file may be gone - deleted, its diff shows what it held - but not its folder.
         Path folder = single ? target.getParent() : target;
@@ -153,13 +179,10 @@ final class GitDiff {
         Path root = folder == null || !folder.toFile().isDirectory() ? null
                 : GitMenus.workingTreeOf(folder.toFile());
         if (root == null) {
-            return false;
+            return null;
         }
-        FileObject file = FileUtil.toFileObject(target.toFile());
-        String name = target.getFileName() == null ? target.toString() : target.getFileName().toString();
-        String path = root.relativize(target).toString().replace(File.separatorChar, '/');
-        open(root, path, single, name, file == null ? null : icon(file), mode, selected);
-        return true;
+        return new Saved(root, root.relativize(target).toString().replace(File.separatorChar, '/'), single, mode,
+                selected);
     }
 
     /** Opens the Git diffs of the last session again. */
@@ -216,10 +239,10 @@ final class GitDiff {
         open(root, path, true, name, icon, mode, null);
     }
 
-    private static void open(Path root, String path, boolean single, String name, Node icon, VcsCompareMode mode,
+    private static boolean open(Path root, String path, boolean single, String name, Node icon, VcsCompareMode mode,
             String selected) {
         Provider provider = new Provider(root, path, single);
-        DiffView.open(root.resolve(path), name, icon, provider, provider.mode(mode), selected);
+        return DiffView.open(root.resolve(path), name, icon, provider, provider.mode(mode), selected);
     }
 
     /**
@@ -331,13 +354,13 @@ final class GitDiff {
 
         @Override
         public SavedDocument savedState(DiffMode chosen) {
-            return savedState(chosen, null);
+            return savedState(chosen, (String) null);
         }
 
         @Override
-        public SavedDocument savedState(DiffMode chosen, DiffEntry selected) {
+        public SavedDocument savedState(DiffMode chosen, String location) {
             return new SavedDocument(RESTORER_ID, state(VcsCompareMode.valueOf(chosen.id()), single,
-                    root.resolve(scope), single || selected == null ? null : selected.location()));
+                    root.resolve(scope), single ? null : location));
         }
 
         @Override
