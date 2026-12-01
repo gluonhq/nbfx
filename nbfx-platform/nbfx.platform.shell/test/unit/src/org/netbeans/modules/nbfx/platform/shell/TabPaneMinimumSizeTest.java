@@ -18,10 +18,15 @@
  */
 package org.netbeans.modules.nbfx.platform.shell;
 
+import java.util.List;
+
 import javafx.geometry.Orientation;
+import javafx.geometry.Side;
+import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tab;
+import javafx.scene.control.TabPane;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
@@ -81,12 +86,102 @@ public class TabPaneMinimumSizeTest {
             pane.getTabs().add(new Tab("low", content(100, 200)));
             SplitPane split = shown(Orientation.VERTICAL, pane);
 
-            double header = pane.lookup(".tab-header-area").prefHeight(-1);
+            double header = pane.headerSize();
             assertTrue(header + "", header > 0);
             assertEquals(200 + header, pane.minHeight(-1), 1);
             split.setDividerPositions(0.99);
             split.layout();
             assertTrue(pane.getHeight() + "", pane.getHeight() >= 200 + header - 1);
+        });
+    }
+
+    @Test
+    public void theHeaderCountedIsThatOfThePaneNotOfTabsItsContentHolds() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            // As the Output and the Search views: tabs of their own, whose header is hidden
+            // while there is one of them only.
+            TabPane inner = new TabPane(new Tab("only", content(100, 200)));
+            inner.setStyle("-fx-tab-max-height: 0; -fx-tab-min-height: 0;");
+            inner.setMinSize(100, 200);
+            NbfxTabPane pane = new NbfxTabPane(PaneRole.DOCKED);
+            pane.getTabs().add(new Tab("outer", inner));
+            SplitPane split = shown(Orientation.VERTICAL, pane);
+
+            Node own = pane.getChildrenUnmodifiable().stream()
+                    .filter(child -> child.getStyleClass().contains("tab-header-area")).findFirst().orElseThrow();
+            Node nested = inner.lookup(".tab-header-area");
+            assertTrue("the header of the content is another one", nested != null && nested != own);
+            double header = own.prefHeight(-1);
+            assertTrue(header + " over " + nested.prefHeight(-1), header > nested.prefHeight(-1));
+            assertEquals(header, pane.headerSize(), 0.5);
+            assertEquals(200 + header, pane.minHeight(-1), 1);
+            // Dragged as far as it goes, the content is not cut off under the header of the pane.
+            split.setDividerPositions(0.99);
+            split.layout();
+            assertTrue(pane.getHeight() + "", pane.getHeight() >= 200 + header - 1);
+            assertTrue(inner.getHeight() + "", inner.getHeight() >= 199);
+        });
+    }
+
+    @Test
+    public void theHeaderIsCountedOnTheSideItIsOn() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane pane = new NbfxTabPane(PaneRole.DOCKED);
+            // A long title: the strip of the tabs is far longer than it is thick.
+            pane.getTabs().add(new Tab("a tab with a rather long title to it", content(300, 200)));
+            SplitPane split = shown(Orientation.HORIZONTAL, pane);
+            double thick = pane.headerSize();
+            assertTrue(thick + "", thick > 0 && thick < 60);
+
+            // Below the content: counted in the height, as above it.
+            pane.setSide(Side.BOTTOM);
+            split.applyCss();
+            split.layout();
+            assertEquals(300, pane.minWidth(-1), 0.5);
+            assertEquals(200 + pane.headerSize(), pane.minHeight(-1), 1);
+
+            // Beside it, turned: what it takes of the width is how thick it is, not how long.
+            for (Side side : List.of(Side.LEFT, Side.RIGHT)) {
+                pane.setSide(side);
+                split.applyCss();
+                split.layout();
+                double header = pane.headerSize();
+                assertTrue(side + " " + header, header > 0 && header < 60);
+                assertEquals(side.toString(), 300 + header, pane.minWidth(-1), 1);
+                assertEquals(side.toString(), 200, pane.minHeight(-1), 0.5);
+                split.setDividerPositions(0.99);
+                split.layout();
+                assertTrue(side + " " + pane.getWidth(), pane.getWidth() >= 300 + header - 1);
+                // The content has its room beside the header: not cut off.
+                Node content = pane.getTabs().get(0).getContent();
+                assertTrue(side + " " + content.getLayoutBounds().getWidth(),
+                        content.getLayoutBounds().getWidth() >= 299);
+            }
+        });
+    }
+
+    @Test
+    public void aTabGivenOtherContentIsMeasuredByIt() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane pane = new NbfxTabPane(PaneRole.DOCKED);
+            Tab tab = new Tab("tab", content(300, 100));
+            pane.getTabs().add(tab);
+            SplitPane split = shown(Orientation.HORIZONTAL, pane);
+            split.setDividerPositions(0.99);
+            split.layout();
+            assertTrue(pane.getWidth() + "", pane.getWidth() < 320);
+
+            // Shown in place of the other: the divider gives way.
+            Region grown = content(500, 100);
+            tab.setContent(grown);
+            split.layout();
+            assertEquals(500, pane.minWidth(-1), 0.5);
+            assertTrue(pane.getWidth() + "", pane.getWidth() >= 500);
+            // And one that needs more where it is, as a view filled after it is shown: the same.
+            grown.setMinWidth(600);
+            split.layout();
+            assertEquals(600, pane.minWidth(-1), 0.5);
+            assertTrue(pane.getWidth() + "", pane.getWidth() >= 600);
         });
     }
 

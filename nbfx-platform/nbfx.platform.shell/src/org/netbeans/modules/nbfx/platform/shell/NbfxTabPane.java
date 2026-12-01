@@ -52,6 +52,7 @@ import org.netbeans.modules.nbfx.platform.workspace.DropTarget;
 import javafx.application.Platform;
 import javafx.beans.InvalidationListener;
 import javafx.beans.Observable;
+import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
 import javafx.collections.ListChangeListener;
 import javafx.css.PseudoClass;
@@ -61,6 +62,7 @@ import javafx.geometry.Pos;
 import javafx.geometry.Side;
 import javafx.geometry.Point2D;
 import javafx.scene.Node;
+import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.SnapshotParameters;
 import javafx.scene.control.Button;
@@ -250,7 +252,11 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         }
         Node content = selectedContent();
         double header = getSide().isVertical() ? headerSize() : 0;
-        double least = content == null ? 0 : snapSizeX(content.minWidth(-1));
+        // Asked for a height, the content is asked for what is left of it: under the header,
+        // when that is above or below it.
+        double within = height < 0 ? -1 : Math.max(0, height - snappedTopInset() - snappedBottomInset()
+                - (getSide().isHorizontal() ? headerSize() : 0));
+        double least = content == null ? 0 : snapSizeX(content.minWidth(within));
         return Math.max(LEAST_WIDTH, snappedLeftInset() + header + least + snappedRightInset());
     }
 
@@ -265,7 +271,9 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         }
         Node content = selectedContent();
         double header = getSide().isHorizontal() ? headerSize() : 0;
-        double least = content == null ? 0 : snapSizeY(content.minHeight(-1));
+        double within = width < 0 ? -1 : Math.max(0, width - snappedLeftInset() - snappedRightInset()
+                - (getSide().isVertical() ? headerSize() : 0));
+        double least = content == null ? 0 : snapSizeY(content.minHeight(within));
         return Math.max(LEAST_HEIGHT, snappedTopInset() + header + least + snappedBottomInset());
     }
 
@@ -274,13 +282,70 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         return selected == null ? null : selected.getContent();
     }
 
-    /** How much of the pane the header of the tabs takes, across the side it is on; none before it is there. */
-    private double headerSize() {
-        Node header = lookup(".tab-header-area");
-        if (header == null) {
-            return 0;
+    /**
+     * How much of the pane the header of the tabs takes, across the side it is on; none before
+     * it is there. The header is that of this pane, a child of it: not one found further down,
+     * in a tab that holds tabs of its own - whose header may well be hidden, and be found first.
+     * On a side it is turned: its height is then what it takes of the width, as its skin lays
+     * it out.
+     */
+    double headerSize() {
+        for (Node child : getChildrenUnmodifiable()) {
+            if (child.getStyleClass().contains("tab-header-area")) {
+                return getSide().isHorizontal() ? snapSizeY(child.prefHeight(-1)) : snapSizeX(child.prefHeight(-1));
+            }
         }
-        return getSide().isHorizontal() ? header.prefHeight(-1) : header.prefWidth(-1);
+        return 0;
+    }
+
+    /** Told when the selected tab is given other content. */
+    private final ChangeListener<Node> contentReplaced = (observable, was, now) -> {
+        watchContent();
+        contentSizeChanged();
+    };
+
+    /**
+     * What the skin shows the content of the selected tab in, and the least size that content
+     * had when it was last asked. The skin lays that out by itself: what the content asks for
+     * from there down is not told to the pane, whose least size would stay what it was.
+     */
+    private Parent contentHolder;
+    private double contentMinWidth = -1;
+    private double contentMinHeight = -1;
+    private final ChangeListener<Boolean> contentToLayOut = (observable, was, now) -> {
+        if (now) {
+            contentMayNeedOtherRoom();
+        }
+    };
+
+    /** Follows the layout of what holds the content of the selected tab, once the skin has it there. */
+    private void watchContent() {
+        Node content = selectedContent();
+        Parent holder = content == null || content.getParent() == this ? null : content.getParent();
+        if (holder != contentHolder) {
+            if (contentHolder != null) {
+                contentHolder.needsLayoutProperty().removeListener(contentToLayOut);
+            }
+            contentHolder = holder;
+            if (holder != null) {
+                holder.needsLayoutProperty().addListener(contentToLayOut);
+            }
+        }
+    }
+
+    /** The content is laid out again: if it needs another room at its least, the pane says so. */
+    private void contentMayNeedOtherRoom() {
+        Node content = selectedContent();
+        if (content == null || role == PaneRole.SLIDE) {
+            return;
+        }
+        double width = content.minWidth(-1);
+        double height = content.minHeight(-1);
+        if (width != contentMinWidth || height != contentMinHeight) {
+            contentMinWidth = width;
+            contentMinHeight = height;
+            contentSizeChanged();
+        }
     }
 
     /** What the pane holds needs another room by now: who lays the pane out asks again how small it gets. */
@@ -322,7 +387,17 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         wireEditorContext(this);
         // How small the pane gets is how small what its selected tab shows gets: asked for anew
         // when another tab is selected, so that a divider gives way to one that needs more room.
-        getSelectionModel().selectedItemProperty().addListener((observable, was, now) -> contentSizeChanged());
+        getSelectionModel().selectedItemProperty().addListener((observable, was, now) -> {
+            // Another tab, or the one selected given other content: measured by what is shown.
+            if (was != null) {
+                was.contentProperty().removeListener(contentReplaced);
+            }
+            if (now != null) {
+                now.contentProperty().addListener(contentReplaced);
+            }
+            watchContent();
+            contentSizeChanged();
+        });
         // Record modifier keys on every press so a close-button click (which fires onCloseRequest
         // right after) can tell a plain click from Shift+click / Alt+click.
         addEventFilter(MouseEvent.MOUSE_PRESSED, e -> {
@@ -473,6 +548,8 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
     @Override
     protected void layoutChildren() {
         super.layoutChildren();
+        // The skin is there by now, and the content of the selected tab where it shows it.
+        watchContent();
         if (placeholder != null && placeholder.isVisible()) {
             placeholder.resizeRelocate(0, 0, getWidth(), getHeight());
             placeholder.toFront();
