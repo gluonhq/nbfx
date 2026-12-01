@@ -222,7 +222,13 @@ final class GitHistoryView {
 
     /** As {@link #document(Scope)}, with what to run when its tab is closed. */
     private static GitHistoryDocument document(Scope scope, Runnable onClose) {
-        return new GitHistoryDocument(scope, title(scope), new GitHistoryPane(scope.root(), scope.paths()), onClose);
+        GitHistoryPane pane = new GitHistoryPane(scope.root(), scope.paths());
+        // What an action did is shown: the history is searched again, and the Projects and Files
+        // trees mark their files anew - a checkout or a cherry-pick leaves other files changed.
+        GitCommitActions actions = new GitCommitActions(scope.root(),
+                () -> GitStatusCache.getDefault().refresh(scope.root()), pane::search);
+        pane.setCommitActions(actions::actions);
+        return new GitHistoryDocument(scope, title(scope), pane, onClose);
     }
 
     /**

@@ -29,9 +29,12 @@ import java.util.function.BooleanSupplier;
 import javafx.event.Event;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.control.Hyperlink;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.Labeled;
+import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
@@ -44,6 +47,7 @@ import org.junit.Test;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Change;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Commit;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Criteria;
+import org.netbeans.modules.nbfx.ide.vcs.HistoryRows.ActionsRow;
 import org.netbeans.modules.nbfx.ide.vcs.HistoryRows.CommitRow;
 import org.netbeans.modules.nbfx.ide.vcs.HistoryRows.Field;
 import org.netbeans.modules.nbfx.ide.vcs.HistoryRows.FileRow;
@@ -630,6 +634,84 @@ public class GitHistoryPaneTest {
     }
 
     @Test
+    public void anOpenedCommitOffersItsActionsAsLinksAndInItsMenu() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        List<String> done = new CopyOnWriteArrayList<>();
+
+        JavaFxTestSupport.onFx(() -> {
+            // Without actions an opened commit shows its files only.
+            pane.toggle(MIDDLE);
+            assertEquals(List.of(new CommitRow(NEWEST, false), new CommitRow(MIDDLE, true), new FileRow(MIDDLE, APP),
+                    new MoreRow()), List.copyOf(pane.rows()));
+
+            pane.setCommitActions(commit -> List.of(
+                    new GitHistoryPane.CommitAction("Checkout " + commit.shortId(),
+                            () -> done.add("checkout " + commit.id())),
+                    new GitHistoryPane.CommitAction("Tag Commit", () -> done.add("tag " + commit.id()))));
+            assertEquals(List.of(new CommitRow(NEWEST, false), new CommitRow(MIDDLE, true), new ActionsRow(MIDDLE),
+                    new FileRow(MIDDLE, APP), new MoreRow()), List.copyOf(pane.rows()));
+        });
+        // Drawn as links that do what they say.
+        await(() -> !links(pane).isEmpty());
+        JavaFxTestSupport.onFx(() -> {
+            List<Hyperlink> links = links(pane);
+            assertEquals(List.of("Checkout 2222222", "Tag Commit"), links.stream().map(Hyperlink::getText).toList());
+            links.get(1).fire();
+            assertEquals(List.of("tag " + MIDDLE.id()), done);
+
+            // And in the menu of the commit, whichever of its rows is selected, when it is asked
+            // for with the keyboard.
+            pane.list().getSelectionModel().select(3);
+            List<MenuItem> items = menuAt(pane, null);
+            assertEquals(List.of("Checkout 2222222", "Tag Commit"), items.stream().map(MenuItem::getText).toList());
+            items.get(0).fire();
+            assertEquals(List.of("tag " + MIDDLE.id(), "checkout " + MIDDLE.id()), done);
+        });
+    }
+
+    @Test
+    public void theMenuIsOfTheCommitPointedAtNotOfTheOneSelected() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            pane.setCommitActions(commit -> List.of(new GitHistoryPane.CommitAction("Checkout " + commit.shortId(),
+                    () -> { })));
+            pane.toggle(MIDDLE);
+            // 3333333, 2222222 with its links and its file, and the row that asks for more.
+            pane.list().getSelectionModel().select(0);
+        });
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            // The newest commit is selected; the other one, and each of its rows, is pointed at.
+            for (int index : List.of(1, 2, 3)) {
+                assertEquals("row " + index, List.of("Checkout 2222222"),
+                        menuAt(pane, cell(pane, index)).stream().map(MenuItem::getText).toList());
+            }
+            // Something inside a row is that row.
+            assertEquals(List.of("Checkout 3333333"), menuAt(pane, cell(pane, 0).lookup(".git-history-summary"))
+                    .stream().map(MenuItem::getText).toList());
+            assertEquals(new CommitRow(NEWEST, false), pane.list().getSelectionModel().getSelectedItem());
+            // The row that asks for more is of no commit, and below the rows there is none.
+            assertEquals(List.of(), menuAt(pane, cell(pane, 4)));
+            assertEquals(List.of(), menuAt(pane, pane.list()));
+            ListCell<?> blank = pane.list().lookupAll(".list-cell").stream().map(cell -> (ListCell<?>) cell)
+                    .filter(ListCell::isEmpty).findFirst().orElse(null);
+            if (blank != null) {
+                assertEquals(List.of(), menuAt(pane, blank));
+            }
+        });
+    }
+
+    /** The menu asked for with the mouse over {@code node}; with the keyboard for {@code null}. */
+    private static List<MenuItem> menuAt(GitHistoryPane pane, Node node) {
+        pane.list().getOnContextMenuRequested().handle(new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED,
+                0, 0, 0, 0, node == null, new PickResult(node == null ? pane.list() : node, 0, 0)));
+        return List.copyOf(pane.list().getContextMenu().getItems());
+    }
+
+    @Test
     public void aSearchThatFailsSaysWhatGitSaid() throws Exception {
         failure = "fatal: bad revision 'nowhere'";
         GitHistoryPane pane = show(List.of("src"));
@@ -703,6 +785,11 @@ public class GitHistoryPaneTest {
             stage.show();
             return pane;
         });
+    }
+
+    /** The links of the action rows that are drawn. */
+    private static List<Hyperlink> links(GitHistoryPane pane) {
+        return pane.list().lookupAll(".git-history-actions .hyperlink").stream().map(Hyperlink.class::cast).toList();
     }
 
     private static void await(BooleanSupplier reached) throws InterruptedException {
