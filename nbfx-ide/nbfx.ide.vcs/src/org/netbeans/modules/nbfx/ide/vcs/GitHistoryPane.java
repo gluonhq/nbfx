@@ -39,6 +39,7 @@ import javafx.application.Platform;
 import javafx.css.PseudoClass;
 import javafx.geometry.HPos;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
@@ -57,6 +58,7 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -296,7 +298,10 @@ final class GitHistoryPane extends BorderPane {
         // The actions of a commit, for the keyboard too: the menu of its row, or of one of its rows.
         list.setContextMenu(menu);
         list.setOnContextMenuRequested(event -> {
-            Commit commit = switch (list.getSelectionModel().getSelectedItem()) {
+            // Of the row that is pointed at, whichever is selected; of the one selected when it
+            // is asked for with the keyboard. Below the rows there is none to offer it for.
+            Commit commit = switch (event.isKeyboardTrigger() ? list.getSelectionModel().getSelectedItem()
+                    : rowAt(event.getPickResult().getIntersectedNode())) {
                 case CommitRow row -> row.commit();
                 case ActionsRow row -> row.commit();
                 case FileRow row -> row.commit();
@@ -329,6 +334,16 @@ final class GitHistoryPane extends BorderPane {
             }
         });
         return list;
+    }
+
+    /** The row drawn at {@code node}, or {@code null} below the rows. */
+    private static Row rowAt(Node node) {
+        for (Node at = node; at != null; at = at.getParent()) {
+            if (at instanceof RowCell cell) {
+                return cell.isEmpty() ? null : cell.getItem();
+            }
+        }
+        return null;
     }
 
     private TitledPane createOptions() {
@@ -729,7 +744,7 @@ final class GitHistoryPane extends BorderPane {
         private final Label name = new Label();
         private final HBox fileBox = new HBox(kind, folder, name);
         private final Hyperlink moreLink = new Hyperlink(message("Git.history.more"));
-        private final HBox actionsBox = new HBox();
+        private final FlowPane actionsBox = new FlowPane();
         private final Tooltip moved = new Tooltip();
         private final Tooltip whole = new Tooltip();
 
@@ -773,6 +788,8 @@ final class GitHistoryPane extends BorderPane {
                 label.setMnemonicParsing(false);
             }
             moreLink.setOnAction(event -> showMore());
+            // The links of a commit take the lines they need in a view too narrow for one.
+            actionsBox.prefWrapLengthProperty().bind(list.widthProperty().subtract(TEXT_INSET));
             setOnMouseClicked(event -> {
                 if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 2
                         && getItem() instanceof CommitRow row) {
