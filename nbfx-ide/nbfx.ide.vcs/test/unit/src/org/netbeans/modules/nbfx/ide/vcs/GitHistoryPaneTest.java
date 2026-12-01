@@ -904,7 +904,10 @@ public class GitHistoryPaneTest {
             assertTrue(preferences.getBoolean("history.diff", false));
             assertTrue(preferences.getBoolean("history.diff.beside", false));
 
-            // The next one opened is as this one was left: with the room the commits were given too.
+            // The next one opened is as this one was left: with the room the commits were given
+            // too. The first is closed before that is set: still laid out, it would write its own.
+            JavaFxTestSupport.onFx(pane::dispose);
+            JavaFxTestSupport.onFx(() -> { });
             preferences.putDouble("history.diff.share", 0.6);
             GitHistoryPane next = show(List.of("src"));
             made.add(next);
@@ -1063,13 +1066,15 @@ public class GitHistoryPaneTest {
     public void showMoreReadsTheDiffOfTheCommitItSelectsAndOfNoOtherFirst() throws Exception {
         GitHistoryPane pane = show(List.of("src"));
         await(() -> pane.rows().size() == 3);
-        JavaFxTestSupport.onFx(() -> {
-            pane.setDiffMode(true);
-            pane.table().select(new MoreRow());
-        });
+        JavaFxTestSupport.onFx(() -> pane.setDiffMode(true));
+        // The diff of the newest commit, selected as the table is shown, is read to its end
+        // first: still on its way, it would be given up for the row selected next.
+        await(() -> pane.diffNote() == null);
+        JavaFxTestSupport.onFx(() -> pane.table().select(new MoreRow()));
         JavaFxTestSupport.onFx(() -> { });
         // The row that asks for more is of no commit: no diff is read for it.
         long before = asked.stream().filter(what -> what.startsWith("diff ")).count();
+        int givenUpBefore = givenUp.get();
 
         JavaFxTestSupport.onFx(pane::showMore);
         await(() -> pane.table().selected() instanceof CommitRow && pane.diffNote() == null);
@@ -1078,7 +1083,7 @@ public class GitHistoryPaneTest {
         // One diff: that of the commit it brought, not that of the newest one before it.
         assertEquals(asked.toString(), List.of("diff 1111111 src/app/App.java"),
                 asked.stream().filter(what -> what.startsWith("diff ")).skip(before).toList());
-        assertEquals(0, givenUp.get());
+        assertEquals(givenUpBefore, givenUp.get());
     }
 
     @Test
