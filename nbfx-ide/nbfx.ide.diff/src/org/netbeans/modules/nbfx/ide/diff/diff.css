@@ -232,7 +232,8 @@
     -fx-background-insets: 0;
 }
 
-.diff-browser .diff-placeholder {
+.diff-browser .diff-placeholder,
+.diff-panel .diff-placeholder {
     -fx-text-fill: -nbfx-text-faint;
     -fx-padding: 12;
 }
