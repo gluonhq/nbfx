@@ -77,8 +77,8 @@
 }
 
 /*
- * A file of a commit: how it changed, in the colour of the change, and where it is. The letter keeps
- * its colour on a selected row while the list is not focused.
+ * A file of a commit: how it changed, in the colour of the change, and where it is. On a selected
+ * row the letter says it alone, in the colour of the text of the row.
  */
 .git-history-list .list-cell.git-history-file {
     -fx-padding: 1 8 1 24;
@@ -89,18 +89,15 @@
     -fx-min-width: 18;
 }
 
-.git-history-list .git-history-kind:vcs-added,
-.git-history-list .list-cell:filled:selected .git-history-kind:vcs-added {
+.git-history-list .git-history-kind:vcs-added {
     -fx-text-fill: -nbfx-output-success;
 }
 
-.git-history-list .git-history-kind:vcs-modified,
-.git-history-list .list-cell:filled:selected .git-history-kind:vcs-modified {
+.git-history-list .git-history-kind:vcs-modified {
     -fx-text-fill: -nbfx-accent;
 }
 
-.git-history-list .git-history-kind:vcs-deleted,
-.git-history-list .list-cell:filled:selected .git-history-kind:vcs-deleted {
+.git-history-list .git-history-kind:vcs-deleted {
     -fx-text-fill: -nbfx-text-faint;
 }
 
@@ -122,9 +119,40 @@
     -fx-padding: 4 8 4 24;
 }
 
-/* On the selection bar every text is the one that reads on it. */
-.git-history-list:focused .list-cell:filled:selected .label {
+/*
+ * On a selected row every text is the one that reads on its background, whatever it is of: who
+ * made the commit, the folder, the letter of the change, the link to more commits. While the list
+ * is not focused the row is on the neutral bar, and the texts are those of any row at their
+ * strongest; focused, it is on the selection bar. These come after the colours above, and have
+ * to: as many classes, so the later one wins.
+ */
+.git-history-list .list-cell:filled:selected .label,
+.git-history-list .list-cell:filled:selected .git-history-who,
+.git-history-list .list-cell:filled:selected .git-history-folder,
+.git-history-list .list-cell:filled:selected .git-history-kind:vcs-added,
+.git-history-list .list-cell:filled:selected .git-history-kind:vcs-modified,
+.git-history-list .list-cell:filled:selected .git-history-kind:vcs-deleted,
+.git-history-list .list-cell:filled:selected .hyperlink {
+    -fx-text-fill: -nbfx-text-strong;
+}
+
+.git-history-list .list-cell:filled:selected .git-history-arrow {
+    -fx-background-color: -nbfx-text-strong;
+}
+
+.git-history-list:focused .list-cell:filled:selected .label,
+.git-history-list:focused .list-cell:filled:selected .git-history-who,
+.git-history-list:focused .list-cell:filled:selected .git-history-folder,
+.git-history-list:focused .list-cell:filled:selected .git-history-kind:vcs-added,
+.git-history-list:focused .list-cell:filled:selected .git-history-kind:vcs-modified,
+.git-history-list:focused .list-cell:filled:selected .git-history-kind:vcs-deleted,
+.git-history-list:focused .list-cell:filled:selected .hyperlink {
     -fx-text-fill: -nbfx-on-accent;
+}
+
+/* Not told by its colour there: by the line under it. */
+.git-history-list .list-cell:filled:selected .hyperlink {
+    -fx-underline: true;
 }
 
 .git-history-list:focused .list-cell:filled:selected .git-history-arrow {

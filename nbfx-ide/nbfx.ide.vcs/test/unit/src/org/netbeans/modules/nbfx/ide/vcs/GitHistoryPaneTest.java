@@ -33,9 +33,11 @@ import javafx.scene.control.Hyperlink;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
+import javafx.scene.control.Labeled;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.input.PickResult;
+import javafx.scene.paint.Color;
 import javafx.stage.Stage;
 import org.junit.After;
 import org.junit.Test;
@@ -83,6 +85,8 @@ public class GitHistoryPaneTest {
     /** While set, a search is not answered: it waits to be given up. */
     private volatile boolean held;
     private final AtomicInteger givenUp = new AtomicInteger();
+    /** What is found past the commits of the first search. */
+    private volatile GitHistory next = new GitHistory(List.of(OLDEST), false);
 
     @After
     public void hideWindows() throws InterruptedException {
@@ -162,6 +166,166 @@ public class GitHistoryPaneTest {
     }
 
     @Test
+    public void showMoreSelectsTheFirstCommitItBringsAlsoWithMoreToAskFor() throws Exception {
+        next = new GitHistory(List.of(OLDEST), true);
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+
+        JavaFxTestSupport.onFx(() -> {
+            pane.list().getSelectionModel().select(2);
+            pane.showMore();
+        });
+        await(() -> pane.rows().size() == 4);
+        JavaFxTestSupport.onFx(() -> {
+            // The row that asked is still there, further down: not selected in place of the commit.
+            assertEquals(new MoreRow(), pane.rows().get(3));
+            assertEquals(new CommitRow(OLDEST, false), pane.list().getSelectionModel().getSelectedItem());
+        });
+
+        // Another row was selected meanwhile: left where it is.
+        JavaFxTestSupport.onFx(() -> {
+            pane.list().getSelectionModel().select(0);
+            pane.showMore();
+        });
+        await(() -> pane.rows().size() == 5);
+        assertEquals(new CommitRow(NEWEST, false),
+                JavaFxTestSupport.onFx(() -> pane.list().getSelectionModel().getSelectedItem()));
+    }
+
+    @Test
+    public void showMoreSelectsTheFirstCommitItBringsInTheTableToo() throws Exception {
+        next = new GitHistory(List.of(OLDEST), true);
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+
+        JavaFxTestSupport.onFx(() -> {
+            pane.setDiffMode(true);
+            pane.table().select(new MoreRow());
+            assertEquals(new MoreRow(), pane.table().selected());
+            pane.showMore();
+        });
+        await(() -> pane.table().selected() instanceof CommitRow);
+        // The row that asked is still there, with more to ask for: the commit it brought is selected.
+        assertEquals(OLDEST, ((CommitRow) JavaFxTestSupport.onFx(() -> pane.table().selected())).commit());
+    }
+
+    @Test
+    public void whatFailedOfMoreCommitsAndOfTheFilesOfACommitAreSaidApart() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        String more = "No more commits could be read: fatal: unable to read tree";
+        String newest = "The other files of 3333333 could not be read: fatal: bad object";
+        String middle = "The other files of 2222222 could not be read: fatal: bad object";
+
+        moreFailure = "fatal: unable to read tree";
+        changesFailure = "fatal: bad object";
+        JavaFxTestSupport.onFx(pane::showMore);
+        await(() -> more.equals(pane.problemText()));
+        JavaFxTestSupport.onFx(() -> {
+            pane.showAll().setSelected(true);
+            pane.toggle(NEWEST);
+            pane.toggle(MIDDLE);
+        });
+        await(() -> (more + "\n" + newest + "\n" + middle).equals(pane.problemText()));
+
+        // The files of one are read at last: what was said of the other, and of the commits, stays.
+        changesFailure = null;
+        JavaFxTestSupport.onFx(() -> {
+            pane.toggle(NEWEST);
+            pane.toggle(NEWEST);
+        });
+        await(() -> (more + "\n" + middle).equals(pane.problemText()));
+
+        // And the commits: what was said of the files of the other stays.
+        moreFailure = null;
+        JavaFxTestSupport.onFx(pane::showMore);
+        await(() -> middle.equals(pane.problemText()));
+
+        // Searched again, nothing of the search before is said.
+        JavaFxTestSupport.onFx(pane::search);
+        assertEquals(null, JavaFxTestSupport.onFx(pane::problemText));
+    }
+
+    @Test
+    public void theRootAsAPathIsTheWholeRepository() throws Exception {
+        GitHistoryPane pane = show(List.of("."));
+        await(() -> pane.rows().size() == 3);
+
+        assertEquals(List.of(new Criteria("", "", "", "", "", 50, true, List.of()) + " skip 0"), asked);
+        assertFalse(JavaFxTestSupport.onFx(() -> pane.showAll().isVisible() || pane.showAll().isManaged()));
+    }
+
+    @Test
+    public void aFileIsToldWithTheCommitItIsOf() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+
+        JavaFxTestSupport.onFx(() -> pane.toggle(NEWEST));
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            assertEquals("Modified: src/app/App.java, in commit 3333333 Tidy up", cell(pane, 1).getAccessibleText());
+        });
+    }
+
+    @Test
+    public void theTextsOfASelectedRowAreThoseThatReadOnIt() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        Color strong = Color.web("#010203");
+        Color onAccent = Color.web("#040506");
+
+        JavaFxTestSupport.onFx(() -> {
+            // The colours of the theme, as far as the rows look them up.
+            pane.setStyle("-nbfx-text-strong: #010203; -nbfx-on-accent: #040506; -nbfx-accent: #2775BF;"
+                    + " -nbfx-output-success: #1E9347; -nbfx-text-faint: #8A8A8A; -nbfx-border: #C0C0C0;"
+                    + " -nbfx-danger: #C00000;");
+            pane.toggle(NEWEST);
+            // Something else has the focus: the row is selected on the neutral bar.
+            pane.filterText().requestFocus();
+        });
+        // The commit, its file, and the row to ask for more: each selected in turn.
+        for (int index : List.of(0, 1, 3)) {
+            JavaFxTestSupport.onFx(() -> {
+                pane.list().getSelectionModel().select(index);
+                pane.applyCss();
+                pane.layout();
+                assertFalse(pane.list().isFocused());
+                List<Labeled> texts = texts(cell(pane, index));
+                assertFalse(texts.isEmpty());
+                texts.forEach(text -> assertEquals(text.getStyleClass() + " " + text.getText(), strong,
+                        text.getTextFill()));
+            });
+        }
+        JavaFxTestSupport.onFx(() -> pane.list().requestFocus());
+        for (int index : List.of(0, 1, 3)) {
+            JavaFxTestSupport.onFx(() -> {
+                pane.list().getSelectionModel().select(index);
+                pane.applyCss();
+                pane.layout();
+                assertTrue(pane.list().isFocused());
+                texts(cell(pane, index)).forEach(text -> assertEquals(text.getStyleClass() + " " + text.getText(),
+                        onAccent, text.getTextFill()));
+            });
+        }
+        // And one that is not selected keeps the colour of its change.
+        JavaFxTestSupport.onFx(() -> {
+            pane.list().getSelectionModel().select(0);
+            pane.applyCss();
+            pane.layout();
+            assertEquals(Color.web("#2775BF"), ((Labeled) cell(pane, 1).lookup(".git-history-kind")).getTextFill());
+        });
+    }
+
+    /** The texts a row shows: its labels, and the link of the one that asks for more. */
+    private static List<Labeled> texts(ListCell<?> cell) {
+        List<Labeled> texts = new ArrayList<>();
+        cell.lookupAll(".label").forEach(node -> texts.add((Labeled) node));
+        cell.lookupAll(".hyperlink").forEach(node -> texts.add((Labeled) node));
+        return texts.stream().filter(text -> text.isVisible() && text != cell).toList();
+    }
+
+    @Test
     public void aSearchGivenUpForAnotherIsEndedAndWhatTheOtherFindsIsShown() throws Exception {
         held = true;
         GitHistoryPane pane = show(List.of("src"));
@@ -202,6 +366,8 @@ public class GitHistoryPaneTest {
         JavaFxTestSupport.onFx(() -> { });
         assertEquals(1, asked.size());
         assertTrue(JavaFxTestSupport.onFx(() -> pane.rows().isEmpty()));
+        // Nothing is on its way any longer, and it is not said to be.
+        assertEquals("", JavaFxTestSupport.onFx(pane::placeholderText));
     }
 
     @Test
@@ -686,7 +852,7 @@ public class GitHistoryPaneTest {
                 if (failed != null) {
                     throw new IOException(failed.isEmpty() ? null : failed);
                 }
-                return skip == 0 ? first : new GitHistory(List.of(OLDEST), false);
+                return skip == 0 ? first : next;
             }
 
             @Override
