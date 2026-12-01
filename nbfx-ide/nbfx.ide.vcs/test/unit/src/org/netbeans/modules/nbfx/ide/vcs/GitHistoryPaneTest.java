@@ -32,6 +32,8 @@ import javafx.scene.Scene;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.Labeled;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.input.PickResult;
@@ -222,11 +224,97 @@ public class GitHistoryPaneTest {
 
     @Test
     public void theRootAsAPathIsTheWholeRepository() throws Exception {
-        GitHistoryPane pane = show(List.of("."));
+        // However it is written.
+        for (String written : List.of(".", "", "./", "./.", ".//")) {
+            asked.clear();
+            GitHistoryPane pane = show(List.of(written));
+            await(() -> pane.rows().size() == 3);
+
+            assertEquals(written, List.of(new Criteria("", "", "", "", "", 50, true, List.of()) + " skip 0"), asked);
+            assertFalse(written,
+                    JavaFxTestSupport.onFx(() -> pane.showAll().isVisible() || pane.showAll().isManaged()));
+        }
+        // A folder is not it, nor one that only starts as it is written.
+        asked.clear();
+        GitHistoryPane ofFolder = show(List.of("./src"));
+        await(() -> ofFolder.rows().size() == 3);
+        assertTrue(JavaFxTestSupport.onFx(() -> ofFolder.showAll().isVisible()));
+    }
+
+    @Test
+    public void whatIsSaidOfTheFilesOfACommitIsSaidWhileItsRowIsThere() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        String newest = "The other files of 3333333 could not be read: fatal: bad object";
+
+        changesFailure = "fatal: bad object";
+        JavaFxTestSupport.onFx(() -> {
+            pane.showAll().setSelected(true);
+            pane.toggle(NEWEST);
+        });
+        await(() -> newest.equals(pane.problemText()));
+
+        JavaFxTestSupport.onFx(() -> {
+            // Filtered away, and back.
+            pane.filterText().setText("ada");
+            assertEquals(null, pane.problemText());
+            pane.filterText().setText("");
+            assertEquals(newest, pane.problemText());
+            // Only the files of the search asked for, and all of them again: that asks again.
+            pane.showAll().setSelected(false);
+            assertEquals(null, pane.problemText());
+        });
+        int before = asked.size();
+        JavaFxTestSupport.onFx(() -> pane.showAll().setSelected(true));
+        await(() -> asked.size() == before + 1 && newest.equals(pane.problemText()));
+        // Closed: nothing is said of a row that is not there.
+        JavaFxTestSupport.onFx(() -> {
+            pane.toggle(NEWEST);
+            assertEquals(null, pane.problemText());
+        });
+        // Opened again it is asked for again, and what was said of the last time is not said meanwhile.
+        changesFailure = null;
+        JavaFxTestSupport.onFx(() -> {
+            pane.toggle(NEWEST);
+            assertEquals(null, pane.problemText());
+        });
+        await(() -> pane.rows().size() == 5);
+        assertEquals(null, JavaFxTestSupport.onFx(pane::problemText));
+    }
+
+    @Test
+    public void theRowThatAsksForMoreIsChosenWithTheKeyboard() throws Exception {
+        next = new GitHistory(List.of(OLDEST), true);
+        GitHistoryPane pane = show(List.of("src"));
         await(() -> pane.rows().size() == 3);
 
-        assertEquals(List.of(new Criteria("", "", "", "", "", 50, true, List.of()) + " skip 0"), asked);
-        assertFalse(JavaFxTestSupport.onFx(() -> pane.showAll().isVisible() || pane.showAll().isManaged()));
+        JavaFxTestSupport.onFx(() -> {
+            pane.list().getSelectionModel().select(2);
+            // Another key asks for nothing.
+            press(pane, KeyCode.RIGHT);
+            assertEquals(1, asked.size());
+            press(pane, KeyCode.ENTER);
+        });
+        await(() -> pane.rows().size() == 4);
+        assertEquals(2, asked.size());
+        JavaFxTestSupport.onFx(() -> {
+            // The commit it brought is selected: the row is chosen again, with the other key.
+            pane.list().getSelectionModel().select(3);
+            press(pane, KeyCode.SPACE);
+        });
+        await(() -> pane.rows().size() == 5);
+        assertEquals(3, asked.size());
+        // And on a commit, the same keys open it: not asked of the search.
+        JavaFxTestSupport.onFx(() -> {
+            pane.list().getSelectionModel().select(0);
+            press(pane, KeyCode.ENTER);
+            assertEquals(new CommitRow(NEWEST, true), pane.rows().get(0));
+        });
+        assertEquals(3, asked.size());
+    }
+
+    private static void press(GitHistoryPane pane, KeyCode code) {
+        Event.fireEvent(pane.list(), new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code, false, false, false, false));
     }
 
     @Test
@@ -239,6 +327,19 @@ public class GitHistoryPaneTest {
             pane.applyCss();
             pane.layout();
             assertEquals("Modified: src/app/App.java, in commit 3333333 Tidy up", cell(pane, 1).getAccessibleText());
+        });
+
+        // One moved says where it was too: the row shows that under the pointer only.
+        Change moved = new Change(VcsChangeKind.RENAMED, "src/app/Main.java", "src/old/Start.java");
+        Commit mover = commit("5555555eee", "Ada Lovelace", "Move it", moved);
+        GitHistoryPane other = show(List.of("src"), new GitHistory(List.of(mover), false));
+        await(() -> other.rows().size() == 1);
+        JavaFxTestSupport.onFx(() -> other.toggle(mover));
+        JavaFxTestSupport.onFx(() -> {
+            other.applyCss();
+            other.layout();
+            assertEquals("Renamed: src/app/Main.java, from src/old/Start.java, in commit 5555555 Move it",
+                    cell(other, 1).getAccessibleText());
         });
     }
 
