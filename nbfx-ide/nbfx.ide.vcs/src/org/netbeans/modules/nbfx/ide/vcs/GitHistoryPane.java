@@ -980,6 +980,8 @@ final class GitHistoryPane extends BorderPane {
             }
             // Of what is selected by now: another file, when the one it was of is gone.
             showDiffOf(table.selected());
+            // And of the rows of the table, as below of those of the list.
+            sayProblems();
             return;
         }
         List<Row> rows = HistoryRows.of(commits, expanded, this::changesOf, field.getValue(), contains.getText(),

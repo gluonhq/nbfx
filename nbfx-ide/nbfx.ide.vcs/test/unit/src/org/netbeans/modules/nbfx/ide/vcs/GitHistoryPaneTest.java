@@ -312,6 +312,30 @@ public class GitHistoryPaneTest {
     }
 
     @Test
+    public void whatIsSaidOfTheFilesOfACommitFollowsItsRowInTheTableToo() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        String newest = "The other files of 3333333 could not be read: fatal: bad object";
+        changesFailure = "fatal: bad object";
+        JavaFxTestSupport.onFx(() -> {
+            pane.setDiffMode(true);
+            pane.showAll().setSelected(true);
+            pane.toggle(NEWEST);
+        });
+        await(() -> newest.equals(pane.problemText()));
+
+        JavaFxTestSupport.onFx(() -> {
+            // Filtered away and back, and with the files of the search only: as in the list.
+            pane.filterText().setText("ada");
+            assertEquals(null, pane.problemText());
+            pane.filterText().setText("");
+            assertEquals(newest, pane.problemText());
+            pane.showAll().setSelected(false);
+            assertEquals(null, pane.problemText());
+        });
+    }
+
+    @Test
     public void theRowThatAsksForMoreIsChosenWithTheKeyboard() throws Exception {
         next = new GitHistory(List.of(OLDEST), true);
         GitHistoryPane pane = show(List.of("src"));
