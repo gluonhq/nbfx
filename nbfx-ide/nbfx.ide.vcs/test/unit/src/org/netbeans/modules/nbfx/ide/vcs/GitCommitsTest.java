@@ -69,6 +69,8 @@ public class GitCommitsTest {
         git("config", "user.name", "nbfx test");
         git("config", "user.email", "test@example.invalid");
         git("config", "commit.gpgsign", "false");
+        // Nor a tag: what the user has set for their own is not what is tested.
+        git("config", "tag.gpgSign", "false");
         git("config", "core.autocrlf", "false");
         write("a.txt", "one\n");
         git("add", "-A");
@@ -172,7 +174,7 @@ public class GitCommitsTest {
         // The action says it is done on the FX thread, which must be there.
         JavaFxTestSupport.onFx(() -> { });
         Path file = temp.newFolder("out").toPath().resolve("second.patch");
-        new GitCommitActions(root, () -> { }).export(second, file);
+        new GitCommitActions(root, () -> { }, () -> { }).export(second, file);
         for (int i = 0; i < 200 && !Files.exists(file); i++) {
             Thread.sleep(50);
         }
@@ -184,33 +186,66 @@ public class GitCommitsTest {
 
     @Test
     public void theActionsOfACommitAreThoseOfItsLinks() {
-        List<CommitAction> actions = new GitCommitActions(root, () -> { }).actions(second);
+        GitCommitActions of = new GitCommitActions(root, () -> { }, () -> { });
 
-        assertEquals(List.of("Checkout " + second.shortId(), "Tag Commit", "Cherry Pick...", "Export Commit...",
-                "Revert Commit..."), actions.stream().map(CommitAction::text).toList());
+        // Each asks before it does anything, and says so.
+        assertEquals(List.of("Checkout " + second.shortId() + "...", "Tag Commit...", "Cherry Pick...",
+                "Export Commit...", "Revert Commit..."), of.actions(second).stream().map(CommitAction::text).toList());
+        // A commit that merges others has no patch of its own: that is not offered for it.
+        assertEquals(List.of("Checkout " + merge.shortId() + "...", "Tag Commit...", "Cherry Pick...",
+                "Revert Commit..."), of.actions(merge).stream().map(CommitAction::text).toList());
     }
 
     @Test
-    public void whatAnActionDidIsFollowedByTheViewSearchingAgain() throws Exception {
-        JavaFxTestSupport.onFx(() -> { });
-        int[] done = new int[1];
-        GitCommitActions actions = new GitCommitActions(root, () -> done[0]++);
+    public void aPatchIsWrittenInUtf8WhateverTheRepositoryWritesItsLogIn() throws Exception {
+        git("config", "i18n.logOutputEncoding", "ISO-8859-1");
+        write("a.txt", "one\ntwo\nthree\n");
+        git("add", "a.txt");
+        git("commit", "--quiet", "-m", "R\u00e9sum\u00e9 caf\u00e9");
+        Commit accented = GitLog.read(root, GitHistory.Criteria.of(List.of()), 0).commits().get(0);
 
+        GitClient.Result patch = GitCommits.patch(root, accented);
+
+        assertEquals(0, patch.exitCode());
+        // Told as UTF-8 in its headers, and read as such: not the bytes of another encoding.
+        assertTrue(patch.output(), patch.output().contains("charset=UTF-8"));
+        assertFalse(patch.output(), patch.output().contains("\ufffd"));
+    }
+
+    @Test
+    public void onlyWhatChangedWhatIsCheckedOutHasTheViewSearchAgain() throws Exception {
+        JavaFxTestSupport.onFx(() -> { });
+        List<String> told = new CopyOnWriteArrayList<>();
+        List<String> failures = new CopyOnWriteArrayList<>();
+        GitCommitActions actions = new GitCommitActions(root, () -> told.add("files"), () -> told.add("history"),
+                (title, said) -> failures.add(title));
+
+        // A tag changes neither the files nor the commits shown: the view stays as the user has it.
         actions.run("Git.branch.tag.title", false, () -> GitCommits.tag(root, "v1", first, null));
-        for (int i = 0; i < 200 && JavaFxTestSupport.onFx(() -> done[0]) == 0; i++) {
+        // A checkout that git refuses may have left files changed, and no other commit checked out.
+        actions.run("Git.branch.checkout.title", true, () -> new GitClient.Result(1, "error: would be overwritten"));
+        // One that is done changes both.
+        actions.run("Git.branch.checkout.title", true, () -> GitCommits.checkout(root, first));
+        for (int i = 0; i < 200 && !told.contains("history"); i++) {
             Thread.sleep(50);
         }
+        JavaFxTestSupport.onFx(() -> { });
 
-        assertEquals(1, (int) JavaFxTestSupport.onFx(() -> done[0]));
+        assertEquals(List.of("files", "files", "history"), told);
+        // Said once: by the one git refused.
+        assertEquals(1, failures.size());
         assertEquals(first.id(), gitOutput("rev-parse", "refs/tags/v1^{commit}"));
+        assertEquals(first.id(), gitOutput("rev-parse", "HEAD"));
     }
 
     @Test
-    public void anActionThatCouldNotBeRunOrThatGitRefusesIsSaidAndTheViewSearchesAgain() throws Exception {
+    public void anActionThatCouldNotBeRunOrThatGitRefusesIsSaidAndItsFilesLookedAtAgain() throws Exception {
         JavaFxTestSupport.onFx(() -> { });
         List<String> failures = new CopyOnWriteArrayList<>();
-        CountDownLatch done = new CountDownLatch(3);
-        GitCommitActions actions = new GitCommitActions(root, done::countDown,
+        // The first only is said to change files; the last tells when all three were run.
+        CountDownLatch done = new CountDownLatch(1);
+        CountDownLatch files = new CountDownLatch(1);
+        GitCommitActions actions = new GitCommitActions(root, files::countDown, () -> { },
                 (title, said) -> failures.add(title + ": " + said));
 
         // One that throws, one git refuses with an address in what it says, and one that is fine.
@@ -219,9 +254,16 @@ public class GitCommitsTest {
         });
         actions.run("Git.commit.revert.title", false,
                 () -> new GitClient.Result(1, " fatal: unable to access 'https://user:secret@example.invalid/a.git/' \n"));
-        actions.run("Git.branch.tag.title", false, () -> GitCommits.tag(root, "v2", first, null));
+        actions.run("Git.branch.tag.title", false, () -> {
+            try {
+                return GitCommits.tag(root, "v2", first, null);
+            } finally {
+                done.countDown();
+            }
+        });
 
-        assertTrue("the view was not told to search again", done.await(10, TimeUnit.SECONDS));
+        assertTrue("not run to the end", done.await(10, TimeUnit.SECONDS));
+        assertTrue("the files were not looked at again", files.await(10, TimeUnit.SECONDS));
         JavaFxTestSupport.onFx(() -> { });
         assertEquals(List.of("Create Tag: could not be run",
                 "Revert Commit: fatal: unable to access 'https://***@example.invalid/a.git/'"), failures);
@@ -232,7 +274,8 @@ public class GitCommitsTest {
     public void aPatchThatCannotBeWrittenIsSaid() throws Exception {
         JavaFxTestSupport.onFx(() -> { });
         List<String> failures = new CopyOnWriteArrayList<>();
-        GitCommitActions actions = new GitCommitActions(root, () -> { }, (title, said) -> failures.add(title + ": " + said));
+        GitCommitActions actions = new GitCommitActions(root, () -> { }, () -> { },
+                (title, said) -> failures.add(title + ": " + said));
 
         // Into a folder there is none of; and of a merge, which git has no patch for.
         actions.export(second, temp.getRoot().toPath().resolve("no-such-folder/second.patch"));
