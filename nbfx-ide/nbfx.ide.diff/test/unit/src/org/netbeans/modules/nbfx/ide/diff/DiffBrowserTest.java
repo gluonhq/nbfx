@@ -40,6 +40,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import javafx.scene.control.Label;
 import javafx.scene.layout.Region;
 import org.netbeans.junit.MockServices;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.netbeans.api.nbfx.editor.SavedDocument;
@@ -64,11 +65,41 @@ public class DiffBrowserTest {
         MockServices.setServices(NoEditors.class);
     }
 
+    /**
+     * Lets go of whatever a test still held up. The files are listed and read on one thread, by
+     * every test of this class: a test that fails before it lets go of what it held would leave
+     * that thread waiting, and the tests after it would fail for that and not for what they test.
+     */
+    @After
+    public void letGoOfWhatWasHeld() {
+        for (Files files : List.copyOf(Files.MADE)) {
+            files.untilCancelled = false;
+            CountDownLatch list = files.listHeld;
+            CountDownLatch load = files.loadHeld;
+            files.listHeld = null;
+            files.loadHeld = null;
+            if (list != null) {
+                list.countDown();
+            }
+            if (load != null) {
+                load.countDown();
+            }
+        }
+        Files.MADE.clear();
+    }
+
     private static final DiffMode ALL = new DiffMode("all", "Everything", Region::new);
     private static final DiffMode STAGED = new DiffMode("staged", "Staged", Region::new);
 
     /** Two files in the first mode, the second of them alone in the other; counts what it is asked. */
     private static final class Files implements DiffProvider {
+
+        /** Those made by the test that runs, for {@link #letGoOfWhatWasHeld()}. */
+        static final List<Files> MADE = new CopyOnWriteArrayList<>();
+
+        Files() {
+            MADE.add(this);
+        }
 
         final List<String> asked = new CopyOnWriteArrayList<>();
         volatile boolean listed = true;
@@ -85,6 +116,8 @@ public class DiffBrowserTest {
         volatile CountDownLatch listHeld;
         volatile CountDownLatch loadHeld;
         final AtomicInteger loads = new AtomicInteger();
+        /** How many times the texts of a file were begun to be read, held up or not. */
+        final AtomicInteger reading = new AtomicInteger();
         /** While set, the texts of a file are read until they are no longer wanted. */
         volatile boolean untilCancelled;
         final AtomicInteger givenUp = new AtomicInteger();
@@ -103,6 +136,7 @@ public class DiffBrowserTest {
 
         private DiffEntry held(DiffEntry entry) {
             return new DiffEntry(entry.name(), entry.location(), entry.status(), entry.kind(), entry.icon(), cancelled -> {
+                reading.incrementAndGet();
                 hold(loadHeld);
                 if (untilCancelled) {
                     // As a read that takes long does: asks whether it is still wanted, and gives up.
@@ -889,29 +923,42 @@ public class DiffBrowserTest {
         await(browser);
 
         // The texts of the second file are being read, in the first mode...
-        files.loadHeld = new CountDownLatch(1);
+        CountDownLatch loadHeld = new CountDownLatch(1);
+        CountDownLatch listHeld = new CountDownLatch(1);
+        files.loadHeld = loadHeld;
         int loads = files.loads.get();
-        JavaFxTestSupport.onFx(() -> browser.select(1));
-        // ...when the other mode is chosen, whose list takes its time.
-        files.listHeld = new CountDownLatch(1);
-        JavaFxTestSupport.onFx(() -> browser.modeToggles().get(1).fire());
+        int reading = files.reading.get();
+        try {
+            JavaFxTestSupport.onFx(() -> browser.select(1));
+            // Being read, not only asked for: one that is given up before it is begun is not read
+            // at all, and there would be no texts to arrive.
+            for (int i = 0; i < 1000 && files.reading.get() == reading; i++) {
+                Thread.sleep(10);
+            }
+            assertEquals(reading + 1, files.reading.get());
+            // ...when the other mode is chosen, whose list takes its time.
+            files.listHeld = listHeld;
+            JavaFxTestSupport.onFx(() -> browser.modeToggles().get(1).fire());
 
-        // The texts arrive first: they are of the mode before, and are not shown under the new one.
-        files.loadHeld.countDown();
-        for (int i = 0; i < 200 && files.loads.get() == loads; i++) {
-            Thread.sleep(10);
+            // The texts arrive first: they are of the mode before, and are not shown under the new one.
+            loadHeld.countDown();
+            for (int i = 0; i < 1000 && files.loads.get() == loads; i++) {
+                Thread.sleep(10);
+            }
+            assertEquals(loads + 1, files.loads.get());
+            JavaFxTestSupport.onFx(() -> { });
+            JavaFxTestSupport.onFx(() -> {
+                assertNull(browser.pane());
+                assertEquals("Comparing...", browser.placeholderText());
+                assertTrue(browser.isBusy());
+            });
+        } finally {
+            // Whatever was found: the one thread that reads is not left waiting for the tests that follow.
+            files.loadHeld = null;
+            files.listHeld = null;
+            loadHeld.countDown();
+            listHeld.countDown();
         }
-        assertEquals(loads + 1, files.loads.get());
-        JavaFxTestSupport.onFx(() -> { });
-        JavaFxTestSupport.onFx(() -> {
-            assertNull(browser.pane());
-            assertEquals("Comparing...", browser.placeholderText());
-            assertTrue(browser.isBusy());
-        });
-
-        files.loadHeld = null;
-        files.listHeld.countDown();
-        files.listHeld = null;
         await(browser);
         JavaFxTestSupport.onFx(() -> {
             assertEquals(STAGED, browser.mode());
