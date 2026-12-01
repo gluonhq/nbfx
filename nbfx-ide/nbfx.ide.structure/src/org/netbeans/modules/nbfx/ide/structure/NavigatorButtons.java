@@ -23,6 +23,7 @@ import javafx.scene.control.ButtonBase;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToolBar;
 import javafx.scene.control.Tooltip;
+import org.netbeans.api.nbfx.view.ViewToolBar;
 
 /**
  * The flat icon buttons of the Navigator panels and the bar along their bottom that holds the filter
@@ -50,9 +51,12 @@ public final class NavigatorButtons {
         button.setFocusTraversable(false);
     }
 
-    /** The bar along a panel's bottom holding {@code items}, overflowing into a menu when narrow. */
+    /**
+     * The bar along a panel's bottom holding {@code items}. Its buttons stay in it however narrow
+     * the Navigator is docked; what only tells something goes to a menu at its end.
+     */
     public static ToolBar filterBar(Node... items) {
-        ToolBar bar = new ToolBar(items);
+        ToolBar bar = new ViewToolBar(items);
         bar.getStyleClass().add("navigator-filters");
         return bar;
     }

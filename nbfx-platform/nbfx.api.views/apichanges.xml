@@ -26,6 +26,22 @@
         <apidef name="netbeansfx_views">NetBeansFX View API</apidef>
     </apidefs>
     <changes>
+        <change id="view.toolbar">
+            <api name="netbeansfx_views"/>
+            <summary>A tool bar for a view that keeps its buttons in a narrow one.</summary>
+            <version major="1" minor="10"/>
+            <date day="1" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ViewToolBar</code>, a <code>ToolBar</code> whose least size along the
+                way it runs has room for its buttons and separators, and for the menu the other
+                items go to. A docked pane is not made smaller than the content of its selected
+                tab can be laid out in: with this bar on its edge, a view keeps its buttons
+                however narrow it is docked, and what gives way is a label or a spacer.
+            </description>
+            <class package="org.netbeans.api.nbfx.view" name="ViewToolBar"/>
+        </change>
         <change id="tabpane.activation">
             <api name="netbeansfx_views"/>
             <summary>A view's inner tab pane styled and marked active as the main panes.</summary>

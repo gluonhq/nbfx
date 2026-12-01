@@ -22,6 +22,7 @@ import org.netbeans.api.nbfx.progress.Cancellation;
 import org.netbeans.api.nbfx.actions.ElementContextMenuContributor;
 import org.netbeans.api.nbfx.language.SourceLocation;
 import org.netbeans.api.nbfx.view.CellBreadth;
+import org.netbeans.api.nbfx.view.ViewToolBar;
 import org.netbeans.modules.nbfx.ide.structure.ScanningPanel;
 import org.netbeans.modules.nbfx.ide.structure.TreeScrolling;
 import org.netbeans.modules.nbfx.java.navigation.structure.model.InspectedType;
@@ -405,7 +406,8 @@ final class ClassMemberPanelUI extends BorderPane implements ScanningPanel<Membe
         items.add(byName);
         items.add(bySource);
 
-        ToolBar bar = new ToolBar(items.toArray(Node[]::new));
+        // Every filter stays in a narrow Navigator.
+        ToolBar bar = new ViewToolBar(items.toArray(Node[]::new));
         bar.setOrientation(Orientation.HORIZONTAL);
         bar.getStyleClass().add("navigator-filters");
         return bar;
