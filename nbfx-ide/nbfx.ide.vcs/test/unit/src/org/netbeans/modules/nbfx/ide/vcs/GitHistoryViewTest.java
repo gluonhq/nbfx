@@ -274,6 +274,32 @@ public class GitHistoryViewTest {
     }
 
     @Test
+    public void theSameFoldersInTwoRepositoriesAreToldApartByTheRepositoryAndTheWayToIt() throws Exception {
+        Path a = root.resolveSibling("a").resolve("repo");
+        Path b = root.resolveSibling("b").resolve("repo");
+
+        JavaFxTestSupport.onFx(() -> {
+            GitHistoryView.open(new Scope(root, "ui/src/App.java", "App.java"));
+            GitHistoryView.open(new Scope(root, "core/src/App.java", "App.java"));
+            // Same folder, another repository called otherwise; then two called the same.
+            GitHistoryView.open(new Scope(a.resolveSibling("other"), "core/src/App.java", "App.java"));
+            GitHistoryView.open(new Scope(a, "core/src/App.java", "App.java"));
+            GitHistoryView.open(new Scope(b, "core/src/App.java", "App.java"));
+            // And right in two repositories called the same.
+            GitHistoryView.open(new Scope(a, "App.java", "App.java"));
+            GitHistoryView.open(new Scope(b, "App.java", "App.java"));
+        });
+
+        List<String> titles = Content.OPENED.stream().map(EditorDocument::getTitle).toList();
+        assertEquals(List.of("Show History - App.java", "Show History - App.java [src]",
+                "Show History - App.java [other/core/src]", "Show History - App.java [repo/core/src]",
+                "Show History - App.java [b/repo/core/src]", "Show History - App.java [repo]",
+                "Show History - App.java [b/repo]"), titles);
+        // Every one its own.
+        assertEquals(titles.size(), titles.stream().distinct().count());
+    }
+
+    @Test
     public void aScopeIsReadBackFromWhatItWasSavedAs() {
         Scope scope = new Scope(root, "ui/src/App.java", "App.java");
 
@@ -286,6 +312,13 @@ public class GitHistoryViewTest {
         assertNull(Scope.ofSaved("\nui\nname"));
         assertNull(Scope.ofSaved(root + "\nui\n"));
         assertNull(Scope.ofSaved(root + "\nui\nname\nand more"));
+        // Nor one a layout that was damaged may hold: a root that is no whole way to a folder,
+        // a path that leaves it or is not as one is written.
+        assertNull(Scope.ofSaved("repo\nui\nname"));
+        assertNull(Scope.ofSaved(root + "/../elsewhere\nui\nname"));
+        for (String path : List.of("../other", "ui/../../other", "/etc", "ui//src", "ui/", "./ui", "ui/.")) {
+            assertNull(path, Scope.ofSaved(root + "\n" + path + "\nname"));
+        }
 
         // Whatever a folder or a file is called: with a line end, a backslash, or nothing but spaces.
         Scope odd = new Scope(root.resolve("two\nlines"), "a\\n/b\nc", "  ");

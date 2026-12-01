@@ -63,7 +63,15 @@ public class ContentManagerService implements ContentManager {
 
     private final TabPane mainPane;
     /** The documents whose tab is asked for and not attached yet, by identity; of the FX thread. */
-    private final Set<EditorDocument> attaching = Collections.newSetFromMap(new IdentityHashMap<>());
+    private static final Set<EditorDocument> attaching = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    /**
+     * Whether {@code document} was asked to be opened and its tab is not there yet. One whose
+     * tab was closed just before is then not let go of: it is about to be shown again. FX thread.
+     */
+    static boolean isArriving(EditorDocument document) {
+        return attaching.contains(document);
+    }
 
     public ContentManagerService() {
         LOG.info("Creating main pane");

@@ -36,12 +36,15 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.ObservableValue;
 import javafx.collections.ListChangeListener;
 import javafx.css.PseudoClass;
 import javafx.geometry.HPos;
 import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
+import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
@@ -386,7 +389,11 @@ final class GitHistoryPane extends BorderPane {
         return split.getDividers().isEmpty() ? (share < 0 ? DEFAULT_SHARE : share) : split.getDividerPositions()[0];
     }
 
-    /** Gives the commits {@code share} of the room, from 0 to 1; anything else is the usual third. */
+    /**
+     * Gives the commits {@code share} of the room, between 0 and 1; anything else is the usual
+     * third. Neither end is taken: a divider left at one of them hides the commits or the diff,
+     * and a History that opens so would show only half of what this view is chosen for.
+     */
     void setShare(double share) {
         this.share = share > 0 && share < 1 ? share : -1;
         arranging = true;
@@ -418,10 +425,34 @@ final class GitHistoryPane extends BorderPane {
         }
     }
 
-    /** Gives the keyboard to the commits: to the list, or to the table when that is what is shown. */
+    /**
+     * Gives the keyboard to the commits: to the list, or to the table when that is what is shown.
+     * Asked before they are in a window - a History that opens on the diff has its table put in
+     * place when it is first laid out - they take it once they are.
+     */
     void focusRows() {
-        (isDiffMode() ? table.view() : list).requestFocus();
+        Node rows = isDiffMode() ? table.view() : list;
+        if (rows.getScene() != null) {
+            rows.requestFocus();
+        } else if (!focusPending) {
+            focusPending = true;
+            rows.sceneProperty().addListener(new ChangeListener<>() {
+                @Override
+                public void changed(ObservableValue<? extends Scene> observable, Scene was, Scene now) {
+                    if (now != null) {
+                        rows.sceneProperty().removeListener(this);
+                        focusPending = false;
+                        if (!closed && rows == (isDiffMode() ? table.view() : list)) {
+                            rows.requestFocus();
+                        }
+                    }
+                }
+            });
+        }
     }
+
+    /** Whether the commits were asked to take the keyboard before they were in a window. */
+    private boolean focusPending;
 
     /** The row selected, in the list or in the table, whichever is shown. */
     private Row currentRow() {

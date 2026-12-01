@@ -35,6 +35,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.TreeTableCell;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.Labeled;
+import javafx.scene.control.TreeTableView;
 import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
@@ -958,6 +959,128 @@ public class GitHistoryPaneTest {
             pane.layout();
             pane.focusRows();
             assertEquals(pane.list(), pane.getScene().getFocusOwner());
+        });
+    }
+
+    @Test
+    public void theMenuOfTheTableIsOfTheCommitPointedAtNotOfTheOneSelected() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            pane.setCommitActions(commit -> List.of(new GitHistoryPane.CommitAction("Checkout " + commit.shortId(),
+                    () -> { })));
+            pane.setDiffMode(true);
+            pane.table().view().getRoot().getChildren().get(1).setExpanded(true);
+            pane.table().select(new CommitRow(NEWEST, false));
+        });
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            TreeTableView<Row> view = pane.table().view();
+            // The newest commit is selected; the other one and its file are pointed at.
+            assertEquals(List.of("Checkout 2222222"), tableMenuAt(view, tableRow(view, 1)));
+            assertEquals(List.of("Checkout 2222222"), tableMenuAt(view, tableRow(view, 2)));
+            // A cell of a row is that row.
+            assertEquals(List.of("Checkout 3333333"), tableMenuAt(view, tableRow(view, 0).lookup(".tree-table-cell")));
+            assertEquals(NEWEST, ((CommitRow) pane.table().selected()).commit());
+            // The row that asks for more is of no commit; below the rows and on the header there is none.
+            assertEquals(List.of(), tableMenuAt(view, tableRow(view, 3)));
+            assertEquals(List.of(), tableMenuAt(view, view));
+            assertEquals(List.of(), tableMenuAt(view, view.lookup(".column-header")));
+            // With the keyboard, of the row selected.
+            assertEquals(List.of("Checkout 3333333"), tableMenuAt(view, null));
+        });
+    }
+
+    private static javafx.scene.control.TreeTableRow<?> tableRow(TreeTableView<Row> view, int index) {
+        return view.lookupAll(".tree-table-row-cell").stream().map(row -> (javafx.scene.control.TreeTableRow<?>) row)
+                .filter(row -> !row.isEmpty() && row.getIndex() == index).findFirst().orElseThrow();
+    }
+
+    /** The menu asked for with the mouse over {@code node}; with the keyboard for {@code null}. */
+    private static List<String> tableMenuAt(TreeTableView<Row> view, Node node) {
+        view.getOnContextMenuRequested().handle(new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED,
+                0, 0, 0, 0, node == null, new PickResult(node == null ? view : node, 0, 0)));
+        return view.getContextMenu().getItems().stream().map(MenuItem::getText).toList();
+    }
+
+    @Test
+    public void theTextsOfASelectedRowOfTheTableAreThoseThatReadOnIt() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        Color strong = Color.web("#010203");
+        Color onAccent = Color.web("#040506");
+        JavaFxTestSupport.onFx(() -> {
+            pane.setStyle("-nbfx-text-strong: #010203; -nbfx-on-accent: #040506; -nbfx-accent: #2775BF;"
+                    + " -nbfx-output-success: #1E9347; -nbfx-text-faint: #8A8A8A; -nbfx-border: #C0C0C0;"
+                    + " -nbfx-danger: #C00000; -nbfx-canvas: #F0F0F0; -nbfx-hover: #E0E0E0; -nbfx-pressed: #D0D0D0;");
+            pane.setDiffMode(true);
+            pane.table().view().getRoot().getChildren().get(0).setExpanded(true);
+        });
+        // The commit, its file, and the row that asks for more, with the table focused and not.
+        for (boolean focused : List.of(false, true)) {
+            for (int index : List.of(0, 1, 3)) {
+                JavaFxTestSupport.onFx(() -> {
+                    TreeTableView<Row> view = pane.table().view();
+                    pane.applyCss();
+                    pane.layout();
+                    (focused ? view : pane.filterText()).requestFocus();
+                    view.getSelectionModel().select(index);
+                    pane.applyCss();
+                    pane.layout();
+                    assertEquals(focused, view.isFocused());
+                    List<Labeled> texts = new ArrayList<>();
+                    tableRow(view, index).lookupAll(".tree-table-cell").forEach(cell -> texts.add((Labeled) cell));
+                    tableRow(view, index).lookupAll(".hyperlink").forEach(link -> texts.add((Labeled) link));
+                    assertFalse(texts.isEmpty());
+                    texts.forEach(text -> assertEquals(focused + " " + index + " " + text.getStyleClass(),
+                            focused ? onAccent : strong, text.getTextFill()));
+                });
+            }
+        }
+        // A file that is not selected keeps the colour of its change.
+        JavaFxTestSupport.onFx(() -> {
+            pane.table().view().getSelectionModel().select(0);
+            pane.applyCss();
+            pane.layout();
+            assertEquals(Color.web("#2775BF"),
+                    ((Labeled) tableRow(pane.table().view(), 1).lookup(".git-history-file-name")).getTextFill());
+        });
+    }
+
+    @Test
+    public void aDividerLeftAtAnEndIsNotWhatTheNextHistoryOpensWith() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            pane.setDiffMode(true);
+            pane.applyCss();
+            pane.layout();
+            pane.setShare(0.6);
+            assertEquals(0.6, pane.share(), 0.01);
+            // Neither end: the commits or the diff would not be seen. The usual third instead.
+            for (double end : List.of(0.0, 1.0, -0.2, 1.5, Double.NaN)) {
+                pane.setShare(end);
+                assertEquals(end + "", 1.0 / 3, pane.share(), 0.02);
+            }
+        });
+    }
+
+    @Test
+    public void aHistoryThatOpensOnTheDiffGivesTheKeyboardToItsTableOnceThatIsThere() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            pane.filterText().requestFocus();
+            // On the diff, and asked for the keyboard before it is laid out: the table is in no window yet.
+            pane.setDiffMode(true);
+            assertEquals(null, pane.table().view().getScene());
+            pane.focusRows();
+            pane.focusRows();
+            assertEquals(pane.filterText(), pane.getScene().getFocusOwner());
+            pane.applyCss();
+            pane.layout();
+            assertEquals(pane.table().view(), pane.getScene().getFocusOwner());
         });
     }
 

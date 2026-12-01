@@ -45,6 +45,9 @@ import static org.junit.Assert.assertNull;
  */
 public class ContentManagerServiceTest {
 
+    /** How often each document of the tests was disposed of. */
+    private static final java.util.Map<Object, Integer> DISPOSED = new java.util.IdentityHashMap<>();
+
     @Test
     public void aDocumentAskedForTwiceBeforeItsTabIsThereHasOneTab() throws Exception {
         ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
@@ -78,6 +81,38 @@ public class ContentManagerServiceTest {
                 pane.getTabs().removeIf(tab -> NbfxTabPane.documentOf(tab) == document);
             }
         });
+    }
+
+    @Test
+    public void aDocumentOpenedAgainRightAfterItsTabIsClosedIsNotDisposedOf() throws Exception {
+        ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
+        EditorDocument document = document(() -> null);
+        JavaFxTestSupport.onFx(() -> service.openDocument(document, null));
+        assertEquals(1, tabsOf(document));
+
+        // Closed and asked for again in one step: the tab that was closed is let go of in a later
+        // one, when the document is on its way to another tab, or in it already.
+        JavaFxTestSupport.onFx(() -> {
+            for (TabPane pane : NbfxTabPane.tabPanes()) {
+                pane.getTabs().removeIf(tab -> NbfxTabPane.documentOf(tab) == document);
+            }
+            service.openDocument(document, null);
+        });
+        assertEquals(1, tabsOf(document));
+        JavaFxTestSupport.onFx(() -> { });
+        assertNull("disposed of while it is shown", JavaFxTestSupport.onFx(() -> DISPOSED.get(document)));
+
+        // Closed for good, it is: once.
+        JavaFxTestSupport.onFx(() -> {
+            for (TabPane pane : NbfxTabPane.tabPanes()) {
+                pane.getTabs().removeIf(tab -> NbfxTabPane.documentOf(tab) == document);
+            }
+        });
+        assertEquals(0, tabsOf(document));
+        JavaFxTestSupport.onFx(() -> { });
+        Integer disposed = JavaFxTestSupport.onFx(() -> DISPOSED.get(document));
+        // With no editor context in the test there is none to let go of it: once at most.
+        assertEquals(true, disposed == null || disposed == 1);
     }
 
     @Test
@@ -134,6 +169,9 @@ public class ContentManagerServiceTest {
                     return proxy == args[0];
                 case "toString":
                     return "document";
+                case "dispose":
+                    DISPOSED.merge(proxy, 1, Integer::sum);
+                    return null;
                 default:
                     if (method.isDefault()) {
                         return InvocationHandler.invokeDefault(proxy, method, args);

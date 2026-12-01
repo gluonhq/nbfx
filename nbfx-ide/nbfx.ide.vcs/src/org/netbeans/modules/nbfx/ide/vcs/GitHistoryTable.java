@@ -31,6 +31,7 @@ import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.collections.ListChangeListener;
 import javafx.css.PseudoClass;
+import javafx.scene.Node;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
@@ -39,6 +40,7 @@ import javafx.scene.control.Tooltip;
 import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeTableCell;
 import javafx.scene.control.TreeTableColumn;
+import javafx.scene.control.TreeTableRow;
 import javafx.scene.control.TreeTableView;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
@@ -161,7 +163,10 @@ final class GitHistoryTable {
         // The actions of a commit, for the keyboard too: the menu of its row, or of one of its files.
         view.setContextMenu(menu);
         view.setOnContextMenuRequested(event -> {
-            Commit commit = switch (selected()) {
+            // Of the row that is pointed at, whichever is selected; of the one selected when it
+            // is asked for with the keyboard. Below the rows there is none to offer it for.
+            Commit commit = switch (event.isKeyboardTrigger() ? selected()
+                    : rowAt(event.getPickResult().getIntersectedNode())) {
                 case CommitRow row -> row.commit();
                 case ActionsRow row -> row.commit();
                 case FileRow row -> row.commit();
@@ -196,6 +201,16 @@ final class GitHistoryTable {
                 host.selected(selected());
             }
         });
+    }
+
+    /** The row drawn at {@code node}, or {@code null} below the rows and on the header. */
+    private static Row rowAt(Node node) {
+        for (Node at = node; at != null; at = at.getParent()) {
+            if (at instanceof TreeTableRow<?> row) {
+                return row.isEmpty() || !(row.getItem() instanceof Row item) ? null : item;
+            }
+        }
+        return null;
     }
 
     /** The table itself. */

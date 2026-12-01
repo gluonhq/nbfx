@@ -948,9 +948,24 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         EditorSplit.dispose(tab);
         EditorDocument document = documentOf(tab);
         EditorContext context = editorContext();
-        if (document != null && context != null) {
+        // Not one that is shown again by now, or about to be: a document that keeps one tab for
+        // what it shows is opened again with the tab it had just closed, and letting go of it
+        // here would dispose of what that tab then shows.
+        if (document != null && context != null && !isShown(document) && !ContentManagerService.isArriving(document)) {
             context.unregister(document);
         }
+    }
+
+    /** Whether a tab that is in a pane shows {@code document}. */
+    private static boolean isShown(EditorDocument document) {
+        for (TabPane tabPane : TAB_PANES) {
+            for (Tab tab : tabPane.getTabs()) {
+                if (documentOf(tab) == document) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean isTabAttached(Tab tab) {
