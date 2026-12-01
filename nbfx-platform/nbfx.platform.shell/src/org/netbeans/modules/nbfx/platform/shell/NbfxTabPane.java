@@ -228,6 +228,69 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
      */
     private static TabPane componentPane;
 
+    /**
+     * The least a docked pane is given, whatever it holds: room for a tab and the buttons of its
+     * header, and for a few lines below them. A text or a tree can be laid out in next to
+     * nothing, and a pane of one would else be dragged shut.
+     */
+    static final double LEAST_WIDTH = 150;
+    static final double LEAST_HEIGHT = 90;
+
+    /**
+     * The least width of the pane: that of the content of the selected tab, and no less than
+     * {@link #LEAST_WIDTH}. A {@link TabPane} has none of its own, whatever its tabs hold, and
+     * the split pane it is docked in would let its divider be dragged past what the content can
+     * be laid out in - which is then cut off at the edge of the pane. The panel a minimized tab
+     * slides in to is sized by its own edge, and keeps none.
+     */
+    @Override
+    protected double computeMinWidth(double height) {
+        if (role == PaneRole.SLIDE) {
+            return super.computeMinWidth(height);
+        }
+        Node content = selectedContent();
+        double header = getSide().isVertical() ? headerSize() : 0;
+        double least = content == null ? 0 : snapSizeX(content.minWidth(-1));
+        return Math.max(LEAST_WIDTH, snappedLeftInset() + header + least + snappedRightInset());
+    }
+
+    /**
+     * The least height of the pane: that of the content of the selected tab, under the header of
+     * the tabs, and no less than {@link #LEAST_HEIGHT}.
+     */
+    @Override
+    protected double computeMinHeight(double width) {
+        if (role == PaneRole.SLIDE) {
+            return super.computeMinHeight(width);
+        }
+        Node content = selectedContent();
+        double header = getSide().isHorizontal() ? headerSize() : 0;
+        double least = content == null ? 0 : snapSizeY(content.minHeight(-1));
+        return Math.max(LEAST_HEIGHT, snappedTopInset() + header + least + snappedBottomInset());
+    }
+
+    private Node selectedContent() {
+        Tab selected = getSelectionModel().getSelectedItem();
+        return selected == null ? null : selected.getContent();
+    }
+
+    /** How much of the pane the header of the tabs takes, across the side it is on; none before it is there. */
+    private double headerSize() {
+        Node header = lookup(".tab-header-area");
+        if (header == null) {
+            return 0;
+        }
+        return getSide().isHorizontal() ? header.prefHeight(-1) : header.prefWidth(-1);
+    }
+
+    /** What the pane holds needs another room by now: who lays the pane out asks again how small it gets. */
+    private void contentSizeChanged() {
+        requestLayout();
+        if (getParent() != null) {
+            getParent().requestLayout();
+        }
+    }
+
     /** Creates a detached-window pane; see {@link #NbfxTabPane(PaneRole)}. */
     public NbfxTabPane() {
         this(PaneRole.DETACHED);
@@ -257,6 +320,9 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             addTabPaneDragHandlers(this);
         }
         wireEditorContext(this);
+        // How small the pane gets is how small what its selected tab shows gets: asked for anew
+        // when another tab is selected, so that a divider gives way to one that needs more room.
+        getSelectionModel().selectedItemProperty().addListener((observable, was, now) -> contentSizeChanged());
         // Record modifier keys on every press so a close-button click (which fires onCloseRequest
         // right after) can tell a plain click from Shift+click / Alt+click.
         addEventFilter(MouseEvent.MOUSE_PRESSED, e -> {

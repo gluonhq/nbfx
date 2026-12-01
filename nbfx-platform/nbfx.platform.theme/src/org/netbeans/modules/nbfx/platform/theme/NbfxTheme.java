@@ -128,6 +128,9 @@ public final class NbfxTheme {
         if (platformSubscription != null) {
             return;
         }
+        // Known as installed before it listens: a subscription is told at once, and what that
+        // applies - to the scenes there are, when the theme follows the system - installs again.
+        platformSubscription = Subscription.EMPTY;
         platformSubscription = Platform.getPreferences().colorSchemeProperty()
                 .subscribe(scheme -> onPlatformSchemeChanged());
         Runnable windows = () -> {
