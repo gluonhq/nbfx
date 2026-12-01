@@ -26,6 +26,8 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.function.BooleanSupplier;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Change;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Commit;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Criteria;
@@ -86,12 +88,23 @@ final class GitLog {
      *         revision
      */
     static GitHistory read(Path root, Criteria criteria, int skip) throws IOException {
+        return read(root, criteria, skip, () -> false);
+    }
+
+    /**
+     * As {@link #read(Path, Criteria, int)}, unless {@code cancelled} says meanwhile that what is
+     * read is no longer wanted: git is then ended, or not started.
+     *
+     * @throws IOException with what git said, when it could not search
+     * @throws CancellationException when cancelled, or interrupted
+     */
+    static GitHistory read(Path root, Criteria criteria, int skip, BooleanSupplier cancelled) throws IOException {
         if (criteria.limit() < 1) {
             return new GitHistory(List.of(), false);
         }
-        GitClient.Result result = GitClient.result(root, ENVIRONMENT, arguments(criteria, skip));
+        GitClient.Result result = GitClient.result(root, ENVIRONMENT, cancelled, arguments(criteria, skip));
         if (result.exitCode() != 0) {
-            if (!hasCommits(root) && isCheckedOut(root, start(criteria))) {
+            if (!hasCommits(root, cancelled) && isCheckedOut(root, start(criteria), cancelled)) {
                 // A repository just made: no history yet, and that is no failure - also when the
                 // branch it will have is asked for by its name.
                 return new GitHistory(List.of(), false);
@@ -116,7 +129,17 @@ final class GitLog {
      * for.
      */
     static List<Change> changes(Path root, String id) throws IOException {
-        GitClient.Result result = GitClient.result(root, ENVIRONMENT, "diff-tree", "-r", "-z", "-M", "-C", "--root",
+        return changes(root, id, () -> false);
+    }
+
+    /**
+     * As {@link #changes(Path, String)}, unless {@code cancelled} says meanwhile that what is read
+     * is no longer wanted.
+     *
+     * @throws CancellationException when cancelled, or interrupted
+     */
+    static List<Change> changes(Path root, String id, BooleanSupplier cancelled) throws IOException {
+        GitClient.Result result = GitClient.result(root, ENVIRONMENT, cancelled, "diff-tree", "-r", "-z", "-M", "-C", "--root",
                 "--no-commit-id", "--name-status", FIRST_PARENT, revision(id));
         if (result.exitCode() != 0) {
             throw new IOException(result.output().strip());
@@ -181,11 +204,11 @@ final class GitLog {
      * Whether {@code revision} names what is checked out: {@code HEAD}, or the branch it is on,
      * which has no commit to be named by while the repository has none.
      */
-    private static boolean isCheckedOut(Path root, String revision) {
+    private static boolean isCheckedOut(Path root, String revision, BooleanSupplier cancelled) {
         if (revision.equals("HEAD")) {
             return true;
         }
-        GitClient.Result head = GitClient.result(root, ENVIRONMENT, "symbolic-ref", "--quiet", "HEAD");
+        GitClient.Result head = GitClient.result(root, ENVIRONMENT, cancelled, "symbolic-ref", "--quiet", "HEAD");
         String ref = head.output().strip();
         return head.exitCode() == 0 && (revision.equals(ref) || ("refs/heads/" + revision).equals(ref));
     }
@@ -224,8 +247,8 @@ final class GitLog {
         }
     }
 
-    private static boolean hasCommits(Path root) {
-        GitClient.Result head = GitClient.result(root, ENVIRONMENT, "rev-parse", "--quiet", "--verify", "HEAD");
+    private static boolean hasCommits(Path root, BooleanSupplier cancelled) {
+        GitClient.Result head = GitClient.result(root, ENVIRONMENT, cancelled, "rev-parse", "--quiet", "--verify", "HEAD");
         // Said with 1 and nothing else when there is none; anything else is a failure to tell.
         return !(head.exitCode() == 1 && head.output().isBlank());
     }
