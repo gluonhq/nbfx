@@ -587,6 +587,30 @@ public class GitHistoryPaneTest {
     }
 
     @Test
+    public void inANarrowViewTheButtonsOfTheBarStayWholeAndTheFilterGivesWay() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            // With room for all of it, the text of the filter is as wide as it asks to be.
+            assertTrue(pane.filterText().getWidth() + "", pane.filterText().getWidth() > 200);
+            // Far narrower than the bar asks for.
+            pane.resize(520, 400);
+            pane.layout();
+            for (javafx.scene.layout.Region whole : List.of(pane.summaryModeButton(), pane.diffModeButton(),
+                    pane.nextDifferenceButton(), pane.previousDifferenceButton(), pane.besideButton(), pane.showAll())) {
+                assertTrue(whole + ": " + whole.getWidth() + " of " + whole.prefWidth(-1),
+                        whole.getWidth() >= Math.floor(whole.prefWidth(-1)));
+            }
+            // What gives way: the text of the filter, down to what is still a field.
+            assertTrue(pane.filterText().getWidth() + "", pane.filterText().getWidth() < 200
+                    && pane.filterText().getWidth() >= 60);
+            assertTrue(pane.filterField().getWidth() + "", pane.filterField().getWidth() <= 120);
+        });
+    }
+
+    @Test
     public void theColumnsAreKeptAsALineAndReadBackFromIt() {
         List<GitHistoryTable.ColumnState> columns = List.of(new GitHistoryTable.ColumnState("revision", 120.5, true),
                 new GitHistoryTable.ColumnState("path", 300, false));

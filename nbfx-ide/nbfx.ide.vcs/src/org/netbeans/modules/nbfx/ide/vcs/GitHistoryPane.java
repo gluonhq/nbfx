@@ -211,6 +211,10 @@ final class GitHistoryPane extends BorderPane {
     private final ContextMenu menu = new ContextMenu();
     /** How many commits the rows shown have: none when the filter leaves only the row that asks for more. */
     private int shownCommits;
+    /** How wide the list of what the filter is looked for in is, and how narrow it and the text get. */
+    private static final double FIELD_WIDTH = 120;
+    private static final double FIELD_MIN_WIDTH = 70;
+    private static final double CONTAINS_MIN_WIDTH = 60;
     /** How much of the room the commits have beside the diff until the user says. */
     private static final double DEFAULT_SHARE = 1.0 / 3;
     private boolean searching;
@@ -568,6 +572,15 @@ final class GitHistoryPane extends BorderPane {
                         .addListener((observable, was, now) -> layoutChanged()));
             }
         });
+        // In a view too narrow for all of it, the buttons and what names a field stay whole: it
+        // is the text of the filter that gives way, and the list of what it is looked for in.
+        for (Region whole : List.of(summaryMode, diffMode, nextDifference, previousDifference, beside, showAll, filter,
+                containsLabel)) {
+            whole.setMinWidth(Region.USE_PREF_SIZE);
+        }
+        field.setPrefWidth(FIELD_WIDTH);
+        field.setMinWidth(FIELD_MIN_WIDTH);
+        contains.setMinWidth(CONTAINS_MIN_WIDTH);
         HBox bar = new HBox(summaryMode, diffMode, new Separator(Orientation.VERTICAL), nextDifference,
                 previousDifference, new Separator(Orientation.VERTICAL), beside, showAll, gap, filter, field,
                 containsLabel, contains);
