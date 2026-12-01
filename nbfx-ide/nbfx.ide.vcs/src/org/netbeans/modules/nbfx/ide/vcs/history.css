@@ -263,3 +263,20 @@
     -fx-padding: 0;
     -fx-background-insets: 0;
 }
+
+/* The divider between the commits and the diff, below them or beside them, as those of the docking area. */
+.git-history-split.split-pane:vertical > .split-pane-divider,
+.git-history-split.split-pane:horizontal > .split-pane-divider {
+    -fx-background-color: -nbfx-canvas;
+    -fx-background-insets: 0;
+}
+
+/* The table of the commits fills its side of it, with no frame of its own. */
+.git-history-table {
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.git-history-table .tree-table-cell {
+    -fx-padding: 1 4 1 2;
+}
