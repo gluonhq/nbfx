@@ -104,7 +104,7 @@ final class GitLog {
         }
         GitClient.Result result = GitClient.result(root, ENVIRONMENT, cancelled, arguments(criteria, skip));
         if (result.exitCode() != 0) {
-            if (!hasCommits(root) && isCheckedOut(root, start(criteria))) {
+            if (!hasCommits(root, cancelled) && isCheckedOut(root, start(criteria), cancelled)) {
                 // A repository just made: no history yet, and that is no failure - also when the
                 // branch it will have is asked for by its name.
                 return new GitHistory(List.of(), false);
@@ -204,11 +204,11 @@ final class GitLog {
      * Whether {@code revision} names what is checked out: {@code HEAD}, or the branch it is on,
      * which has no commit to be named by while the repository has none.
      */
-    private static boolean isCheckedOut(Path root, String revision) {
+    private static boolean isCheckedOut(Path root, String revision, BooleanSupplier cancelled) {
         if (revision.equals("HEAD")) {
             return true;
         }
-        GitClient.Result head = GitClient.result(root, ENVIRONMENT, "symbolic-ref", "--quiet", "HEAD");
+        GitClient.Result head = GitClient.result(root, ENVIRONMENT, cancelled, "symbolic-ref", "--quiet", "HEAD");
         String ref = head.output().strip();
         return head.exitCode() == 0 && (revision.equals(ref) || ("refs/heads/" + revision).equals(ref));
     }
@@ -247,8 +247,8 @@ final class GitLog {
         }
     }
 
-    private static boolean hasCommits(Path root) {
-        GitClient.Result head = GitClient.result(root, ENVIRONMENT, "rev-parse", "--quiet", "--verify", "HEAD");
+    private static boolean hasCommits(Path root, BooleanSupplier cancelled) {
+        GitClient.Result head = GitClient.result(root, ENVIRONMENT, cancelled, "rev-parse", "--quiet", "--verify", "HEAD");
         // Said with 1 and nothing else when there is none; anything else is a failure to tell.
         return !(head.exitCode() == 1 && head.output().isBlank());
     }
