@@ -32,8 +32,11 @@ import javafx.scene.Scene;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.Label;
+import javafx.scene.control.TreeTableCell;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.Labeled;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.input.PickResult;
@@ -80,6 +83,7 @@ public class GitHistoryPaneTest {
     private volatile String moreFailure;
     private volatile String changesFailure;
     private volatile String diffFailure;
+    private static final String FAILED_DIFF = "The file could not be read: fatal: bad object\nClick its row, or press Enter on it, to try again.";
     /** While set, the two sides of a file are not answered: they wait to be given up. */
     private volatile boolean diffHeld;
     /** While set, a search is not answered: it waits to be given up. */
@@ -649,7 +653,7 @@ public class GitHistoryPaneTest {
         JavaFxTestSupport.onFx(() -> {
             // Opened, its files are below it by their names; and it is opened in the summary too.
             pane.table().view().getRoot().getChildren().get(0).setExpanded(true);
-            assertEquals(List.of("3333333", "  App.java", "2222222", "Show more..."), pane.table().texts());
+            assertEquals(List.of("3333333", "  M App.java", "2222222", "Show more..."), pane.table().texts());
             pane.table().select(new FileRow(NEWEST, APP));
         });
         await(() -> asked.size() == 3 && pane.diffNote() == null);
@@ -681,7 +685,7 @@ public class GitHistoryPaneTest {
         GitHistoryPane pane = show(List.of("src"));
         await(() -> pane.rows().size() == 3);
         JavaFxTestSupport.onFx(() -> pane.setDiffMode(true));
-        await(() -> "The file could not be read: fatal: bad object".equals(pane.diffNote()));
+        await(() -> FAILED_DIFF.equals(pane.diffNote()));
         // With no commit selected before, the newest one is.
         assertEquals(new CommitRow(NEWEST, false), JavaFxTestSupport.onFx(() -> pane.table().selected()));
 
@@ -711,8 +715,10 @@ public class GitHistoryPaneTest {
     public void theDiffIsLaidOutAsTheUserHasItAndThatIsKeptForTheNextHistory() throws Exception {
         java.util.prefs.Preferences preferences = java.util.prefs.Preferences.userRoot()
                 .node("nbfx-test-history-" + System.nanoTime());
+        List<GitHistoryPane> made = new ArrayList<>();
         try {
             GitHistoryPane pane = show(List.of("src"));
+            made.add(pane);
             await(() -> pane.rows().size() == 3);
             JavaFxTestSupport.onFx(() -> {
                 GitHistorySettings.attach(pane, preferences);
@@ -734,6 +740,7 @@ public class GitHistoryPaneTest {
 
             // The next one opened is as this one was left.
             GitHistoryPane next = show(List.of("src"));
+            made.add(next);
             await(() -> next.rows().size() == 3 || next.isDiffMode());
             JavaFxTestSupport.onFx(() -> {
                 GitHistorySettings.attach(next, preferences);
@@ -748,6 +755,9 @@ public class GitHistoryPaneTest {
             JavaFxTestSupport.onFx(() -> { });
             assertTrue(JavaFxTestSupport.onFx(() -> next.table().view().getColumns().get(0).isVisible()));
         } finally {
+            // Closed first: a pane that is still laid out would write to what is no longer there.
+            JavaFxTestSupport.onFx(() -> made.forEach(GitHistoryPane::dispose));
+            JavaFxTestSupport.onFx(() -> { });
             preferences.removeNode();
         }
     }
@@ -773,6 +783,139 @@ public class GitHistoryPaneTest {
             assertTrue(pane.filterText().getWidth() + "", pane.filterText().getWidth() < 200
                     && pane.filterText().getWidth() >= 60);
             assertTrue(pane.filterField().getWidth() + "", pane.filterField().getWidth() <= 120);
+        });
+    }
+
+    @Test
+    public void aViewThatOpensOnTheDiffSelectsTheNewestCommitOnceItIsFound() throws Exception {
+        held = true;
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> asked.size() == 1);
+        // As a view restored: on the diff before its commits are there.
+        JavaFxTestSupport.onFx(() -> {
+            pane.setDiffMode(true);
+            assertEquals(null, pane.table().selected());
+        });
+        held = false;
+        await(() -> pane.diffNote() == null);
+
+        assertEquals(new CommitRow(NEWEST, false), JavaFxTestSupport.onFx(() -> pane.table().selected()));
+        assertEquals("diff 3333333 src/app/App.java", asked.get(1));
+
+        // Searched again, the newest of what is found then.
+        JavaFxTestSupport.onFx(pane::search);
+        await(() -> asked.size() == 4 && pane.diffNote() == null);
+        assertEquals(new CommitRow(NEWEST, false), JavaFxTestSupport.onFx(() -> pane.table().selected()));
+    }
+
+    @Test
+    public void theCommitSelectedForTheDiffIsOneTheFilterLeaves() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+
+        JavaFxTestSupport.onFx(() -> {
+            // The newest commit is not among those shown.
+            pane.filterText().setText("ada");
+            pane.setDiffMode(true);
+            assertEquals(List.of("2222222", "Show more..."), pane.table().texts());
+            assertEquals(new CommitRow(MIDDLE, false), pane.table().selected());
+        });
+        await(() -> pane.diffNote() == null);
+        assertEquals("diff 2222222 src/app/App.java", asked.get(1));
+
+        // The one selected is filtered away: the first of those left takes its place.
+        JavaFxTestSupport.onFx(() -> pane.filterText().setText("grace"));
+        assertEquals(new CommitRow(NEWEST, false), JavaFxTestSupport.onFx(() -> pane.table().selected()));
+    }
+
+    @Test
+    public void aDiffThatCouldNotBeReadIsAskedForAgainByChoosingItsRowAgain() throws Exception {
+        diffFailure = "fatal: bad object";
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> pane.setDiffMode(true));
+        await(() -> FAILED_DIFF.equals(pane.diffNote()));
+        assertEquals(2, asked.size());
+
+        // Still failing: clicked, the row that is selected already asks again, and says so again.
+        JavaFxTestSupport.onFx(() -> click(pane.table().view(), MouseButton.PRIMARY, 1));
+        await(() -> asked.size() == 3 && FAILED_DIFF.equals(pane.diffNote()));
+        // The other buttons ask for nothing.
+        JavaFxTestSupport.onFx(() -> click(pane.table().view(), MouseButton.SECONDARY, 1));
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(3, asked.size());
+
+        diffFailure = null;
+        JavaFxTestSupport.onFx(() -> Event.fireEvent(pane.table().view(), new KeyEvent(KeyEvent.KEY_PRESSED, "", "",
+                KeyCode.ENTER, false, false, false, false)));
+        await(() -> asked.size() == 4 && pane.diffNote() == null);
+        assertEquals("diff 3333333 src/app/App.java", asked.get(3));
+
+        // Shown: chosen again, it is not read again.
+        JavaFxTestSupport.onFx(() -> click(pane.table().view(), MouseButton.PRIMARY, 1));
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(4, asked.size());
+    }
+
+    @Test
+    public void theRowsOfTheTableSayWhatTheyAreOfAndNothingOfARowBefore() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            pane.setDiffMode(true);
+            pane.table().view().getRoot().getChildren().get(0).setExpanded(true);
+        });
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            // 3333333, its file, 2222222, and the row that asks for more.
+            assertTrue(said(pane, 0), said(pane, 0).startsWith("3333333 Tidy up, Grace Hopper <"));
+            assertTrue(said(pane, 0), said(pane, 0).endsWith(", expanded"));
+            assertEquals("Modified: src/app/App.java, in commit 3333333 Tidy up", said(pane, 1));
+            assertTrue(said(pane, 2), said(pane, 2).endsWith(", collapsed"));
+            assertEquals("Show more...", said(pane, 3));
+            // The file is gone: the rows below move up into cells that said something else.
+            pane.table().view().getRoot().getChildren().get(0).setExpanded(false);
+        });
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            assertTrue(said(pane, 1), said(pane, 1).startsWith("2222222 Add the guide"));
+            assertEquals("Show more...", said(pane, 2));
+            // And no cell without a row says anything.
+            pane.table().view().lookupAll(".tree-table-cell").stream().map(cell -> (TreeTableCell<?, ?>) cell)
+                    .filter(TreeTableCell::isEmpty).forEach(cell -> assertEquals(null, cell.getAccessibleText()));
+        });
+    }
+
+    /** What the cell that says what the row at {@code index} is of tells who cannot see it. */
+    private static String said(GitHistoryPane pane, int index) {
+        return pane.table().view().lookupAll(".tree-table-cell").stream().map(cell -> (TreeTableCell<?, ?>) cell)
+                .filter(cell -> !cell.isEmpty() && cell.getTableRow() != null && cell.getTableRow().getIndex() == index
+                        && "revision".equals(cell.getTableColumn().getId()))
+                .findFirst().orElseThrow().getAccessibleText();
+    }
+
+    @Test
+    public void theSummaryLetsGoOfTheDiffAndTheKeyboardGoesToTheCommitsShown() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> pane.setDiffMode(true));
+        await(() -> pane.diffNote() == null);
+
+        JavaFxTestSupport.onFx(() -> {
+            // Laid out, as it is once shown: the table is in the split by then.
+            pane.applyCss();
+            pane.layout();
+            pane.focusRows();
+            assertEquals(pane.table().view(), pane.getScene().getFocusOwner());
+            pane.setDiffMode(false);
+            // No diff, nor its editors, is kept for a view that does not show it.
+            assertEquals("Select a commit or a file to see what it changed", pane.diffNote());
+            pane.applyCss();
+            pane.layout();
+            pane.focusRows();
+            assertEquals(pane.list(), pane.getScene().getFocusOwner());
         });
     }
 

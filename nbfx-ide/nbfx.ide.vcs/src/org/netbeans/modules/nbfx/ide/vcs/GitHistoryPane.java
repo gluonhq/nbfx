@@ -341,9 +341,11 @@ final class GitHistoryPane extends BorderPane {
                 setCenter(split);
                 applyShare();
             } else {
-                // The diff is of what is selected in the table: none is read for the summary.
+                // The diff is of what is selected in the table: none is read for the summary,
+                // and the one shown is let go of with its editors.
                 diffs.incrementAndGet();
                 diffOf = null;
+                showDiffNote(message("Git.history.diff.none"));
                 split.getItems().clear();
                 rowsBox.getChildren().setAll(list, problem);
                 setCenter(rowsBox);
@@ -352,10 +354,6 @@ final class GitHistoryPane extends BorderPane {
             arranging = false;
         }
         showRowsSelecting(selected);
-        if (shown && currentRow() == null && !commits.isEmpty()) {
-            // Something to show the diff of: the newest commit, until the user chooses.
-            table.select(new CommitRow(commits.get(0), false));
-        }
         layoutChanged();
     }
 
@@ -417,6 +415,11 @@ final class GitHistoryPane extends BorderPane {
             }
             onLayoutChanged.run();
         }
+    }
+
+    /** Gives the keyboard to the commits: to the list, or to the table when that is what is shown. */
+    void focusRows() {
+        (isDiffMode() ? table.view() : list).requestFocus();
     }
 
     /** The row selected, in the list or in the table, whichever is shown. */
@@ -939,6 +942,13 @@ final class GitHistoryPane extends BorderPane {
                     field.getValue(), contains.getText())).count();
             table.show(HistoryRows.of(commits, all, this::changesOf, field.getValue(), contains.getText(), more, false),
                     expanded, selected);
+            if (table.selected() == null) {
+                // Something to show the diff of, until the user chooses: the newest commit that
+                // is shown, as the filter leaves it. Also for a view that opens on the diff,
+                // before its commits are found, and for a selection the filter took away.
+                commits.stream().filter(commit -> HistoryRows.matches(commit, changesOf(commit), field.getValue(),
+                        contains.getText())).findFirst().ifPresent(commit -> table.select(new CommitRow(commit, false)));
+            }
             // Of what is selected by now: another file, when the one it was of is gone.
             showDiffOf(table.selected());
             return;

@@ -42,6 +42,8 @@ import javafx.scene.control.TreeTableColumn;
 import javafx.scene.control.TreeTableView;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseEvent;
+import javafx.scene.input.MouseButton;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Change;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Commit;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistoryPane.CommitAction;
@@ -70,7 +72,10 @@ final class GitHistoryTable {
         /** The user opened {@code commit}, or closed it. */
         void opened(Commit commit, boolean open);
 
-        /** The user selected {@code row}; {@code null} for none. */
+        /**
+         * The user selected {@code row}; {@code null} for none. Told again for the row that is
+         * selected already when the user chooses it again, with the mouse or with Enter.
+         */
         void selected(Row row);
 
         /** The user asked for the next commits of the search. */
@@ -179,6 +184,16 @@ final class GitHistoryTable {
             if (selected() instanceof MoreRow && (event.getCode() == KeyCode.ENTER || event.getCode() == KeyCode.SPACE)) {
                 host.showMore();
                 event.consume();
+            } else if (selected() != null && event.getCode() == KeyCode.ENTER) {
+                // Chosen again: what could not be shown of it is asked for again.
+                host.selected(selected());
+                event.consume();
+            }
+        });
+        view.addEventHandler(MouseEvent.MOUSE_CLICKED, event -> {
+            // The row selected, clicked again: no change of the selection tells of it.
+            if (event.getButton() == MouseButton.PRIMARY && selected() != null && !(selected() instanceof MoreRow)) {
+                host.selected(selected());
             }
         });
     }
@@ -400,7 +415,9 @@ final class GitHistoryTable {
                 default -> "";
             };
             case FileRow file -> switch (id) {
-                case REVISION -> file.change().path().substring(file.change().path().lastIndexOf('/') + 1);
+                // How it changed by a letter, as in the Summary: its colour alone does not say it.
+                case REVISION -> GitHistoryPane.letter(file.change().kind()) + " "
+                        + file.change().path().substring(file.change().path().lastIndexOf('/') + 1);
                 case PATH -> file.change().path();
                 default -> "";
             };
@@ -438,6 +455,8 @@ final class GitHistoryTable {
             pseudoClassStateChanged(DELETED, false);
             setGraphic(null);
             setTooltip(null);
+            // A cell is used again for another row: what it said of the one before is not kept.
+            setAccessibleText(null);
             if (empty || row == null) {
                 setText(null);
                 return;
@@ -447,6 +466,7 @@ final class GitHistoryTable {
                 moreLink.setText(host.moreText());
                 setText(null);
                 setGraphic(moreLink);
+                setAccessibleText(moreLink.getText());
                 return;
             }
             setText(text);
@@ -455,28 +475,32 @@ final class GitHistoryTable {
                 whole.setText(text);
                 setTooltip(whole);
             }
-            if (REVISION.equals(column) && row instanceof CommitRow) {
+            if (REVISION.equals(column) && row instanceof CommitRow commit) {
                 getStyleClass().add("git-history-revision");
+                // As its row in the Summary says it: what it is, who made it, opened or not.
+                setAccessibleText(NbBundle.getMessage(GitHistoryTable.class,
+                        commit.expanded() ? "Git.history.commit.expanded" : "Git.history.commit.collapsed",
+                        commit.commit().shortId() + " " + commit.commit().summary() + ", "
+                                + GitHistoryPane.who(commit.commit())));
             } else if (REVISION.equals(column) && row instanceof FileRow file) {
                 getStyleClass().add("git-history-file-name");
                 Change change = file.change();
-                // By its colour how it changed, as its row in the Summary says by a letter; and
-                // in words for who cannot see it.
+                // By its colour how it changed, beside the letter that says it; and in words,
+                // with the commit it is of, for who cannot see it.
                 pseudoClassStateChanged(ADDED, change.kind() == VcsChangeKind.ADDED || change.kind() == VcsChangeKind.COPIED);
                 pseudoClassStateChanged(MODIFIED, change.kind() == VcsChangeKind.MODIFIED
                         || change.kind() == VcsChangeKind.RENAMED || change.kind() == VcsChangeKind.TYPE_CHANGED);
                 pseudoClassStateChanged(DELETED, change.kind() == VcsChangeKind.DELETED);
                 setAccessibleText(NbBundle.getMessage(GitHistoryTable.class, "Git.history.file.accessible",
-                        message("Git.kind." + change.kind().name()), change.path()));
+                        message("Git.kind." + change.kind().name()), change.path(), file.commit().shortId(),
+                        file.commit().summary()));
                 if (change.originalPath() != null) {
                     whole.setText(NbBundle.getMessage(GitHistoryTable.class, "Git.history.file.moved",
                             change.originalPath(), change.path()));
                 } else {
                     whole.setText(change.path());
                 }
-                return;
             }
-            setAccessibleText(null);
         }
     }
 }
