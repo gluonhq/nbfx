@@ -252,7 +252,7 @@ final class GitHistoryPane extends BorderPane {
     GitHistoryPane(Reader reader, List<String> paths) {
         this.reader = Objects.requireNonNull(reader);
         // No path, or the root itself, is the whole repository: nothing is searched for by path.
-        this.paths = paths.stream().anyMatch(path -> path.isEmpty() || path.equals(".")) ? List.of()
+        this.paths = paths.stream().anyMatch(path -> path.matches("(\\./+)*\\.?")) ? List.of()
                 : List.copyOf(paths);
         getStylesheets().add(Objects.requireNonNull(GitHistoryPane.class.getResource("history.css")).toExternalForm());
         getStyleClass().add("git-history");
@@ -505,14 +505,24 @@ final class GitHistoryPane extends BorderPane {
     /**
      * Says below the rows what failed, each on its line, or nothing when nothing did. More commits
      * and the other files of each commit are told apart: one that is read at last takes back what
-     * was said of it, and leaves what was said of the others.
+     * was said of it, and leaves what was said of the others. What is said of the files of a
+     * commit is said while the row it is about is there - the commit opened, left by the filter,
+     * and all its files asked for - and in the order of the commits, whichever was answered first.
      */
     private void sayProblems() {
         List<String> said = new ArrayList<>();
         if (moreProblem != null) {
             said.add(moreProblem);
         }
-        said.addAll(changesProblems.values());
+        if (showAll.isSelected()) {
+            for (Commit commit : commits) {
+                String failed = changesProblems.get(commit.id());
+                if (failed != null && expanded.contains(commit.id())
+                        && HistoryRows.matches(commit, changesOf(commit), field.getValue(), contains.getText())) {
+                    said.add(failed);
+                }
+            }
+        }
         problem.setText(String.join("\n", said));
         problem.setVisible(!said.isEmpty());
         problem.setManaged(!said.isEmpty());
@@ -778,6 +788,9 @@ final class GitHistoryPane extends BorderPane {
             try {
                 found = reader.read(criteria, 0, cancelled);
             } catch (CancellationException ex) {
+                // Given up for a search that came after it, or for the pane being closed: that
+                // one set what is being read anew, and nothing of this one is to be taken back.
+                // So it is for the commits past those shown and for the files of a commit below.
                 return;
             } catch (IOException | RuntimeException ex) {
                 said = said(ex);
@@ -891,6 +904,8 @@ final class GitHistoryPane extends BorderPane {
         if (paths.isEmpty() || closed || allChanges.containsKey(commit.id()) || !readingChanges.add(commit.id())) {
             return;
         }
+        // Asked for again: what was said of the last time is no longer what is known.
+        changesProblems.remove(commit.id());
         long asked = searches.get();
         BooleanSupplier cancelled = () -> searches.get() != asked;
         RP.post(() -> {
@@ -979,6 +994,8 @@ final class GitHistoryPane extends BorderPane {
         } else {
             list.getSelectionModel().clearSelection();
         }
+        // Of the rows there are by now: not of a commit closed, or filtered away, meanwhile.
+        sayProblems();
     }
 
     /** Selects the row at {@code index}, and brings it into view if it is out of it. */
@@ -1287,8 +1304,13 @@ final class GitHistoryPane extends BorderPane {
                 setTooltip(moved);
             }
             setGraphic(fileBox);
-            setAccessibleText(NbBundle.getMessage(GitHistoryPane.class, "Git.history.file.accessible",
-                    message("Git.kind." + change.kind().name()), change.path(), commit.shortId(), commit.summary()));
+            // With where it was, for one moved or copied: the row shows that under the pointer only.
+            setAccessibleText(change.originalPath() == null
+                    ? NbBundle.getMessage(GitHistoryPane.class, "Git.history.file.accessible",
+                            message("Git.kind." + change.kind().name()), change.path(), commit.shortId(), commit.summary())
+                    : NbBundle.getMessage(GitHistoryPane.class, "Git.history.file.accessible.moved",
+                            message("Git.kind." + change.kind().name()), change.path(), commit.shortId(), commit.summary(),
+                            change.originalPath()));
         }
     }
 }
