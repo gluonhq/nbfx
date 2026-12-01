@@ -762,10 +762,21 @@ public class DiffBrowserTest {
             browser.refresh();
             browser.dispose();
         });
+        // Let go of once what was asked for is back, whether or not it reached the provider.
+        for (int i = 0; i < 200 && files.disposed == 0; i++) {
+            Thread.sleep(25);
+        }
+        assertEquals(1, files.disposed);
+        // The list may have been begun on its thread just before the diff was closed: once at most.
+        int afterClosing = files.asked.size();
+        assertTrue("asked " + (afterClosing - asked) + " times", afterClosing - asked <= 1);
+
+        // Closed: whoever still holds it asks the provider nothing more.
+        JavaFxTestSupport.onFx(browser::refresh);
         Thread.sleep(300);
 
+        assertEquals(afterClosing, files.asked.size());
         assertEquals(1, files.disposed);
-        assertEquals(asked, files.asked.size());
         assertNull(JavaFxTestSupport.onFx(browser::pane));
     }
 
