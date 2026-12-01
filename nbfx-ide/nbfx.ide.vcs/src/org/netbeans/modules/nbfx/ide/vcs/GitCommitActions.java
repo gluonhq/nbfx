@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
@@ -47,7 +48,9 @@ import org.openide.util.RequestProcessor;
 /**
  * The actions of a commit in the History view, as the links NetBeans has under one: Checkout, Tag
  * Commit, Cherry Pick, Export Commit and Revert Commit. Each asks what it needs in a dialog, runs
- * git off the FX thread, says what git refused, and has the view search again.
+ * git off the FX thread and says what git refused. One that changed what is checked out has the
+ * files looked at again, and the view search again when it did what it was asked to: a tag, a
+ * patch, or a command that failed leave the history as it is shown.
  *
  * @since 1.8
  */
@@ -56,34 +59,46 @@ final class GitCommitActions {
     private static final RequestProcessor RP = new RequestProcessor("nbfx-git-commit-actions", 1);
 
     private final Path root;
-    private final Runnable done;
+    private final Runnable filesChanged;
+    private final Runnable historyChanged;
     /** Says on the FX thread what failed: given the title, and what git said. */
     private final BiConsumer<String, String> failed;
 
     /**
      * @param root the root of the working tree of the commits
-     * @param done run on the FX thread after an action that may have changed the repository
+     * @param filesChanged run on the FX thread after an action that may have changed the working
+     *        tree, also one that stopped half way: a cherry-pick at a conflict
+     * @param historyChanged run on the FX thread after an action that changed what is checked
+     *        out, and so the history: not after one that failed, nor after a tag or a patch
      */
-    GitCommitActions(Path root, Runnable done) {
-        this(root, done, (title, said) -> ErrorReporter.report(title, message("Git.error"), said, null));
+    GitCommitActions(Path root, Runnable filesChanged, Runnable historyChanged) {
+        this(root, filesChanged, historyChanged,
+                (title, said) -> ErrorReporter.report(title, message("Git.error"), said, null));
     }
 
     /** As the other, with what a failure is told to; for tests. */
-    GitCommitActions(Path root, Runnable done, BiConsumer<String, String> failed) {
+    GitCommitActions(Path root, Runnable filesChanged, Runnable historyChanged, BiConsumer<String, String> failed) {
         this.root = Objects.requireNonNull(root);
-        this.done = Objects.requireNonNull(done);
+        this.filesChanged = Objects.requireNonNull(filesChanged);
+        this.historyChanged = Objects.requireNonNull(historyChanged);
         this.failed = Objects.requireNonNull(failed);
     }
 
-    /** The actions of {@code commit}, in the order of their links. */
+    /**
+     * The actions of {@code commit}, in the order of their links. A commit that merges others has
+     * no changes of its own to write as a patch: Export Commit is not offered for it.
+     */
     List<CommitAction> actions(Commit commit) {
-        return List.of(
-                new CommitAction(NbBundle.getMessage(GitCommitActions.class, "Git.commit.checkout", commit.shortId()),
-                        () -> checkout(commit)),
-                new CommitAction(message("Git.commit.tag"), () -> tag(commit)),
-                new CommitAction(message("Git.commit.cherryPick"), () -> cherryPick(commit)),
-                new CommitAction(message("Git.commit.export"), () -> export(commit)),
-                new CommitAction(message("Git.commit.revert"), () -> revert(commit)));
+        List<CommitAction> actions = new ArrayList<>();
+        actions.add(new CommitAction(NbBundle.getMessage(GitCommitActions.class, "Git.commit.checkout",
+                commit.shortId()), () -> checkout(commit)));
+        actions.add(new CommitAction(message("Git.commit.tag"), () -> tag(commit)));
+        actions.add(new CommitAction(message("Git.commit.cherryPick"), () -> cherryPick(commit)));
+        if (!commit.isMerge()) {
+            actions.add(new CommitAction(message("Git.commit.export"), () -> export(commit)));
+        }
+        actions.add(new CommitAction(message("Git.commit.revert"), () -> revert(commit)));
+        return List.copyOf(actions);
     }
 
     /** Checkout: checks the commit out on no branch, or as a new branch if asked to. */
@@ -184,15 +199,14 @@ final class GitCommitActions {
     }
 
     /**
-     * Runs {@code command} off the FX thread, then says what failed, if it did, and has the view
-     * search again.
+     * Runs {@code command} off the FX thread, then says what failed, if it did.
      *
-     * @param changesFiles whether the command changes the working tree, whose files are then looked at again
+     * @param changesFiles whether the command changes what is checked out: its files are then
+     *        looked at again, done or not, and the view searches again when it was done
      */
     void run(String titleKey, boolean changesFiles, Supplier<GitClient.Result> command) {
         RP.post(() -> {
-            // One that could not be run to its end is a failure like any other: said, and followed
-            // by the view searching again.
+            // One that could not be run to its end is a failure like any other: said.
             GitClient.Result result = GitBrowserActions.attempt(() -> {
                 try {
                     return command.get();
@@ -210,7 +224,15 @@ final class GitCommitActions {
                         failed.accept(message(titleKey), GitBrowserActions.withoutCredentials(result.output().strip()));
                     }
                 } finally {
-                    done.run();
+                    if (changesFiles) {
+                        filesChanged.run();
+                        if (result.exitCode() == 0) {
+                            // What is checked out is another commit, or has one more: the commits
+                            // shown are no longer those of it. Not so after a tag, nor after what
+                            // failed, which leave the view as the user has it.
+                            historyChanged.run();
+                        }
+                    }
                 }
             });
         });

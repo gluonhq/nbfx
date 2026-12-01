@@ -35,6 +35,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.TreeTableCell;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.Labeled;
+import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
@@ -585,14 +586,55 @@ public class GitHistoryPaneTest {
             links.get(1).fire();
             assertEquals(List.of("tag " + MIDDLE.id()), done);
 
-            // And in the menu of the commit, whichever of its rows is selected.
+            // And in the menu of the commit, whichever of its rows is selected, when it is asked
+            // for with the keyboard.
             pane.list().getSelectionModel().select(3);
-            pane.list().getOnContextMenuRequested().handle(null);
-            List<MenuItem> items = pane.list().getContextMenu().getItems();
+            List<MenuItem> items = menuAt(pane, null);
             assertEquals(List.of("Checkout 2222222", "Tag Commit"), items.stream().map(MenuItem::getText).toList());
             items.get(0).fire();
             assertEquals(List.of("tag " + MIDDLE.id(), "checkout " + MIDDLE.id()), done);
         });
+    }
+
+    @Test
+    public void theMenuIsOfTheCommitPointedAtNotOfTheOneSelected() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            pane.setCommitActions(commit -> List.of(new GitHistoryPane.CommitAction("Checkout " + commit.shortId(),
+                    () -> { })));
+            pane.toggle(MIDDLE);
+            // 3333333, 2222222 with its links and its file, and the row that asks for more.
+            pane.list().getSelectionModel().select(0);
+        });
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            // The newest commit is selected; the other one, and each of its rows, is pointed at.
+            for (int index : List.of(1, 2, 3)) {
+                assertEquals("row " + index, List.of("Checkout 2222222"),
+                        menuAt(pane, cell(pane, index)).stream().map(MenuItem::getText).toList());
+            }
+            // Something inside a row is that row.
+            assertEquals(List.of("Checkout 3333333"), menuAt(pane, cell(pane, 0).lookup(".git-history-summary"))
+                    .stream().map(MenuItem::getText).toList());
+            assertEquals(new CommitRow(NEWEST, false), pane.list().getSelectionModel().getSelectedItem());
+            // The row that asks for more is of no commit, and below the rows there is none.
+            assertEquals(List.of(), menuAt(pane, cell(pane, 4)));
+            assertEquals(List.of(), menuAt(pane, pane.list()));
+            ListCell<?> blank = pane.list().lookupAll(".list-cell").stream().map(cell -> (ListCell<?>) cell)
+                    .filter(ListCell::isEmpty).findFirst().orElse(null);
+            if (blank != null) {
+                assertEquals(List.of(), menuAt(pane, blank));
+            }
+        });
+    }
+
+    /** The menu asked for with the mouse over {@code node}; with the keyboard for {@code null}. */
+    private static List<MenuItem> menuAt(GitHistoryPane pane, Node node) {
+        pane.list().getOnContextMenuRequested().handle(new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED,
+                0, 0, 0, 0, node == null, new PickResult(node == null ? pane.list() : node, 0, 0)));
+        return List.copyOf(pane.list().getContextMenu().getItems());
     }
 
     @Test

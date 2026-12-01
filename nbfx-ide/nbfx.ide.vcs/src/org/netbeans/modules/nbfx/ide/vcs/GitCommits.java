@@ -90,7 +90,8 @@ final class GitCommits {
         if (commit.isMerge()) {
             return new GitClient.Result(1, NbBundle.getMessage(GitCommits.class, "Git.commit.export.merge"));
         }
-        return git(root, "format-patch", "-1", "--stdout", commit.id());
+        // In UTF-8, as it is read and written: whatever the repository writes its log in.
+        return git(root, "-c", "i18n.logOutputEncoding=UTF-8", "format-patch", "-1", "--stdout", commit.id());
     }
 
     /** {@code command} of {@code commit}, told for a merge which of its lines it is taken against. */
