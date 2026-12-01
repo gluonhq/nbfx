@@ -31,6 +31,7 @@ import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.collections.ListChangeListener;
 import javafx.css.PseudoClass;
+import javafx.scene.Node;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
@@ -39,6 +40,7 @@ import javafx.scene.control.Tooltip;
 import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeTableCell;
 import javafx.scene.control.TreeTableColumn;
+import javafx.scene.control.TreeTableRow;
 import javafx.scene.control.TreeTableView;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
@@ -191,11 +193,23 @@ final class GitHistoryTable {
             }
         });
         view.addEventHandler(MouseEvent.MOUSE_CLICKED, event -> {
-            // The row selected, clicked again: no change of the selection tells of it.
-            if (event.getButton() == MouseButton.PRIMARY && selected() != null && !(selected() instanceof MoreRow)) {
+            // The row selected, clicked again: no change of the selection tells of it. On that
+            // row, not below the rows or on the header, where a click chooses nothing.
+            if (event.getButton() == MouseButton.PRIMARY && selected() != null && !(selected() instanceof MoreRow)
+                    && event.getPickResult() != null && selected().equals(rowAt(event.getPickResult().getIntersectedNode()))) {
                 host.selected(selected());
             }
         });
+    }
+
+    /** The row drawn at {@code node}, or {@code null} below the rows and on the header. */
+    private static Row rowAt(Node node) {
+        for (Node at = node; at != null; at = at.getParent()) {
+            if (at instanceof TreeTableRow<?> row) {
+                return row.isEmpty() || !(row.getItem() instanceof Row item) ? null : item;
+            }
+        }
+        return null;
     }
 
     /** The table itself. */
