@@ -26,11 +26,16 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.scene.control.CheckBox;
+import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.stage.FileChooser;
@@ -38,6 +43,7 @@ import javafx.stage.Window;
 import org.netbeans.api.nbfx.dialogs.ErrorReporter;
 import org.netbeans.api.nbfx.status.StatusMessageService;
 import org.netbeans.modules.nbfx.ide.vcs.GitBrowserActions.Form;
+import org.netbeans.modules.nbfx.ide.vcs.GitCommits.Unfinished;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Commit;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistoryPane.CommitAction;
 import org.openide.filesystems.FileUtil;
@@ -51,6 +57,13 @@ import org.openide.util.RequestProcessor;
  * git off the FX thread and says what git refused. One that changed what is checked out has the
  * files looked at again, and the view search again when it did what it was asked to: a tag, a
  * patch, or a command that failed leave the history as it is shown.
+ * <p>
+ * One at a time: asked for while another is still running, an action is refused, and says so.
+ * What applies a commit or undoes one may stop half way, at a conflict: that is told, with the
+ * choice to give it up at once, and to whoever {@linkplain #setOnUnfinished listens} for as long
+ * as it is so, with what goes on with it or gives it up. Closed with its view, it gives up the
+ * patch it is writing; what changes the working tree is left to end, as git stopped in the middle
+ * of that would leave it half written.
  *
  * @since 1.8
  */
@@ -63,6 +76,13 @@ final class GitCommitActions {
     private final Runnable historyChanged;
     /** Says on the FX thread what failed: given the title, and what git said. */
     private final BiConsumer<String, String> failed;
+    /** Asks on the FX thread, under the title of a key, a question to agree to or not. */
+    private final BiPredicate<String, String> asks;
+    /** Told on the FX thread what the repository is in the middle of, or {@code null} for nothing. */
+    private Consumer<Unfinished> onUnfinished = unfinished -> { };
+    /** Whether an action is running: another one is refused until it is back. */
+    private final AtomicBoolean running = new AtomicBoolean();
+    private volatile boolean closed;
 
     /**
      * @param root the root of the working tree of the commits
@@ -78,10 +98,69 @@ final class GitCommitActions {
 
     /** As the other, with what a failure is told to; for tests. */
     GitCommitActions(Path root, Runnable filesChanged, Runnable historyChanged, BiConsumer<String, String> failed) {
+        this(root, filesChanged, historyChanged, failed, GitBrowserActions::confirmed);
+    }
+
+    /** As the other, with who is asked whether to give up what stopped half way; for tests. */
+    GitCommitActions(Path root, Runnable filesChanged, Runnable historyChanged, BiConsumer<String, String> failed,
+            BiPredicate<String, String> asks) {
         this.root = Objects.requireNonNull(root);
         this.filesChanged = Objects.requireNonNull(filesChanged);
         this.historyChanged = Objects.requireNonNull(historyChanged);
         this.failed = Objects.requireNonNull(failed);
+        this.asks = Objects.requireNonNull(asks);
+    }
+
+    /**
+     * Has {@code listener} told, on the FX thread, what the repository is in the middle of after
+     * each action that changes the working tree, and when {@link #refreshUnfinished() asked}:
+     * {@code null} for nothing.
+     */
+    void setOnUnfinished(Consumer<Unfinished> listener) {
+        onUnfinished = Objects.requireNonNull(listener);
+    }
+
+    /** Looks, off the FX thread, at what the repository is in the middle of, and tells who listens. */
+    void refreshUnfinished() {
+        if (closed) {
+            return;
+        }
+        RP.post(() -> {
+            Unfinished[] found = new Unfinished[1];
+            GitBrowserActions.attempt(() -> {
+                found[0] = GitCommits.unfinished(root);
+                return new GitClient.Result(0, "");
+            });
+            Platform.runLater(() -> {
+                if (!closed) {
+                    onUnfinished.accept(found[0]);
+                }
+            });
+        });
+    }
+
+    /** What can be done with {@code unfinished}: go on with it, or give it up. */
+    List<CommitAction> actions(Unfinished unfinished) {
+        return List.of(
+                new CommitAction(message("Git.commit.unfinished.continue"), () -> run("Git.commit.unfinished.continue",
+                        true, true, () -> GitCommits.proceed(root, unfinished))),
+                // Given up, the branch is as it was: nothing to search again for.
+                new CommitAction(message("Git.commit.unfinished.abort"), () -> run("Git.commit.unfinished.abort",
+                        true, false, () -> GitCommits.abort(root, unfinished))));
+    }
+
+    /** What is said of {@code unfinished} for as long as it is so. */
+    static String notice(Unfinished unfinished) {
+        return NbBundle.getMessage(GitCommitActions.class, "Git.commit.unfinished.notice",
+                message("Git.commit.unfinished." + unfinished.name()));
+    }
+
+    /**
+     * Closes the actions with their view: the patch being written is given up, and nothing more
+     * is told. A command that changes the working tree is left to end.
+     */
+    void dispose() {
+        closed = true;
     }
 
     /**
@@ -101,8 +180,28 @@ final class GitCommitActions {
         return List.copyOf(actions);
     }
 
-    /** Checkout: checks the commit out on no branch, or as a new branch if asked to. */
+    /**
+     * Checkout: checks the commit out on no branch, or as a new branch if asked to. The working
+     * tree is looked at first, off the FX thread: the dialog says when it has changes that are
+     * not committed.
+     */
     void checkout(Commit commit) {
+        RP.post(() -> {
+            boolean[] changes = new boolean[1];
+            GitBrowserActions.attempt(() -> {
+                changes[0] = GitCommits.hasChanges(root, () -> closed);
+                return new GitClient.Result(0, "");
+            });
+            Platform.runLater(() -> {
+                if (!closed) {
+                    checkout(commit, changes[0]);
+                }
+            });
+        });
+    }
+
+    /** Asks how to check {@code commit} out, and does. */
+    private void checkout(Commit commit, boolean changes) {
         CheckBox asNew = new CheckBox(message("Git.branch.checkout.asNew"));
         TextField name = GitBrowserActions.nameField("");
         name.disableProperty().bind(asNew.selectedProperty().not());
@@ -110,6 +209,14 @@ final class GitCommitActions {
         form.add("Git.revision.id", Form.shown(new TextField(told(commit))));
         form.add(asNew);
         form.add("Git.branch.name", name);
+        // What it leaves the repository in, while no branch is made for it.
+        Label detached = note("Git.commit.checkout.detached");
+        detached.visibleProperty().bind(asNew.selectedProperty().not());
+        detached.managedProperty().bind(detached.visibleProperty());
+        form.add(detached);
+        if (changes) {
+            form.add(note("Git.commit.checkout.changes"));
+        }
         // A new branch needs a name.
         form.invalidWhen(Bindings.createBooleanBinding(() -> asNew.isSelected() && name.getText().isBlank(),
                 asNew.selectedProperty(), name.textProperty()));
@@ -118,6 +225,15 @@ final class GitCommitActions {
             run("Git.branch.checkout.title", true, () -> branch == null ? GitCommits.checkout(root, commit)
                     : GitCommits.branch(root, branch, commit, true));
         }
+    }
+
+    /** A line that says something of what a dialog is about to do, over as many lines as it takes. */
+    private static Label note(String key) {
+        Label note = new Label(message(key));
+        note.setWrapText(true);
+        note.setMaxWidth(420);
+        note.getStyleClass().add("git-notice");
+        return note;
     }
 
     /** Tag Commit: gives the commit a name, with a message if one is typed. */
@@ -171,8 +287,20 @@ final class GitCommitActions {
     void export(Commit commit, Path file) {
         RP.post(() -> {
             // What could not be run, or written, is a failure like what git refuses: said.
+            if (closed) {
+                return;
+            }
             GitClient.Result written = GitBrowserActions.attempt(() -> {
-                GitClient.Result patch = GitCommits.patch(root, commit);
+                GitClient.Result patch;
+                try {
+                    // Given up with the view: nothing is changed by it, so that it can be.
+                    patch = GitCommits.patch(root, commit, () -> closed);
+                } catch (CancellationException ex) {
+                    return new GitClient.Result(0, "");
+                }
+                if (closed) {
+                    return new GitClient.Result(0, "");
+                }
                 if (patch.exitCode() != 0) {
                     return patch;
                 }
@@ -185,6 +313,9 @@ final class GitCommitActions {
                 }
             });
             Platform.runLater(() -> {
+                if (closed) {
+                    return;
+                }
                 if (written.exitCode() != 0) {
                     failed.accept(message("Git.commit.export.title"),
                             GitBrowserActions.withoutCredentials(written.output().strip()));
@@ -203,10 +334,30 @@ final class GitCommitActions {
      *
      * @param changesFiles whether the command changes what is checked out: its files are then
      *        looked at again, done or not, and the view searches again when it was done
+     * @return whether it was begun: not while another action is running
      */
-    void run(String titleKey, boolean changesFiles, Supplier<GitClient.Result> command) {
+    boolean run(String titleKey, boolean changesFiles, Supplier<GitClient.Result> command) {
+        return run(titleKey, changesFiles, changesFiles, command);
+    }
+
+    /**
+     * As {@link #run(String, boolean, Supplier)}, with the two told apart.
+     *
+     * @param changesFiles whether the command changes the working tree: its files are then looked
+     *        at again, done or not, and so is what the repository is in the middle of
+     * @param changesHistory whether, done, it leaves another commit checked out, or one more: the
+     *        view then searches again
+     */
+    boolean run(String titleKey, boolean changesFiles, boolean changesHistory, Supplier<GitClient.Result> command) {
+        if (!running.compareAndSet(false, true)) {
+            // Not behind the one that is running, without a word: it would run on a repository
+            // the user has not seen the other leave.
+            say(message("Git.commit.busy"));
+            return false;
+        }
         RP.post(() -> {
             // One that could not be run to its end is a failure like any other: said.
+            Unfinished[] left = new Unfinished[1];
             GitClient.Result result = GitBrowserActions.attempt(() -> {
                 try {
                     return command.get();
@@ -214,28 +365,52 @@ final class GitCommitActions {
                     if (changesFiles) {
                         // Changed behind the filesystem's back, also by a cherry-pick that stopped at a conflict.
                         FileUtil.refreshFor(root.toFile());
+                        left[0] = GitCommits.unfinished(root);
                     }
                 }
             });
             Platform.runLater(() -> {
+                // Back: another one may be asked for, also by what is told below.
+                running.set(false);
                 try {
                     if (result.exitCode() != 0) {
                         // In git's words, but for what its addresses sign in with.
-                        failed.accept(message(titleKey), GitBrowserActions.withoutCredentials(result.output().strip()));
+                        String said = GitBrowserActions.withoutCredentials(result.output().strip());
+                        if (left[0] != null && !titleKey.startsWith("Git.commit.unfinished.") && asks.test(titleKey,
+                                NbBundle.getMessage(GitCommitActions.class, "Git.commit.unfinished.question", said,
+                                        message("Git.commit.unfinished." + left[0].name())))) {
+                            // Stopped half way, and not wanted so: as it was before.
+                            Unfinished given = left[0];
+                            left[0] = null;
+                            run("Git.commit.unfinished.abort", true, false, () -> GitCommits.abort(root, given));
+                        } else if (left[0] == null || titleKey.startsWith("Git.commit.unfinished.")) {
+                            failed.accept(message(titleKey), said);
+                        }
                     }
                 } finally {
                     if (changesFiles) {
                         filesChanged.run();
-                        if (result.exitCode() == 0) {
+                        if (result.exitCode() == 0 && changesHistory) {
                             // What is checked out is another commit, or has one more: the commits
                             // shown are no longer those of it. Not so after a tag, nor after what
                             // failed, which leave the view as the user has it.
                             historyChanged.run();
                         }
+                        if (!closed) {
+                            onUnfinished.accept(left[0]);
+                        }
                     }
                 }
             });
         });
+        return true;
+    }
+
+    private static void say(String text) {
+        StatusMessageService status = Lookup.getDefault().lookup(StatusMessageService.class);
+        if (status != null) {
+            status.setMessage(text);
+        }
     }
 
     /** {@code commit} as a dialog names it: the start of its id and the first line of its message. */

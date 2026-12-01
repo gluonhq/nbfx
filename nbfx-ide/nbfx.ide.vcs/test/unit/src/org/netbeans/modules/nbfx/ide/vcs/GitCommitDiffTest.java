@@ -293,6 +293,28 @@ public class GitCommitDiffTest {
     }
 
     @Test
+    public void aFileMadeALinkIsComparedWithWhereItPointsAndSaysItChangedItsKind() throws Exception {
+        Files.delete(root.resolve("a.txt"));
+        try {
+            Files.createSymbolicLink(root.resolve("a.txt"), Path.of("docs/moved.txt"));
+        } catch (IOException | UnsupportedOperationException ex) {
+            Assume.assumeNoException("no links to make here", ex);
+        }
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "link");
+        Commit linked = GitLog.read(root, Criteria.of(List.of())).commits().get(0);
+        Change change = change(linked, "a.txt");
+        assertEquals(VcsChangeKind.TYPE_CHANGED, change.kind());
+
+        DiffPair pair = GitCommitDiff.pair(root, linked, change, UTF_8, () -> false);
+
+        // The text it had, against what a link holds: where it points.
+        assertEquals("one\n2\nthree\nfour\n", pair.left().text());
+        assertEquals("docs/moved.txt", pair.right().text().strip());
+        assertTrue(pair.note(), pair.note() != null && pair.note().contains("100644") && pair.note().contains("120000"));
+    }
+
+    @Test
     public void aSideIsReadInTheCharsetItsCommitStoresTheFileIn() throws Exception {
         // Committed as it is on disk, in ISO-8859-1...
         Files.write(root.resolve("latin.txt"), "caf\u00e9\n".getBytes(StandardCharsets.ISO_8859_1));

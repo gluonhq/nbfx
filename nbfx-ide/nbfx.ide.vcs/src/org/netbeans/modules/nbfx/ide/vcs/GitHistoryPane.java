@@ -172,6 +172,10 @@ final class GitHistoryPane extends BorderPane {
     private final SplitPane split = new SplitPane();
     /** The rows - the list or the table - over what is said of a failure. */
     private final VBox rowsBox = new VBox();
+    /** What the repository is in the middle of, above the commits, with what can be done about it. */
+    private final Label noticeText = new Label();
+    private final FlowPane noticeLinks = new FlowPane();
+    private final FlowPane notice = new FlowPane(noticeText, noticeLinks);
     /** Counts the diffs asked for: one read for a selection that moved on is not shown. */
     private final AtomicLong diffs = new AtomicLong();
     /** The commit and the file the diff shown, or on its way, is of; {@code null} for none. */
@@ -299,7 +303,11 @@ final class GitHistoryPane extends BorderPane {
         tablePlaceholder.setWrapText(true);
         tablePlaceholder.setMnemonicParsing(false);
         tablePlaceholder.textProperty().bind(placeholder.textProperty());
-        rowsBox.getChildren().setAll(list, problem);
+        notice.getStyleClass().add("git-history-notice");
+        noticeText.setWrapText(true);
+        noticeText.setMnemonicParsing(false);
+        setNotice(null, List.of());
+        rowsBox.getChildren().setAll(notice, list, problem);
         split.getStyleClass().add("git-history-split");
         split.setOrientation(Orientation.VERTICAL);
         setCenter(rowsBox);
@@ -340,7 +348,7 @@ final class GitHistoryPane extends BorderPane {
         try {
             (shown ? diffMode : summaryMode).setSelected(true);
             if (shown) {
-                rowsBox.getChildren().setAll(table.view(), problem);
+                rowsBox.getChildren().setAll(notice, table.view(), problem);
                 split.getItems().setAll(rowsBox, diff.getNode());
                 setCenter(split);
                 applyShare();
@@ -351,7 +359,7 @@ final class GitHistoryPane extends BorderPane {
                 diffOf = null;
                 showDiffNote(message("Git.history.diff.none"));
                 split.getItems().clear();
-                rowsBox.getChildren().setAll(list, problem);
+                rowsBox.getChildren().setAll(notice, list, problem);
                 setCenter(rowsBox);
             }
         } finally {
@@ -771,6 +779,39 @@ final class GitHistoryPane extends BorderPane {
         commitActions = Objects.requireNonNull(actions);
         hasCommitActions = true;
         showRows();
+    }
+
+    /**
+     * Says {@code text} above the commits, in the list and in the table, with {@code actions} as
+     * links after it: what the repository is in the middle of, and what can be done about it.
+     * Nothing for {@code null}. Must run on the JavaFX Application Thread.
+     */
+    void setNotice(String text, List<CommitAction> actions) {
+        noticeText.setText(text == null ? "" : text);
+        List<Hyperlink> links = new ArrayList<>();
+        for (CommitAction action : text == null ? List.<CommitAction>of() : actions) {
+            Hyperlink link = new Hyperlink(action.text());
+            link.setMnemonicParsing(false);
+            link.setOnAction(event -> {
+                // Chosen once, it is not shown as a link followed.
+                link.setVisited(false);
+                action.action().run();
+            });
+            links.add(link);
+        }
+        noticeLinks.getChildren().setAll(links);
+        notice.setVisible(text != null);
+        notice.setManaged(text != null);
+    }
+
+    /** What is said above the commits, or {@code null}; for tests. */
+    String noticeText() {
+        return notice.isVisible() ? noticeText.getText() : null;
+    }
+
+    /** The links of what is said above the commits; for tests. */
+    List<Hyperlink> noticeLinks() {
+        return noticeLinks.getChildren().stream().map(Hyperlink.class::cast).toList();
     }
 
     /** What can be done with {@code commit}. */

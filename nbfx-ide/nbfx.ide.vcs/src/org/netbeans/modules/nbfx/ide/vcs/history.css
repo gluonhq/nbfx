@@ -170,6 +170,21 @@
     -fx-text-fill: -nbfx-danger;
 }
 
+/* What the repository is in the middle of, above the commits: told apart from them, not as a failure. */
+.git-history-notice {
+    -fx-padding: 4 8 4 8;
+    -fx-hgap: 8;
+    -fx-vgap: 2;
+    -fx-alignment: center-left;
+    -fx-border-color: transparent transparent -nbfx-border transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.git-history-notice .hyperlink {
+    -fx-padding: 0 8 0 0;
+    -fx-border-width: 0;
+}
+
 .git-history-problem {
     -fx-padding: 4 8 4 8;
     -fx-border-color: -nbfx-border transparent transparent transparent;

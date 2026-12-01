@@ -806,6 +806,45 @@ public class GitHistoryPaneTest {
     }
 
     @Test
+    public void inANarrowViewTheLinksOfACommitTakeTheLinesTheyNeed() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        // More of them, and longer, than the view at its narrowest has room for in a line.
+        List<String> texts = List.of("Checkout 3333333...", "Tag Commit...", "Cherry Pick...", "Export Commit...",
+                "Revert Commit...", "Another thing to do with a commit...", "And one more of them, with a long name...",
+                "The last of the things to do with it...");
+        JavaFxTestSupport.onFx(() -> {
+            pane.setCommitActions(commit -> texts.stream()
+                    .map(text -> new GitHistoryPane.CommitAction(text, () -> { })).toList());
+            pane.toggle(NEWEST);
+        });
+        await(() -> links(pane).size() == texts.size());
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            // With room for all of them, in one line.
+            pane.resize(1600, 500);
+            pane.layout();
+            pane.applyCss();
+            pane.layout();
+            assertEquals(1, links(pane).stream().map(link -> Math.round(link.getLayoutY())).distinct().count());
+            // In a view narrower than they are long, over more than one: each one whole, and in the list.
+            pane.resize(600, 500);
+            pane.layout();
+            pane.applyCss();
+            pane.layout();
+            List<Hyperlink> links = links(pane);
+            assertEquals(texts, links.stream().map(Hyperlink::getText).toList());
+            assertTrue(links.stream().map(link -> Math.round(link.getLayoutY())).distinct().count() > 1);
+            for (Hyperlink link : links) {
+                javafx.geometry.Bounds in = pane.list().sceneToLocal(link.localToScene(link.getBoundsInLocal()));
+                assertTrue(link.getText() + " " + in, in.getMinX() >= 0 && in.getMaxX() <= pane.list().getWidth());
+                assertTrue(link.getText() + " " + link.getWidth(), link.getWidth() >= Math.floor(link.prefWidth(-1)));
+            }
+        });
+    }
+
+    @Test
     public void inANarrowViewTheButtonsOfTheBarStayWholeAndTheFilterGivesWay() throws Exception {
         GitHistoryPane pane = show(List.of("src"));
         await(() -> pane.rows().size() == 3);
@@ -1081,6 +1120,40 @@ public class GitHistoryPaneTest {
             pane.applyCss();
             pane.layout();
             assertEquals(pane.table().view(), pane.getScene().getFocusOwner());
+        });
+    }
+
+    @Test
+    public void whatTheRepositoryIsInTheMiddleOfIsSaidAboveTheCommitsWithWhatCanBeDone() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        List<String> done = new CopyOnWriteArrayList<>();
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals(null, pane.noticeText());
+            assertTrue(pane.noticeLinks().isEmpty());
+
+            pane.setNotice("A cherry-pick is not finished.", List.of(
+                    new GitHistoryPane.CommitAction("Continue", () -> done.add("continue")),
+                    new GitHistoryPane.CommitAction("Abort", () -> done.add("abort"))));
+            assertEquals("A cherry-pick is not finished.", pane.noticeText());
+            assertEquals(List.of("Continue", "Abort"), pane.noticeLinks().stream().map(Hyperlink::getText).toList());
+            pane.noticeLinks().get(1).fire();
+            assertEquals(List.of("abort"), done);
+            // Above the commits in the table as in the list.
+            pane.setDiffMode(true);
+            pane.applyCss();
+            pane.layout();
+            assertEquals("A cherry-pick is not finished.", pane.noticeText());
+            assertTrue(pane.noticeLinks().get(0).getScene() != null);
+            pane.setDiffMode(false);
+            pane.applyCss();
+            pane.layout();
+            assertTrue(pane.noticeLinks().get(0).getScene() != null);
+
+            // Done with: nothing is said, and nothing takes its room.
+            pane.setNotice(null, List.of());
+            assertEquals(null, pane.noticeText());
+            assertTrue(pane.noticeLinks().isEmpty());
         });
     }
 

@@ -209,14 +209,15 @@ final class GitHistoryView {
 
     /**
      * Opens the history of {@code scope}, or brings its tab to the front. Does nothing for
-     * {@code null}, nor where there is no editor area to open it in: no history is then read.
+     * {@code null}, nor where there is no editor area to open it in, or one that shows no
+     * document it is handed: no history is then read, and none is kept as open.
      * Must run on the JavaFX Application Thread.
      *
      * @return whether the history was handed to the editor area, which shows it in a later step
      */
     static boolean open(Scope scope) {
         ContentManager content = Lookup.getDefault().lookup(ContentManager.class);
-        if (scope == null || content == null) {
+        if (scope == null || content == null || !content.opensDocuments()) {
             return false;
         }
         GitHistoryDocument open = OPEN.get(key(scope));
@@ -253,9 +254,25 @@ final class GitHistoryView {
         GitCommitActions actions = new GitCommitActions(scope.root(),
                 () -> GitStatusCache.getDefault().refresh(scope.root()), pane::search);
         pane.setCommitActions(actions::actions);
+        // A cherry-pick or a revert left half way is said above the commits, with what goes on
+        // with it or gives it up: as the view opens, after each action, and when the view is
+        // come back to - it may have been solved and committed elsewhere meanwhile.
+        actions.setOnUnfinished(unfinished -> pane.setNotice(
+                unfinished == null ? null : GitCommitActions.notice(unfinished),
+                unfinished == null ? List.of() : actions.actions(unfinished)));
+        actions.refreshUnfinished();
+        pane.focusWithinProperty().subscribe(focused -> {
+            if (focused) {
+                actions.refreshUnfinished();
+            }
+        });
         // As the last history was left: the summary or the diff, and how the diff is laid out.
         GitHistorySettings.attach(pane);
-        return new GitHistoryDocument(scope, title(scope), pane, onClose);
+        return new GitHistoryDocument(scope, title(scope), pane, () -> {
+            // Closed with its tab: the patch being written is given up, and nothing more is told.
+            actions.dispose();
+            onClose.run();
+        });
     }
 
     /**

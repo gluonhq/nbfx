@@ -141,6 +141,11 @@ public class ContentManagerService implements ContentManager {
             });
     }
 
+    @Override
+    public boolean opensDocuments() {
+        return true;
+    }
+
     /** Builds a tab for a freshly created {@code document} and adds it to the pane editors open in. */
     private void attachNewTab(EditorDocument document, Node graphic) {
         LOG.info("Open tab named " + document.getTitle() + " with content " + document.getNode());
@@ -149,6 +154,11 @@ public class ContentManagerService implements ContentManager {
             try {
                 Tab tab = createTab(document, graphic, editorContext);
                 NbfxTabPane.attachTab(NbfxTabPane.editorHome(mainPane, editorContext), tab);
+            } catch (RuntimeException ex) {
+                // No tab for it after all: let go of, as one whose tab was closed, so that who
+                // made it does not keep it for one that is open.
+                document.dispose();
+                throw ex;
             } finally {
                 attaching.remove(document);
             }

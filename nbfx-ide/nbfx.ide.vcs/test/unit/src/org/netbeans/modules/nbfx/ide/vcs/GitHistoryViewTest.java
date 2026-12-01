@@ -92,6 +92,14 @@ public class GitHistoryViewTest {
             OPENED.add(document);
         }
 
+        /** While set, an editor area that shows no document it is handed, as the default is. */
+        static volatile boolean deaf;
+
+        @Override
+        public boolean opensDocuments() {
+            return !deaf;
+        }
+
         @Override
         public void openFile(FileObject file, Node graphic) {
         }
@@ -297,6 +305,23 @@ public class GitHistoryViewTest {
                 "Show History - App.java [b/repo]"), titles);
         // Every one its own.
         assertEquals(titles.size(), titles.stream().distinct().count());
+    }
+
+    @Test
+    public void noHistoryIsMadeForAnEditorAreaThatShowsNoDocument() throws Exception {
+        Scope scope = GitHistoryView.scopeOf(source, null);
+        Content.deaf = true;
+        try {
+            assertFalse(JavaFxTestSupport.onFx(() -> GitHistoryView.open(scope)));
+            // None made, none read for, and none kept as the one that is open.
+            assertEquals(0, Content.OPENED.size());
+            assertNull(JavaFxTestSupport.onFx(() -> GitHistoryView.openFor(scope)));
+        } finally {
+            Content.deaf = false;
+        }
+        // One that does: opened as ever.
+        assertTrue(JavaFxTestSupport.onFx(() -> GitHistoryView.open(scope)));
+        assertEquals(1, Content.OPENED.size());
     }
 
     @Test
