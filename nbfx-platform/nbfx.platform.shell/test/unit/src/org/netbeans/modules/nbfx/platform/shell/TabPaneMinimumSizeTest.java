@@ -190,6 +190,66 @@ public class TabPaneMinimumSizeTest {
     }
 
     @Test
+    public void contentWhoseLeastWidthDependsOnItsHeightIsAskedWithTheRoomItHas() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            // The lower it is, the wider it has to be: 600 by 100 down to 200 by 300.
+            Region flowing = new Region() {
+                @Override
+                public javafx.geometry.Orientation getContentBias() {
+                    return javafx.geometry.Orientation.VERTICAL;
+                }
+
+                @Override
+                protected double computeMinWidth(double height) {
+                    return height < 0 ? 200 : Math.max(200, 60000 / Math.max(height, 100));
+                }
+
+                @Override
+                protected double computeMinHeight(double width) {
+                    return 100;
+                }
+            };
+            NbfxTabPane pane = new NbfxTabPane(PaneRole.DOCKED);
+            pane.getTabs().add(new Tab("flowing", flowing));
+            shown(Orientation.HORIZONTAL, pane);
+            double header = pane.headerSize();
+            assertTrue(header + "", header > 0);
+
+            // Asked for no height in particular, the least it can be; asked for one, what it
+            // needs in the height left under the header - not in the whole of it.
+            assertEquals(200, pane.minWidth(-1), 0.5);
+            assertEquals(60000 / 200.0, pane.minWidth(200 + header), 1);
+            assertEquals(60000 / 150.0, pane.minWidth(150 + header), 1);
+            assertTrue(pane.minWidth(150 + header) > pane.minWidth(200 + header));
+            // And its height for a width: that of the content, under the header.
+            assertEquals(100 + header, pane.minHeight(400), 1);
+        });
+    }
+
+    @Test
+    public void contentThatGrowsIsFollowedWithoutThePaneBeingLaidOutByHand() throws Exception {
+        NbfxTabPane pane = JavaFxTestSupport.onFx(() -> new NbfxTabPane(PaneRole.DOCKED));
+        Region grown = JavaFxTestSupport.onFx(() -> content(300, 100));
+        JavaFxTestSupport.onFx(() -> {
+            pane.getTabs().add(new Tab("tab", grown));
+            SplitPane split = shown(Orientation.HORIZONTAL, pane);
+            split.setDividerPositions(0.99);
+            split.layout();
+            assertTrue(pane.getWidth() + "", pane.getWidth() < 320);
+            // It needs more where it is: with no layout asked for here.
+            grown.setMinWidth(600);
+        });
+        // Told to the pane a step after the content asks to be laid out, not from in there...
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(600, JavaFxTestSupport.onFx(() -> pane.minWidth(-1)), 0.5);
+        // ...and the pulse that follows gives it the room: nothing lays the pane out by hand.
+        for (int i = 0; i < 100 && JavaFxTestSupport.onFx(pane::getWidth) < 600; i++) {
+            Thread.sleep(30);
+        }
+        assertTrue(JavaFxTestSupport.onFx(pane::getWidth) + "", JavaFxTestSupport.onFx(pane::getWidth) >= 600);
+    }
+
+    @Test
     public void contentIsNotMeasuredFromInsideItsRequestForALayoutAndOnceForManyOfThem() throws Exception {
         // Counts how often it is asked its least width.
         int[] measured = new int[1];

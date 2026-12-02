@@ -60,6 +60,7 @@ import javafx.scene.layout.Region;
 import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.editor.FileIconProvider;
 import org.netbeans.api.nbfx.icons.ToolIcons;
+import org.netbeans.api.nbfx.view.ViewToolBar;
 import org.netbeans.modules.nbfx.ide.vcs.model.VcsChangeKind;
 import org.netbeans.modules.nbfx.ide.vcs.model.VcsCompareMode;
 import org.netbeans.modules.nbfx.ide.vcs.model.VcsStatus;
@@ -303,7 +304,8 @@ final class GitStatusPane extends BorderPane {
 
         // The buttons take the focus, by Tab and by a click: every one is reached without the mouse,
         // and a click on one brings the focus into the view as a click on a row does.
-        ToolBar bar = new ToolBar(headVsWorking, headVsIndex, indexVsWorking, new Separator(),
+        // Every button stays in a narrow view: what gives way there is the name of the branch.
+        ToolBar bar = new ViewToolBar(headVsWorking, headVsIndex, indexVsWorking, new Separator(),
                 list, tree, new Separator(), refresh, commit, notice, spacer, branch);
         bar.getStyleClass().add("git-toolbar");
         return bar;

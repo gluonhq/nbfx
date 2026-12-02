@@ -89,6 +89,43 @@ public class GitStatusPaneTest {
     }
 
     @Test
+    public void inANarrowViewEveryButtonOfTheBarStaysAndTheBranchGivesWay() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            GitStatusPane pane = new GitStatusPane(VcsCompareMode.HEAD_VS_WORKING_TREE, Flavour.TREE);
+            pane.setBranch("a-branch-with-a-name-that-takes-far-more-room-than-the-buttons-do");
+            // Docked beside something else, and made as narrow as it gets.
+            javafx.scene.control.SplitPane split = new javafx.scene.control.SplitPane(
+                    new javafx.scene.layout.StackPane(), pane);
+            Stage stage = new Stage();
+            stage.setScene(new Scene(split, 1200, 300));
+            stage.show();
+            split.applyCss();
+            split.layout();
+            split.setDividerPositions(0.999);
+            split.layout();
+            split.layout();
+
+            List<ButtonBase> buttons = buttons(pane);
+            assertEquals(7, buttons.size());
+            double needed = buttons.stream().mapToDouble(button -> button.prefWidth(-1)).sum();
+            assertTrue(pane.minWidth(-1) + " for " + needed, pane.minWidth(-1) >= needed);
+            // The name of the branch is not what the view is kept wide for.
+            assertTrue(pane.minWidth(-1) + "", pane.minWidth(-1) < needed + 150);
+            assertTrue(pane.getWidth() + "", pane.getWidth() < needed + 150);
+            // None went to the menu at the end of the bar: each is in the box the bar lays its
+            // items out in, and whole. The name of the branch is what went there.
+            Node container = pane.getTop().lookup(".container");
+            Node branch = ((ToolBar) pane.getTop()).getItems().get(((ToolBar) pane.getTop()).getItems().size() - 1);
+            assertTrue("the name of the branch is still in the bar", !within(branch, container));
+            for (ButtonBase button : buttons) {
+                assertTrue(button.getAccessibleText(), within(button, container) && button.isVisible());
+                javafx.geometry.Bounds in = pane.sceneToLocal(button.localToScene(button.getBoundsInLocal()));
+                assertTrue(button.getAccessibleText() + " " + in, in.getMinX() >= 0 && in.getMaxX() <= pane.getWidth());
+            }
+        });
+    }
+
+    @Test
     public void toolBarSwitchesModeAndFlavourAndRunsTheActions() throws Exception {
         JavaFxTestSupport.onFx(() -> {
             GitStatusPane pane = new GitStatusPane(VcsCompareMode.HEAD_VS_INDEX, Flavour.LIST);
@@ -318,6 +355,15 @@ public class GitStatusPaneTest {
             }
             collect(pane, item, indent + "  ", rows);
         }
+    }
+
+    private static boolean within(Node node, Node ancestor) {
+        for (Node at = node; at != null; at = at.getParent()) {
+            if (at == ancestor) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static List<ButtonBase> buttons(GitStatusPane pane) {
