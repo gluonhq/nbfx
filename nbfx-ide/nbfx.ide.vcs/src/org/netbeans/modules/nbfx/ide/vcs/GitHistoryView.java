@@ -94,7 +94,7 @@ final class GitHistoryView {
             try {
                 Path root = Path.of(unescaped(parts[0]));
                 String path = unescaped(parts[1]);
-                if (!root.isAbsolute() || !root.equals(root.normalize()) || !inside(path)) {
+                if (!root.isAbsolute() || !root.equals(root.normalize()) || !inside(root, path)) {
                     return null;
                 }
                 return new Scope(root, path, unescaped(parts[2]));
@@ -103,20 +103,31 @@ final class GitHistoryView {
             }
         }
 
-        /** Whether {@code path} is the root itself or names something in it, as {@link #scopeOf} writes one. */
-        private static boolean inside(String path) {
+        /**
+         * Whether {@code path} is the root itself or names something in it, as {@link #scopeOf}
+         * writes one: names with {@code /} between them. Asked of the machine, which knows what
+         * its paths are made of: on Windows a backslash parts names, a drive or a share is a
+         * root, and so {@code ..\\..\\out}, {@code C:out} and {@code \\\\server\\share} are refused
+         * there, as {@code ../../out} is everywhere. One the machine has no path for - with a NUL
+         * in it - is refused by who asks, as any that cannot be read.
+         */
+        private static boolean inside(Path root, String path) {
             if (path.isEmpty()) {
                 return true;
             }
-            if (path.startsWith("/") || path.endsWith("/") || path.matches("[A-Za-z]:.*")) {
+            Path relative = Path.of(path);
+            if (relative.isAbsolute() || relative.getRoot() != null) {
                 return false;
             }
-            for (String name : path.split("/", -1)) {
-                if (name.isEmpty() || name.equals(".") || name.equals("..")) {
+            List<String> names = new ArrayList<>();
+            for (Path name : relative) {
+                if (name.toString().equals(".") || name.toString().equals("..")) {
                     return false;
                 }
+                names.add(name.toString());
             }
-            return true;
+            // As it is written, and nothing else: no name left out, none parted otherwise.
+            return String.join("/", names).equals(path) && root.resolve(relative).normalize().startsWith(root);
         }
 
         private static String escaped(String text) {
@@ -277,10 +288,20 @@ final class GitHistoryView {
             title = NbBundle.getMessage(GitHistoryView.class, "Git.history.title.where", scope.name(), where);
             String told = title;
             if (others.stream().noneMatch(other -> told.equals(other.getTitle()))) {
-                break;
+                return title;
             }
         }
-        return title;
+        // The whole way to it is that of another one still - a repository inside another may
+        // spell the same - so by a number at last: whatever is open, no two are called the same.
+        List<String> wheres = wheres(scope);
+        String last = wheres.get(wheres.size() - 1);
+        for (int count = 2;; count++) {
+            String told = NbBundle.getMessage(GitHistoryView.class, "Git.history.title.where", scope.name(),
+                    last + " (" + count + ")");
+            if (others.stream().noneMatch(other -> told.equals(other.getTitle()))) {
+                return told;
+            }
+        }
     }
 
     /** Where {@code scope} is, from the least that may tell it apart to the whole way to it. */

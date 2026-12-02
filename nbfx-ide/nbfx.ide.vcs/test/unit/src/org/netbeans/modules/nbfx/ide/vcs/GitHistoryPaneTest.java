@@ -1264,6 +1264,54 @@ public class GitHistoryPaneTest {
     }
 
     @Test
+    public void aDividerDraggedToAnEndIsNotKeptForTheNextHistory() throws Exception {
+        java.util.prefs.Preferences preferences = java.util.prefs.Preferences.userRoot()
+                .node("nbfx-test-history-" + System.nanoTime());
+        GitHistoryPane pane = show(List.of("src"));
+        try {
+            await(() -> pane.rows().size() == 3);
+            JavaFxTestSupport.onFx(() -> {
+                GitHistorySettings.attach(pane, preferences);
+                pane.setDiffMode(true);
+                pane.applyCss();
+                pane.layout();
+                javafx.scene.control.SplitPane split = (javafx.scene.control.SplitPane) pane.getCenter();
+                // As the user drags it: somewhere between, and then all the way.
+                split.setDividerPositions(0.7);
+                assertEquals(0.7, preferences.getDouble("history.diff.share", -1), 0.01);
+                split.setDividerPositions(1.0);
+                assertEquals(0.7, preferences.getDouble("history.diff.share", -1), 0.01);
+                assertEquals(0.7, pane.shareToKeep(), 0.01);
+                split.setDividerPositions(0.0);
+                assertEquals(0.7, preferences.getDouble("history.diff.share", -1), 0.01);
+                // Laid out again for another reason, it is put where it was last left between them.
+                pane.setBeside(true);
+                assertEquals(0.7, pane.share(), 0.01);
+            });
+        } finally {
+            JavaFxTestSupport.onFx(pane::dispose);
+            JavaFxTestSupport.onFx(() -> { });
+            preferences.removeNode();
+        }
+    }
+
+    @Test
+    public void theKeyboardAskedForBeforeTheTableIsThereGoesToTheListWhenTheViewIsSwitchedBack() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            pane.filterText().requestFocus();
+            pane.setDiffMode(true);
+            // Asked of the table, which is in no window yet; and back to the summary before it is.
+            pane.focusRows();
+            assertEquals(pane.filterText(), pane.getScene().getFocusOwner());
+            pane.setDiffMode(false);
+            // Not lost with the table that was to take it: the list has it.
+            assertEquals(pane.list(), pane.getScene().getFocusOwner());
+        });
+    }
+
+    @Test
     public void aDividerLeftAtAnEndIsNotWhatTheNextHistoryOpensWith() throws Exception {
         GitHistoryPane pane = show(List.of("src"));
         await(() -> pane.rows().size() == 3);

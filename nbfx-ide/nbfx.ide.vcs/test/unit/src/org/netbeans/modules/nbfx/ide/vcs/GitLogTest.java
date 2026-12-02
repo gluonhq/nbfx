@@ -390,9 +390,20 @@ public class GitLogTest {
             assertEquals(whole, List.of(), Criteria.of(List.of("src", whole)).paths());
         }
         assertEquals(summaries(GitLog.read(root, all())), summaries(GitLog.read(root, Criteria.of(List.of(".")))));
+        // Up and down again inside the repository is where it ends.
+        assertEquals(List.of("b"), Criteria.of(List.of("a/../b")).paths());
+        assertEquals(List.of("src/a.txt"), Criteria.of(List.of("docs/../src/./a.txt")).paths());
+        assertEquals(List.of(), Criteria.of(List.of("src/..")).paths());
         // What is not inside the repository is no path of it.
         for (String outside : List.of("/etc", "../other", "src/../../other", root.toString())) {
             assertThrows(outside, IllegalArgumentException.class, () -> Criteria.of(List.of(outside)));
+            // Wherever it stands among the others, also after the root itself.
+            assertThrows(outside, IllegalArgumentException.class, () -> Criteria.of(List.of(".", outside)));
+            assertThrows(outside, IllegalArgumentException.class, () -> Criteria.of(List.of(outside, ".")));
+        }
+        if (java.io.File.separatorChar == '/') {
+            // A letter and a colon start a name like any other where there are no drives.
+            assertEquals(List.of("C:/foo"), Criteria.of(List.of("C:/foo")).paths());
         }
     }
 

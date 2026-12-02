@@ -59,7 +59,7 @@ final class GitHistorySettings {
             preferences.putBoolean(KEY_BESIDE, pane.isBeside());
             if (pane.isDiffMode()) {
                 // Of the table and the diff as they are shown: not of a view that shows neither.
-                preferences.putDouble(KEY_SHARE, pane.share());
+                preferences.putDouble(KEY_SHARE, pane.shareToKeep());
                 preferences.put(KEY_COLUMNS, format(pane.table().columns()));
             }
         });

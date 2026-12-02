@@ -105,7 +105,7 @@ final class GitLog {
         if (criteria.limit() < 1) {
             return new GitHistory(List.of(), false);
         }
-        requireRoot(root);
+        requireRoot(root, cancelled);
         GitClient.Result result = GitClient.result(root, ENVIRONMENT, cancelled, arguments(criteria, skip));
         if (result.exitCode() != 0) {
             if (!hasCommits(root, cancelled) && isCheckedOut(root, start(criteria), cancelled)
@@ -231,11 +231,11 @@ final class GitLog {
      * Refuses a folder inside a working tree: the paths of a search are relative to its root.
      * What is no repository at all is left for git to say.
      */
-    private static void requireRoot(Path root) throws IOException {
+    private static void requireRoot(Path root, BooleanSupplier cancelled) throws IOException {
         if (Files.exists(root.resolve(".git"))) {
             return;
         }
-        GitClient.Result top = GitClient.result(root, ENVIRONMENT, "rev-parse", "--show-toplevel");
+        GitClient.Result top = GitClient.result(root, ENVIRONMENT, cancelled, "rev-parse", "--show-toplevel");
         if (top.exitCode() == 0 && !top.output().isBlank()) {
             Path found = Path.of(top.output().strip());
             boolean same;

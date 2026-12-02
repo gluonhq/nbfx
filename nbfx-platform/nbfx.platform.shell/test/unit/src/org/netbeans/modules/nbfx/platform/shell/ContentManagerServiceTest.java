@@ -36,6 +36,7 @@ import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import org.openide.util.Lookup;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 
 /**
@@ -85,6 +86,9 @@ public class ContentManagerServiceTest {
 
     @Test
     public void aDocumentOpenedAgainRightAfterItsTabIsClosedIsNotDisposedOf() throws Exception {
+        // With who lets go of the document of a tab that is closed: without it nothing would be
+        // disposed of, shown again or not, and the test would say nothing.
+        assertNotNull(Lookup.getDefault().lookup(org.netbeans.api.nbfx.editor.EditorContext.class));
         ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
         EditorDocument document = document(() -> null);
         JavaFxTestSupport.onFx(() -> service.openDocument(document, null));
@@ -110,9 +114,31 @@ public class ContentManagerServiceTest {
         });
         assertEquals(0, tabsOf(document));
         JavaFxTestSupport.onFx(() -> { });
-        Integer disposed = JavaFxTestSupport.onFx(() -> DISPOSED.get(document));
-        // With no editor context in the test there is none to let go of it: once at most.
-        assertEquals(true, disposed == null || disposed == 1);
+        assertEquals(Integer.valueOf(1), JavaFxTestSupport.onFx(() -> DISPOSED.get(document)));
+
+        // Opened through another editor area than the one that is asked next: what is on its
+        // way is known to the panes, not to one of the two.
+        EditorDocument other = document(() -> null);
+        ContentManagerService second = JavaFxTestSupport.onFx(ContentManagerService::new);
+        JavaFxTestSupport.onFx(() -> service.openDocument(other, null));
+        assertEquals(1, tabsOf(other));
+        JavaFxTestSupport.onFx(() -> {
+            for (TabPane pane : NbfxTabPane.tabPanes()) {
+                pane.getTabs().removeIf(tab -> NbfxTabPane.documentOf(tab) == other);
+            }
+            second.openDocument(other, null);
+        });
+        assertEquals(1, tabsOf(other));
+        JavaFxTestSupport.onFx(() -> { });
+        assertNull("disposed of while it is shown", JavaFxTestSupport.onFx(() -> DISPOSED.get(other)));
+        JavaFxTestSupport.onFx(() -> {
+            for (TabPane pane : NbfxTabPane.tabPanes()) {
+                pane.getTabs().removeIf(tab -> NbfxTabPane.documentOf(tab) == other);
+            }
+        });
+        assertEquals(0, tabsOf(other));
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(Integer.valueOf(1), JavaFxTestSupport.onFx(() -> DISPOSED.get(other)));
     }
 
     @Test
