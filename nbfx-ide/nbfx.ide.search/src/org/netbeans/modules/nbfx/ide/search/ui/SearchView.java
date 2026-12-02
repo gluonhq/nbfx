@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.ide.search.ui;
 
+import org.netbeans.api.nbfx.view.ViewTabPane;
 import org.netbeans.api.nbfx.views.TabPaneActivation;
 import org.netbeans.api.nbfx.project.OpenProject;
 import org.netbeans.api.nbfx.project.ProjectRegistry;
@@ -61,7 +62,7 @@ final class SearchView extends StackPane {
 
     private final FindModel model;
     private final FindSettings settings;
-    private final TabPane queries = new TabPane();
+    private final TabPane queries = new ViewTabPane();
     private final Label empty = new Label(message("LBL_NoResults"));
     /** The saved look of the searches being restored, by the criteria they were started with. */
     private final Map<SearchCriteria, ViewState> savedViews = new IdentityHashMap<>();

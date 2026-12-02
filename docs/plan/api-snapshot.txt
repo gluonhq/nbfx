@@ -156,6 +156,8 @@ org.netbeans.api.nbfx.view.NavigatorRevealer
 org.netbeans.api.nbfx.view.ViewInfo
 org.netbeans.api.nbfx.view.ViewManager
 org.netbeans.api.nbfx.view.ViewProvider
+org.netbeans.api.nbfx.view.ViewTabPane
+org.netbeans.api.nbfx.view.ViewToolBar
 org.netbeans.api.nbfx.views.AreaRegistration
 org.netbeans.api.nbfx.views.AreaRegistrations
 org.netbeans.api.nbfx.views.DockLocation

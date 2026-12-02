@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.ide.usages.ui;
 
+import org.netbeans.api.nbfx.view.ViewTabPane;
 import org.netbeans.api.nbfx.views.TabPaneActivation;
 import org.netbeans.api.nbfx.project.OpenProject;
 import org.netbeans.api.nbfx.project.ProjectRegistry;
@@ -49,7 +50,7 @@ final class UsagesView extends StackPane {
 
     private final UsagesModel model;
     private final UsagesSettings settings;
-    private final TabPane queries = new TabPane();
+    private final TabPane queries = new ViewTabPane();
     /** The saved look of last session's tabs, by query key, handed to each tab as it is restored. */
     private final Map<String, ViewState> savedViews = new HashMap<>();
     private final Label empty = new Label(UsagesQueryPane.message("LBL_NoUsages"));

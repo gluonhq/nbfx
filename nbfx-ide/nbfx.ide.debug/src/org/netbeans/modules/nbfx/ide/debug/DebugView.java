@@ -32,10 +32,10 @@ import javafx.scene.control.Separator;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
-import javafx.scene.control.ToolBar;
 import javafx.scene.layout.BorderPane;
 import org.netbeans.api.debugger.jpda.CallStackFrame;
 import org.netbeans.api.debugger.jpda.JPDAThread;
+import org.netbeans.api.nbfx.view.ViewToolBar;
 import org.openide.util.NbBundle;
 
 /**
@@ -95,7 +95,8 @@ final class DebugView extends BorderPane {
         for (Button button : new Button[] {continueButton, stepOver, stepInto, stepOut, stop}) {
             button.disableProperty().bind(inactive);
         }
-        setTop(new ToolBar(continueButton, stepOver, stepInto, stepOut, stop, new Separator(), status));
+        // Every button stays in a narrow view: what gives way there is what the session is at.
+        setTop(new ViewToolBar(continueButton, stepOver, stepInto, stepOut, stop, new Separator(), status));
 
         SplitPane top = new SplitPane(threads, frames);
         top.setDividerPositions(0.35);
