@@ -38,6 +38,7 @@ import org.netbeans.modules.nbfx.ide.vcs.model.VcsChangeKind;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -230,6 +231,47 @@ public class GitCommitDiffTest {
                     return true;
                 }));
         assertEquals(1, told[0]);
+    }
+
+    @Test
+    public void aDiffGivenUpBetweenItsTwoSidesDoesNotReadTheSecond() throws Exception {
+        // Of a file added: nothing is asked of git for its first side, so that each time it is
+        // asked whether the diff is still wanted is one of the two it is asked around that side.
+        Change added = change(second, "new.txt");
+        assertEquals(VcsChangeKind.ADDED, added.kind());
+        int[] asked = new int[1];
+
+        assertThrows(CancellationException.class, () -> GitCommitDiff.pair(root, second, added, UTF_8, () -> ++asked[0] > 1));
+
+        // Before the first side, and after it: given up there, with nothing read for the second.
+        assertEquals(2, asked[0]);
+    }
+
+    @Test
+    public void aFileMovedBetweenFoldersIsReadInTheCharsetOfEachSide() throws Exception {
+        String rest = "two\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n";
+        Files.createDirectories(root.resolve("old"));
+        Files.createDirectories(root.resolve("now"));
+        // Kept in ISO-8859-1 where it was...
+        Files.write(root.resolve("old/text.txt"), ("caf\u00e9\n" + rest).getBytes(StandardCharsets.ISO_8859_1));
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "old");
+        // ...and in UTF-8 where it is moved to.
+        git("mv", "old/text.txt", "now/text.txt");
+        Files.write(root.resolve("now/text.txt"), ("caf\u00e9\n" + rest).getBytes(StandardCharsets.UTF_8));
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "moved");
+        Commit moved = GitLog.read(root, Criteria.of(List.of())).commits().get(0);
+        Change change = change(moved, "now/text.txt");
+        assertEquals(new Change(VcsChangeKind.RENAMED, "now/text.txt", "old/text.txt"), change);
+
+        DiffPair each = GitCommitDiff.pair(root, moved, change, StandardCharsets.ISO_8859_1, UTF_8, () -> false);
+        assertEquals("caf\u00e9\n" + rest, each.left().text());
+        assertEquals("caf\u00e9\n" + rest, each.right().text());
+
+        // With one charset for the two, what it was is read wrong.
+        DiffPair one = GitCommitDiff.pair(root, moved, change, UTF_8, () -> false);
+        assertNotEquals("caf\u00e9\n" + rest, one.left().text());
     }
 
     @Test

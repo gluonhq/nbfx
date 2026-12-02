@@ -982,6 +982,11 @@ public class DiffPaneEditorsTest {
         }
 
         @Override
+        public boolean opensDocuments() {
+            return true;
+        }
+
+        @Override
         public void openFile(FileObject file, javafx.scene.Node graphic) {
         }
 

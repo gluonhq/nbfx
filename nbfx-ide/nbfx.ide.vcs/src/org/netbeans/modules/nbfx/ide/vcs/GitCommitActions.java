@@ -26,8 +26,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
@@ -80,8 +81,12 @@ final class GitCommitActions {
     private final BiPredicate<String, String> asks;
     /** Told on the FX thread what the repository is in the middle of, or {@code null} for nothing. */
     private Consumer<Unfinished> onUnfinished = unfinished -> { };
-    /** Whether an action is running: another one is refused until it is back. */
-    private final AtomicBoolean running = new AtomicBoolean();
+    /**
+     * The repositories an action is running in, by the root of their working tree: another one
+     * is refused there until it is back, from whichever History it is asked. Two tabs may be of
+     * one repository - of two of its files - and git takes one command that writes at a time.
+     */
+    private static final Set<Path> RUNNING = ConcurrentHashMap.newKeySet();
     private volatile boolean closed;
 
     /**
@@ -109,6 +114,19 @@ final class GitCommitActions {
         this.historyChanged = Objects.requireNonNull(historyChanged);
         this.failed = Objects.requireNonNull(failed);
         this.asks = Objects.requireNonNull(asks);
+        this.repository = root.toAbsolutePath().normalize();
+    }
+
+    /** The root, as the repositories an action is running in are told apart by. */
+    private final Path repository;
+
+    /** Whether an action is running in the repository; says so, on the status line, if one is. */
+    private boolean busy() {
+        if (RUNNING.contains(repository)) {
+            say(message("Git.commit.busy"));
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -144,9 +162,14 @@ final class GitCommitActions {
         return List.of(
                 new CommitAction(message("Git.commit.unfinished.continue"), () -> run("Git.commit.unfinished.continue",
                         true, true, () -> GitCommits.proceed(root, unfinished))),
-                // Given up, the branch is as it was: nothing to search again for.
-                new CommitAction(message("Git.commit.unfinished.abort"), () -> run("Git.commit.unfinished.abort",
-                        true, false, () -> GitCommits.abort(root, unfinished))));
+                // Asked first, as when it stopped: what was solved of its conflicts since then
+                // is lost with it. Given up, the branch is as it was: nothing to search again for.
+                new CommitAction(message("Git.commit.unfinished.abort"), () -> {
+                    if (!busy() && asks.test("Git.commit.unfinished.abort", NbBundle.getMessage(GitCommitActions.class,
+                            "Git.commit.unfinished.abort.question", message("Git.commit.unfinished." + unfinished.name())))) {
+                        run("Git.commit.unfinished.abort", true, false, () -> GitCommits.abort(root, unfinished));
+                    }
+                }));
     }
 
     /** What is said of {@code unfinished} for as long as it is so. */
@@ -186,6 +209,9 @@ final class GitCommitActions {
      * not committed.
      */
     void checkout(Commit commit) {
+        if (busy()) {
+            return;
+        }
         RP.post(() -> {
             boolean[] changes = new boolean[1];
             GitBrowserActions.attempt(() -> {
@@ -206,6 +232,10 @@ final class GitCommitActions {
         TextField name = GitBrowserActions.nameField("");
         name.disableProperty().bind(asNew.selectedProperty().not());
         Form form = new Form("Git.branch.checkout.title", null, null, null);
+        // Called as its link, less the dots: the dialog of the Repository Browser is of a
+        // revision chosen there.
+        String title = NbBundle.getMessage(GitCommitActions.class, "Git.commit.checkout.title", commit.shortId());
+        form.title(title);
         form.add("Git.revision.id", Form.shown(new TextField(told(commit))));
         form.add(asNew);
         form.add("Git.branch.name", name);
@@ -215,14 +245,16 @@ final class GitCommitActions {
         detached.managedProperty().bind(detached.visibleProperty());
         form.add(detached);
         if (changes) {
-            form.add(note("Git.commit.checkout.changes"));
+            Label warning = note("Git.commit.checkout.changes");
+            warning.getStyleClass().add("git-dialog-warning");
+            form.add(warning);
         }
         // A new branch needs a name.
         form.invalidWhen(Bindings.createBooleanBinding(() -> asNew.isSelected() && name.getText().isBlank(),
                 asNew.selectedProperty(), name.textProperty()));
         if (form.confirmed(asNew)) {
             String branch = asNew.isSelected() ? name.getText().strip() : null;
-            run("Git.branch.checkout.title", true, () -> branch == null ? GitCommits.checkout(root, commit)
+            run("Git.commit.checkout.title", title, true, true, () -> branch == null ? GitCommits.checkout(root, commit)
                     : GitCommits.branch(root, branch, commit, true));
         }
     }
@@ -232,18 +264,22 @@ final class GitCommitActions {
         Label note = new Label(message(key));
         note.setWrapText(true);
         note.setMaxWidth(420);
-        note.getStyleClass().add("git-notice");
+        note.getStyleClass().add("git-dialog-note");
         return note;
     }
 
     /** Tag Commit: gives the commit a name, with a message if one is typed. */
     void tag(Commit commit) {
+        if (busy()) {
+            return;
+        }
         TextField name = GitBrowserActions.nameField("");
         TextArea text = new TextArea();
         text.setPrefRowCount(4);
         text.setPrefColumnCount(28);
         text.setWrapText(true);
         Form form = new Form("Git.branch.tag.title", null, null, null);
+        form.title(message("Git.commit.tag.title"));
         form.add("Git.revision.id", Form.shown(new TextField(told(commit))));
         form.add("Git.tag.name", name);
         form.add("Git.tag.message", text);
@@ -251,12 +287,15 @@ final class GitCommitActions {
         if (form.confirmed(name)) {
             String created = name.getText().strip();
             String said = text.getText();
-            run("Git.branch.tag.title", false, () -> GitCommits.tag(root, created, commit, said));
+            run("Git.commit.tag.title", false, () -> GitCommits.tag(root, created, commit, said));
         }
     }
 
     /** Cherry Pick: applies the changes of the commit where the repository is now, once agreed to. */
     void cherryPick(Commit commit) {
+        if (busy()) {
+            return;
+        }
         if (GitBrowserActions.confirmed("Git.commit.cherryPick.title", NbBundle.getMessage(GitCommitActions.class,
                 "Git.commit.cherryPick.question", commit.shortId(), commit.summary()))) {
             run("Git.commit.cherryPick.title", true, () -> GitCommits.cherryPick(root, commit));
@@ -265,6 +304,9 @@ final class GitCommitActions {
 
     /** Revert Commit: undoes the changes of the commit with a new one, once agreed to. */
     void revert(Commit commit) {
+        if (busy()) {
+            return;
+        }
         if (GitBrowserActions.confirmed("Git.commit.revert.title", NbBundle.getMessage(GitCommitActions.class,
                 "Git.commit.revert.question", commit.shortId(), commit.summary()))) {
             run("Git.commit.revert.title", true, () -> GitCommits.revert(root, commit));
@@ -273,6 +315,9 @@ final class GitCommitActions {
 
     /** Export Commit: writes the commit as a patch to the file chosen. */
     void export(Commit commit) {
+        if (busy()) {
+            return;
+        }
         FileChooser chooser = new FileChooser();
         chooser.setTitle(message("Git.commit.export.title"));
         chooser.setInitialFileName(commit.shortId() + ".patch");
@@ -296,10 +341,12 @@ final class GitCommitActions {
                     // Given up with the view: nothing is changed by it, so that it can be.
                     patch = GitCommits.patch(root, commit, () -> closed);
                 } catch (CancellationException ex) {
-                    return new GitClient.Result(0, "");
+                    // With the view closed, nothing more is said. Interrupted otherwise, the
+                    // patch was not written: a failure, not one to be told as exported.
+                    return new GitClient.Result(1, message("Git.commit.export.interrupted"));
                 }
                 if (closed) {
-                    return new GitClient.Result(0, "");
+                    return new GitClient.Result(1, "");
                 }
                 if (patch.exitCode() != 0) {
                     return patch;
@@ -349,7 +396,16 @@ final class GitCommitActions {
      *        view then searches again
      */
     boolean run(String titleKey, boolean changesFiles, boolean changesHistory, Supplier<GitClient.Result> command) {
-        if (!running.compareAndSet(false, true)) {
+        return run(titleKey, message(titleKey), changesFiles, changesHistory, command);
+    }
+
+    /**
+     * As {@link #run(String, boolean, boolean, Supplier)}, with the title a failure is said
+     * under where it is not the text of {@code titleKey} as it stands: one with the commit in it.
+     */
+    boolean run(String titleKey, String title, boolean changesFiles, boolean changesHistory,
+            Supplier<GitClient.Result> command) {
+        if (!RUNNING.add(repository)) {
             // Not behind the one that is running, without a word: it would run on a repository
             // the user has not seen the other leave.
             say(message("Git.commit.busy"));
@@ -371,7 +427,16 @@ final class GitCommitActions {
             });
             Platform.runLater(() -> {
                 // Back: another one may be asked for, also by what is told below.
-                running.set(false);
+                RUNNING.remove(repository);
+                if (closed) {
+                    // The view is gone with its tab: nothing is said or asked over whatever the
+                    // user is at by now, and there is no view to tell. The files were changed
+                    // all the same, and who marks them is told.
+                    if (changesFiles) {
+                        filesChanged.run();
+                    }
+                    return;
+                }
                 try {
                     if (result.exitCode() != 0) {
                         // In git's words, but for what its addresses sign in with.
@@ -384,7 +449,7 @@ final class GitCommitActions {
                             left[0] = null;
                             run("Git.commit.unfinished.abort", true, false, () -> GitCommits.abort(root, given));
                         } else if (left[0] == null || titleKey.startsWith("Git.commit.unfinished.")) {
-                            failed.accept(message(titleKey), said);
+                            failed.accept(title, said);
                         }
                     }
                 } finally {

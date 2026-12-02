@@ -85,6 +85,8 @@ public class GitHistoryPaneTest {
     private volatile String moreFailure;
     private volatile String changesFailure;
     private volatile String diffFailure;
+    /** While set, a search is ended as if from outside: given up without the pane having asked. */
+    private volatile boolean interrupted;
     private static final String FAILED_DIFF = "The file could not be read: fatal: bad object\nClick its row, or press Enter on it, to try again.";
     /** While set, the two sides of a file are not answered: they wait to be given up. */
     private volatile boolean diffHeld;
@@ -1421,6 +1423,132 @@ public class GitHistoryPaneTest {
     }
 
     @Test
+    public void aSearchEndedFromOutsideIsSaidAndNotLeftAsOnItsWay() throws Exception {
+        interrupted = true;
+        GitHistoryPane pane = show(List.of("src"));
+        // Not "Searching..." for ever: said, as what failed.
+        await(() -> "Reading the history was interrupted".equals(pane.placeholderText()));
+        assertTrue(JavaFxTestSupport.onFx(() -> pane.rows().isEmpty()));
+
+        // And searched again, it is found.
+        interrupted = false;
+        JavaFxTestSupport.onFx(pane::search);
+        await(() -> pane.rows().size() == 3);
+
+        // The commits past those shown, ended the same way: the row to ask again stays, and can.
+        interrupted = true;
+        JavaFxTestSupport.onFx(pane::showMore);
+        await(() -> pane.problemText() != null);
+        assertEquals("No more commits could be read: Reading the history was interrupted",
+                JavaFxTestSupport.onFx(pane::problemText));
+        interrupted = false;
+        JavaFxTestSupport.onFx(pane::showMore);
+        await(() -> pane.rows().size() == 3 && !(pane.rows().get(2) instanceof MoreRow));
+    }
+
+    @Test
+    public void theLinkOfTheRowThatAsksForMoreIsNoStopOfItsOwnForTheKeyboard() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            // The row answers to Enter and Space: the link in it is not reached by Tab as well.
+            Hyperlink inList = (Hyperlink) cell(pane, 2).lookup(".hyperlink");
+            assertFalse(inList.isFocusTraversable());
+            pane.setDiffMode(true);
+            pane.applyCss();
+            pane.layout();
+            Hyperlink inTable = (Hyperlink) pane.table().view().lookupAll(".hyperlink").iterator().next();
+            assertFalse(inTable.isFocusTraversable());
+        });
+    }
+
+    @Test
+    public void aMenuAskedForWithNothingPointedAtOffersNothingAndARowIsToldByTheEventItIsSent() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            pane.setCommitActions(commit -> List.of(new GitHistoryPane.CommitAction("Checkout " + commit.shortId(),
+                    () -> { })));
+            pane.applyCss();
+            pane.layout();
+            // An event made by hand may say nothing of what is pointed at: no menu, and nothing thrown.
+            pane.list().getOnContextMenuRequested().handle(new ContextMenuEvent(
+                    ContextMenuEvent.CONTEXT_MENU_REQUESTED, 0, 0, 0, 0, false, null));
+            assertTrue(pane.list().getContextMenu().getItems().isEmpty());
+            pane.setDiffMode(true);
+            pane.applyCss();
+            pane.layout();
+            pane.table().view().getOnContextMenuRequested().handle(new ContextMenuEvent(
+                    ContextMenuEvent.CONTEXT_MENU_REQUESTED, 0, 0, 0, 0, false, null));
+            assertTrue(pane.table().view().getContextMenu().getItems().isEmpty());
+            pane.setDiffMode(false);
+            pane.applyCss();
+            pane.layout();
+
+            // And as the list itself is asked: the event sent to a row, on its way up to the list,
+            // not handed to what the list does with it. Whether the menu is then on screen is
+            // not asked here: the toolkit of the tests shows no popups.
+            javafx.scene.Node row = cell(pane, 1);
+            javafx.geometry.Point2D at = row.localToScreen(5, 5);
+            Event.fireEvent(row, new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED, 5, 5,
+                    at == null ? 0 : at.getX(), at == null ? 0 : at.getY(), false, new PickResult(row, 5, 5)));
+            assertEquals(List.of("Checkout 2222222"),
+                    pane.list().getContextMenu().getItems().stream().map(MenuItem::getText).toList());
+            pane.list().getContextMenu().hide();
+        });
+    }
+
+    @Test
+    public void theDiffOfTheRowSelectedIsDrawnBesideTheTableWithItsTwoSides() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> pane.setDiffMode(true));
+        await(() -> pane.diffNote() == null);
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            javafx.scene.control.SplitPane split = (javafx.scene.control.SplitPane) pane.getCenter();
+            assertEquals(2, split.getItems().size());
+            // The table on one side, with the newest commit selected...
+            assertTrue(within(pane.table().view(), split.getItems().get(0)));
+            assertEquals(NEWEST, ((CommitRow) pane.table().selected()).commit());
+            // ...and on the other its diff: the two sides of its first file, each under its heading.
+            javafx.scene.Node panel = split.getItems().get(1);
+            javafx.scene.Node drawn = panel.lookup(".diff-pane");
+            assertTrue("no diff is drawn", drawn != null && drawn.getScene() != null);
+            List<String> headings = drawn.lookupAll(".diff-heading").stream()
+                    .flatMap(heading -> heading.lookupAll(".label").stream())
+                    .map(label -> ((Labeled) label).getText()).filter(text -> text != null && !text.isBlank()).toList();
+            assertTrue(headings.toString(), headings.contains("App.java"));
+            assertTrue(headings.toString(), headings.contains("App.java (3333333)"));
+        });
+        // Another row, another diff in its place.
+        JavaFxTestSupport.onFx(() -> pane.table().select(new CommitRow(MIDDLE, false)));
+        await(() -> asked.contains("diff 2222222 src/app/App.java") && pane.diffNote() == null);
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            javafx.scene.Node drawn = ((javafx.scene.control.SplitPane) pane.getCenter()).getItems().get(1)
+                    .lookup(".diff-pane");
+            List<String> headings = drawn.lookupAll(".diff-heading").stream()
+                    .flatMap(heading -> heading.lookupAll(".label").stream())
+                    .map(label -> ((Labeled) label).getText()).filter(text -> text != null).toList();
+            assertTrue(headings.toString(), headings.contains("App.java (2222222)"));
+        });
+    }
+
+    private static boolean within(javafx.scene.Node node, javafx.scene.Node ancestor) {
+        for (javafx.scene.Node at = node; at != null; at = at.getParent()) {
+            if (at == ancestor) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Test
     public void theColumnsAreKeptAsALineAndReadBackFromIt() {
         List<GitHistoryTable.ColumnState> columns = List.of(new GitHistoryTable.ColumnState("revision", 120.5, true),
                 new GitHistoryTable.ColumnState("path", 300, false));
@@ -1481,6 +1609,10 @@ public class GitHistoryPaneTest {
             @Override
             public GitHistory read(Criteria criteria, int skip, BooleanSupplier cancelled) throws IOException {
                 asked.add(criteria + " skip " + skip);
+                if (interrupted) {
+                    // As a reader ended from outside: not by the pane, which asked for nothing else.
+                    throw new CancellationException();
+                }
                 while (held && !cancelled.getAsBoolean()) {
                     try {
                         Thread.sleep(5);

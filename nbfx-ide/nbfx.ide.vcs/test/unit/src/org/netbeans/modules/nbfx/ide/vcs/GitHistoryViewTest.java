@@ -39,6 +39,7 @@ import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.editor.SavedDocument;
 import org.netbeans.junit.MockServices;
+import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Commit;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistoryView.Scope;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import org.openide.filesystems.FileObject;
@@ -322,6 +323,49 @@ public class GitHistoryViewTest {
         // One that does: opened as ever.
         assertTrue(JavaFxTestSupport.onFx(() -> GitHistoryView.open(scope)));
         assertEquals(1, Content.OPENED.size());
+    }
+
+    @Test
+    public void aFileThatIsALinkHasTheHistoryOfTheLinkNotOfWhatItPointsAt() throws Exception {
+        Path outside = temp.newFolder("outside").toPath().resolve("target.txt");
+        Files.writeString(outside, "elsewhere");
+        Path link = root.resolve("ui/link.txt");
+        try {
+            Files.createSymbolicLink(link, outside);
+        } catch (IOException | UnsupportedOperationException ex) {
+            org.junit.Assume.assumeNoException("no links to make here", ex);
+        }
+
+        // An entry of this repository, where it is: not in no working tree, as what it points at is.
+        Scope scope = GitHistoryView.scopeOf(link.toFile(), null);
+        assertEquals(GitHistoryView.scopeOf(source, null).root(), scope.root());
+        assertEquals("ui/link.txt", scope.path());
+        assertEquals("link.txt", scope.name());
+        assertNull(GitHistoryView.scopeOf(outside.toFile(), null));
+
+        // And pointing into the repository, still the link: not the file it points at.
+        Path inner = root.resolve("ui/inner.txt");
+        Files.createSymbolicLink(inner, source.toPath());
+        assertEquals("ui/inner.txt", GitHistoryView.scopeOf(inner.toFile(), null).path());
+    }
+
+    @Test
+    public void theHistoryOfAProjectHasTheActionsOfItsCommits() throws Exception {
+        Scope scope = GitHistoryView.scopeOf(source, null);
+        GitHistoryDocument document = JavaFxTestSupport.onFx(() -> GitHistoryView.document(scope));
+        try {
+            Commit commit = new Commit("1234567890abcdef", List.of(), "Ada", "ada@example.invalid",
+                    java.time.Instant.ofEpochSecond(1_770_000_000L), "first", List.of());
+            // As the view is put together: the links of a commit are those of the actions.
+            assertEquals(List.of("Checkout 1234567...", "Tag Commit...", "Cherry Pick...", "Export Commit...",
+                    "Revert Commit..."), JavaFxTestSupport.onFx(() -> document.pane().actionsOf(commit).stream()
+                            .map(GitHistoryPane.CommitAction::text).toList()));
+            // And nothing is said above the commits of a repository that is in the middle of nothing.
+            JavaFxTestSupport.onFx(() -> { });
+            assertNull(JavaFxTestSupport.onFx(() -> document.pane().noticeText()));
+        } finally {
+            JavaFxTestSupport.onFx(document::dispose);
+        }
     }
 
     @Test

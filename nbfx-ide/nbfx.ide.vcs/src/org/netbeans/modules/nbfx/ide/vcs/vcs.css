@@ -83,6 +83,19 @@
     -fx-padding: 0 4 0 8;
 }
 
+/*
+ * What a dialog says of what it is about to do, below its fields; and what it warns of. Of the
+ * dialog, not of the tool bar above: that one has its own.
+ */
+.git-dialog-note {
+    -fx-text-fill: -nbfx-text-muted;
+    -fx-padding: 4 0 0 0;
+}
+
+.git-dialog-note.git-dialog-warning {
+    -fx-text-fill: -nbfx-editor-text-error;
+}
+
 /* The status table. */
 .git-status-table {
     -fx-background-insets: 0;

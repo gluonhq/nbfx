@@ -52,8 +52,10 @@ public interface ContentManager {
      * {@link #openFile(FileObject, Node)} cannot make: such a document has no
      * {@link EditorDocument#getFileObject() file}, is not found by the file-based methods here, and
      * is reopened with the session only if it says how ({@link EditorDocument#getSavedState()}).
-     * Must be called on the JavaFX Application Thread. The default does nothing: see
-     * {@link #opensDocuments()}.
+     * Must be called on the JavaFX Application Thread. The default does nothing. <strong>An
+     * editor area that overrides this method overrides {@link #opensDocuments()} too</strong>,
+     * to answer {@code true}: who has a document to open asks that first, and opens none where
+     * the answer is {@code false}.
      *
      * @param document the document to show
      * @param graphic the icon of its tab, or {@code null} for none
@@ -68,6 +70,8 @@ public interface ContentManager {
      * front the next time - asks first, and makes none for an editor area that would leave it
      * unshown and never close it. {@code false} by default, as the default
      * {@code openDocument} does nothing; an editor area that overrides the one overrides this.
+     * One that does not is taken for one that shows no document: the History and the diff of
+     * the IDE are then not opened in it.
      *
      * @return whether a document handed to {@code openDocument} gets a tab
      * @since 1.6

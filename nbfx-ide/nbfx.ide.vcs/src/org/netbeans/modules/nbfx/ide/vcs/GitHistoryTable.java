@@ -166,7 +166,7 @@ final class GitHistoryTable {
             // Of the row that is pointed at, whichever is selected; of the one selected when it
             // is asked for with the keyboard. Below the rows there is none to offer it for.
             Commit commit = switch (event.isKeyboardTrigger() ? selected()
-                    : rowAt(event.getPickResult().getIntersectedNode())) {
+                    : event.getPickResult() == null ? null : rowAt(event.getPickResult().getIntersectedNode())) {
                 case CommitRow row -> row.commit();
                 case ActionsRow row -> row.commit();
                 case FileRow row -> row.commit();
@@ -459,6 +459,8 @@ final class GitHistoryTable {
             // Names and messages are user data: an underscore in one is no mnemonic.
             setMnemonicParsing(false);
             moreLink.setOnAction(event -> host.showMore());
+            // Chosen with the keyboard as its row is: not a stop of its own.
+            moreLink.setFocusTraversable(false);
             whole.setWrapText(true);
             whole.setMaxWidth(600);
         }

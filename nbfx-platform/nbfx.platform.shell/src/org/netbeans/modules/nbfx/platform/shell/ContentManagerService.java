@@ -140,18 +140,40 @@ public class ContentManagerService implements ContentManager {
         return true;
     }
 
+    /**
+     * Lets go of {@code document}, whose tab could not be made or put in a pane: disposed of
+     * once, and known to {@code context} no longer. A tab that got into a pane before what
+     * failed is taken out of it: the pane then lets go of its document as of any tab closed,
+     * in a later step, and nothing is disposed of here.
+     *
+     * @param tab the tab made for it, or {@code null} if none was
+     */
+    static void letGoOf(EditorDocument document, Tab tab, EditorContext context) {
+        if (tab != null && tab.getTabPane() != null) {
+            tab.getTabPane().getTabs().remove(tab);
+            return;
+        }
+        if (context != null && context.getDocuments().contains(document)) {
+            // Registered as its tab was made: unregistered, which disposes of it.
+            context.unregister(document);
+        } else {
+            document.dispose();
+        }
+    }
+
     /** Builds a tab for a freshly created {@code document} and adds it to the pane editors open in. */
     private void attachNewTab(EditorDocument document, Node graphic) {
         LOG.info("Open tab named " + document.getTitle() + " with content " + document.getNode());
         Platform.runLater(() -> {
             EditorContext editorContext = Lookup.getDefault().lookup(EditorContext.class);
+            Tab[] made = new Tab[1];
             try {
-                Tab tab = createTab(document, graphic, editorContext);
-                NbfxTabPane.attachTab(NbfxTabPane.editorHome(mainPane, editorContext), tab);
+                made[0] = createTab(document, graphic, editorContext);
+                NbfxTabPane.attachTab(NbfxTabPane.editorHome(mainPane, editorContext), made[0]);
             } catch (RuntimeException ex) {
                 // No tab for it after all: let go of, as one whose tab was closed, so that who
                 // made it does not keep it for one that is open.
-                document.dispose();
+                letGoOf(document, made[0], editorContext);
                 throw ex;
             } finally {
                 attaching.remove(document);

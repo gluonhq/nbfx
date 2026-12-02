@@ -20,12 +20,15 @@ package org.netbeans.modules.nbfx.ide.vcs;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.project.OpenProject;
 import org.netbeans.modules.nbfx.project.context.ProjectContext;
@@ -160,6 +163,9 @@ final class GitHistoryView {
      */
     private static final Map<List<Object>, GitHistoryDocument> OPEN = new HashMap<>();
 
+    private static final Logger LOG = Logger.getLogger(GitHistoryView.class.getName());
+    private static boolean refusalLogged;
+
     private GitHistoryView() {
     }
 
@@ -181,13 +187,14 @@ final class GitHistoryView {
         OpenProject project = file == null ? null : ProjectContext.projectOf(file);
         // A project is called as the IDE calls it, not as its folder.
         boolean isProject = project != null && onDisk != null && onDisk.toPath().equals(GitMenus.folderOf(project));
-        open(scopeOf(onDisk, isProject ? project.getDisplayName() : null));
+        open(scopeOf(onDisk, isProject ? project.getDisplayName() : null), onDisk);
     }
 
     /** Opens the history of {@code project}. Must run on the JavaFX Application Thread. */
     static void show(OpenProject project) {
         Path folder = GitMenus.folderOf(project);
-        open(scopeOf(folder == null ? null : folder.toFile(), project == null ? null : project.getDisplayName()));
+        File asked = folder == null ? null : folder.toFile();
+        open(scopeOf(asked, project == null ? null : project.getDisplayName()), asked);
     }
 
     /**
@@ -199,6 +206,13 @@ final class GitHistoryView {
         // As the disk has it: reached through a link, or written in another case where that is
         // the same, a folder is the same working tree, and has the same history.
         File real = file == null ? null : real(file);
+        if (file != null && Files.isSymbolicLink(file.toPath()) && !Files.isDirectory(file.toPath())) {
+            // A file that is a link is an entry of the repository it is in, with a history of
+            // its own: not what it points at, which may be in another repository or in none.
+            // The folder it is in is taken as the disk has it, and its name as it is.
+            File folder = file.getAbsoluteFile().getParentFile();
+            real = folder == null ? file.getAbsoluteFile() : new File(real(folder), file.getName());
+        }
         Path root = real == null ? null : GitMenus.workingTreeOf(real);
         if (root == null) {
             return null;
@@ -227,8 +241,27 @@ final class GitHistoryView {
      * @return whether the history was handed to the editor area, which shows it in a later step
      */
     static boolean open(Scope scope) {
+        return open(scope, null);
+    }
+
+    /**
+     * As {@link #open(Scope)}, with the file or folder as it was asked for: the way to it the
+     * project it is of may know it by, where that is not the way the disk has it - a project
+     * opened through a link to its folder. {@code null} where none is known.
+     */
+    static boolean open(Scope scope, File asked) {
         ContentManager content = Lookup.getDefault().lookup(ContentManager.class);
-        if (scope == null || content == null || !content.opensDocuments()) {
+        if (scope == null || content == null) {
+            return false;
+        }
+        if (!content.opensDocuments()) {
+            // Said once, for who wonders why nothing opens: an editor area that shows documents
+            // and does not say so.
+            if (!refusalLogged) {
+                refusalLogged = true;
+                LOG.log(Level.INFO, "No History is opened: {0} does not say that it opens documents "
+                        + "(ContentManager.opensDocuments)", content.getClass().getName());
+            }
             return false;
         }
         GitHistoryDocument open = OPEN.get(key(scope));
@@ -238,7 +271,7 @@ final class GitHistoryView {
         }
         List<Object> key = key(scope);
         GitHistoryDocument[] made = new GitHistoryDocument[1];
-        made[0] = document(scope, () -> OPEN.remove(key, made[0]));
+        made[0] = document(scope, asked, () -> OPEN.remove(key, made[0]));
         // Known here from now on, not from when its tab is there: asked for twice in a row, or
         // again while the session opens it, it is still opened once.
         OPEN.put(key, made[0]);
@@ -254,11 +287,11 @@ final class GitHistoryView {
 
     /** A document for the history of {@code scope}, which searches it at once. */
     static GitHistoryDocument document(Scope scope) {
-        return document(scope, () -> { });
+        return document(scope, null, () -> { });
     }
 
     /** As {@link #document(Scope)}, with what to run when its tab is closed. */
-    private static GitHistoryDocument document(Scope scope, Runnable onClose) {
+    private static GitHistoryDocument document(Scope scope, File asked, Runnable onClose) {
         GitHistoryPane pane = new GitHistoryPane(scope.root(), scope.paths());
         // What an action did is shown: the history is searched again, and the Projects and Files
         // trees mark their files anew - a checkout or a cherry-pick leaves other files changed.
@@ -279,7 +312,7 @@ final class GitHistoryView {
         });
         // As the last history was left: the summary or the diff, and how the diff is laid out.
         GitHistorySettings.attach(pane);
-        return new GitHistoryDocument(scope, title(scope), pane, () -> {
+        return new GitHistoryDocument(scope, title(scope), pane, asked, () -> {
             // Closed with its tab: the patch being written is given up, and nothing more is told.
             actions.dispose();
             onClose.run();

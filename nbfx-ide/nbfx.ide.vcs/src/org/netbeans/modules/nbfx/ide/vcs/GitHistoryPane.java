@@ -196,7 +196,12 @@ final class GitHistoryPane extends BorderPane {
     private final Label problem = new Label();
     /** What reading more commits failed with, until they are read or searched for again. */
     private String moreProblem;
-    /** What reading the other files of a commit failed with, by its id, until they are read. */
+    /**
+     * What reading the other files of a commit failed with, by its id, until they are read or
+     * asked for again. Kept on purpose while the row it is about is not there - the commit
+     * closed, or filtered away - and left unsaid then by {@link #sayProblems()}: said again when
+     * the row is back, without reading again what is known to fail. A new search forgets all.
+     */
     private final Map<String, String> changesProblems = new LinkedHashMap<>();
     private final CheckBox showAll = new CheckBox(message("Git.history.showAll"));
     private final ComboBox<Field> field = new ComboBox<>();
@@ -563,7 +568,12 @@ final class GitHistoryPane extends BorderPane {
             try {
                 found = reader.diff(commit, change, cancelled);
             } catch (CancellationException ex) {
-                return;
+                if (cancelled.getAsBoolean()) {
+                    return;
+                }
+                // Not given up by this pane: interrupted from outside. A failure like another,
+                // so that what was being read is not left as still on its way.
+                said = message("Git.history.interrupted");
             } catch (IOException | RuntimeException ex) {
                 said = said(ex);
             }
@@ -736,8 +746,10 @@ final class GitHistoryPane extends BorderPane {
         list.setOnContextMenuRequested(event -> {
             // Of the row that is pointed at, whichever is selected; of the one selected when it
             // is asked for with the keyboard. Below the rows there is none to offer it for.
+            // With the keyboard on a link of a commit it is still the row selected that decides:
+            // the links are of the commit that is opened, whose rows are selected with it.
             Commit commit = switch (event.isKeyboardTrigger() ? list.getSelectionModel().getSelectedItem()
-                    : rowAt(event.getPickResult().getIntersectedNode())) {
+                    : event.getPickResult() == null ? null : rowAt(event.getPickResult().getIntersectedNode())) {
                 case CommitRow row -> row.commit();
                 case ActionsRow row -> row.commit();
                 case FileRow row -> row.commit();
@@ -920,10 +932,16 @@ final class GitHistoryPane extends BorderPane {
             try {
                 found = reader.read(criteria, 0, cancelled);
             } catch (CancellationException ex) {
-                // Given up for a search that came after it, or for the pane being closed: that
-                // one set what is being read anew, and nothing of this one is to be taken back.
-                // So it is for the commits past those shown and for the files of a commit below.
-                return;
+                if (cancelled.getAsBoolean()) {
+                    // Given up for a search that came after it, or for the pane being closed:
+                    // that one set what is being read anew, and nothing of this one is to be
+                    // taken back. So it is for the commits past those shown, for the files of a
+                    // commit and for a diff below.
+                    return;
+                }
+                // Interrupted from outside, with nothing else asked for meanwhile: a failure
+                // like another, so that the search is not left as still on its way.
+                said = message("Git.history.interrupted");
             } catch (IOException | RuntimeException ex) {
                 said = said(ex);
             }
@@ -962,7 +980,12 @@ final class GitHistoryPane extends BorderPane {
             try {
                 found = reader.read(criteria, skip, cancelled);
             } catch (CancellationException ex) {
-                return;
+                if (cancelled.getAsBoolean()) {
+                    return;
+                }
+                // Not given up by this pane: interrupted from outside. A failure like another,
+                // so that what was being read is not left as still on its way.
+                said = message("Git.history.interrupted");
             } catch (IOException | RuntimeException ex) {
                 said = said(ex);
             }
@@ -1041,7 +1064,12 @@ final class GitHistoryPane extends BorderPane {
             try {
                 found = reader.changes(commit.id(), cancelled);
             } catch (CancellationException ex) {
-                return;
+                if (cancelled.getAsBoolean()) {
+                    return;
+                }
+                // Not given up by this pane: interrupted from outside. A failure like another,
+                // so that what was being read is not left as still on its way.
+                said = message("Git.history.interrupted");
             } catch (IOException | RuntimeException ex) {
                 said = said(ex);
             }
@@ -1336,6 +1364,9 @@ final class GitHistoryPane extends BorderPane {
                 label.setMnemonicParsing(false);
             }
             moreLink.setOnAction(event -> showMore());
+            // Chosen with the keyboard as its row is, with Enter or Space: not a stop of its own
+            // between the list and what follows it.
+            moreLink.setFocusTraversable(false);
             // The links of a commit take the lines they need in a view too narrow for one.
             actionsBox.prefWrapLengthProperty().bind(list.widthProperty().subtract(TEXT_INSET));
             setOnMouseClicked(event -> {

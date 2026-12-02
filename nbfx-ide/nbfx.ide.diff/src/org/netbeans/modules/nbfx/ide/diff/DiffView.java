@@ -164,7 +164,9 @@ public final class DiffView {
             Consumer<DiffDocument> again) {
         Objects.requireNonNull(key, "key");
         ContentManager content = Lookup.getDefault().lookup(ContentManager.class);
-        if (content == null) {
+        // None made for an editor area that would leave it unshown, with its editors and its
+        // provider held and never let go of.
+        if (content == null || !content.opensDocuments()) {
             return false;
         }
         DiffDocument open = OPEN.get(key);
