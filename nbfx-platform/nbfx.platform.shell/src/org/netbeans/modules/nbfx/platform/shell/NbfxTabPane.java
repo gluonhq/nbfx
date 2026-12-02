@@ -323,8 +323,12 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             // done once what is going on is over: in a step of its own.
             contentCheckPending = true;
             Platform.runLater(() -> {
-                contentCheckPending = false;
-                contentMayNeedOtherRoom();
+                try {
+                    contentMayNeedOtherRoom();
+                } finally {
+                    // Whatever became of it: the next request is not taken for one on its way.
+                    contentCheckPending = false;
+                }
             });
         }
     };

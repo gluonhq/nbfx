@@ -190,6 +190,50 @@ public class TabPaneMinimumSizeTest {
     }
 
     @Test
+    public void contentIsNotMeasuredFromInsideItsRequestForALayoutAndOnceForManyOfThem() throws Exception {
+        // Counts how often it is asked its least width.
+        int[] measured = new int[1];
+        Region counting = JavaFxTestSupport.onFx(() -> new Region() {
+            @Override
+            protected double computeMinWidth(double height) {
+                measured[0]++;
+                return 300;
+            }
+        });
+        Region inner = JavaFxTestSupport.onFx(() -> new Region());
+        NbfxTabPane pane = JavaFxTestSupport.onFx(() -> new NbfxTabPane(PaneRole.DOCKED));
+        JavaFxTestSupport.onFx(() -> {
+            pane.getTabs().add(new Tab("tab", new StackPane(counting, inner)));
+            SplitPane split = shown(Orientation.HORIZONTAL, pane);
+            split.layout();
+        });
+        // Whatever was asked to show it has been answered by now.
+        JavaFxTestSupport.onFx(() -> { });
+        JavaFxTestSupport.onFx(() -> { });
+
+        int[] inside = new int[1];
+        JavaFxTestSupport.onFx(() -> {
+            measured[0] = 0;
+            // The content asks for a layout, again and again, as a view does while it is put
+            // together: what holds it is told each time.
+            for (int i = 0; i < 5; i++) {
+                inner.setMinHeight(10 + i);
+                counting.requestLayout();
+            }
+            // Not measured from in there: that is where it would be half put together, and
+            // where asking the pane to lay out again goes wrong.
+            inside[0] = measured[0];
+        });
+        assertEquals("measured from inside the request for a layout", 0, inside[0]);
+
+        // In a step of its own, once: however many requests there were.
+        JavaFxTestSupport.onFx(() -> { });
+        int after = JavaFxTestSupport.onFx(() -> measured[0]);
+        assertTrue("never measured afterwards", after >= 1);
+        assertTrue("measured " + after + " times for one burst of requests", after <= 2);
+    }
+
+    @Test
     public void contentThatNeedsOtherRoomWhileThePaneIsLaidOutIsStillLaidOutAfterwards() throws Exception {
         NbfxTabPane pane = JavaFxTestSupport.onFx(() -> new NbfxTabPane(PaneRole.DOCKED));
         javafx.scene.layout.StackPane content = JavaFxTestSupport.onFx(() -> new javafx.scene.layout.StackPane());
