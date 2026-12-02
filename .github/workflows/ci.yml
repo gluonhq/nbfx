@@ -75,6 +75,30 @@ jobs:
           fi
           echo "ca70822c47a67fc3a11670270567c2d01566dae1  ${jhall}" | sha1sum -c -
 
+      # The harness build tests its download task by fetching one jar from Maven
+      # Central on every run, with no cache: a network hiccup there fails the build.
+      # The same jar is among the binaries restored above. Put where the test looks
+      # for it, with the hash the test expects, it is found and nothing is downloaded.
+      # The hash and the version are read from the harness build file, so that this
+      # follows it; with no such entry, or no such file in the cache, nothing is done
+      # and the test downloads as before.
+      - name: Seed the harness download self-test from the cache
+        run: |
+          harness=netbeans/harness/apisupport.harness
+          entry=$(grep -o '[0-9A-F]\{40\} org\.ow2\.asm:asm:[0-9.]*' "${harness}/build.xml" | head -n 1 || true)
+          if [ -n "${entry}" ]; then
+            hash=${entry%% *}
+            version=${entry##*:}
+            cached="${HOME}/.hgexternalcache/${hash}-asm-${version}.jar"
+            if [ -f "${cached}" ]; then
+              mkdir -p "${harness}/build"
+              cp "${cached}" "${harness}/build/asm-${version}.jar"
+              echo "Seeded asm-${version}.jar from the cache"
+            else
+              echo "asm-${version}.jar is not in the cache: the build downloads it"
+            fi
+          fi
+
       - name: JDK 25
         uses: actions/setup-java@v6
         with:
@@ -184,6 +208,30 @@ jobs:
               https://repo.maven.apache.org/maven2/javax/help/javahelp/2.0.05/javahelp-2.0.05.jar
           fi
           echo "ca70822c47a67fc3a11670270567c2d01566dae1  ${jhall}" | sha1sum -c -
+
+      # The harness build tests its download task by fetching one jar from Maven
+      # Central on every run, with no cache: a network hiccup there fails the build.
+      # The same jar is among the binaries restored above. Put where the test looks
+      # for it, with the hash the test expects, it is found and nothing is downloaded.
+      # The hash and the version are read from the harness build file, so that this
+      # follows it; with no such entry, or no such file in the cache, nothing is done
+      # and the test downloads as before.
+      - name: Seed the harness download self-test from the cache
+        run: |
+          harness=netbeans/harness/apisupport.harness
+          entry=$(grep -o '[0-9A-F]\{40\} org\.ow2\.asm:asm:[0-9.]*' "${harness}/build.xml" | head -n 1 || true)
+          if [ -n "${entry}" ]; then
+            hash=${entry%% *}
+            version=${entry##*:}
+            cached="${HOME}/.hgexternalcache/${hash}-asm-${version}.jar"
+            if [ -f "${cached}" ]; then
+              mkdir -p "${harness}/build"
+              cp "${cached}" "${harness}/build/asm-${version}.jar"
+              echo "Seeded asm-${version}.jar from the cache"
+            else
+              echo "asm-${version}.jar is not in the cache: the build downloads it"
+            fi
+          fi
 
       - name: JDK 25
         uses: actions/setup-java@v6
