@@ -162,23 +162,27 @@ public class TabPaneMinimumSizeTest {
 
     @Test
     public void aTabGivenOtherContentIsMeasuredByIt() throws Exception {
-        JavaFxTestSupport.onFx(() -> {
-            NbfxTabPane pane = new NbfxTabPane(PaneRole.DOCKED);
+        NbfxTabPane pane = JavaFxTestSupport.onFx(() -> new NbfxTabPane(PaneRole.DOCKED));
+        Region grown = JavaFxTestSupport.onFx(() -> content(500, 100));
+        SplitPane split = JavaFxTestSupport.onFx(() -> {
             Tab tab = new Tab("tab", content(300, 100));
             pane.getTabs().add(tab);
-            SplitPane split = shown(Orientation.HORIZONTAL, pane);
-            split.setDividerPositions(0.99);
-            split.layout();
+            SplitPane shown = shown(Orientation.HORIZONTAL, pane);
+            shown.setDividerPositions(0.99);
+            shown.layout();
             assertTrue(pane.getWidth() + "", pane.getWidth() < 320);
 
             // Shown in place of the other: the divider gives way.
-            Region grown = content(500, 100);
             tab.setContent(grown);
-            split.layout();
+            shown.layout();
             assertEquals(500, pane.minWidth(-1), 0.5);
             assertTrue(pane.getWidth() + "", pane.getWidth() >= 500);
-            // And one that needs more where it is, as a view filled after it is shown: the same.
+            // And one that needs more where it is, as a view filled after it is shown...
             grown.setMinWidth(600);
+            return shown;
+        });
+        // ...the same, a step later: it is asked its least size again once what made it grow is over.
+        JavaFxTestSupport.onFx(() -> {
             split.layout();
             assertEquals(600, pane.minWidth(-1), 0.5);
             assertTrue(pane.getWidth() + "", pane.getWidth() >= 600);
@@ -232,16 +236,107 @@ public class TabPaneMinimumSizeTest {
             split.setDividerPositions(0.99);
             split.layout();
             assertTrue(pane.getWidth() + "", pane.getWidth() < 320);
-            // It needs more where it is: told to the pane as the content is to be laid out,
-            // with no layout asked for here.
+            // It needs more where it is: with no layout asked for here.
             grown.setMinWidth(600);
-            assertEquals(600, pane.minWidth(-1), 0.5);
         });
-        // And the pulse that follows gives it the room: nothing lays the pane out by hand.
+        // Told to the pane a step after the content asks to be laid out, not from in there...
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(600, JavaFxTestSupport.onFx(() -> pane.minWidth(-1)), 0.5);
+        // ...and the pulse that follows gives it the room: nothing lays the pane out by hand.
         for (int i = 0; i < 100 && JavaFxTestSupport.onFx(pane::getWidth) < 600; i++) {
             Thread.sleep(30);
         }
         assertTrue(JavaFxTestSupport.onFx(pane::getWidth) + "", JavaFxTestSupport.onFx(pane::getWidth) >= 600);
+    }
+
+    @Test
+    public void contentIsNotMeasuredFromInsideItsRequestForALayoutAndOnceForManyOfThem() throws Exception {
+        // Counts how often it is asked its least width.
+        int[] measured = new int[1];
+        Region counting = JavaFxTestSupport.onFx(() -> new Region() {
+            @Override
+            protected double computeMinWidth(double height) {
+                measured[0]++;
+                return 300;
+            }
+        });
+        Region inner = JavaFxTestSupport.onFx(() -> new Region());
+        NbfxTabPane pane = JavaFxTestSupport.onFx(() -> new NbfxTabPane(PaneRole.DOCKED));
+        JavaFxTestSupport.onFx(() -> {
+            pane.getTabs().add(new Tab("tab", new StackPane(counting, inner)));
+            SplitPane split = shown(Orientation.HORIZONTAL, pane);
+            split.layout();
+        });
+        // Whatever was asked to show it has been answered by now.
+        JavaFxTestSupport.onFx(() -> { });
+        JavaFxTestSupport.onFx(() -> { });
+
+        int[] inside = new int[1];
+        JavaFxTestSupport.onFx(() -> {
+            measured[0] = 0;
+            // The content asks for a layout, again and again, as a view does while it is put
+            // together: what holds it is told each time.
+            for (int i = 0; i < 5; i++) {
+                inner.setMinHeight(10 + i);
+                counting.requestLayout();
+            }
+            // Not measured from in there: that is where it would be half put together, and
+            // where asking the pane to lay out again goes wrong.
+            inside[0] = measured[0];
+        });
+        assertEquals("measured from inside the request for a layout", 0, inside[0]);
+
+        // In a step of its own, once: however many requests there were.
+        JavaFxTestSupport.onFx(() -> { });
+        int after = JavaFxTestSupport.onFx(() -> measured[0]);
+        assertTrue("never measured afterwards", after >= 1);
+        assertTrue("measured " + after + " times for one burst of requests", after <= 2);
+    }
+
+    @Test
+    public void contentThatNeedsOtherRoomWhileThePaneIsLaidOutIsStillLaidOutAfterwards() throws Exception {
+        NbfxTabPane pane = JavaFxTestSupport.onFx(() -> new NbfxTabPane(PaneRole.DOCKED));
+        javafx.scene.layout.StackPane content = JavaFxTestSupport.onFx(() -> new javafx.scene.layout.StackPane());
+        Region inner = JavaFxTestSupport.onFx(() -> content(100, 50));
+        boolean[] once = new boolean[1];
+        JavaFxTestSupport.onFx(() -> {
+            content.setMinSize(300, 100);
+            pane.getTabs().add(new Tab("tab", content));
+            // Some way down from the root of the window, as a docked pane is: what the root is
+            // asked while it is laid out is done in the next pulse, what a node in it is asked
+            // is not.
+            SplitPane split = new SplitPane(new StackPane(), pane);
+            javafx.scene.layout.BorderPane window = new javafx.scene.layout.BorderPane(
+                    new StackPane(new javafx.scene.layout.VBox(new StackPane(split))));
+            Stage stage = new Stage();
+            stage.setScene(new Scene(window, 1200, 800));
+            stage.show();
+            window.applyCss();
+            window.layout();
+            // As a view does that sizes itself by what is laid out beside it: the content comes to
+            // need other room while the pane is in the middle of laying its parts out - here when
+            // its header, laid out after the content, is.
+            javafx.scene.Parent header = (javafx.scene.Parent) pane.getChildrenUnmodifiable().stream()
+                    .filter(child -> child.getStyleClass().contains("tab-header-area")).findFirst().orElseThrow();
+            header.needsLayoutProperty().addListener((observable, was, now) -> {
+                if (!now && !once[0]) {
+                    once[0] = true;
+                    content.setMinWidth(340);
+                }
+            });
+            header.requestLayout();
+            window.layout();
+            assertTrue("the content was not made to need other room during the layout", once[0]);
+        });
+        // Whatever the pane did of it then, what the content shows next is laid out by the pulse
+        // that follows: not left as it is until something else has the window laid out.
+        JavaFxTestSupport.onFx(() -> content.getChildren().add(inner));
+        for (int i = 0; i < 100 && JavaFxTestSupport.onFx(() -> inner.getWidth()) == 0; i++) {
+            Thread.sleep(30);
+        }
+        assertTrue("what was added to the content was never laid out", JavaFxTestSupport.onFx(() -> inner.getWidth()) > 0);
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(340, JavaFxTestSupport.onFx(() -> pane.minWidth(-1)), 0.5);
     }
 
     @Test
