@@ -404,6 +404,11 @@ public class GitLogTest {
         if (java.io.File.separatorChar == '/') {
             // A letter and a colon start a name like any other where there are no drives.
             assertEquals(List.of("C:/foo"), Criteria.of(List.of("C:/foo")).paths());
+        } else {
+            // Where there are, a drive is none of the repository: also one come to by its dots.
+            for (String drive : List.of("C:/foo", "C:\\foo", "a/../C:/x")) {
+                assertThrows(drive, IllegalArgumentException.class, () -> Criteria.of(List.of(drive)));
+            }
         }
     }
 

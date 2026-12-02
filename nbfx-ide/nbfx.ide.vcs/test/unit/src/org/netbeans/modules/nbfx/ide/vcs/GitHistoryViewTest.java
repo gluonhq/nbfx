@@ -369,6 +369,21 @@ public class GitHistoryViewTest {
     }
 
     @Test
+    public void aHistoryCalledAsTheTitleOfAnotherIsToldApartToo() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            GitHistoryView.open(new Scope(root, "ui/src/App.java", "App.java"));
+            GitHistoryView.open(new Scope(root, "core/src/App.java", "App.java"));
+            // A file whose own name is what the second one is told as, folder and all.
+            GitHistoryView.open(new Scope(root, "docs/App.java [src]", "App.java [src]"));
+        });
+
+        List<String> titles = Content.OPENED.stream().map(EditorDocument::getTitle).toList();
+        assertEquals(List.of("Show History - App.java", "Show History - App.java [src]",
+                "Show History - App.java [src] [docs]"), titles);
+        assertEquals(titles.size(), titles.stream().distinct().count());
+    }
+
+    @Test
     public void aScopeIsReadBackFromWhatItWasSavedAs() {
         Scope scope = new Scope(root, "ui/src/App.java", "App.java");
 
@@ -396,10 +411,17 @@ public class GitHistoryViewTest {
             }
         }
 
-        // Whatever a folder or a file is called: with a line end, a backslash, or nothing but spaces.
-        Scope odd = new Scope(root.resolve("two\nlines"), "a\\n/b\nc", "  ");
-        assertEquals(3, odd.saved().lines().count());
-        assertEquals(odd, Scope.ofSaved(odd.saved()));
+        // Whatever a folder or a file is called: with a line end, or nothing but spaces...
+        Scope spaced = new Scope(root.resolve("two\nlines"), "a/b\nc", "  ");
+        assertEquals(3, spaced.saved().lines().count());
+        // ...and with a backslash, where that is a letter of a name: on Windows it parts names,
+        // and neither a line end nor a backslash is one a file can have there.
+        if (java.io.File.separatorChar == '/') {
+            assertEquals(spaced, Scope.ofSaved(spaced.saved()));
+            Scope odd = new Scope(root.resolve("two\nlines"), "a\\n/b\nc", "  ");
+            assertEquals(3, odd.saved().lines().count());
+            assertEquals(odd, Scope.ofSaved(odd.saved()));
+        }
 
         // The same history, whatever it is called; another one, elsewhere.
         assertTrue(scope.sameAs(new Scope(root, "ui/src/App.java", "other name")));

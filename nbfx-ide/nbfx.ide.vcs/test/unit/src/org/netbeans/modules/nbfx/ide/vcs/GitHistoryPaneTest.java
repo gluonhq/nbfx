@@ -1423,6 +1423,25 @@ public class GitHistoryPaneTest {
     }
 
     @Test
+    public void aCommitThatMovedIntoTheNextPageIsListedOnce() throws Exception {
+        // A commit made since the first page moved the last of it down: it comes again with the next.
+        next = new GitHistory(List.of(MIDDLE, OLDEST), false);
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+
+        JavaFxTestSupport.onFx(pane::showMore);
+        await(() -> pane.rows().stream().noneMatch(MoreRow.class::isInstance));
+
+        assertEquals(List.of(new CommitRow(NEWEST, false), new CommitRow(MIDDLE, false), new CommitRow(OLDEST, false)),
+                JavaFxTestSupport.onFx(() -> List.copyOf(pane.rows())));
+        // And in the table, where a commit keeps its row: each once.
+        JavaFxTestSupport.onFx(() -> {
+            pane.setDiffMode(true);
+            assertEquals(List.of("3333333", "2222222", "1111111"), pane.table().texts());
+        });
+    }
+
+    @Test
     public void aSearchEndedFromOutsideIsSaidAndNotLeftAsOnItsWay() throws Exception {
         interrupted = true;
         GitHistoryPane pane = show(List.of("src"));
@@ -1549,6 +1568,61 @@ public class GitHistoryPaneTest {
     }
 
     @Test
+    public void aRowSelectedByTheViewFarDownTheTableIsBroughtIntoView() throws Exception {
+        List<Commit> many = new ArrayList<>();
+        for (int i = 0; i < 80; i++) {
+            many.add(commit(String.format("%07d", 9000000 - i) + "abc", "Ada Lovelace", "commit " + i, APP));
+        }
+        GitHistoryPane pane = show(List.of("src"), new GitHistory(many, false));
+        await(() -> pane.rows().size() == 80);
+        JavaFxTestSupport.onFx(() -> {
+            pane.setDiffMode(true);
+            pane.applyCss();
+            pane.layout();
+            assertFalse("the last commit is in view before it is selected", visibleInTable(pane, 79));
+            // As Show more does with the first commit of a page, or a switch from the summary.
+            pane.table().select(new CommitRow(many.get(79), false));
+            pane.applyCss();
+            pane.layout();
+        });
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            assertTrue("the commit selected is not in view", visibleInTable(pane, 79));
+            // One that is in view is left where it is: the table does not jump.
+            int first = firstVisibleInTable(pane);
+            pane.table().select(new CommitRow(many.get(78), false));
+            pane.applyCss();
+            pane.layout();
+            assertEquals(first, firstVisibleInTable(pane));
+        });
+    }
+
+    private static boolean visibleInTable(GitHistoryPane pane, int index) {
+        javafx.scene.control.skin.VirtualFlow<?> flow =
+                (javafx.scene.control.skin.VirtualFlow<?>) pane.table().view().lookup(".virtual-flow");
+        return flow.getFirstVisibleCell() != null && flow.getFirstVisibleCell().getIndex() <= index
+                && index <= flow.getLastVisibleCell().getIndex();
+    }
+
+    private static int firstVisibleInTable(GitHistoryPane pane) {
+        return ((javafx.scene.control.skin.VirtualFlow<?>) pane.table().view().lookup(".virtual-flow"))
+                .getFirstVisibleCell().getIndex();
+    }
+
+    @Test
+    public void aViewThatIsClosedTakesNoKeyboardAndWaitsForNone() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            pane.filterText().requestFocus();
+            pane.dispose();
+            pane.focusRows();
+            assertEquals(pane.filterText(), pane.getScene().getFocusOwner());
+        });
+    }
+
+    @Test
     public void theColumnsAreKeptAsALineAndReadBackFromIt() {
         List<GitHistoryTable.ColumnState> columns = List.of(new GitHistoryTable.ColumnState("revision", 120.5, true),
                 new GitHistoryTable.ColumnState("path", 300, false));
@@ -1628,7 +1702,15 @@ public class GitHistoryPaneTest {
                 if (failed != null) {
                     throw new IOException(failed.isEmpty() ? null : failed);
                 }
-                return skip == 0 ? first : next;
+                if (skip == 0) {
+                    return first;
+                }
+                if (skip <= first.commits().size() || !next.more()) {
+                    return next;
+                }
+                // Further down, a commit of its own for each page: a history lists each once.
+                return new GitHistory(List.of(commit(String.format("0%06d", skip) + "fff", "Ada Lovelace",
+                        "older " + skip, APP)), true);
             }
 
             @Override
