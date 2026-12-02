@@ -31,6 +31,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javafx.application.Platform;
@@ -120,13 +121,47 @@ final class GitCommitActions {
     /** The root, as the repositories an action is running in are told apart by. */
     private final Path repository;
 
-    /** Whether an action is running in the repository; says so, on the status line, if one is. */
-    private boolean busy() {
-        if (RUNNING.contains(repository)) {
+    /**
+     * Takes the repository for an action, from when it is asked for - its dialog, what is read
+     * for it - to when it is back: another one asked for meanwhile, here or in another History
+     * of the repository, is refused, and the status line says so.
+     *
+     * @return whether it was taken: {@code false} while another has it
+     */
+    private boolean reserve() {
+        if (!RUNNING.add(repository)) {
+            // Not behind the one that is running, without a word: it would run on a repository
+            // the user has not seen the other leave.
             say(message("Git.commit.busy"));
-            return true;
+            return false;
         }
-        return false;
+        return true;
+    }
+
+    private void release() {
+        RUNNING.remove(repository);
+    }
+
+    /**
+     * Takes the repository, asks {@code agreed} - a dialog, a question - and has {@code begin}
+     * start the action if it is: that one gives the repository back when it ends. Not agreed
+     * to, or failing to start, it is given back here.
+     */
+    private void whileReserved(BooleanSupplier agreed, Runnable begin) {
+        if (!reserve()) {
+            return;
+        }
+        boolean begun = false;
+        try {
+            if (agreed.getAsBoolean()) {
+                begin.run();
+                begun = true;
+            }
+        } finally {
+            if (!begun) {
+                release();
+            }
+        }
     }
 
     /**
@@ -164,12 +199,12 @@ final class GitCommitActions {
                         true, true, () -> GitCommits.proceed(root, unfinished))),
                 // Asked first, as when it stopped: what was solved of its conflicts since then
                 // is lost with it. Given up, the branch is as it was: nothing to search again for.
-                new CommitAction(message("Git.commit.unfinished.abort"), () -> {
-                    if (!busy() && asks.test("Git.commit.unfinished.abort", NbBundle.getMessage(GitCommitActions.class,
-                            "Git.commit.unfinished.abort.question", message("Git.commit.unfinished." + unfinished.name())))) {
-                        run("Git.commit.unfinished.abort", true, false, () -> GitCommits.abort(root, unfinished));
-                    }
-                }));
+                new CommitAction(message("Git.commit.unfinished.abort"), () -> whileReserved(
+                        () -> asks.test("Git.commit.unfinished.abort", NbBundle.getMessage(GitCommitActions.class,
+                                "Git.commit.unfinished.abort.question",
+                                message("Git.commit.unfinished." + unfinished.name()))),
+                        () -> execute("Git.commit.unfinished.abort", message("Git.commit.unfinished.abort"), true,
+                                false, () -> GitCommits.abort(root, unfinished)))));
     }
 
     /** What is said of {@code unfinished} for as long as it is so. */
@@ -209,7 +244,10 @@ final class GitCommitActions {
      * not committed.
      */
     void checkout(Commit commit) {
-        if (busy()) {
+        // Taken from here on, not from when the dialog is agreed to: the working tree is read
+        // first, off this thread, and another action asked for meanwhile would have its dialog
+        // over this one's.
+        if (!reserve()) {
             return;
         }
         RP.post(() -> {
@@ -219,15 +257,29 @@ final class GitCommitActions {
                 return new GitClient.Result(0, "");
             });
             Platform.runLater(() -> {
-                if (!closed) {
+                if (closed) {
+                    release();
+                } else {
                     checkout(commit, changes[0]);
                 }
             });
         });
     }
 
-    /** Asks how to check {@code commit} out, and does. */
+    /** Asks how to check {@code commit} out, and does: with the repository taken, and given back if not. */
     private void checkout(Commit commit, boolean changes) {
+        boolean begun = false;
+        try {
+            begun = checkoutAsked(commit, changes);
+        } finally {
+            if (!begun) {
+                release();
+            }
+        }
+    }
+
+    /** @return whether the checkout was begun */
+    private boolean checkoutAsked(Commit commit, boolean changes) {
         CheckBox asNew = new CheckBox(message("Git.branch.checkout.asNew"));
         TextField name = GitBrowserActions.nameField("");
         name.disableProperty().bind(asNew.selectedProperty().not());
@@ -254,9 +306,11 @@ final class GitCommitActions {
                 asNew.selectedProperty(), name.textProperty()));
         if (form.confirmed(asNew)) {
             String branch = asNew.isSelected() ? name.getText().strip() : null;
-            run("Git.commit.checkout.title", title, true, true, () -> branch == null ? GitCommits.checkout(root, commit)
-                    : GitCommits.branch(root, branch, commit, true));
+            execute("Git.commit.checkout.title", title, true, true, () -> branch == null
+                    ? GitCommits.checkout(root, commit) : GitCommits.branch(root, branch, commit, true));
+            return true;
         }
+        return false;
     }
 
     /** A line that says something of what a dialog is about to do, over as many lines as it takes. */
@@ -270,9 +324,6 @@ final class GitCommitActions {
 
     /** Tag Commit: gives the commit a name, with a message if one is typed. */
     void tag(Commit commit) {
-        if (busy()) {
-            return;
-        }
         TextField name = GitBrowserActions.nameField("");
         TextArea text = new TextArea();
         text.setPrefRowCount(4);
@@ -284,55 +335,59 @@ final class GitCommitActions {
         form.add("Git.tag.name", name);
         form.add("Git.tag.message", text);
         form.invalidWhen(name.textProperty().map(String::isBlank));
-        if (form.confirmed(name)) {
+        whileReserved(() -> form.confirmed(name), () -> {
             String created = name.getText().strip();
             String said = text.getText();
-            run("Git.commit.tag.title", false, () -> GitCommits.tag(root, created, commit, said));
-        }
+            execute("Git.commit.tag.title", message("Git.commit.tag.title"), false, false,
+                    () -> GitCommits.tag(root, created, commit, said));
+        });
     }
 
     /** Cherry Pick: applies the changes of the commit where the repository is now, once agreed to. */
     void cherryPick(Commit commit) {
-        if (busy()) {
-            return;
-        }
-        if (GitBrowserActions.confirmed("Git.commit.cherryPick.title", NbBundle.getMessage(GitCommitActions.class,
-                "Git.commit.cherryPick.question", commit.shortId(), commit.summary()))) {
-            run("Git.commit.cherryPick.title", true, () -> GitCommits.cherryPick(root, commit));
-        }
+        whileReserved(() -> GitBrowserActions.confirmed("Git.commit.cherryPick.title", NbBundle.getMessage(
+                GitCommitActions.class, "Git.commit.cherryPick.question", commit.shortId(), commit.summary())),
+                () -> execute("Git.commit.cherryPick.title", message("Git.commit.cherryPick.title"), true, true,
+                        () -> GitCommits.cherryPick(root, commit)));
     }
 
     /** Revert Commit: undoes the changes of the commit with a new one, once agreed to. */
     void revert(Commit commit) {
-        if (busy()) {
-            return;
-        }
-        if (GitBrowserActions.confirmed("Git.commit.revert.title", NbBundle.getMessage(GitCommitActions.class,
-                "Git.commit.revert.question", commit.shortId(), commit.summary()))) {
-            run("Git.commit.revert.title", true, () -> GitCommits.revert(root, commit));
-        }
+        whileReserved(() -> GitBrowserActions.confirmed("Git.commit.revert.title", NbBundle.getMessage(
+                GitCommitActions.class, "Git.commit.revert.question", commit.shortId(), commit.summary())),
+                () -> execute("Git.commit.revert.title", message("Git.commit.revert.title"), true, true,
+                        () -> GitCommits.revert(root, commit)));
     }
 
     /** Export Commit: writes the commit as a patch to the file chosen. */
     void export(Commit commit) {
-        if (busy()) {
-            return;
-        }
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle(message("Git.commit.export.title"));
-        chooser.setInitialFileName(commit.shortId() + ".patch");
-        Window owner = Window.getWindows().stream().filter(Window::isFocused).findFirst().orElse(null);
-        File file = chooser.showSaveDialog(owner);
-        if (file != null) {
-            export(commit, file.toPath());
+        File[] chosen = new File[1];
+        whileReserved(() -> {
+            FileChooser chooser = new FileChooser();
+            chooser.setTitle(message("Git.commit.export.title"));
+            chooser.setInitialFileName(commit.shortId() + ".patch");
+            Window owner = Window.getWindows().stream().filter(Window::isFocused).findFirst().orElse(null);
+            chosen[0] = chooser.showSaveDialog(owner);
+            return chosen[0] != null;
+        }, () -> write(commit, chosen[0].toPath()));
+    }
+
+    /**
+     * Writes {@code commit} as a patch to {@code file}, off the FX thread, and says so. One
+     * action as the others: refused while another has the repository.
+     */
+    void export(Commit commit, Path file) {
+        if (reserve()) {
+            write(commit, file);
         }
     }
 
-    /** Writes {@code commit} as a patch to {@code file}, off the FX thread, and says so. */
-    void export(Commit commit, Path file) {
+    /** Writes the patch with the repository taken, and gives it back once it is written or not. */
+    private void write(Commit commit, Path file) {
         RP.post(() -> {
             // What could not be run, or written, is a failure like what git refuses: said.
             if (closed) {
+                release();
                 return;
             }
             GitClient.Result written = GitBrowserActions.attempt(() -> {
@@ -359,6 +414,8 @@ final class GitCommitActions {
                     return new GitClient.Result(1, ex.getMessage() == null ? ex.toString() : ex.getMessage());
                 }
             });
+            // Written, or not: the repository is free for the next action.
+            release();
             Platform.runLater(() -> {
                 if (closed) {
                     return;
@@ -405,12 +462,19 @@ final class GitCommitActions {
      */
     boolean run(String titleKey, String title, boolean changesFiles, boolean changesHistory,
             Supplier<GitClient.Result> command) {
-        if (!RUNNING.add(repository)) {
-            // Not behind the one that is running, without a word: it would run on a repository
-            // the user has not seen the other leave.
-            say(message("Git.commit.busy"));
+        if (!reserve()) {
             return false;
         }
+        execute(titleKey, title, changesFiles, changesHistory, command);
+        return true;
+    }
+
+    /**
+     * Runs {@code command} as {@link #run(String, String, boolean, boolean, Supplier)} does, with
+     * the repository taken already by who calls this: given back when the command is back.
+     */
+    private void execute(String titleKey, String title, boolean changesFiles, boolean changesHistory,
+            Supplier<GitClient.Result> command) {
         RP.post(() -> {
             // One that could not be run to its end is a failure like any other: said.
             Unfinished[] left = new Unfinished[1];
@@ -427,7 +491,7 @@ final class GitCommitActions {
             });
             Platform.runLater(() -> {
                 // Back: another one may be asked for, also by what is told below.
-                RUNNING.remove(repository);
+                release();
                 if (closed) {
                     // The view is gone with its tab: nothing is said or asked over whatever the
                     // user is at by now, and there is no view to tell. The files were changed
@@ -444,10 +508,13 @@ final class GitCommitActions {
                         if (left[0] != null && !titleKey.startsWith("Git.commit.unfinished.") && asks.test(titleKey,
                                 NbBundle.getMessage(GitCommitActions.class, "Git.commit.unfinished.question", said,
                                         message("Git.commit.unfinished." + left[0].name())))) {
-                            // Stopped half way, and not wanted so: as it was before.
+                            // Stopped half way, and not wanted so: as it was before. Said as
+                            // unfinished until the abort is taken: refused, for another action
+                            // that took the repository meanwhile, it still is.
                             Unfinished given = left[0];
-                            left[0] = null;
-                            run("Git.commit.unfinished.abort", true, false, () -> GitCommits.abort(root, given));
+                            if (run("Git.commit.unfinished.abort", true, false, () -> GitCommits.abort(root, given))) {
+                                left[0] = null;
+                            }
                         } else if (left[0] == null || titleKey.startsWith("Git.commit.unfinished.")) {
                             failed.accept(title, said);
                         }
@@ -468,7 +535,6 @@ final class GitCommitActions {
                 }
             });
         });
-        return true;
     }
 
     private static void say(String text) {

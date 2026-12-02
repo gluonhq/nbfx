@@ -179,6 +179,17 @@ public class ContentManagerServiceTest {
         JavaFxTestSupport.onFx(() -> { });
         assertEquals(Integer.valueOf(1), JavaFxTestSupport.onFx(() -> DISPOSED.get(attached)));
         assertEquals(false, JavaFxTestSupport.onFx(() -> context.getDocuments().contains(attached)));
+
+        // With nobody the pane could let go of it through: its tab taken out, and disposed of here.
+        EditorDocument alone = document(() -> null);
+        JavaFxTestSupport.onFx(() -> {
+            Tab tab = new Tab("alone");
+            TabPane pane = NbfxTabPane.tabPanes().iterator().next();
+            pane.getTabs().add(tab);
+            ContentManagerService.letGoOf(alone, tab, null);
+            assertEquals(null, tab.getTabPane());
+        });
+        assertEquals(Integer.valueOf(1), JavaFxTestSupport.onFx(() -> DISPOSED.get(alone)));
     }
 
     @Test

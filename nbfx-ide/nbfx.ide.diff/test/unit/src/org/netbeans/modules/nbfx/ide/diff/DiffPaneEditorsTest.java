@@ -459,6 +459,22 @@ public class DiffPaneEditorsTest {
     }
 
     @Test
+    public void aProviderIsLetGoOfWhereTheEditorAreaShowsNoDocument() throws Exception {
+        MockServices.setServices(Editors.class, Content.class);
+        Content.OPENED.clear();
+        Content.deaf = true;
+        try {
+            int[] disposed = new int[1];
+            // Not handed over: no diff is made of it, and nobody else would let go of it.
+            assertFalse(JavaFxTestSupport.onFx(() -> DiffView.open(new Object(), "src", null, provider(disposed, 0), null, null)));
+            assertEquals(1, (int) JavaFxTestSupport.onFx(() -> disposed[0]));
+            assertTrue(Content.OPENED.isEmpty());
+        } finally {
+            Content.deaf = false;
+        }
+    }
+
+    @Test
     public void aDiffOfNothingIsRefusedBeforeItsProviderIsLetGoOf() throws Exception {
         // With an editor area or without: what the diff is of is asked for either way.
         for (Class<?>[] services : new Class<?>[][] {{Editors.class}, {Editors.class, Content.class}}) {
@@ -981,9 +997,12 @@ public class DiffPaneEditorsTest {
             OPENED.add(document);
         }
 
+        /** While set, an editor area that shows no document it is handed, as the default is. */
+        static volatile boolean deaf;
+
         @Override
         public boolean opensDocuments() {
-            return true;
+            return !deaf;
         }
 
         @Override

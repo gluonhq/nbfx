@@ -138,8 +138,12 @@ final class GitHistoryDocument implements EditorDocument {
     /** The tab is closed: what is being read for the history is given up, and nothing more is. */
     @Override
     public void dispose() {
-        pane.dispose();
-        onClose.run();
+        try {
+            pane.dispose();
+        } finally {
+            // Whatever closing the pane came to: not kept as the History that is open.
+            onClose.run();
+        }
     }
 
     @Override

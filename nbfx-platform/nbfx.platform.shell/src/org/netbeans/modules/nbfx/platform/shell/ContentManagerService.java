@@ -154,6 +154,10 @@ public class ContentManagerService implements ContentManager {
     static void letGoOf(EditorDocument document, Tab tab, EditorContext context) {
         if (tab != null && tab.getTabPane() != null) {
             tab.getTabPane().getTabs().remove(tab);
+            if (context == null) {
+                // Nobody the pane could have let go of it through: disposed of here.
+                document.dispose();
+            }
             return;
         }
         if (context != null && context.getDocuments().contains(document)) {
@@ -211,8 +215,15 @@ public class ContentManagerService implements ContentManager {
             return null;
         }
         EditorContext editorContext = Lookup.getDefault().lookup(EditorContext.class);
-        Tab tab = createTab(clone, null, editorContext);
-        NbfxTabPane.attachTabAt(pane, tab, pane.getTabs().indexOf(original) + 1);
+        Tab[] made = new Tab[1];
+        try {
+            made[0] = createTab(clone, null, editorContext);
+            NbfxTabPane.attachTabAt(pane, made[0], pane.getTabs().indexOf(original) + 1);
+        } catch (RuntimeException ex) {
+            // No tab for the clone after all: let go of, as a document whose tab could not be attached.
+            letGoOf(clone, made[0], editorContext);
+            throw ex;
+        }
         clone.restoreView(document.getTopParagraph(), document.getCaretParagraph(), document.getCaretColumn());
         return clone;
     }

@@ -304,7 +304,12 @@ public class GitCommitsTest {
                 (title, said) -> failures.add(title + ": " + said));
 
         // Into a folder there is none of; and of a merge, which git has no patch for.
+        // One after the other: an export is an action as the others, and has the repository to itself.
         actions.export(second, temp.getRoot().toPath().resolve("no-such-folder/second.patch"));
+        for (int i = 0; i < 200 && failures.size() < 1; i++) {
+            Thread.sleep(50);
+            JavaFxTestSupport.onFx(() -> { });
+        }
         actions.export(merge, temp.newFolder("merged").toPath().resolve("merge.patch"));
         for (int i = 0; i < 200 && failures.size() < 2; i++) {
             Thread.sleep(50);
@@ -562,6 +567,72 @@ public class GitCommitsTest {
     }
 
     @Test
+    public void aCheckoutDoesNotWriteOverAFileGitIsToldToIgnore() throws Exception {
+        // A commit that keeps a file where, on main, there is one git is told to ignore.
+        git("checkout", "--quiet", "-b", "kept", first.id());
+        write("made.txt", "as the commit has it\n");
+        git("add", "made.txt");
+        git("commit", "--quiet", "-m", "keep made.txt");
+        Commit keeps = GitLog.read(root, Criteria.of(List.of())).commits().get(0);
+        git("checkout", "--quiet", "main");
+        // Told in the repository itself, not in a file of it: whatever the machine ignores besides.
+        Files.createDirectories(root.resolve(".git/info"));
+        Files.writeString(root.resolve(".git/info/exclude"), "made.txt\n");
+        write("made.txt", "made here, and not kept anywhere\n");
+        assertEquals("", gitOutput("status", "--porcelain"));
+        assertFalse(GitCommits.hasChanges(root, () -> false));
+        String before = gitOutput("rev-parse", "HEAD");
+
+        // On no branch, and as a new one: refused both ways, with the file as it was.
+        GitClient.Result detached = GitCommits.checkout(root, keeps);
+        assertNotEquals(detached.output(), 0, detached.exitCode());
+        GitClient.Result branched = GitCommits.branch(root, "over", keeps, true);
+        assertNotEquals(branched.output(), 0, branched.exitCode());
+        assertEquals("made here, and not kept anywhere\n", Files.readString(root.resolve("made.txt")));
+        assertEquals(before, gitOutput("rev-parse", "HEAD"));
+        // And git says which file it is about.
+        assertTrue(detached.output(), detached.output().contains("made.txt"));
+
+        // With the file out of the way, the same checkout is done.
+        Files.delete(root.resolve("made.txt"));
+        assertEquals(0, GitCommits.checkout(root, keeps).exitCode());
+        assertEquals("as the commit has it\n", Files.readString(root.resolve("made.txt")));
+    }
+
+    @Test
+    public void anAbortThatIsRefusedLeavesWhatStoppedSaidAsUnfinished() throws Exception {
+        JavaFxTestSupport.onFx(() -> { });
+        Commit clash = clash();
+        List<String> told = new CopyOnWriteArrayList<>();
+        CountDownLatch held = new CountDownLatch(1);
+        GitCommitActions other = new GitCommitActions(root, () -> { }, () -> { });
+        GitCommitActions actions = new GitCommitActions(root, () -> { }, () -> { }, (title, said) -> told.add("failed"),
+                (title, question) -> {
+                    // Agreed to: but another History of the repository took it meanwhile.
+                    assertTrue(other.run("Git.branch.tag.title", false, () -> {
+                        try {
+                            held.await(10, TimeUnit.SECONDS);
+                        } catch (InterruptedException ex) {
+                            throw new IllegalStateException(ex);
+                        }
+                        return new GitClient.Result(0, "");
+                    }));
+                    return true;
+                });
+        actions.setOnUnfinished(unfinished -> told.add(String.valueOf(unfinished)));
+        try {
+            runOnceFree(actions, "Git.commit.cherryPick.title", true, () -> GitCommits.cherryPick(root, clash));
+            awaitTold(told, List.of("CHERRY_PICK"));
+            // The abort was not taken: it is still unfinished, and still said so.
+            assertEquals(GitCommits.Unfinished.CHERRY_PICK, GitCommits.unfinished(root));
+        } finally {
+            held.countDown();
+        }
+        runOnceFree(other, "Git.commit.unfinished.abort", true,
+                () -> GitCommits.abort(root, GitCommits.Unfinished.CHERRY_PICK));
+    }
+
+    @Test
     public void aPatchStillToBeWrittenWhenTheViewClosesIsGivenUp() throws Exception {
         JavaFxTestSupport.onFx(() -> { });
         List<String> failures = new CopyOnWriteArrayList<>();
@@ -571,9 +642,10 @@ public class GitCommitsTest {
 
         actions.dispose();
         actions.export(second, file);
-        // What comes after it on the same thread is run: the patch was not written before it.
+        // What comes after it is run once the repository is given back: the patch was not
+        // written before it, and the export that was given up does not keep the repository.
         CountDownLatch after = new CountDownLatch(1);
-        new GitCommitActions(root, () -> { }, () -> { }).run("Git.branch.tag.title", false, () -> {
+        runOnceFree(new GitCommitActions(root, () -> { }, () -> { }), "Git.branch.tag.title", false, () -> {
             after.countDown();
             return new GitClient.Result(0, "");
         });

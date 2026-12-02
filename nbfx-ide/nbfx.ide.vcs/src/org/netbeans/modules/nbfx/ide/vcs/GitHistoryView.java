@@ -209,6 +209,8 @@ final class GitHistoryView {
         if (file != null && Files.isSymbolicLink(file.toPath()) && !Files.isDirectory(file.toPath())) {
             // A file that is a link is an entry of the repository it is in, with a history of
             // its own: not what it points at, which may be in another repository or in none.
+            // A link to a folder is not told apart here: it is taken for the folder it points
+            // at, as a project opened through a link is, and has the history of that one.
             // The folder it is in is taken as the disk has it, and its name as it is.
             File folder = file.getAbsoluteFile().getParentFile();
             real = folder == null ? file.getAbsoluteFile() : new File(real(folder), file.getName());

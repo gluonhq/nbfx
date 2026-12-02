@@ -114,15 +114,17 @@ public final class DiffView {
      * @param location the {@link DiffEntry#location() location} of the file to show at first, or
      *        {@code null} for the first
      * @return whether the diff was handed to the editor area, which shows it in a later step:
-     *         not when there is no editor area. The provider is then let go of here, as it is
-     *         by the diff when its tab is closed
+     *         not when there is no editor area, or one that shows no document it is handed. The
+     *         provider is then let go of here, as it is by the diff when its tab is closed
      */
     public static boolean open(Object key, String name, Node icon, DiffProvider provider, DiffMode mode,
             String location) {
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(provider, "provider");
-        if (Lookup.getDefault().lookup(ContentManager.class) == null) {
-            // No diff is made of it: nobody else would let go of it.
+        ContentManager area = Lookup.getDefault().lookup(ContentManager.class);
+        if (area == null || !area.opensDocuments()) {
+            // No diff is made of it, with no editor area or one that shows no document it is
+            // handed: nobody else would let go of it.
             try {
                 provider.dispose();
             } catch (RuntimeException ex) {

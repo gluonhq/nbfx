@@ -41,6 +41,14 @@ final class GitCommits {
     /** What git says is matched, and shown, as said, not translated. */
     private static final Map<String, String> ENVIRONMENT = Map.of("LC_ALL", "C");
 
+    /**
+     * For a checkout: a file git is told to ignore is not written over. Left to itself git takes
+     * such a file for one that can be made again, and puts in its place, without a word, the
+     * file the commit checked out has there. With this it refuses, as it does for a file it
+     * does not know of at all.
+     */
+    static final String NO_OVERWRITE_IGNORE = "--no-overwrite-ignore";
+
     private GitCommits() {
     }
 
@@ -100,7 +108,7 @@ final class GitCommits {
 
     /** Checks {@code commit} out, on no branch. */
     static GitClient.Result checkout(Path root, Commit commit) {
-        return git(root, "checkout", "--detach", commit.id());
+        return git(root, "checkout", NO_OVERWRITE_IGNORE, "--detach", commit.id());
     }
 
     /**
@@ -109,7 +117,8 @@ final class GitCommits {
      * @param checkout whether the new branch is checked out as well
      */
     static GitClient.Result branch(Path root, String name, Commit commit, boolean checkout) {
-        return checkout ? git(root, "checkout", "-b", name, commit.id()) : git(root, "branch", "--", name, commit.id());
+        return checkout ? git(root, "checkout", NO_OVERWRITE_IGNORE, "-b", name, commit.id())
+                : git(root, "branch", "--", name, commit.id());
     }
 
     /**
