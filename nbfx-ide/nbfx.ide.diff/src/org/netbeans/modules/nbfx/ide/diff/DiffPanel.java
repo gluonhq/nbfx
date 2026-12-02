@@ -45,6 +45,8 @@ public final class DiffPanel {
     private final ReadOnlyBooleanWrapper canPrevious = new ReadOnlyBooleanWrapper(this, "canPrevious");
     private final ReadOnlyStringWrapper summary = new ReadOnlyStringWrapper(this, "summary", "");
     private DiffPane pane;
+    /** What the diff shown is of, while one is shown. */
+    private DiffPair shown;
     private boolean disposed;
 
     /** A panel that shows nothing yet. */
@@ -56,6 +58,7 @@ public final class DiffPanel {
         // What is said in place of a diff is the caller's words, and may be those of a file.
         placeholder.setMnemonicParsing(false);
         root.getChildren().add(placeholder);
+        say(null);
     }
 
     /** The node to put in the view. */
@@ -65,7 +68,8 @@ public final class DiffPanel {
 
     /**
      * Shows the diff of {@code pair} in place of what was shown. The texts are compared off the
-     * FX thread: {@link #summaryProperty()} says so until they are.
+     * FX thread: {@link #summaryProperty()} says so until they are. A pair that is the one shown
+     * already is left as it is, at the difference and the place it is scrolled to.
      *
      * @throws IllegalArgumentException for a side that is edited
      */
@@ -74,17 +78,18 @@ public final class DiffPanel {
         if (pair.left().isEditable() || pair.right().isEditable()) {
             throw new IllegalArgumentException("a side shown here is not edited");
         }
-        if (disposed) {
+        if (disposed || pane != null && pair.equals(shown)) {
             return;
         }
         release();
+        say(null);
+        shown = pair;
         pane = new DiffPane(pair.left(), pair.right(), pair.note(), false);
         // On the tab the last diff was left on, here or in a diff of its own.
         DiffSettings.attach(pane);
         canNext.bind(pane.nextButton().disableProperty().not());
         canPrevious.bind(pane.previousButton().disableProperty().not());
         summary.bind(pane.summaryProperty());
-        placeholder.setVisible(false);
         root.getChildren().add(pane);
     }
 
@@ -97,8 +102,17 @@ public final class DiffPanel {
             return;
         }
         release();
+        say(message);
+    }
+
+    /**
+     * Says {@code message} in place of a diff, or nothing for {@code null}: the label is then
+     * neither shown nor counted for the size of the panel, whatever it said before.
+     */
+    private void say(String message) {
         placeholder.setText(message == null ? "" : message);
-        placeholder.setVisible(true);
+        placeholder.setVisible(message != null);
+        placeholder.setManaged(message != null);
     }
 
     /** Goes to the next difference of the diff shown, if there is one. */
@@ -145,6 +159,7 @@ public final class DiffPanel {
     /** Releases the diff shown and its editors. Nothing is shown afterwards. */
     public void dispose() {
         release();
+        say(null);
         disposed = true;
     }
 
@@ -165,6 +180,7 @@ public final class DiffPanel {
         canPrevious.set(false);
         summary.unbind();
         summary.set("");
+        shown = null;
         if (pane != null) {
             root.getChildren().remove(pane);
             DiffPane gone = pane;

@@ -19,6 +19,7 @@
 package org.netbeans.modules.nbfx.ide.vcs;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -32,6 +33,7 @@ import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Change;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Commit;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Criteria;
 import org.netbeans.modules.nbfx.ide.vcs.model.VcsChangeKind;
+import org.openide.util.NbBundle;
 
 /**
  * Reads the history of a repository with the {@code git} command line: the commits a search asks
@@ -73,8 +75,9 @@ final class GitLog {
     /**
      * The commits {@code criteria} asks for in the repository at {@code root}, the newest first.
      *
-     * @param root the folder of the working tree, which the paths searched are relative to: not
-     *        a folder in it
+     * @param root the folder of the working tree, which the paths searched are relative to. A
+     *        folder in it is refused: the paths would be taken from the wrong place, and the
+     *        commits found would list no file of them
      */
     static GitHistory read(Path root, Criteria criteria) throws IOException {
         return read(root, criteria, 0);
@@ -102,11 +105,14 @@ final class GitLog {
         if (criteria.limit() < 1) {
             return new GitHistory(List.of(), false);
         }
+        requireRoot(root, cancelled);
         GitClient.Result result = GitClient.result(root, ENVIRONMENT, cancelled, arguments(criteria, skip));
         if (result.exitCode() != 0) {
-            if (!hasCommits(root, cancelled) && isCheckedOut(root, start(criteria), cancelled)) {
+            if (!hasCommits(root, cancelled) && isCheckedOut(root, start(criteria), cancelled)
+                    && isUnbornOrNone(root, criteria.from(), cancelled)) {
                 // A repository just made: no history yet, and that is no failure - also when the
-                // branch it will have is asked for by its name.
+                // branch it will have is asked for by its name. A commit to start from that there
+                // is none of is one, as in any repository.
                 return new GitHistory(List.of(), false);
             }
             throw new IOException(result.output().strip());
@@ -211,6 +217,37 @@ final class GitLog {
         GitClient.Result head = GitClient.result(root, ENVIRONMENT, cancelled, "symbolic-ref", "--quiet", "HEAD");
         String ref = head.output().strip();
         return head.exitCode() == 0 && (revision.equals(ref) || ("refs/heads/" + revision).equals(ref));
+    }
+
+    /**
+     * Whether {@code from}, the oldest commit wanted, is no reason for a repository without
+     * commits to fail: none, a day, or what is checked out by its name.
+     */
+    private static boolean isUnbornOrNone(Path root, String from, BooleanSupplier cancelled) throws IOException {
+        return blank(from) || isDate(from) || isCheckedOut(root, revision(from), cancelled);
+    }
+
+    /**
+     * Refuses a folder inside a working tree: the paths of a search are relative to its root.
+     * What is no repository at all is left for git to say.
+     */
+    private static void requireRoot(Path root, BooleanSupplier cancelled) throws IOException {
+        if (Files.exists(root.resolve(".git"))) {
+            return;
+        }
+        GitClient.Result top = GitClient.result(root, ENVIRONMENT, cancelled, "rev-parse", "--show-toplevel");
+        if (top.exitCode() == 0 && !top.output().isBlank()) {
+            Path found = Path.of(top.output().strip());
+            boolean same;
+            try {
+                same = Files.isSameFile(found, root);
+            } catch (IOException ex) {
+                same = found.equals(root);
+            }
+            if (!same) {
+                throw new IOException(NbBundle.getMessage(GitLog.class, "Git.history.notRoot", root, found));
+            }
+        }
     }
 
     /** Whether {@code change} is of one of {@code paths}, or of a file moved or copied from one. */

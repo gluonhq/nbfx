@@ -38,6 +38,7 @@ import org.netbeans.modules.nbfx.ide.vcs.model.VcsChangeKind;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -154,7 +155,9 @@ public class GitCommitDiffTest {
         assertEquals(VcsChangeKind.ADDED, added.kind());
         DiffPair ofAdded = GitCommitDiff.pair(root, second, added, UTF_8, () -> false);
         assertTrue(ofAdded.left().isMissing());
-        assertEquals("new.txt (" + first.shortId() + ")", ofAdded.left().title());
+        // Of no commit: the one before had no such file.
+        assertEquals("new.txt", ofAdded.left().title());
+        assertEquals("new.txt (" + second.shortId() + ")", ofAdded.right().title());
         assertEquals("new\n", ofAdded.right().text());
 
         Change deleted = change(second, "gone.txt");
@@ -162,7 +165,8 @@ public class GitCommitDiffTest {
         DiffPair ofDeleted = GitCommitDiff.pair(root, second, deleted, UTF_8, () -> false);
         assertEquals("not for long\n", ofDeleted.left().text());
         assertTrue(ofDeleted.right().isMissing());
-        assertEquals("gone.txt (" + second.shortId() + ")", ofDeleted.right().title());
+        assertEquals("gone.txt (" + first.shortId() + ")", ofDeleted.left().title());
+        assertEquals("gone.txt", ofDeleted.right().title());
 
         // The first commit follows none: all of it is added, and its left side is of no commit.
         DiffPair ofFirst = GitCommitDiff.pair(root, first, change(first, "a.txt"), UTF_8, () -> false);
@@ -198,7 +202,7 @@ public class GitCommitDiffTest {
         DiffPair ofMerge = GitCommitDiff.pair(root, merge, brought, UTF_8, () -> false);
         // Its first parent is the commit on the branch it was merged into, which had no such file.
         assertEquals(second.id(), merge.parents().get(0));
-        assertEquals("side.txt (" + second.shortId() + ")", ofMerge.left().title());
+        assertEquals("side.txt", ofMerge.left().title());
         assertTrue(ofMerge.left().isMissing());
         assertEquals("side\n", ofMerge.right().text());
 
@@ -207,6 +211,170 @@ public class GitCommitDiffTest {
                 () -> GitCommitDiff.pair(root, second, change(second, "a.txt"), UTF_8, () -> true));
         assertEquals("one\n2\nthree\nfour\n",
                 GitCommitDiff.pair(root, second, change(second, "a.txt"), () -> false).right().text());
+    }
+
+    @Test
+    public void aDiffGivenUpReadsNothing() throws Exception {
+        // Asked once, and given up at once: before the disk is read for the charset.
+        int[] asked = new int[1];
+        assertThrows(CancellationException.class, () -> GitCommitDiff.pair(root, second, change(second, "a.txt"), () -> {
+            asked[0]++;
+            return true;
+        }));
+        assertEquals(1, asked[0]);
+
+        // With the charset told, before git is asked for either side.
+        int[] told = new int[1];
+        assertThrows(CancellationException.class,
+                () -> GitCommitDiff.pair(root, second, change(second, "a.txt"), UTF_8, () -> {
+                    told[0]++;
+                    return true;
+                }));
+        assertEquals(1, told[0]);
+    }
+
+    @Test
+    public void aDiffGivenUpBetweenItsTwoSidesDoesNotReadTheSecond() throws Exception {
+        // Of a file added: nothing is asked of git for its first side, so that each time it is
+        // asked whether the diff is still wanted is one of the two it is asked around that side.
+        Change added = change(second, "new.txt");
+        assertEquals(VcsChangeKind.ADDED, added.kind());
+        int[] asked = new int[1];
+
+        assertThrows(CancellationException.class, () -> GitCommitDiff.pair(root, second, added, UTF_8, () -> ++asked[0] > 1));
+
+        // Before the first side, and after it: given up there, with nothing read for the second.
+        assertEquals(2, asked[0]);
+    }
+
+    @Test
+    public void aFileMovedBetweenFoldersIsReadInTheCharsetOfEachSide() throws Exception {
+        String rest = "two\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n";
+        Files.createDirectories(root.resolve("old"));
+        Files.createDirectories(root.resolve("now"));
+        // Kept in ISO-8859-1 where it was...
+        Files.write(root.resolve("old/text.txt"), ("caf\u00e9\n" + rest).getBytes(StandardCharsets.ISO_8859_1));
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "old");
+        // ...and in UTF-8 where it is moved to.
+        git("mv", "old/text.txt", "now/text.txt");
+        Files.write(root.resolve("now/text.txt"), ("caf\u00e9\n" + rest).getBytes(StandardCharsets.UTF_8));
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "moved");
+        Commit moved = GitLog.read(root, Criteria.of(List.of())).commits().get(0);
+        Change change = change(moved, "now/text.txt");
+        assertEquals(new Change(VcsChangeKind.RENAMED, "now/text.txt", "old/text.txt"), change);
+
+        DiffPair each = GitCommitDiff.pair(root, moved, change, StandardCharsets.ISO_8859_1, UTF_8, () -> false);
+        assertEquals("caf\u00e9\n" + rest, each.left().text());
+        assertEquals("caf\u00e9\n" + rest, each.right().text());
+
+        // With one charset for the two, what it was is read wrong.
+        DiffPair one = GitCommitDiff.pair(root, moved, change, UTF_8, () -> false);
+        assertNotEquals("caf\u00e9\n" + rest, one.left().text());
+    }
+
+    @Test
+    public void aFileMovedAndEditedIsComparedWithWhatItWasWhereItWas() throws Exception {
+        write("long.txt", "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n");
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "long");
+        git("mv", "long.txt", "longer.txt");
+        write("longer.txt", "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\n");
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "move and edit");
+        List<Commit> commits = GitLog.read(root, Criteria.of(List.of())).commits();
+        Commit edited = commits.get(0);
+        Change moved = change(edited, "longer.txt");
+        assertEquals(new Change(VcsChangeKind.RENAMED, "longer.txt", "long.txt"), moved);
+
+        DiffPair pair = GitCommitDiff.pair(root, edited, moved, UTF_8, () -> false);
+
+        assertEquals("long.txt (" + commits.get(1).shortId() + ")", pair.left().title());
+        assertEquals("longer.txt (" + edited.shortId() + ")", pair.right().title());
+        assertTrue(pair.left().text().endsWith("eight\n"));
+        assertTrue(pair.right().text().endsWith("eight\nnine\n"));
+    }
+
+    @Test
+    public void aCopyIsComparedWithWhatItWasCopiedFrom() throws Exception {
+        String text = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n";
+        write("source.txt", text);
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "source");
+        // Found as a copy where what it was copied from changed with it.
+        write("source.txt", text + "nine\n");
+        write("copy.txt", text);
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "copy");
+        List<Commit> commits = GitLog.read(root, Criteria.of(List.of())).commits();
+        Commit copied = commits.get(0);
+        Change copy = change(copied, "copy.txt");
+        assertEquals(new Change(VcsChangeKind.COPIED, "copy.txt", "source.txt"), copy);
+
+        DiffPair pair = GitCommitDiff.pair(root, copied, copy, UTF_8, () -> false);
+
+        assertEquals("source.txt (" + commits.get(1).shortId() + ")", pair.left().title());
+        assertEquals("copy.txt (" + copied.shortId() + ")", pair.right().title());
+        assertEquals(text, pair.left().text());
+        assertEquals(text, pair.right().text());
+    }
+
+    @Test
+    public void aFileMadeOneThatCanBeRunSaysSoBesideItsTexts() throws Exception {
+        git("update-index", "--chmod=+x", "a.txt");
+        git("commit", "--quiet", "-m", "run");
+        Commit run = GitLog.read(root, Criteria.of(List.of())).commits().get(0);
+
+        DiffPair pair = GitCommitDiff.pair(root, run, change(run, "a.txt"), UTF_8, () -> false);
+
+        assertEquals(pair.left().text(), pair.right().text());
+        assertTrue(pair.note(), pair.note() != null && pair.note().contains("100644") && pair.note().contains("100755"));
+        // And one whose mode stays says nothing of it.
+        assertNull(GitCommitDiff.pair(root, second, change(second, "a.txt"), UTF_8, () -> false).note());
+    }
+
+    @Test
+    public void aFileMadeALinkIsComparedWithWhereItPointsAndSaysItChangedItsKind() throws Exception {
+        Files.delete(root.resolve("a.txt"));
+        try {
+            Files.createSymbolicLink(root.resolve("a.txt"), Path.of("docs/moved.txt"));
+        } catch (IOException | UnsupportedOperationException ex) {
+            Assume.assumeNoException("no links to make here", ex);
+        }
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "link");
+        Commit linked = GitLog.read(root, Criteria.of(List.of())).commits().get(0);
+        Change change = change(linked, "a.txt");
+        assertEquals(VcsChangeKind.TYPE_CHANGED, change.kind());
+
+        DiffPair pair = GitCommitDiff.pair(root, linked, change, UTF_8, () -> false);
+
+        // The text it had, against what a link holds: where it points.
+        assertEquals("one\n2\nthree\nfour\n", pair.left().text());
+        assertEquals("docs/moved.txt", pair.right().text().strip());
+        assertTrue(pair.note(), pair.note() != null && pair.note().contains("100644") && pair.note().contains("120000"));
+    }
+
+    @Test
+    public void aSideIsReadInTheCharsetItsCommitStoresTheFileIn() throws Exception {
+        // Committed as it is on disk, in ISO-8859-1...
+        Files.write(root.resolve("latin.txt"), "caf\u00e9\n".getBytes(StandardCharsets.ISO_8859_1));
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "latin");
+        // ...and then with git told what it is in: stored as UTF-8 from this commit on.
+        write(".gitattributes", "latin.txt working-tree-encoding=ISO-8859-1\n");
+        Files.write(root.resolve("latin.txt"), "caf\u00e9\nth\u00e9\n".getBytes(StandardCharsets.ISO_8859_1));
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "told");
+        Commit told = GitLog.read(root, Criteria.of(List.of())).commits().get(0);
+
+        DiffPair pair = GitCommitDiff.pair(root, told, change(told, "latin.txt"), StandardCharsets.ISO_8859_1,
+                () -> false);
+
+        // Each side with its letters: the one before as the working tree has it, the one after as git stores it.
+        assertEquals("caf\u00e9\n", pair.left().text());
+        assertEquals("caf\u00e9\nth\u00e9\n", pair.right().text());
     }
 
     private static Change change(Commit commit, String path) {

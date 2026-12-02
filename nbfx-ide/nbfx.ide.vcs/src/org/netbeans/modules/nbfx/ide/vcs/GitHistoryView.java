@@ -20,12 +20,15 @@ package org.netbeans.modules.nbfx.ide.vcs;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.project.OpenProject;
 import org.netbeans.modules.nbfx.project.context.ProjectContext;
@@ -81,17 +84,53 @@ final class GitHistoryView {
             return escaped(root.toString()) + "\n" + escaped(path) + "\n" + escaped(name);
         }
 
-        /** The scope {@link #saved()} wrote, or {@code null} when {@code state} is not one. */
+        /**
+         * The scope {@link #saved()} wrote, or {@code null} when {@code state} is not one: also
+         * when its root is not a whole way to a folder, or its path is not one inside that root,
+         * as a layout that was damaged may have them. What is opened again is what was open.
+         */
         static Scope ofSaved(String state) {
             String[] parts = state == null ? new String[0] : state.split("\n", -1);
             if (parts.length != 3 || parts[0].isBlank() || parts[2].isEmpty()) {
                 return null;
             }
             try {
-                return new Scope(Path.of(unescaped(parts[0])), unescaped(parts[1]), unescaped(parts[2]));
+                Path root = Path.of(unescaped(parts[0]));
+                String path = unescaped(parts[1]);
+                if (!root.isAbsolute() || !root.equals(root.normalize()) || !inside(root, path)) {
+                    return null;
+                }
+                return new Scope(root, path, unescaped(parts[2]));
             } catch (RuntimeException ex) {
                 return null;
             }
+        }
+
+        /**
+         * Whether {@code path} is the root itself or names something in it, as {@link #scopeOf}
+         * writes one: names with {@code /} between them. Asked of the machine, which knows what
+         * its paths are made of: on Windows a backslash parts names, a drive or a share is a
+         * root, and so {@code ..\\..\\out}, {@code C:out} and {@code \\\\server\\share} are refused
+         * there, as {@code ../../out} is everywhere. One the machine has no path for - with a NUL
+         * in it - is refused by who asks, as any that cannot be read.
+         */
+        private static boolean inside(Path root, String path) {
+            if (path.isEmpty()) {
+                return true;
+            }
+            Path relative = Path.of(path);
+            if (relative.isAbsolute() || relative.getRoot() != null) {
+                return false;
+            }
+            List<String> names = new ArrayList<>();
+            for (Path name : relative) {
+                if (name.toString().equals(".") || name.toString().equals("..")) {
+                    return false;
+                }
+                names.add(name.toString());
+            }
+            // As it is written, and nothing else: no name left out, none parted otherwise.
+            return String.join("/", names).equals(path) && root.resolve(relative).normalize().startsWith(root);
         }
 
         private static String escaped(String text) {
@@ -124,6 +163,9 @@ final class GitHistoryView {
      */
     private static final Map<List<Object>, GitHistoryDocument> OPEN = new HashMap<>();
 
+    private static final Logger LOG = Logger.getLogger(GitHistoryView.class.getName());
+    private static boolean refusalLogged;
+
     private GitHistoryView() {
     }
 
@@ -145,13 +187,14 @@ final class GitHistoryView {
         OpenProject project = file == null ? null : ProjectContext.projectOf(file);
         // A project is called as the IDE calls it, not as its folder.
         boolean isProject = project != null && onDisk != null && onDisk.toPath().equals(GitMenus.folderOf(project));
-        open(scopeOf(onDisk, isProject ? project.getDisplayName() : null));
+        open(scopeOf(onDisk, isProject ? project.getDisplayName() : null), onDisk);
     }
 
     /** Opens the history of {@code project}. Must run on the JavaFX Application Thread. */
     static void show(OpenProject project) {
         Path folder = GitMenus.folderOf(project);
-        open(scopeOf(folder == null ? null : folder.toFile(), project == null ? null : project.getDisplayName()));
+        File asked = folder == null ? null : folder.toFile();
+        open(scopeOf(asked, project == null ? null : project.getDisplayName()), asked);
     }
 
     /**
@@ -163,6 +206,13 @@ final class GitHistoryView {
         // As the disk has it: reached through a link, or written in another case where that is
         // the same, a folder is the same working tree, and has the same history.
         File real = file == null ? null : real(file);
+        if (file != null && Files.isSymbolicLink(file.toPath()) && !Files.isDirectory(file.toPath())) {
+            // A file that is a link is an entry of the repository it is in, with a history of
+            // its own: not what it points at, which may be in another repository or in none.
+            // The folder it is in is taken as the disk has it, and its name as it is.
+            File folder = file.getAbsoluteFile().getParentFile();
+            real = folder == null ? file.getAbsoluteFile() : new File(real(folder), file.getName());
+        }
         Path root = real == null ? null : GitMenus.workingTreeOf(real);
         if (root == null) {
             return null;
@@ -184,14 +234,34 @@ final class GitHistoryView {
 
     /**
      * Opens the history of {@code scope}, or brings its tab to the front. Does nothing for
-     * {@code null}, nor where there is no editor area to open it in: no history is then read.
+     * {@code null}, nor where there is no editor area to open it in, or one that shows no
+     * document it is handed: no history is then read, and none is kept as open.
      * Must run on the JavaFX Application Thread.
      *
      * @return whether the history was handed to the editor area, which shows it in a later step
      */
     static boolean open(Scope scope) {
+        return open(scope, null);
+    }
+
+    /**
+     * As {@link #open(Scope)}, with the file or folder as it was asked for: the way to it the
+     * project it is of may know it by, where that is not the way the disk has it - a project
+     * opened through a link to its folder. {@code null} where none is known.
+     */
+    static boolean open(Scope scope, File asked) {
         ContentManager content = Lookup.getDefault().lookup(ContentManager.class);
         if (scope == null || content == null) {
+            return false;
+        }
+        if (!content.opensDocuments()) {
+            // Said once, for who wonders why nothing opens: an editor area that shows documents
+            // and does not say so.
+            if (!refusalLogged) {
+                refusalLogged = true;
+                LOG.log(Level.INFO, "No History is opened: {0} does not say that it opens documents "
+                        + "(ContentManager.opensDocuments)", content.getClass().getName());
+            }
             return false;
         }
         GitHistoryDocument open = OPEN.get(key(scope));
@@ -201,7 +271,7 @@ final class GitHistoryView {
         }
         List<Object> key = key(scope);
         GitHistoryDocument[] made = new GitHistoryDocument[1];
-        made[0] = document(scope, () -> OPEN.remove(key, made[0]));
+        made[0] = document(scope, asked, () -> OPEN.remove(key, made[0]));
         // Known here from now on, not from when its tab is there: asked for twice in a row, or
         // again while the session opens it, it is still opened once.
         OPEN.put(key, made[0]);
@@ -217,37 +287,92 @@ final class GitHistoryView {
 
     /** A document for the history of {@code scope}, which searches it at once. */
     static GitHistoryDocument document(Scope scope) {
-        return document(scope, () -> { });
+        return document(scope, null, () -> { });
     }
 
     /** As {@link #document(Scope)}, with what to run when its tab is closed. */
-    private static GitHistoryDocument document(Scope scope, Runnable onClose) {
+    private static GitHistoryDocument document(Scope scope, File asked, Runnable onClose) {
         GitHistoryPane pane = new GitHistoryPane(scope.root(), scope.paths());
         // What an action did is shown: the history is searched again, and the Projects and Files
         // trees mark their files anew - a checkout or a cherry-pick leaves other files changed.
         GitCommitActions actions = new GitCommitActions(scope.root(),
                 () -> GitStatusCache.getDefault().refresh(scope.root()), pane::search);
         pane.setCommitActions(actions::actions);
-        return new GitHistoryDocument(scope, title(scope), pane, onClose);
+        // A cherry-pick or a revert left half way is said above the commits, with what goes on
+        // with it or gives it up: as the view opens, after each action, and when the view is
+        // come back to - it may have been solved and committed elsewhere meanwhile.
+        actions.setOnUnfinished(unfinished -> pane.setNotice(
+                unfinished == null ? null : GitCommitActions.notice(unfinished),
+                unfinished == null ? List.of() : actions.actions(unfinished)));
+        actions.refreshUnfinished();
+        pane.focusWithinProperty().subscribe(focused -> {
+            if (focused) {
+                actions.refreshUnfinished();
+            }
+        });
+        // As the last history was left: the summary or the diff, and how the diff is laid out.
+        GitHistorySettings.attach(pane);
+        return new GitHistoryDocument(scope, title(scope), pane, asked, () -> {
+            // Closed with its tab: the patch being written is given up, and nothing more is told.
+            actions.dispose();
+            onClose.run();
+        });
     }
 
     /**
-     * The title of the tab of {@code scope}: "Show History - name", and where it is while another
-     * history that is open is called the same - a file of that name in another folder, or another
-     * repository - so that the two are told apart.
+     * The title of the tab of {@code scope}: "Show History - name", and the folder it is in while
+     * another history that is open is called the same - a file of that name in another folder,
+     * or another repository - so that the two are told apart. The folder by its name, not by the
+     * way to it: a title is read at a glance. Where that is the title of another one still - the
+     * same folders in two repositories - by the repository too, and at last by the whole way.
      */
     static String title(Scope scope) {
         String plain = NbBundle.getMessage(GitHistoryView.class, "Git.history.title", scope.name());
-        boolean taken = OPEN.values().stream().anyMatch(other -> other.scope().name().equals(scope.name())
-                && !other.scope().sameAs(scope));
-        if (!taken) {
+        List<GitHistoryDocument> others = OPEN.values().stream()
+                .filter(other -> other.scope().name().equals(scope.name()) && !other.scope().sameAs(scope)).toList();
+        if (others.isEmpty()) {
             return plain;
         }
+        String title = plain;
+        for (String where : wheres(scope)) {
+            title = NbBundle.getMessage(GitHistoryView.class, "Git.history.title.where", scope.name(), where);
+            String told = title;
+            if (others.stream().noneMatch(other -> told.equals(other.getTitle()))) {
+                return title;
+            }
+        }
+        // The whole way to it is that of another one still - a repository inside another may
+        // spell the same - so by a number at last: whatever is open, no two are called the same.
+        List<String> wheres = wheres(scope);
+        String last = wheres.get(wheres.size() - 1);
+        for (int count = 2;; count++) {
+            String told = NbBundle.getMessage(GitHistoryView.class, "Git.history.title.where", scope.name(),
+                    last + " (" + count + ")");
+            if (others.stream().noneMatch(other -> told.equals(other.getTitle()))) {
+                return told;
+            }
+        }
+    }
+
+    /** Where {@code scope} is, from the least that may tell it apart to the whole way to it. */
+    private static List<String> wheres(Scope scope) {
         int end = scope.path().lastIndexOf('/');
+        String within = end < 0 ? "" : scope.path().substring(0, end);
         Path folder = scope.root().getFileName();
-        String where = (folder == null ? scope.root().toString() : folder.toString())
-                + (end < 0 ? "" : "/" + scope.path().substring(0, end));
-        return NbBundle.getMessage(GitHistoryView.class, "Git.history.title.where", scope.name(), where);
+        String repository = folder == null ? scope.root().toString() : folder.toString();
+        Path above = scope.root().getParent();
+        String aboveName = above == null || above.getFileName() == null ? null : above.getFileName().toString();
+        List<String> wheres = new ArrayList<>();
+        // In the repository itself, that one; else the folder it is in.
+        wheres.add(within.isEmpty() ? repository : within.substring(within.lastIndexOf('/') + 1));
+        // The repository and the folders in it; and the folder the repository is in.
+        wheres.add(within.isEmpty() ? (aboveName == null ? repository : aboveName + "/" + repository)
+                : repository + "/" + within);
+        if (aboveName != null && !within.isEmpty()) {
+            wheres.add(aboveName + "/" + repository + "/" + within);
+        }
+        wheres.add(within.isEmpty() ? scope.root().toString() : scope.root() + "/" + within);
+        return wheres;
     }
 
     /** Opens the History tabs of the last session again, while what they were of is still a working tree. */

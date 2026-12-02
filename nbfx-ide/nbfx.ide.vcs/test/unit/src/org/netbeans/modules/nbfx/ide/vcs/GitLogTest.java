@@ -353,6 +353,11 @@ public class GitLogTest {
             assertEquals(none, GitLog.read(fresh, new Criteria(null, null, null, null, unborn, 50, true, List.of("src"))));
         }
         assertEquals(none, GitLog.read(fresh, new Criteria("main", null, null, null, "2026-03-02", 50, true, List.of())));
+        // And from what is checked out, or from a day; from a commit there is none of, it is said.
+        assertEquals(none, GitLog.read(fresh, between("main", null)));
+        assertEquals(none, GitLog.read(fresh, between("2026-03-02", null)));
+        IOException noFrom = assertThrows(IOException.class, () -> GitLog.read(fresh, between("no-such-commit", null)));
+        assertFalse(noFrom.getMessage(), noFrom.getMessage().isBlank());
         // Another branch is none there is: said, as in a repository with commits.
         IOException other = assertThrows(IOException.class,
                 () -> GitLog.read(fresh, new Criteria("other", null, null, null, null, 50, true, List.of())));
@@ -364,6 +369,77 @@ public class GitLogTest {
             assertThrows(IOException.class, () -> GitLog.read(plain, all()));
         } finally {
             Files.delete(plain);
+        }
+    }
+
+    @Test
+    public void thePathsSearchedAreKeptAsGitTellsThem() throws Exception {
+        List<String> ofSrc = summaries(GitLog.read(root, Criteria.of(List.of("src"))));
+        assertFalse(ofSrc.isEmpty());
+
+        // Written another way, the same folder: the same commits, with their files.
+        for (String written : List.of("./src", "src/", "src//", "src/.", "./src/./")) {
+            GitHistory found = GitLog.read(root, Criteria.of(List.of(written)));
+            assertEquals(written, ofSrc, summaries(found));
+            assertTrue(written, found.commits().stream().noneMatch(commit -> commit.changes().isEmpty()));
+            assertEquals(written, List.of("src"), Criteria.of(List.of(written)).paths());
+        }
+        assertEquals(List.of("src/a.txt", "docs"), Criteria.of(List.of("src//a.txt", "./docs/", "src/a.txt")).paths());
+        // The root itself is all the repository, whatever else is asked for with it.
+        for (String whole : List.of(".", "", "./", "./.")) {
+            assertEquals(whole, List.of(), Criteria.of(List.of("src", whole)).paths());
+        }
+        assertEquals(summaries(GitLog.read(root, all())), summaries(GitLog.read(root, Criteria.of(List.of(".")))));
+        // Up and down again inside the repository is where it ends.
+        assertEquals(List.of("b"), Criteria.of(List.of("a/../b")).paths());
+        assertEquals(List.of("src/a.txt"), Criteria.of(List.of("docs/../src/./a.txt")).paths());
+        assertEquals(List.of(), Criteria.of(List.of("src/..")).paths());
+        // What is not inside the repository is no path of it.
+        for (String outside : List.of("/etc", "../other", "src/../../other", root.toString())) {
+            assertThrows(outside, IllegalArgumentException.class, () -> Criteria.of(List.of(outside)));
+            // Wherever it stands among the others, also after the root itself.
+            assertThrows(outside, IllegalArgumentException.class, () -> Criteria.of(List.of(".", outside)));
+            assertThrows(outside, IllegalArgumentException.class, () -> Criteria.of(List.of(outside, ".")));
+        }
+        if (java.io.File.separatorChar == '/') {
+            // A letter and a colon start a name like any other where there are no drives.
+            assertEquals(List.of("C:/foo"), Criteria.of(List.of("C:/foo")).paths());
+        }
+    }
+
+    @Test
+    public void aFolderInsideTheWorkingTreeIsNotSearchedAsItsRoot() throws Exception {
+        IOException said = assertThrows(IOException.class, () -> GitLog.read(root.resolve("src"), Criteria.of(List.of("a.txt"))));
+        assertTrue(said.getMessage(), said.getMessage().contains("is not the root of its working tree"));
+        // Nor with no path to search for.
+        assertThrows(IOException.class, () -> GitLog.read(root.resolve("docs"), all()));
+    }
+
+    @Test
+    public void aCommitThatChangedNothingListsNoFile() throws Exception {
+        git(5, "commit", "--quiet", "--allow-empty", "-m", "nothing");
+        git(5, "checkout", "--quiet", "-b", "aside", "HEAD~1");
+        write("src/aside.txt", "aside\n");
+        git(5, "add", "-A");
+        git(5, "commit", "--quiet", "-m", "aside");
+        git(6, "checkout", "--quiet", "main");
+        // Merged with nothing taken of it: the branch is as it was.
+        git(6, "merge", "--quiet", "--no-ff", "-s", "ours", "aside", "-m", "merge nothing");
+
+        GitHistory history = GitLog.read(root, all());
+        Commit merged = history.commits().get(0);
+        assertEquals("merge nothing", merged.summary());
+        assertTrue(merged.isMerge());
+        assertEquals(List.of(), merged.changes());
+        Commit nothing = history.commits().stream().filter(commit -> commit.summary().equals("nothing")).findFirst()
+                .orElseThrow();
+        assertEquals(List.of(), nothing.changes());
+        // A search for paths does not find the commit that changed nothing. It may find the
+        // merge, as the branch it merged changed them: with no file, as it left them as they were.
+        GitHistory ofSrc = GitLog.read(root, Criteria.of(List.of("src")));
+        assertFalse(summaries(ofSrc).toString(), summaries(ofSrc).contains("nothing"));
+        for (Commit commit : ofSrc.commits()) {
+            assertEquals(commit.summary(), commit.summary().equals("merge nothing"), commit.changes().isEmpty());
         }
     }
 
