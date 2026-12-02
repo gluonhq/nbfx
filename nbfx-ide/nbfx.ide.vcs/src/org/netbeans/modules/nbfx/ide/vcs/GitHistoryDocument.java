@@ -18,7 +18,6 @@
  */
 package org.netbeans.modules.nbfx.ide.vcs;
 
-import java.io.File;
 import java.util.Objects;
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
@@ -47,8 +46,6 @@ final class GitHistoryDocument implements EditorDocument {
     private final String title;
     private final GitHistoryPane pane;
     private final Runnable onClose;
-    /** The file or folder as it was asked for, where that is known; else {@code null}. */
-    private final File asked;
     private final ReadOnlyBooleanWrapper never = new ReadOnlyBooleanWrapper(this, "never", false);
     private final ObservableValue<CaretInfo> noCaret = new SimpleObjectProperty<>();
     private final ObservableValue<String> noLineSeparator = new SimpleObjectProperty<>();
@@ -59,18 +56,9 @@ final class GitHistoryDocument implements EditorDocument {
 
     /** As the other, with what to run when the tab is closed. */
     GitHistoryDocument(GitHistoryView.Scope scope, String title, GitHistoryPane pane, Runnable onClose) {
-        this(scope, title, pane, null, onClose);
-    }
-
-    /**
-     * As the other, with the file or folder as it was asked for: the way to it the project it is
-     * of may know it by, where the scope has it as the disk does.
-     */
-    GitHistoryDocument(GitHistoryView.Scope scope, String title, GitHistoryPane pane, File asked, Runnable onClose) {
         this.scope = Objects.requireNonNull(scope);
         this.title = Objects.requireNonNull(title);
         this.pane = Objects.requireNonNull(pane);
-        this.asked = asked;
         this.onClose = Objects.requireNonNull(onClose);
     }
 
@@ -80,34 +68,8 @@ final class GitHistoryDocument implements EditorDocument {
      */
     @Override
     public Lookup getLookup() {
-        FileObject subject = subject();
+        FileObject subject = FileUtil.toFileObject(scope.root().resolve(scope.path()).toFile());
         return subject == null ? Lookups.fixed(this) : Lookups.fixed(this, subject);
-    }
-
-    /**
-     * What this is the history of, for who asks what is selected: as it was asked for, which is
-     * how a project opened through a link to its folder knows its files; else as the disk has
-     * it. Once it is deleted, the nearest folder that is still there, up to the root of the
-     * repository: the project it was of is still the one the tab is about.
-     */
-    FileObject subject() {
-        if (asked != null && asked.exists()) {
-            FileObject known = FileUtil.toFileObject(FileUtil.normalizeFile(asked));
-            if (known != null) {
-                return known;
-            }
-        }
-        File root = scope.root().toFile();
-        for (File at = scope.root().resolve(scope.path()).toFile(); at != null; at = at.getParentFile()) {
-            FileObject found = at.exists() ? FileUtil.toFileObject(at) : null;
-            if (found != null) {
-                return found;
-            }
-            if (at.equals(root)) {
-                break;
-            }
-        }
-        return null;
     }
 
     /** What this is the history of: opening the history of the same shows this tab again. */
@@ -218,6 +180,6 @@ final class GitHistoryDocument implements EditorDocument {
 
     @Override
     public void requestFocus() {
-        pane.focusRows();
+        pane.list().requestFocus();
     }
 }

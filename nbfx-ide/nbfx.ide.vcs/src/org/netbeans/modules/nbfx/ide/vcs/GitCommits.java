@@ -22,7 +22,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.function.BooleanSupplier;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Commit;
 import org.openide.util.NbBundle;
 
@@ -42,60 +41,6 @@ final class GitCommits {
     private static final Map<String, String> ENVIRONMENT = Map.of("LC_ALL", "C");
 
     private GitCommits() {
-    }
-
-    /**
-     * What git was left in the middle of: applying a commit, or undoing one, stopped where what
-     * it changes is changed otherwise too, until that is solved and it is gone on with, or it is
-     * given up.
-     */
-    enum Unfinished {
-        CHERRY_PICK("cherry-pick", "CHERRY_PICK_HEAD"),
-        REVERT("revert", "REVERT_HEAD");
-
-        private final String command;
-        private final String mark;
-
-        Unfinished(String command, String mark) {
-            this.command = command;
-            this.mark = mark;
-        }
-    }
-
-    /** What the repository at {@code root} is in the middle of, or {@code null} for nothing of this. */
-    static Unfinished unfinished(Path root) {
-        for (Unfinished kind : Unfinished.values()) {
-            // The commit being applied or undone, kept by git while it is not done with it.
-            if (git(root, "rev-parse", "--quiet", "--verify", kind.mark).exitCode() == 0) {
-                return kind;
-            }
-        }
-        return null;
-    }
-
-    /** Gives {@code unfinished} up: the branch and the working tree are as they were before it. */
-    static GitClient.Result abort(Path root, Unfinished unfinished) {
-        return git(root, unfinished.command, "--abort");
-    }
-
-    /**
-     * Goes on with {@code unfinished} once what stopped it is solved and added: commits it, with
-     * the message it had. Refused by git while a file is still in conflict.
-     */
-    static GitClient.Result proceed(Path root, Unfinished unfinished) {
-        // No editor for the message: the one it has is kept.
-        return git(root, "-c", "core.editor=true", unfinished.command, "--continue");
-    }
-
-    /**
-     * Whether a file git keeps has changes that are not committed, staged or not: what a checkout
-     * may refuse to go over, or carry to what it checks out. Files it does not keep are not
-     * counted; {@code false} too where git cannot tell.
-     */
-    static boolean hasChanges(Path root, BooleanSupplier cancelled) {
-        GitClient.Result result = GitClient.result(root, ENVIRONMENT, cancelled, "status", "--porcelain",
-                "--untracked-files=no");
-        return result.exitCode() == 0 && !result.output().isBlank();
     }
 
     /** Checks {@code commit} out, on no branch. */
@@ -142,23 +87,11 @@ final class GitCommits {
      * its own, and git would write the commits it merged in its place: that is refused, and said.
      */
     static GitClient.Result patch(Path root, Commit commit) {
-        return patch(root, commit, () -> false);
-    }
-
-    /**
-     * As {@link #patch(Path, Commit)}, unless {@code cancelled} says meanwhile that the patch is
-     * no longer wanted: git is then ended, or not started. Nothing is changed by it, so that it
-     * can be.
-     *
-     * @throws java.util.concurrent.CancellationException when cancelled
-     */
-    static GitClient.Result patch(Path root, Commit commit, BooleanSupplier cancelled) {
         if (commit.isMerge()) {
             return new GitClient.Result(1, NbBundle.getMessage(GitCommits.class, "Git.commit.export.merge"));
         }
         // In UTF-8, as it is read and written: whatever the repository writes its log in.
-        return GitClient.result(root, ENVIRONMENT, cancelled, "-c", "i18n.logOutputEncoding=UTF-8", "format-patch",
-                "-1", "--stdout", commit.id());
+        return git(root, "-c", "i18n.logOutputEncoding=UTF-8", "format-patch", "-1", "--stdout", commit.id());
     }
 
     /** {@code command} of {@code commit}, told for a merge which of its lines it is taken against. */

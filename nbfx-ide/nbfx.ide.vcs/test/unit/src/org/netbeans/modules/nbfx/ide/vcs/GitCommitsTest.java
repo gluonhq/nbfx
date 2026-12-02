@@ -185,31 +185,6 @@ public class GitCommitsTest {
     }
 
     @Test
-    public void aCommitWithLettersThatAreNotAsciiIsExportedAndAppliedAsItIs() throws Exception {
-        JavaFxTestSupport.onFx(() -> { });
-        write("a.txt", "one\ntwo\ncaf\u00e9 \u65e5\u672c\n");
-        git("add", "a.txt");
-        git("commit", "--quiet", "-m", "R\u00e9sum\u00e9 \u65e5\u672c\u8a9e");
-        Commit accented = GitLog.read(root, Criteria.of(List.of())).commits().get(0);
-        Path file = temp.newFolder("accents").toPath().resolve("accented.patch");
-
-        new GitCommitActions(root, () -> { }, () -> { }).export(accented, file);
-        for (int i = 0; i < 200 && !Files.exists(file); i++) {
-            Thread.sleep(50);
-        }
-
-        // The file as it was written: read back as UTF-8 it has the letters, in its text at least.
-        String patch = Files.readString(file, StandardCharsets.UTF_8);
-        assertTrue(patch, patch.contains("+caf\u00e9 \u65e5\u672c"));
-        assertFalse(patch, patch.contains("\ufffd"));
-        // And applied elsewhere, the commit is the one exported: its text and its message.
-        git("checkout", "--quiet", "-b", "elsewhere", "HEAD~1");
-        git("am", "--quiet", file.toString());
-        assertEquals("one\ntwo\ncaf\u00e9 \u65e5\u672c\n", Files.readString(root.resolve("a.txt"), StandardCharsets.UTF_8));
-        assertEquals("R\u00e9sum\u00e9 \u65e5\u672c\u8a9e", gitOutput("-c", "i18n.logOutputEncoding=UTF-8", "log", "-1", "--format=%s"));
-    }
-
-    @Test
     public void theActionsOfACommitAreThoseOfItsLinks() {
         GitCommitActions of = new GitCommitActions(root, () -> { }, () -> { });
 
@@ -246,12 +221,11 @@ public class GitCommitsTest {
                 (title, said) -> failures.add(title));
 
         // A tag changes neither the files nor the commits shown: the view stays as the user has it.
-        runOnceFree(actions, "Git.branch.tag.title", false, () -> GitCommits.tag(root, "v1", first, null));
+        actions.run("Git.branch.tag.title", false, () -> GitCommits.tag(root, "v1", first, null));
         // A checkout that git refuses may have left files changed, and no other commit checked out.
-        runOnceFree(actions, "Git.branch.checkout.title", true,
-                () -> new GitClient.Result(1, "error: would be overwritten"));
+        actions.run("Git.branch.checkout.title", true, () -> new GitClient.Result(1, "error: would be overwritten"));
         // One that is done changes both.
-        runOnceFree(actions, "Git.branch.checkout.title", true, () -> GitCommits.checkout(root, first));
+        actions.run("Git.branch.checkout.title", true, () -> GitCommits.checkout(root, first));
         for (int i = 0; i < 200 && !told.contains("history"); i++) {
             Thread.sleep(50);
         }
@@ -275,12 +249,12 @@ public class GitCommitsTest {
                 (title, said) -> failures.add(title + ": " + said));
 
         // One that throws, one git refuses with an address in what it says, and one that is fine.
-        runOnceFree(actions, "Git.branch.tag.title", true, () -> {
+        actions.run("Git.branch.tag.title", true, () -> {
             throw new IllegalStateException("could not be run");
         });
-        runOnceFree(actions, "Git.commit.revert.title", false,
+        actions.run("Git.commit.revert.title", false,
                 () -> new GitClient.Result(1, " fatal: unable to access 'https://user:secret@example.invalid/a.git/' \n"));
-        runOnceFree(actions, "Git.branch.tag.title", false, () -> {
+        actions.run("Git.branch.tag.title", false, () -> {
             try {
                 return GitCommits.tag(root, "v2", first, null);
             } finally {
@@ -314,306 +288,6 @@ public class GitCommitsTest {
         assertEquals(failures.toString(), 2, failures.size());
         assertTrue(failures.toString(), failures.stream().allMatch(said -> said.startsWith("Export Commit: ")
                 && said.length() > "Export Commit: ".length()));
-    }
-
-    @Test
-    public void anActionAskedForWhileAnotherRunsIsRefusedNotRunBehindIt() throws Exception {
-        JavaFxTestSupport.onFx(() -> { });
-        GitCommitActions actions = new GitCommitActions(root, () -> { }, () -> { });
-        CountDownLatch held = new CountDownLatch(1);
-        CountDownLatch begun = new CountDownLatch(1);
-        List<String> ran = new CopyOnWriteArrayList<>();
-        try {
-            assertTrue(actions.run("Git.branch.tag.title", false, () -> {
-                begun.countDown();
-                try {
-                    held.await(10, TimeUnit.SECONDS);
-                } catch (InterruptedException ex) {
-                    throw new IllegalStateException(ex);
-                }
-                ran.add("first");
-                return new GitClient.Result(0, "");
-            }));
-            assertTrue(begun.await(10, TimeUnit.SECONDS));
-            // Still running: the next is not begun, and never is.
-            assertFalse(actions.run("Git.branch.tag.title", false, () -> {
-                ran.add("refused");
-                return new GitClient.Result(0, "");
-            }));
-            // Nor from another History of the same repository: git takes one at a time there.
-            assertFalse(new GitCommitActions(root, () -> { }, () -> { }).run("Git.branch.tag.title", false, () -> {
-                ran.add("refused elsewhere");
-                return new GitClient.Result(0, "");
-            }));
-            // In another repository, it is.
-            CountDownLatch elsewhere = new CountDownLatch(1);
-            assertTrue(new GitCommitActions(temp.newFolder("other").toPath(), () -> { }, () -> { })
-                    .run("Git.branch.tag.title", false, () -> {
-                        elsewhere.countDown();
-                        return new GitClient.Result(0, "");
-                    }));
-        } finally {
-            held.countDown();
-        }
-        // Back, another one is taken.
-        runOnceFree(actions, "Git.branch.tag.title", false, () -> {
-            ran.add("second");
-            return new GitClient.Result(0, "");
-        });
-        for (int i = 0; i < 200 && ran.size() < 2; i++) {
-            Thread.sleep(50);
-        }
-        assertEquals(List.of("first", "second"), ran);
-    }
-
-    @Test
-    public void changesThatAreNotCommittedAreToldBeforeACheckout() throws Exception {
-        assertFalse(GitCommits.hasChanges(root, () -> false));
-        // A file git does not keep is no change of what it keeps.
-        write("new.txt", "new\n");
-        assertFalse(GitCommits.hasChanges(root, () -> false));
-        write("a.txt", "one\ntwo\nthree\n");
-        assertTrue(GitCommits.hasChanges(root, () -> false));
-        // Staged, the same.
-        git("add", "a.txt");
-        assertTrue(GitCommits.hasChanges(root, () -> false));
-        git("commit", "--quiet", "-m", "third");
-        assertFalse(GitCommits.hasChanges(root, () -> false));
-        // Where git cannot tell, there is nothing to warn of.
-        assertFalse(GitCommits.hasChanges(temp.newFolder("plain").toPath().resolve("nowhere"), () -> false));
-    }
-
-    @Test
-    public void aCherryPickOrARevertThatStopsHalfWayIsToldAndGivenUpOrGoneOnWith() throws Exception {
-        assertEquals(null, GitCommits.unfinished(root));
-        Commit clash = clash();
-
-        // Applied where the same line was written otherwise: stopped, and told so.
-        assertNotEquals(0, GitCommits.cherryPick(root, clash).exitCode());
-        assertEquals(GitCommits.Unfinished.CHERRY_PICK, GitCommits.unfinished(root));
-        // Not gone on with while the file is still in conflict.
-        assertNotEquals(0, GitCommits.proceed(root, GitCommits.Unfinished.CHERRY_PICK).exitCode());
-        assertEquals(GitCommits.Unfinished.CHERRY_PICK, GitCommits.unfinished(root));
-        // Given up: as it was before.
-        assertEquals(0, GitCommits.abort(root, GitCommits.Unfinished.CHERRY_PICK).exitCode());
-        assertEquals(null, GitCommits.unfinished(root));
-        assertEquals("one\ntwo\n", Files.readString(root.resolve("a.txt")));
-        assertFalse(GitCommits.hasChanges(root, () -> false));
-
-        // Again, and solved this time: gone on with, it is committed with the message it had.
-        String before = gitOutput("rev-parse", "HEAD");
-        assertNotEquals(0, GitCommits.cherryPick(root, clash).exitCode());
-        write("a.txt", "one\ntwo\nother\n");
-        git("add", "a.txt");
-        assertEquals(0, GitCommits.proceed(root, GitCommits.Unfinished.CHERRY_PICK).exitCode());
-        assertEquals(null, GitCommits.unfinished(root));
-        assertEquals(before, gitOutput("rev-parse", "HEAD~1"));
-        assertEquals("clash", gitOutput("log", "-1", "--format=%s"));
-
-        // A revert of what was written over since: stopped the same way, and given up.
-        write("a.txt", "one\nTWO\nother\n");
-        git("commit", "--quiet", "-am", "shout");
-        assertNotEquals(0, GitCommits.revert(root, second).exitCode());
-        assertEquals(GitCommits.Unfinished.REVERT, GitCommits.unfinished(root));
-        assertEquals(0, GitCommits.abort(root, GitCommits.Unfinished.REVERT).exitCode());
-        assertEquals(null, GitCommits.unfinished(root));
-        assertEquals("one\nTWO\nother\n", Files.readString(root.resolve("a.txt")));
-    }
-
-    @Test
-    public void whatStopsHalfWayIsAskedToBeGivenUpAndElseSaidWithWhatCanBeDone() throws Exception {
-        JavaFxTestSupport.onFx(() -> { });
-        Commit clash = clash();
-        List<String> failures = new CopyOnWriteArrayList<>();
-        List<String> asked = new CopyOnWriteArrayList<>();
-        List<String> told = new CopyOnWriteArrayList<>();
-        boolean[] agree = {true};
-        GitCommitActions actions = new GitCommitActions(root, () -> { }, () -> told.add("history"),
-                (title, said) -> failures.add(title), (title, question) -> {
-                    asked.add(question);
-                    return agree[0];
-                });
-        actions.setOnUnfinished(unfinished -> told.add(String.valueOf(unfinished)));
-
-        // Agreed to give it up: aborted at once, and nothing is left unfinished.
-        runOnceFree(actions, "Git.commit.cherryPick.title", true, () -> GitCommits.cherryPick(root, clash));
-        awaitTold(told, List.of("null", "null"));
-        assertEquals(1, asked.size());
-        assertTrue(asked.get(0), asked.get(0).contains("The cherry-pick stopped half way"));
-        // In git's words too.
-        assertTrue(asked.get(0), asked.get(0).toLowerCase().contains("conflict"));
-        assertEquals(null, GitCommits.unfinished(root));
-        assertEquals("one\ntwo\n", Files.readString(root.resolve("a.txt")));
-        // The question said it: not said again as a failure. And the history is as it was.
-        assertEquals(List.of(), failures);
-        assertFalse(told.contains("history"));
-
-        // Not agreed: left as it stopped, and told to who listens, with what goes on or gives up.
-        told.clear();
-        agree[0] = false;
-        runOnceFree(actions, "Git.commit.cherryPick.title", true, () -> GitCommits.cherryPick(root, clash));
-        awaitTold(told, List.of("CHERRY_PICK"));
-        assertEquals(GitCommits.Unfinished.CHERRY_PICK, GitCommits.unfinished(root));
-        assertEquals(List.of(), failures);
-        assertEquals("A cherry-pick is not finished. Solve the conflicts and add the files, then continue; or abort it.",
-                GitCommitActions.notice(GitCommits.Unfinished.CHERRY_PICK));
-        List<CommitAction> offered = actions.actions(GitCommits.Unfinished.CHERRY_PICK);
-        assertEquals(List.of("Continue", "Abort"), offered.stream().map(CommitAction::text).toList());
-
-        // Abort is asked first, with what it loses: not agreed to, nothing is given up.
-        int before = asked.size();
-        JavaFxTestSupport.onFx(() -> offered.get(1).action().run());
-        JavaFxTestSupport.onFx(() -> { });
-        assertEquals(before + 1, asked.size());
-        assertTrue(asked.get(before), asked.get(before).startsWith("Abort the cherry-pick?")
-                && asked.get(before).contains("what was solved of its conflicts since then is lost"));
-        assertEquals(GitCommits.Unfinished.CHERRY_PICK, GitCommits.unfinished(root));
-        asked.remove(before);
-
-        // Continue while the conflict is there: git refuses, said as a failure, and it is still unfinished.
-        told.clear();
-        JavaFxTestSupport.onFx(() -> offered.get(0).action().run());
-        awaitTold(told, List.of("CHERRY_PICK"));
-        assertEquals(List.of("Continue"), failures);
-        assertEquals(2, asked.size());
-
-        // Solved, and continued: committed, the view searches again, and nothing is unfinished.
-        write("a.txt", "one\ntwo\nother\n");
-        git("add", "a.txt");
-        told.clear();
-        JavaFxTestSupport.onFx(() -> offered.get(0).action().run());
-        awaitTold(told, List.of("history", "null"));
-        assertEquals("clash", gitOutput("log", "-1", "--format=%s"));
-
-        // And asked as the view opens, it is told what there is.
-        told.clear();
-        actions.refreshUnfinished();
-        awaitTold(told, List.of("null"));
-        // Closed, it tells nothing more.
-        actions.dispose();
-        actions.refreshUnfinished();
-        JavaFxTestSupport.onFx(() -> { });
-        assertEquals(List.of("null"), told);
-    }
-
-    @Test
-    public void theAbortOfTheNoticeIsAskedAndThenGivesItUp() throws Exception {
-        JavaFxTestSupport.onFx(() -> { });
-        Commit clash = clash();
-        List<String> told = new CopyOnWriteArrayList<>();
-        List<String> asked = new CopyOnWriteArrayList<>();
-        boolean[] agree = {false};
-        GitCommitActions actions = new GitCommitActions(root, () -> { }, () -> told.add("history"),
-                (title, said) -> told.add("failed " + title), (title, question) -> {
-                    asked.add(question);
-                    return agree[0];
-                });
-        actions.setOnUnfinished(unfinished -> told.add(String.valueOf(unfinished)));
-        runOnceFree(actions, "Git.commit.cherryPick.title", true, () -> GitCommits.cherryPick(root, clash));
-        awaitTold(told, List.of("CHERRY_PICK"));
-        // Solved meanwhile, as one who means to go on with it.
-        write("a.txt", "one\ntwo\nother\n");
-        git("add", "a.txt");
-
-        told.clear();
-        agree[0] = true;
-        JavaFxTestSupport.onFx(() -> actions.actions(GitCommits.Unfinished.CHERRY_PICK).get(1).action().run());
-        awaitTold(told, List.of("null"));
-        assertEquals(2, asked.size());
-        assertEquals(null, GitCommits.unfinished(root));
-        assertEquals("one\ntwo\n", Files.readString(root.resolve("a.txt")));
-    }
-
-    @Test
-    public void anActionThatEndsAfterItsViewIsClosedSaysAndAsksNothing() throws Exception {
-        JavaFxTestSupport.onFx(() -> { });
-        Commit clash = clash();
-        List<String> told = new CopyOnWriteArrayList<>();
-        CountDownLatch files = new CountDownLatch(1);
-        CountDownLatch held = new CountDownLatch(1);
-        GitCommitActions actions = new GitCommitActions(root, () -> {
-            told.add("files");
-            files.countDown();
-        }, () -> told.add("history"), (title, said) -> told.add("failed"), (title, question) -> {
-            told.add("asked");
-            return true;
-        });
-        actions.setOnUnfinished(unfinished -> told.add("unfinished " + unfinished));
-
-        // One that stops at a conflict, still running when the tab is closed.
-        assertTrue(actions.run("Git.commit.cherryPick.title", true, () -> {
-            try {
-                held.await(10, TimeUnit.SECONDS);
-            } catch (InterruptedException ex) {
-                throw new IllegalStateException(ex);
-            }
-            return GitCommits.cherryPick(root, clash);
-        }));
-        actions.dispose();
-        held.countDown();
-        assertTrue(files.await(10, TimeUnit.SECONDS));
-        JavaFxTestSupport.onFx(() -> { });
-
-        // The files were changed, and who marks them is told; nothing is asked or said, nor a view told.
-        assertEquals(List.of("files"), told);
-        // And the repository is free for the next action.
-        runOnceFree(new GitCommitActions(root, () -> { }, () -> { }), "Git.commit.unfinished.abort", true,
-                () -> GitCommits.abort(root, GitCommits.Unfinished.CHERRY_PICK));
-    }
-
-    @Test
-    public void aPatchStillToBeWrittenWhenTheViewClosesIsGivenUp() throws Exception {
-        JavaFxTestSupport.onFx(() -> { });
-        List<String> failures = new CopyOnWriteArrayList<>();
-        GitCommitActions actions = new GitCommitActions(root, () -> { }, () -> { },
-                (title, said) -> failures.add(title + ": " + said));
-        Path file = temp.newFolder("late").toPath().resolve("second.patch");
-
-        actions.dispose();
-        actions.export(second, file);
-        // What comes after it on the same thread is run: the patch was not written before it.
-        CountDownLatch after = new CountDownLatch(1);
-        new GitCommitActions(root, () -> { }, () -> { }).run("Git.branch.tag.title", false, () -> {
-            after.countDown();
-            return new GitClient.Result(0, "");
-        });
-        assertTrue(after.await(10, TimeUnit.SECONDS));
-        JavaFxTestSupport.onFx(() -> { });
-
-        assertFalse(Files.exists(file));
-        assertEquals(List.of(), failures);
-    }
-
-    /** A commit, on a branch of its own, that writes the second line of {@code a.txt} otherwise than main has it. */
-    private Commit clash() throws Exception {
-        git("checkout", "--quiet", "-b", "clash", first.id());
-        write("a.txt", "one\nother\n");
-        git("commit", "--quiet", "-am", "clash");
-        Commit clash = GitLog.read(root, Criteria.of(List.of())).commits().get(0);
-        assertEquals("clash", clash.summary());
-        git("checkout", "--quiet", "main");
-        return clash;
-    }
-
-    /** Runs {@code command} as an action once the one before it is back: one at a time is taken. */
-    private static void runOnceFree(GitCommitActions actions, String titleKey, boolean changesFiles,
-            java.util.function.Supplier<GitClient.Result> command) throws Exception {
-        for (int i = 0; i < 400; i++) {
-            if (actions.run(titleKey, changesFiles, command)) {
-                return;
-            }
-            Thread.sleep(25);
-            JavaFxTestSupport.onFx(() -> { });
-        }
-        throw new AssertionError("never free for " + titleKey);
-    }
-
-    private static void awaitTold(List<String> told, List<String> expected) throws Exception {
-        for (int i = 0; i < 400 && told.size() < expected.size(); i++) {
-            Thread.sleep(25);
-        }
-        JavaFxTestSupport.onFx(() -> { });
-        assertEquals(expected, List.copyOf(told));
     }
 
     private void write(String name, String content) throws IOException {

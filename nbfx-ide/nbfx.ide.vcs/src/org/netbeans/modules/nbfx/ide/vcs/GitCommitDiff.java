@@ -54,13 +54,7 @@ final class GitCommitDiff {
      * @throws CancellationException when {@code cancelled} answered {@code true}
      */
     static DiffPair pair(Path root, Commit commit, Change change, BooleanSupplier cancelled) {
-        // Before the disk is read for the charset: one no longer wanted reads nothing.
-        giveUpIf(cancelled);
-        Charset now = GitDiff.workingCharset(root.resolve(change.path()));
-        // What a file moved or copied was, where it was: the files beside it there may be kept
-        // in another charset than those where it is now.
-        Charset before = change.originalPath() == null ? now : GitDiff.workingCharset(root.resolve(change.originalPath()));
-        return pair(root, commit, change, before, now, cancelled);
+        return pair(root, commit, change, GitDiff.workingCharset(root.resolve(change.path())), cancelled);
     }
 
     /**
@@ -73,41 +67,18 @@ final class GitCommitDiff {
      * @throws CancellationException when {@code cancelled} answered {@code true}
      */
     static DiffPair pair(Path root, Commit commit, Change change, Charset working, BooleanSupplier cancelled) {
-        return pair(root, commit, change, working, working, cancelled);
-    }
-
-    /**
-     * As {@link #pair(Path, Commit, Change, Charset, BooleanSupplier)}, with a charset for each
-     * side: they differ for a file moved or copied between folders kept in different ones.
-     *
-     * @param workingBefore the charset of the text the left side is of, where it was
-     * @param working the charset of the text the right side is of
-     */
-    static DiffPair pair(Path root, Commit commit, Change change, Charset workingBefore, Charset working,
-            BooleanSupplier cancelled) {
         String parent = commit.parents().isEmpty() ? null : commit.parents().get(0);
         String before = change.originalPath() != null ? change.originalPath() : change.path();
         // Not asked of git where the change itself says there is nothing: added to the commit
         // before, or gone with this one.
-        giveUpIf(cancelled);
         GitContent from = parent == null || change.kind() == VcsChangeKind.ADDED ? new GitContent.Missing()
-                : read(root, parent, before, workingBefore, cancelled);
-        // Between the two: the other side is not read for a diff given up meanwhile.
-        giveUpIf(cancelled);
+                : read(root, parent, before, working, cancelled);
         GitContent to = change.kind() == VcsChangeKind.DELETED ? new GitContent.Missing()
                 : read(root, commit.id(), change.path(), working, cancelled);
-        // A side the file is not on is of no commit: the commit named would be one without it.
-        DiffSource left = GitDiff.source(title(before, from instanceof GitContent.Missing ? null : parent),
-                name(before), from).withPath(before);
-        DiffSource right = GitDiff.source(title(change.path(), to instanceof GitContent.Missing ? null : commit.id()),
-                name(change.path()), to).withPath(change.path());
+        DiffSource left = GitDiff.source(title(before, parent), name(before), from).withPath(before);
+        DiffSource right = GitDiff.source(title(change.path(), commit.id()), name(change.path()), to)
+                .withPath(change.path());
         return new DiffPair(left, right, GitDiff.modeNote(root, from, to, false, cancelled));
-    }
-
-    private static void giveUpIf(BooleanSupplier cancelled) {
-        if (cancelled.getAsBoolean()) {
-            throw new CancellationException();
-        }
     }
 
     private static GitContent read(Path root, String revision, String path, Charset working,

@@ -64,6 +64,7 @@ public class ContentManagerService implements ContentManager {
     private final TabPane mainPane;
     /** The documents whose tab is asked for and not attached yet, by identity; of the FX thread. */
     private final Set<EditorDocument> attaching = Collections.newSetFromMap(new IdentityHashMap<>());
+
     public ContentManagerService() {
         LOG.info("Creating main pane");
         mainPane = new NbfxTabPane(PaneRole.MAIN);
@@ -127,38 +128,9 @@ public class ContentManagerService implements ContentManager {
                 // Its tab is attached in a later step: asked for again before that, the document
                 // is on its way already, and a second tab would share it with the first.
                 if (attaching.add(document)) {
-                    // Told to the panes too: the tab it had, closed just before, is let go of in
-                    // a later step, and must not take the document with it.
-                    NbfxTabPane.arriving(document, true);
                     attachNewTab(document, graphic);
                 }
             });
-    }
-
-    @Override
-    public boolean opensDocuments() {
-        return true;
-    }
-
-    /**
-     * Lets go of {@code document}, whose tab could not be made or put in a pane: disposed of
-     * once, and known to {@code context} no longer. A tab that got into a pane before what
-     * failed is taken out of it: the pane then lets go of its document as of any tab closed,
-     * in a later step, and nothing is disposed of here.
-     *
-     * @param tab the tab made for it, or {@code null} if none was
-     */
-    static void letGoOf(EditorDocument document, Tab tab, EditorContext context) {
-        if (tab != null && tab.getTabPane() != null) {
-            tab.getTabPane().getTabs().remove(tab);
-            return;
-        }
-        if (context != null && context.getDocuments().contains(document)) {
-            // Registered as its tab was made: unregistered, which disposes of it.
-            context.unregister(document);
-        } else {
-            document.dispose();
-        }
     }
 
     /** Builds a tab for a freshly created {@code document} and adds it to the pane editors open in. */
@@ -166,18 +138,11 @@ public class ContentManagerService implements ContentManager {
         LOG.info("Open tab named " + document.getTitle() + " with content " + document.getNode());
         Platform.runLater(() -> {
             EditorContext editorContext = Lookup.getDefault().lookup(EditorContext.class);
-            Tab[] made = new Tab[1];
             try {
-                made[0] = createTab(document, graphic, editorContext);
-                NbfxTabPane.attachTab(NbfxTabPane.editorHome(mainPane, editorContext), made[0]);
-            } catch (RuntimeException ex) {
-                // No tab for it after all: let go of, as one whose tab was closed, so that who
-                // made it does not keep it for one that is open.
-                letGoOf(document, made[0], editorContext);
-                throw ex;
+                Tab tab = createTab(document, graphic, editorContext);
+                NbfxTabPane.attachTab(NbfxTabPane.editorHome(mainPane, editorContext), tab);
             } finally {
                 attaching.remove(document);
-                NbfxTabPane.arriving(document, false);
             }
         });
     }

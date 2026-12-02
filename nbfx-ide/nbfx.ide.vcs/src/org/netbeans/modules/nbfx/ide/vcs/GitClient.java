@@ -171,11 +171,6 @@ final class GitClient {
      * As {@link #storedCharset(Path, String, Charset, boolean, BooleanSupplier)}, of what the
      * commit {@code revision} names has of the file: the attribute is read from the attributes of
      * that commit. For {@code null} it is read from those in the index.
-     * <p>
-     * The attributes of a commit are asked with {@code git check-attr --source}, which git has
-     * since 2.40. An older one refuses the option, and that is taken as no attribute: the answer
-     * is then {@code working}, and a file git converts is read in the charset of the working
-     * tree, with its letters that are not ASCII wrong. Nothing tells of it.
      *
      * @throws CancellationException when {@code cancelled} answered {@code true}
      */
