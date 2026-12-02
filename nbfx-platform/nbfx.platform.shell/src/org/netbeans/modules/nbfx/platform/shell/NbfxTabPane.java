@@ -2539,6 +2539,9 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         if (activePane == pane) {
             activePane = null;
         }
+        if (FocusState.FOCUSED_PANE.get() == pane) {
+            FocusState.FOCUSED_PANE.set(null);
+        }
         if (componentPane == pane) {
             setComponentPane(lastFocusedPane != null && TAB_PANES.contains(lastFocusedPane)
                     ? lastFocusedPane
@@ -2748,6 +2751,7 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
                 }
             }
         }
+        FocusState.FOCUSED_PANE.set(owner);
         if (owner == null || owner == activePane) {
             return;
         }
