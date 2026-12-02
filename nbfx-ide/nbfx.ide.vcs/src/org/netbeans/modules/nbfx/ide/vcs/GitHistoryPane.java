@@ -1,0 +1,914 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+package org.netbeans.modules.nbfx.ide.vcs;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.FormatStyle;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
+import javafx.application.Platform;
+import javafx.css.PseudoClass;
+import javafx.geometry.HPos;
+import javafx.geometry.Pos;
+import javafx.scene.Node;
+import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.ContextMenu;
+import javafx.scene.control.Hyperlink;
+import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
+import javafx.scene.control.ListView;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.TextField;
+import javafx.scene.control.TitledPane;
+import javafx.scene.control.Tooltip;
+import javafx.scene.control.skin.VirtualFlow;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.layout.FlowPane;
+import javafx.scene.layout.GridPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
+import javafx.util.StringConverter;
+import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Change;
+import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Commit;
+import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Criteria;
+import org.netbeans.modules.nbfx.ide.vcs.HistoryRows.ActionsRow;
+import org.netbeans.modules.nbfx.ide.vcs.HistoryRows.CommitRow;
+import org.netbeans.modules.nbfx.ide.vcs.HistoryRows.Field;
+import org.netbeans.modules.nbfx.ide.vcs.HistoryRows.FileRow;
+import org.netbeans.modules.nbfx.ide.vcs.HistoryRows.MoreRow;
+import org.netbeans.modules.nbfx.ide.vcs.HistoryRows.Row;
+import org.netbeans.modules.nbfx.ide.vcs.model.VcsChangeKind;
+import org.openide.util.NbBundle;
+import org.openide.util.RequestProcessor;
+
+/**
+ * The summary of the History view, as NetBeans' Show History: the commits a search found, each
+ * opened to its whole message and the files it changed, a filter over what was found, and the
+ * Search Options the search is made with. It searches off the FX thread through its
+ * {@link Reader}, and knows nothing of where it is shown.
+ * <p>
+ * It is made for some paths of a repository - a project, a folder, a file - and searches the
+ * commits that changed them; Show All Files lists, for those commits, the files outside those
+ * paths too. Must be made and used on the JavaFX Application Thread.
+ *
+ * @since 1.7
+ */
+final class GitHistoryPane extends BorderPane {
+
+    /** What reads the history: git in the IDE, a stand-in in a test. Called off the FX thread. */
+    interface Reader {
+
+        /**
+         * The commits {@code criteria} asks for, past the first {@code skip} of them. Gives up,
+         * with a {@link CancellationException}, once {@code cancelled} says they are no longer
+         * wanted: searched for again, or the pane closed.
+         */
+        GitHistory read(Criteria criteria, int skip, BooleanSupplier cancelled) throws IOException;
+
+        /** All the files the commit {@code id} changed; gives up as {@link #read} does. */
+        List<Change> changes(String id, BooleanSupplier cancelled) throws IOException;
+    }
+
+    /**
+     * Something to do with a commit, offered as a link under it and in its context menu.
+     *
+     * @param text what the link says
+     * @param action what choosing it does; run on the FX thread
+     */
+    record CommitAction(String text, Runnable action) {
+    }
+
+    /**
+     * Several at a time: a search that is given up ends its git and makes way, and one History
+     * does not wait for another, nor the files of a commit for a search.
+     */
+    private static final RequestProcessor RP = new RequestProcessor("nbfx-git-history", 4);
+    private static final PseudoClass FAILED = PseudoClass.getPseudoClass("failed");
+    /** What of the width of the list the text of a commit does not have: arrow, padding, scroll bar. */
+    private static final double TEXT_INSET = 48;
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
+            .withZone(ZoneId.systemDefault());
+    private static final PseudoClass ADDED = PseudoClass.getPseudoClass("vcs-added");
+    private static final PseudoClass MODIFIED = PseudoClass.getPseudoClass("vcs-modified");
+    private static final PseudoClass DELETED = PseudoClass.getPseudoClass("vcs-deleted");
+    private static final PseudoClass EXPANDED = PseudoClass.getPseudoClass("expanded");
+
+    private final Reader reader;
+    private final List<String> paths;
+    private final ListView<Row> list = new ListView<>();
+    private final Label placeholder = new Label();
+    /** What failed of what was asked for beside the search: more commits, the other files of one. */
+    private final Label problem = new Label();
+    /** What reading more commits failed with, until they are read or searched for again. */
+    private String moreProblem;
+    /** What reading the other files of a commit failed with, by its id, until they are read. */
+    private final Map<String, String> changesProblems = new LinkedHashMap<>();
+    private final CheckBox showAll = new CheckBox(message("Git.history.showAll"));
+    private final ComboBox<Field> field = new ComboBox<>();
+    private final TextField contains = new TextField();
+    private final TextField message = new TextField();
+    private final TextField author = new TextField();
+    private final TextField limit = new TextField(String.valueOf(Criteria.DEFAULT_LIMIT));
+    private final CheckBox merges = new CheckBox(message("Git.history.merges"));
+    private final TextField branch = new TextField();
+    private final TextField from = new TextField();
+    private final TextField to = new TextField();
+    private final Button search = new Button(message("Git.history.search"));
+
+    /** The commits found so far, and whether the search has more. */
+    private final List<Commit> commits = new ArrayList<>();
+    private boolean more;
+    /** The ids of the commits that are opened. */
+    private final Set<String> expanded = new HashSet<>();
+    /** All the files of the commits they were read for, by id. */
+    private final Map<String, List<Change>> allChanges = new HashMap<>();
+    /** The ids of the commits whose files are being read: asked for once, and again if that fails. */
+    private final Set<String> readingChanges = new HashSet<>();
+    /** What the commits shown were searched with. */
+    private Criteria searched;
+    /** Counts the searches: what an earlier one finds is no longer wanted. */
+    private final AtomicLong searches = new AtomicLong();
+    /** What can be done with a commit; nothing unless told. */
+    private Function<Commit, List<CommitAction>> commitActions = commit -> List.of();
+    private boolean hasCommitActions;
+    private final ContextMenu menu = new ContextMenu();
+    private boolean searching;
+    private boolean readingMore;
+    private String failure;
+    /** Whether the pane is closed: nothing more is read for it. */
+    private boolean closed;
+
+    /** The history of {@code paths}, relative to {@code root}, in the repository at {@code root}. */
+    GitHistoryPane(Path root, List<String> paths) {
+        this(new Reader() {
+            @Override
+            public GitHistory read(Criteria criteria, int skip, BooleanSupplier cancelled) throws IOException {
+                return GitLog.read(root, criteria, skip, cancelled);
+            }
+
+            @Override
+            public List<Change> changes(String id, BooleanSupplier cancelled) throws IOException {
+                return GitLog.changes(root, id, cancelled);
+            }
+        }, paths);
+    }
+
+    GitHistoryPane(Reader reader, List<String> paths) {
+        this.reader = Objects.requireNonNull(reader);
+        // No path, or the root itself, is the whole repository: nothing is searched for by path.
+        this.paths = paths.stream().anyMatch(path -> path.matches("(\\./+)*\\.?")) ? List.of()
+                : List.copyOf(paths);
+        getStylesheets().add(Objects.requireNonNull(GitHistoryPane.class.getResource("history.css")).toExternalForm());
+        getStyleClass().add("git-history");
+        setTop(createBar());
+        problem.getStyleClass().add("git-history-problem");
+        problem.setWrapText(true);
+        problem.setMnemonicParsing(false);
+        problem.setMaxWidth(Double.MAX_VALUE);
+        sayProblems();
+        VBox.setVgrow(createList(), Priority.ALWAYS);
+        setCenter(new VBox(list, problem));
+        setBottom(createOptions());
+        search();
+    }
+
+    /**
+     * Closes the pane: what is being read for it is given up, and nothing it finds is shown. Must
+     * run on the JavaFX Application Thread.
+     */
+    void dispose() {
+        closed = true;
+        searches.incrementAndGet();
+        // What was on its way never comes: not said to be searched for any longer.
+        readingMore = false;
+        readingChanges.clear();
+        if (searching) {
+            searching = false;
+            placeholder.setText("");
+        }
+    }
+
+    /**
+     * Says below the rows what failed, each on its line, or nothing when nothing did. More commits
+     * and the other files of each commit are told apart: one that is read at last takes back what
+     * was said of it, and leaves what was said of the others. What is said of the files of a
+     * commit is said while the row it is about is there - the commit opened, left by the filter,
+     * and all its files asked for - and in the order of the commits, whichever was answered first.
+     */
+    private void sayProblems() {
+        List<String> said = new ArrayList<>();
+        if (moreProblem != null) {
+            said.add(moreProblem);
+        }
+        if (showAll.isSelected()) {
+            for (Commit commit : commits) {
+                String failed = changesProblems.get(commit.id());
+                if (failed != null && expanded.contains(commit.id())
+                        && HistoryRows.matches(commit, changesOf(commit), field.getValue(), contains.getText())) {
+                    said.add(failed);
+                }
+            }
+        }
+        problem.setText(String.join("\n", said));
+        problem.setVisible(!said.isEmpty());
+        problem.setManaged(!said.isEmpty());
+    }
+
+    /** What git said of {@code ex}, or that the history could not be read when it said nothing. */
+    private static String said(Exception ex) {
+        String text = ex.getMessage();
+        return text == null || text.isBlank() ? message("Git.history.failed") : text.strip();
+    }
+
+    private HBox createBar() {
+        // Nothing more to show when the history is that of the whole repository: not offered, as
+        // one that cannot be chosen has no way to say why.
+        showAll.setVisible(!paths.isEmpty());
+        showAll.setManaged(!paths.isEmpty());
+        showAll.setTooltip(new Tooltip(message("Git.history.showAll.tooltip")));
+        showAll.selectedProperty().subscribe(selected -> {
+            if (selected) {
+                commits.stream().filter(commit -> expanded.contains(commit.id())).forEach(this::readAllChanges);
+            }
+            showRows();
+        });
+        field.getItems().setAll(Field.values());
+        field.setValue(Field.ALL);
+        field.setConverter(new StringConverter<>() {
+            @Override
+            public String toString(Field value) {
+                return value == null ? "" : message("Git.history.field." + value.name());
+            }
+
+            @Override
+            public Field fromString(String text) {
+                return null;
+            }
+        });
+        field.valueProperty().subscribe(this::showRows);
+        contains.textProperty().subscribe(this::showRows);
+        contains.setPrefColumnCount(24);
+        Label filter = new Label(message("Git.history.filter"));
+        filter.setLabelFor(field);
+        Label containsLabel = new Label(message("Git.history.contains"));
+        containsLabel.setLabelFor(contains);
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        HBox bar = new HBox(showAll, gap, filter, field, containsLabel, contains);
+        bar.getStyleClass().add("git-history-bar");
+        return bar;
+    }
+
+    private ListView<Row> createList() {
+        list.getStyleClass().add("git-history-list");
+        list.setCellFactory(view -> new RowCell());
+        placeholder.getStyleClass().add("git-history-empty");
+        // What git says takes lines, and is user data.
+        placeholder.setWrapText(true);
+        placeholder.setMnemonicParsing(false);
+        list.setPlaceholder(placeholder);
+        // The actions of a commit, for the keyboard too: the menu of its row, or of one of its rows.
+        list.setContextMenu(menu);
+        list.setOnContextMenuRequested(event -> {
+            // Of the row that is pointed at, whichever is selected; of the one selected when it
+            // is asked for with the keyboard. Below the rows there is none to offer it for.
+            Commit commit = switch (event.isKeyboardTrigger() ? list.getSelectionModel().getSelectedItem()
+                    : rowAt(event.getPickResult().getIntersectedNode())) {
+                case CommitRow row -> row.commit();
+                case ActionsRow row -> row.commit();
+                case FileRow row -> row.commit();
+                case MoreRow row -> null;
+                case null -> null;
+            };
+            List<MenuItem> items = new ArrayList<>();
+            for (CommitAction action : commit == null ? List.<CommitAction>of() : actionsOf(commit)) {
+                MenuItem item = new MenuItem(action.text());
+                item.setOnAction(chosen -> action.action().run());
+                items.add(item);
+            }
+            menu.getItems().setAll(items);
+            if (items.isEmpty()) {
+                // Nothing to offer: no empty menu.
+                Platform.runLater(menu::hide);
+            }
+        });
+        list.addEventHandler(KeyEvent.KEY_PRESSED, event -> {
+            Row row = list.getSelectionModel().getSelectedItem();
+            if (row instanceof CommitRow commit && (event.getCode() == KeyCode.ENTER
+                    || event.getCode() == KeyCode.SPACE
+                    || (event.getCode() == KeyCode.RIGHT && !commit.expanded())
+                    || (event.getCode() == KeyCode.LEFT && commit.expanded()))) {
+                toggle(commit.commit());
+                event.consume();
+            } else if (row instanceof MoreRow && (event.getCode() == KeyCode.ENTER || event.getCode() == KeyCode.SPACE)) {
+                showMore();
+                event.consume();
+            }
+        });
+        return list;
+    }
+
+    /** The row drawn at {@code node}, or {@code null} below the rows. */
+    private static Row rowAt(Node node) {
+        for (Node at = node; at != null; at = at.getParent()) {
+            if (at instanceof RowCell cell) {
+                return cell.isEmpty() ? null : cell.getItem();
+            }
+        }
+        return null;
+    }
+
+    private TitledPane createOptions() {
+        merges.setSelected(true);
+        limit.setPrefColumnCount(6);
+        GridPane grid = new GridPane();
+        grid.setHgap(8);
+        grid.setVgap(6);
+        ColumnConstraints label = new ColumnConstraints();
+        label.setHalignment(HPos.RIGHT);
+        ColumnConstraints value = new ColumnConstraints();
+        value.setHgrow(Priority.ALWAYS);
+        value.setFillWidth(true);
+        grid.getColumnConstraints().setAll(label, value, label, value);
+        HBox limited = new HBox(12, limit, merges);
+        limited.setAlignment(Pos.CENTER_LEFT);
+        grid.addRow(0, labelFor("Git.history.message", message), message, labelFor("Git.history.branch", branch), branch);
+        grid.addRow(1, labelFor("Git.history.author", author), author, labelFor("Git.history.from", from), from);
+        grid.addRow(2, labelFor("Git.history.limit", limit), limited, labelFor("Git.history.to", to), to);
+        search.setOnAction(event -> search());
+        // What From and To take, said once below the two of them, beside the button.
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        HBox last = new HBox(8, hint(), gap, search);
+        last.setAlignment(Pos.CENTER_LEFT);
+        grid.add(last, 3, 3);
+        for (TextField text : List.of(message, author, limit, branch, from, to)) {
+            // Enter in a field searches, as the button does.
+            text.setOnAction(event -> search());
+        }
+        TitledPane options = new TitledPane(message("Git.history.options"), grid);
+        options.getStyleClass().add("git-history-options");
+        options.setAnimated(false);
+        // The history is searched as it is opened: the options are there for another search, and
+        // the commits have the room until then.
+        options.setExpanded(false);
+        return options;
+    }
+
+    private static Label labelFor(String key, TextField text) {
+        Label label = new Label(message(key));
+        label.setLabelFor(text);
+        return label;
+    }
+
+    private static Label hint() {
+        Label hint = new Label(message("Git.history.hint"));
+        hint.getStyleClass().add("git-history-hint");
+        return hint;
+    }
+
+    /**
+     * Has an expanded commit show {@code actions} under it, as links, and in its context menu.
+     * The pane runs them and knows nothing of what they do; one that changes the repository has
+     * the pane {@link #search() search} again.
+     */
+    void setCommitActions(Function<Commit, List<CommitAction>> actions) {
+        commitActions = Objects.requireNonNull(actions);
+        hasCommitActions = true;
+        showRows();
+    }
+
+    /** What can be done with {@code commit}. */
+    List<CommitAction> actionsOf(Commit commit) {
+        return commitActions.apply(commit);
+    }
+
+    /** Search: finds the commits the Search Options ask for, in place of those shown. */
+    void search() {
+        if (closed) {
+            return;
+        }
+        Criteria criteria = criteria();
+        long asked = searches.incrementAndGet();
+        searched = criteria;
+        commits.clear();
+        more = false;
+        expanded.clear();
+        allChanges.clear();
+        readingChanges.clear();
+        failure = null;
+        searching = true;
+        readingMore = false;
+        moreProblem = null;
+        changesProblems.clear();
+        sayProblems();
+        showRows();
+        // Searched again, or closed: the git of this search is ended, and makes way for the next.
+        BooleanSupplier cancelled = () -> searches.get() != asked;
+        RP.post(() -> {
+            GitHistory found = null;
+            String said = null;
+            try {
+                found = reader.read(criteria, 0, cancelled);
+            } catch (CancellationException ex) {
+                // Given up for a search that came after it, or for the pane being closed: that
+                // one set what is being read anew, and nothing of this one is to be taken back.
+                // So it is for the commits past those shown and for the files of a commit below.
+                return;
+            } catch (IOException | RuntimeException ex) {
+                said = said(ex);
+            }
+            GitHistory history = found;
+            String failed = said;
+            Platform.runLater(() -> {
+                if (searches.get() != asked) {
+                    return;
+                }
+                searching = false;
+                failure = failed;
+                if (history != null) {
+                    commits.addAll(history.commits());
+                    more = history.more();
+                }
+                showRows();
+            });
+        });
+    }
+
+    /** Show more: the next commits of the search, after those shown. */
+    void showMore() {
+        if (!more || searching || readingMore || closed) {
+            return;
+        }
+        long asked = searches.get();
+        Criteria criteria = searched;
+        int skip = commits.size();
+        readingMore = true;
+        moreProblem = null;
+        sayProblems();
+        BooleanSupplier cancelled = () -> searches.get() != asked;
+        RP.post(() -> {
+            GitHistory found = null;
+            String said = null;
+            try {
+                found = reader.read(criteria, skip, cancelled);
+            } catch (CancellationException ex) {
+                return;
+            } catch (IOException | RuntimeException ex) {
+                said = said(ex);
+            }
+            GitHistory history = found;
+            String failed = said;
+            Platform.runLater(() -> {
+                if (searches.get() != asked) {
+                    return;
+                }
+                readingMore = false;
+                if (history == null) {
+                    // The commits found stay, and the row to ask again: with what git said, so
+                    // that it is not taken for a row that does nothing.
+                    moreProblem = NbBundle.getMessage(GitHistoryPane.class, "Git.history.more.failed", failed);
+                    sayProblems();
+                    return;
+                }
+                boolean wasAsking = list.getSelectionModel().getSelectedItem() instanceof MoreRow;
+                commits.addAll(history.commits());
+                more = history.more();
+                showRows();
+                if (wasAsking) {
+                    // The row that asked is gone, or further down with more to ask for: the first
+                    // commit it brought that is shown is where the selection goes on from. With
+                    // none shown, as the filter leaves none, the row keeps it.
+                    Set<String> brought = new HashSet<>();
+                    history.commits().forEach(commit -> brought.add(commit.id()));
+                    for (int i = 0; i < list.getItems().size(); i++) {
+                        if (list.getItems().get(i) instanceof CommitRow row && brought.contains(row.commit().id())) {
+                            select(i);
+                            break;
+                        }
+                    }
+                }
+            });
+        });
+    }
+
+    /** What the Search Options ask for; a limit that is no number above zero is the usual one. */
+    Criteria criteria() {
+        int most;
+        try {
+            most = Integer.parseInt(limit.getText().strip());
+        } catch (NumberFormatException ex) {
+            most = 0;
+        }
+        if (most < 1) {
+            most = Criteria.DEFAULT_LIMIT;
+            limit.setText(String.valueOf(most));
+        }
+        return new Criteria(branch.getText(), message.getText(), author.getText(), from.getText(), to.getText(), most,
+                merges.isSelected(), paths);
+    }
+
+    /** Opens {@code commit} to its message and files, or closes it. */
+    void toggle(Commit commit) {
+        if (!expanded.remove(commit.id())) {
+            expanded.add(commit.id());
+            if (showAll.isSelected()) {
+                readAllChanges(commit);
+            }
+        }
+        showRows();
+    }
+
+    /** Reads all the files of {@code commit}, once; until they are read it lists those of the search. */
+    private void readAllChanges(Commit commit) {
+        if (paths.isEmpty() || closed || allChanges.containsKey(commit.id()) || !readingChanges.add(commit.id())) {
+            return;
+        }
+        // Asked for again: what was said of the last time is no longer what is known.
+        changesProblems.remove(commit.id());
+        long asked = searches.get();
+        BooleanSupplier cancelled = () -> searches.get() != asked;
+        RP.post(() -> {
+            List<Change> found = null;
+            String said = null;
+            try {
+                found = reader.changes(commit.id(), cancelled);
+            } catch (CancellationException ex) {
+                return;
+            } catch (IOException | RuntimeException ex) {
+                said = said(ex);
+            }
+            List<Change> all = found;
+            String failed = said;
+            Platform.runLater(() -> {
+                if (searches.get() != asked) {
+                    return;
+                }
+                // Read, or not: asked for again the next time the commit is opened, if not.
+                readingChanges.remove(commit.id());
+                if (all == null) {
+                    changesProblems.put(commit.id(), NbBundle.getMessage(GitHistoryPane.class,
+                            "Git.history.changes.failed", commit.shortId(), failed));
+                    sayProblems();
+                } else {
+                    allChanges.put(commit.id(), all);
+                    changesProblems.remove(commit.id());
+                    sayProblems();
+                    showRows();
+                }
+            });
+        });
+    }
+
+    private List<Change> changesOf(Commit commit) {
+        return showAll.isSelected() ? allChanges.getOrDefault(commit.id(), commit.changes()) : commit.changes();
+    }
+
+    /** Shows the rows for what was found, with the row that was selected still selected. */
+    private void showRows() {
+        if (closed) {
+            return;
+        }
+        Row selected = list.getSelectionModel().getSelectedItem();
+        List<Row> rows = HistoryRows.of(commits, expanded, this::changesOf, field.getValue(), contains.getText(),
+                more, hasCommitActions);
+        if (searching) {
+            placeholder.setText(message("Git.history.searching"));
+        } else if (failure != null) {
+            placeholder.setText(failure);
+        } else {
+            placeholder.setText(message(commits.isEmpty() ? "Git.history.none" : "Git.history.filtered"));
+        }
+        placeholder.pseudoClassStateChanged(FAILED, !searching && failure != null);
+        // With no commit the filter leaves, the row to ask for more stays, and says why it is
+        // alone: the text may be in the commits that were not read yet.
+        list.getItems().setAll(rows);
+        int again = selected == null ? -1 : indexOf(list.getItems(), selected);
+        if (again >= 0) {
+            select(again);
+        } else {
+            list.getSelectionModel().clearSelection();
+        }
+        // Of the rows there are by now: not of a commit closed, or filtered away, meanwhile.
+        sayProblems();
+    }
+
+    /** Selects the row at {@code index}, and brings it into view if it is out of it. */
+    private void select(int index) {
+        if (index < 0) {
+            return;
+        }
+        list.getSelectionModel().select(index);
+        if (list.lookup(".virtual-flow") instanceof VirtualFlow<?> flow && flow.getFirstVisibleCell() != null
+                && flow.getLastVisibleCell() != null
+                && (index < flow.getFirstVisibleCell().getIndex() || index > flow.getLastVisibleCell().getIndex())) {
+            // Rows came or went above it: not moved while it is in view.
+            list.scrollTo(index);
+        }
+    }
+
+    /** What the row that asks for more says: also why it is alone, when the filter left no commit. */
+    String moreText() {
+        boolean alone = list.getItems().stream().noneMatch(CommitRow.class::isInstance);
+        return alone ? NbBundle.getMessage(GitHistoryPane.class, "Git.history.more.filtered", commits.size())
+                : message("Git.history.more");
+    }
+
+    /** What is said below the rows of what failed beside the search, or {@code null}. */
+    String problemText() {
+        return problem.isVisible() ? problem.getText() : null;
+    }
+
+    /** The Search Options, closed until they are asked for. */
+    TitledPane options() {
+        return (TitledPane) getBottom();
+    }
+
+    /** Where the row for what {@code row} stood for is now: the same commit, opened or not, the same file. */
+    private static int indexOf(List<Row> rows, Row row) {
+        for (int i = 0; i < rows.size(); i++) {
+            Row at = rows.get(i);
+            boolean same = switch (row) {
+                case CommitRow commit -> at instanceof CommitRow other && other.commit().id().equals(commit.commit().id());
+                case ActionsRow actions -> at instanceof ActionsRow other
+                        && other.commit().id().equals(actions.commit().id());
+                case FileRow file -> at instanceof FileRow other && other.commit().id().equals(file.commit().id())
+                        && other.change().path().equals(file.change().path());
+                case MoreRow ignored -> at instanceof MoreRow;
+            };
+            if (same) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** The rows shown. */
+    List<Row> rows() {
+        return list.getItems();
+    }
+
+    ListView<Row> list() {
+        return list;
+    }
+
+    /** What is said in place of the rows when there are none. */
+    String placeholderText() {
+        return placeholder.getText();
+    }
+
+    CheckBox showAll() {
+        return showAll;
+    }
+
+    ComboBox<Field> filterField() {
+        return field;
+    }
+
+    TextField filterText() {
+        return contains;
+    }
+
+    /** A field of the Search Options: {@code message}, {@code author}, {@code limit}, {@code branch}, {@code from}, {@code to}. */
+    TextField option(String name) {
+        return switch (name) {
+            case "message" -> message;
+            case "author" -> author;
+            case "limit" -> limit;
+            case "branch" -> branch;
+            case "from" -> from;
+            case "to" -> to;
+            default -> throw new IllegalArgumentException(name);
+        };
+    }
+
+    CheckBox includeMerges() {
+        return merges;
+    }
+
+    /** The letter a change is told by, as git does. */
+    static String letter(VcsChangeKind kind) {
+        return switch (kind) {
+            case ADDED, UNTRACKED -> "A";
+            case MODIFIED, CONFLICTED -> "M";
+            case DELETED -> "D";
+            case RENAMED -> "R";
+            case COPIED -> "C";
+            case TYPE_CHANGED -> "T";
+        };
+    }
+
+    /** Who made {@code commit} and when, as its row says it. */
+    static String who(Commit commit) {
+        String name = commit.email().isBlank() ? commit.author()
+                : NbBundle.getMessage(GitHistoryPane.class, "Git.history.who", commit.author(), commit.email());
+        return name + "  " + DATE.format(commit.date());
+    }
+
+    private static String message(String key) {
+        return NbBundle.getMessage(GitHistoryPane.class, key);
+    }
+
+    /** Draws a row: a commit, a file of one, or the request for more. */
+    private final class RowCell extends ListCell<Row> {
+
+        private final Region arrow = new Region();
+        private final Label id = new Label();
+        private final Label who = new Label();
+        private final Label summary = new Label();
+        private final Label body = new Label();
+        private final HBox commitBox;
+        private final Label kind = new Label();
+        private final Label folder = new Label();
+        private final Label name = new Label();
+        private final HBox fileBox = new HBox(kind, folder, name);
+        private final Hyperlink moreLink = new Hyperlink(message("Git.history.more"));
+        private final FlowPane actionsBox = new FlowPane();
+        private final Tooltip moved = new Tooltip();
+        private final Tooltip whole = new Tooltip();
+
+        RowCell() {
+            arrow.getStyleClass().add("git-history-arrow");
+            StackPane arrowBox = new StackPane(arrow);
+            arrowBox.getStyleClass().add("git-history-arrow-box");
+            arrowBox.setOnMouseClicked(event -> {
+                // With the button that opens, once: clicked twice it is opened or closed once, not
+                // both, and the other buttons leave it as it is.
+                if (event.getButton() == MouseButton.PRIMARY && getItem() instanceof CommitRow row) {
+                    if (event.getClickCount() == 1) {
+                        toggle(row.commit());
+                    }
+                    event.consume();
+                }
+            });
+            who.getStyleClass().add("git-history-who");
+            summary.getStyleClass().add("git-history-summary");
+            Region gap = new Region();
+            HBox.setHgrow(gap, Priority.ALWAYS);
+            VBox text = new VBox(new HBox(id, gap, who), summary, body);
+            HBox.setHgrow(text, Priority.ALWAYS);
+            commitBox = new HBox(arrowBox, text);
+            commitBox.setAlignment(Pos.TOP_LEFT);
+            // As wide as the list, not as its longest text: a message that is opened takes lines,
+            // and one that is not says the whole of its first line when pointed at.
+            setPrefWidth(0);
+            text.setMinWidth(0);
+            body.setWrapText(true);
+            // The list asks a row how high it is before it says how wide: the lines are counted
+            // for the room the list has, less the arrow, the padding and a scroll bar.
+            summary.maxWidthProperty().bind(list.widthProperty().subtract(TEXT_INSET));
+            body.maxWidthProperty().bind(list.widthProperty().subtract(TEXT_INSET));
+            whole.setWrapText(true);
+            whole.setMaxWidth(600);
+            kind.getStyleClass().add("git-history-kind");
+            folder.getStyleClass().add("git-history-folder");
+            // Names are user data: an underscore in one is no mnemonic.
+            for (Label label : List.of(id, who, summary, body, folder, name)) {
+                label.setMnemonicParsing(false);
+            }
+            moreLink.setOnAction(event -> showMore());
+            // The links of a commit take the lines they need in a view too narrow for one.
+            actionsBox.prefWrapLengthProperty().bind(list.widthProperty().subtract(TEXT_INSET));
+            setOnMouseClicked(event -> {
+                if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 2
+                        && getItem() instanceof CommitRow row) {
+                    toggle(row.commit());
+                }
+            });
+        }
+
+        @Override
+        protected void updateItem(Row row, boolean empty) {
+            super.updateItem(row, empty);
+            getStyleClass().removeAll("git-history-commit", "git-history-file", "git-history-more",
+                    "git-history-actions");
+            setText(null);
+            setTooltip(null);
+            switch (empty ? null : row) {
+                case CommitRow commit -> showCommit(commit);
+                case ActionsRow actions -> showActions(actions.commit());
+                case FileRow file -> showFile(file.commit(), file.change());
+                case MoreRow ignored -> {
+                    getStyleClass().add("git-history-more");
+                    moreLink.setText(moreText());
+                    setGraphic(moreLink);
+                    setAccessibleText(moreLink.getText());
+                }
+                case null -> {
+                    setGraphic(null);
+                    setAccessibleText(null);
+                }
+            }
+        }
+
+        private void showCommit(CommitRow row) {
+            Commit commit = row.commit();
+            getStyleClass().add("git-history-commit");
+            arrow.pseudoClassStateChanged(EXPANDED, row.expanded());
+            id.setText(commit.shortId());
+            who.setText(who(commit));
+            summary.setText(commit.summary());
+            // Opened, the first line is there whole, and the rest of the message follows it.
+            summary.setWrapText(row.expanded());
+            whole.setText(commit.summary());
+            summary.setTooltip(commit.summary().isEmpty() ? null : whole);
+            int firstLineEnd = commit.message().indexOf(commit.summary()) + commit.summary().length();
+            String rest = commit.message().substring(Math.min(firstLineEnd, commit.message().length())).strip();
+            boolean shown = row.expanded() && !rest.isEmpty();
+            body.setText(shown ? rest : "");
+            body.setVisible(shown);
+            body.setManaged(shown);
+            setGraphic(commitBox);
+            setAccessibleText(NbBundle.getMessage(GitHistoryPane.class,
+                    row.expanded() ? "Git.history.commit.expanded" : "Git.history.commit.collapsed",
+                    commit.shortId() + " " + commit.summary() + ", " + who(commit)));
+        }
+
+        private void showActions(Commit commit) {
+            getStyleClass().add("git-history-actions");
+            List<Hyperlink> links = new ArrayList<>();
+            StringBuilder told = new StringBuilder();
+            for (CommitAction action : actionsOf(commit)) {
+                Hyperlink link = new Hyperlink(action.text());
+                link.setMnemonicParsing(false);
+                link.setOnAction(event -> {
+                    // Chosen once, it is not shown as a link followed.
+                    link.setVisited(false);
+                    action.action().run();
+                });
+                links.add(link);
+                told.append(told.isEmpty() ? "" : ", ").append(action.text());
+            }
+            actionsBox.getChildren().setAll(links);
+            setGraphic(actionsBox);
+            setAccessibleText(told.toString());
+        }
+
+        private void showFile(Commit commit, Change change) {
+            getStyleClass().add("git-history-file");
+            kind.setText(letter(change.kind()));
+            kind.pseudoClassStateChanged(ADDED, change.kind() == VcsChangeKind.ADDED || change.kind() == VcsChangeKind.COPIED);
+            kind.pseudoClassStateChanged(MODIFIED, change.kind() == VcsChangeKind.MODIFIED
+                    || change.kind() == VcsChangeKind.RENAMED || change.kind() == VcsChangeKind.TYPE_CHANGED);
+            kind.pseudoClassStateChanged(DELETED, change.kind() == VcsChangeKind.DELETED);
+            int slash = change.path().lastIndexOf('/');
+            folder.setText(change.path().substring(0, slash + 1));
+            name.setText(change.path().substring(slash + 1));
+            if (change.originalPath() != null) {
+                moved.setText(NbBundle.getMessage(GitHistoryPane.class, "Git.history.file.moved",
+                        change.originalPath(), change.path()));
+                setTooltip(moved);
+            } else {
+                // Where it is, whole, for a row too narrow to say it.
+                moved.setText(change.path());
+                setTooltip(moved);
+            }
+            setGraphic(fileBox);
+            // With where it was, for one moved or copied: the row shows that under the pointer only.
+            setAccessibleText(change.originalPath() == null
+                    ? NbBundle.getMessage(GitHistoryPane.class, "Git.history.file.accessible",
+                            message("Git.kind." + change.kind().name()), change.path(), commit.shortId(), commit.summary())
+                    : NbBundle.getMessage(GitHistoryPane.class, "Git.history.file.accessible.moved",
+                            message("Git.kind." + change.kind().name()), change.path(), commit.shortId(), commit.summary(),
+                            change.originalPath()));
+        }
+    }
+}
