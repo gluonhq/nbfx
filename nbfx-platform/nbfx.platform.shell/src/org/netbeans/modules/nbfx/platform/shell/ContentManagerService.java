@@ -127,7 +127,13 @@ public class ContentManagerService implements ContentManager {
                 // tab it had, closed just before, is let go of in a later step, and must not
                 // take the document with it.
                 if (NbfxTabPane.arriving(document, true)) {
-                    attachNewTab(document, graphic, true);
+                    try {
+                        attachNewTab(document, graphic, true);
+                    } catch (RuntimeException | Error ex) {
+                        // Not even asked to be attached: not on its way after all.
+                        NbfxTabPane.arriving(document, false);
+                        throw ex;
+                    }
                 }
             });
     }
@@ -170,11 +176,14 @@ public class ContentManagerService implements ContentManager {
      *        this: taken back here once it is there, and not for one that was never told
      */
     private void attachNewTab(EditorDocument document, Node graphic, boolean arriving) {
-        LOG.info("Open tab named " + document.getTitle() + " with content " + document.getNode());
+        // Nothing is asked of the document here: what it throws would leave it told as on its
+        // way for good, with every later request for it refused and its dispose skipped. All
+        // of it is in the step below, which takes that back whatever happens.
         Platform.runLater(() -> {
             EditorContext editorContext = Lookup.getDefault().lookup(EditorContext.class);
             Tab[] made = new Tab[1];
             try {
+                LOG.info("Open tab named " + document.getTitle() + " with content " + document.getNode());
                 made[0] = createTab(document, graphic, editorContext);
                 NbfxTabPane.attachTab(NbfxTabPane.editorHome(mainPane, editorContext), made[0]);
             } catch (RuntimeException ex) {

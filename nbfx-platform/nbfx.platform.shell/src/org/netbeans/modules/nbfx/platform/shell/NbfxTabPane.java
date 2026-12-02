@@ -314,9 +314,24 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
     private Parent contentHolder;
     private double contentMinWidth = -1;
     private double contentMinHeight = -1;
+    /** Whether the content is to be asked its least size again, in a step that is on its way. */
+    private boolean contentCheckPending;
     private final ChangeListener<Boolean> contentToLayOut = (observable, was, now) -> {
-        if (now) {
-            contentMayNeedOtherRoom();
+        if (now && !contentCheckPending) {
+            // Not here and now: this is told from inside the request for a layout, which may
+            // come while the window is being laid out, and of content that is half put together
+            // - a view adding its parts, whose skins and styles are still to come. Measuring it
+            // then, and asking the pane and what holds it to lay out again from in there, is
+            // done once what is going on is over: in a step of its own.
+            contentCheckPending = true;
+            Platform.runLater(() -> {
+                try {
+                    contentMayNeedOtherRoom();
+                } finally {
+                    // Whatever became of it: the next request is not taken for one on its way.
+                    contentCheckPending = false;
+                }
+            });
         }
     };
 

@@ -444,12 +444,16 @@ public class GitHistoryViewTest {
             }
         }
 
-        // Whatever a folder or a file is called: with a line end, or nothing but spaces...
-        Scope spaced = new Scope(root.resolve("two\nlines"), "a/b\nc", "  ");
-        assertEquals(3, spaced.saved().lines().count());
-        // ...and with a backslash, where that is a letter of a name: on Windows it parts names,
-        // and neither a line end nor a backslash is one a file can have there.
+        // Whatever it is called: nothing but spaces, and a folder with a space in its name.
+        Scope plain = new Scope(root.resolve("two words"), "a b/c", "  ");
+        assertEquals(3, plain.saved().lines().count());
+        assertEquals(plain, Scope.ofSaved(plain.saved()));
+        // And whatever a folder or a file is called where a name may hold it: a line end, a
+        // backslash. On Windows neither is a letter of a name - a backslash parts names, and a
+        // path with a line end is none at all, not even to make one for the test.
         if (java.io.File.separatorChar == '/') {
+            Scope spaced = new Scope(root.resolve("two\nlines"), "a/b\nc", "  ");
+            assertEquals(3, spaced.saved().lines().count());
             assertEquals(spaced, Scope.ofSaved(spaced.saved()));
             Scope odd = new Scope(root.resolve("two\nlines"), "a\\n/b\nc", "  ");
             assertEquals(3, odd.saved().lines().count());
