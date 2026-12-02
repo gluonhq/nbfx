@@ -609,12 +609,16 @@ public class DiffPaneEditorsTest {
                 Thread.currentThread().interrupt();
             }
         });
-        JavaFxTestSupport.onFx(() -> {
-            pane.setTextual(true);
-            assertTrue(pane.isWritingUnified());
-            pane.dispose();
-        });
-        held.countDown();
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                pane.setTextual(true);
+                assertTrue(pane.isWritingUnified());
+                pane.dispose();
+            });
+        } finally {
+            // Whatever was found: the thread that compares is not left waiting for the tests that follow.
+            held.countDown();
+        }
         // Until the write is done, and what it had to tell the FX thread is told - twice over,
         // for a write that would have been started again and what that one would make.
         for (int round = 0; round < 2; round++) {

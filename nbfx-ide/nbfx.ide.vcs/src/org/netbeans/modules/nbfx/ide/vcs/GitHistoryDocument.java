@@ -180,6 +180,6 @@ final class GitHistoryDocument implements EditorDocument {
 
     @Override
     public void requestFocus() {
-        pane.list().requestFocus();
+        pane.focusRows();
     }
 }
