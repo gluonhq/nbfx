@@ -39,7 +39,6 @@ import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.editor.SavedDocument;
 import org.netbeans.junit.MockServices;
-import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Commit;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistoryView.Scope;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import org.openide.filesystems.FileObject;
@@ -91,14 +90,6 @@ public class GitHistoryViewTest {
         @Override
         public void openDocument(EditorDocument document, Node graphic) {
             OPENED.add(document);
-        }
-
-        /** While set, an editor area that shows no document it is handed, as the default is. */
-        static volatile boolean deaf;
-
-        @Override
-        public boolean opensDocuments() {
-            return !deaf;
         }
 
         @Override
@@ -196,13 +187,9 @@ public class GitHistoryViewTest {
             GitHistoryView.open(GitHistoryView.scopeOf(source, null));
             GitHistoryView.open(GitHistoryView.scopeOf(other, null));
             GitHistoryView.open(GitHistoryView.scopeOf(root.resolve("ui").toFile(), null));
-            // One called as another that is right in the repository: by the repository.
-            GitHistoryView.open(new Scope(root, "App.java", "App.java"));
         });
 
-        // By the folder it is in, not by the whole way to it.
-        assertEquals(List.of("Show History - App.java", "Show History - App.java [src]", "Show History - ui",
-                "Show History - App.java [repo]"),
+        assertEquals(List.of("Show History - App.java", "Show History - App.java [repo/core/src]", "Show History - ui"),
                 Content.OPENED.stream().map(EditorDocument::getTitle).toList());
     }
 
@@ -283,92 +270,6 @@ public class GitHistoryViewTest {
     }
 
     @Test
-    public void theSameFoldersInTwoRepositoriesAreToldApartByTheRepositoryAndTheWayToIt() throws Exception {
-        Path a = root.resolveSibling("a").resolve("repo");
-        Path b = root.resolveSibling("b").resolve("repo");
-
-        JavaFxTestSupport.onFx(() -> {
-            GitHistoryView.open(new Scope(root, "ui/src/App.java", "App.java"));
-            GitHistoryView.open(new Scope(root, "core/src/App.java", "App.java"));
-            // Same folder, another repository called otherwise; then two called the same.
-            GitHistoryView.open(new Scope(a.resolveSibling("other"), "core/src/App.java", "App.java"));
-            GitHistoryView.open(new Scope(a, "core/src/App.java", "App.java"));
-            GitHistoryView.open(new Scope(b, "core/src/App.java", "App.java"));
-            // And right in two repositories called the same.
-            GitHistoryView.open(new Scope(a, "App.java", "App.java"));
-            GitHistoryView.open(new Scope(b, "App.java", "App.java"));
-        });
-
-        List<String> titles = Content.OPENED.stream().map(EditorDocument::getTitle).toList();
-        assertEquals(List.of("Show History - App.java", "Show History - App.java [src]",
-                "Show History - App.java [other/core/src]", "Show History - App.java [repo/core/src]",
-                "Show History - App.java [b/repo/core/src]", "Show History - App.java [repo]",
-                "Show History - App.java [b/repo]"), titles);
-        // Every one its own.
-        assertEquals(titles.size(), titles.stream().distinct().count());
-    }
-
-    @Test
-    public void noHistoryIsMadeForAnEditorAreaThatShowsNoDocument() throws Exception {
-        Scope scope = GitHistoryView.scopeOf(source, null);
-        Content.deaf = true;
-        try {
-            assertFalse(JavaFxTestSupport.onFx(() -> GitHistoryView.open(scope)));
-            // None made, none read for, and none kept as the one that is open.
-            assertEquals(0, Content.OPENED.size());
-            assertNull(JavaFxTestSupport.onFx(() -> GitHistoryView.openFor(scope)));
-        } finally {
-            Content.deaf = false;
-        }
-        // One that does: opened as ever.
-        assertTrue(JavaFxTestSupport.onFx(() -> GitHistoryView.open(scope)));
-        assertEquals(1, Content.OPENED.size());
-    }
-
-    @Test
-    public void aFileThatIsALinkHasTheHistoryOfTheLinkNotOfWhatItPointsAt() throws Exception {
-        Path outside = temp.newFolder("outside").toPath().resolve("target.txt");
-        Files.writeString(outside, "elsewhere");
-        Path link = root.resolve("ui/link.txt");
-        try {
-            Files.createSymbolicLink(link, outside);
-        } catch (IOException | UnsupportedOperationException ex) {
-            org.junit.Assume.assumeNoException("no links to make here", ex);
-        }
-
-        // An entry of this repository, where it is: not in no working tree, as what it points at is.
-        Scope scope = GitHistoryView.scopeOf(link.toFile(), null);
-        assertEquals(GitHistoryView.scopeOf(source, null).root(), scope.root());
-        assertEquals("ui/link.txt", scope.path());
-        assertEquals("link.txt", scope.name());
-        assertNull(GitHistoryView.scopeOf(outside.toFile(), null));
-
-        // And pointing into the repository, still the link: not the file it points at.
-        Path inner = root.resolve("ui/inner.txt");
-        Files.createSymbolicLink(inner, source.toPath());
-        assertEquals("ui/inner.txt", GitHistoryView.scopeOf(inner.toFile(), null).path());
-    }
-
-    @Test
-    public void theHistoryOfAProjectHasTheActionsOfItsCommits() throws Exception {
-        Scope scope = GitHistoryView.scopeOf(source, null);
-        GitHistoryDocument document = JavaFxTestSupport.onFx(() -> GitHistoryView.document(scope));
-        try {
-            Commit commit = new Commit("1234567890abcdef", List.of(), "Ada", "ada@example.invalid",
-                    java.time.Instant.ofEpochSecond(1_770_000_000L), "first", List.of());
-            // As the view is put together: the links of a commit are those of the actions.
-            assertEquals(List.of("Checkout 1234567...", "Tag Commit...", "Cherry Pick...", "Export Commit...",
-                    "Revert Commit..."), JavaFxTestSupport.onFx(() -> document.pane().actionsOf(commit).stream()
-                            .map(GitHistoryPane.CommitAction::text).toList()));
-            // And nothing is said above the commits of a repository that is in the middle of nothing.
-            JavaFxTestSupport.onFx(() -> { });
-            assertNull(JavaFxTestSupport.onFx(() -> document.pane().noticeText()));
-        } finally {
-            JavaFxTestSupport.onFx(document::dispose);
-        }
-    }
-
-    @Test
     public void aScopeIsReadBackFromWhatItWasSavedAs() {
         Scope scope = new Scope(root, "ui/src/App.java", "App.java");
 
@@ -381,20 +282,6 @@ public class GitHistoryViewTest {
         assertNull(Scope.ofSaved("\nui\nname"));
         assertNull(Scope.ofSaved(root + "\nui\n"));
         assertNull(Scope.ofSaved(root + "\nui\nname\nand more"));
-        // Nor one a layout that was damaged may hold: a root that is no whole way to a folder,
-        // a path that leaves it or is not as one is written.
-        assertNull(Scope.ofSaved("repo\nui\nname"));
-        assertNull(Scope.ofSaved(root + "/../elsewhere\nui\nname"));
-        for (String path : List.of("../other", "ui/../../other", "/etc", "ui//src", "ui/", "./ui", "ui/.", "ui/..",
-                "ui/\u0000/src")) {
-            assertNull(path, Scope.ofSaved(root + "\n" + path + "\nname"));
-        }
-        if (java.io.File.separatorChar == '\\') {
-            // As Windows writes a way out, a drive and a share.
-            for (String path : List.of("..\\..\\outside", "C:relative", "C:\\outside", "\\\\server\\share\\file")) {
-                assertNull(path, Scope.ofSaved(root + "\n" + path.replace("\\", "\\\\") + "\nname"));
-            }
-        }
 
         // Whatever a folder or a file is called: with a line end, a backslash, or nothing but spaces.
         Scope odd = new Scope(root.resolve("two\nlines"), "a\\n/b\nc", "  ");
@@ -451,12 +338,6 @@ public class GitHistoryViewTest {
             public List<GitHistory.Change> changes(String id, BooleanSupplier cancelled) {
                 asked.incrementAndGet();
                 return List.of();
-            }
-
-            @Override
-            public org.netbeans.modules.nbfx.ide.diff.DiffPair diff(GitHistory.Commit commit, GitHistory.Change change,
-                    BooleanSupplier cancelled) {
-                throw new IllegalStateException("no diff is asked for here");
             }
         };
         GitHistoryDocument document = JavaFxTestSupport.onFx(() -> new GitHistoryDocument(

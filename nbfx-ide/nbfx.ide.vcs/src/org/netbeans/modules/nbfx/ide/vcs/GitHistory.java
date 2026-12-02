@@ -18,9 +18,7 @@
  */
 package org.netbeans.modules.nbfx.ide.vcs;
 
-import java.io.File;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import org.netbeans.modules.nbfx.ide.vcs.model.VcsChangeKind;
 
@@ -28,10 +26,7 @@ import org.netbeans.modules.nbfx.ide.vcs.model.VcsChangeKind;
  * What a search of the history of a repository found: the commits, the newest first, and whether
  * there are more than were asked for.
  *
- * @param commits the commits found, no more than the limit of the search, in the order git
- *        lists them: by when each was committed, the newest first. The {@link Commit#date() date}
- *        a commit is told with is that of its author, so that one rebased or picked from another
- *        branch may be told with a date older than that of the commit after it
+ * @param commits the commits found, no more than the limit of the search
  * @param more whether the search would have found more commits with a higher limit
  * @since 1.7
  */
@@ -58,19 +53,13 @@ record GitHistory(List<Commit> commits, boolean more) {
      * @param id its full id
      * @param parents the ids of the commits it follows: none for the first of a repository, two or
      *        more for a merge
-     * @param author who wrote the change. Read as UTF-8, as is the message: git writes both so
-     *        for a commit that says what it was written in, but one of an old repository, in
-     *        another encoding and without saying which, is read with the letters that are not
-     *        ASCII lost. So is the name of a file that is not UTF-8
+     * @param author who wrote the change
      * @param email the address of the author
      * @param date when the author wrote it: not when it was committed, which is later for a
      *        commit that was rebased or picked from another branch
      * @param message the whole message, without the line end git adds after it
      * @param changes the files it changed, compared with its first parent; when the search was
-     *        for some paths, only those among them, and those moved or copied from or to them.
-     *        None for a commit made with no change, and for a merge that brought nothing to the
-     *        branch it was made on. A search for some paths may find such a merge too, when the
-     *        branch it merged changed them: it is then listed with no file
+     *        for some paths, only those among them, and those moved or copied from or to them
      */
     record Commit(String id, List<String> parents, String author, String email, Instant date, String message,
             List<Change> changes) {
@@ -130,12 +119,7 @@ record GitHistory(List<Commit> commits, boolean more) {
      * @param limit how many commits to find at most; none for less than one
      * @param merges whether the commits that merge others are wanted too
      * @param paths the files and folders, relative to the repository root, whose changes are
-     *        searched; all the repository if empty. Each is the name it reads, not a pattern,
-     *        and is kept as git tells a path: {@code ./src}, {@code src//a} and {@code src/} are
-     *        {@code src} and {@code src/a}, and the root itself ({@code .}) is all the
-     *        repository; {@code a/../b} is {@code b}. One that is absolute, or that leaves the
-     *        root with {@code ..}, is refused, wherever it stands among the others
-     * @throws IllegalArgumentException for a path that is not one inside the repository
+     *        searched; all the repository if empty. Each is the name it reads, not a pattern
      */
     record Criteria(String revision, String message, String author, String from, String to, int limit,
             boolean merges, List<String> paths) {
@@ -144,48 +128,7 @@ record GitHistory(List<Commit> commits, boolean more) {
         static final int DEFAULT_LIMIT = 50;
 
         Criteria {
-            paths = normalized(paths);
-        }
-
-        /**
-         * {@code paths} as git tells them, to be compared with the files of a commit; none when
-         * one of them is the root, which is all there is to search.
-         */
-        private static List<String> normalized(List<String> paths) {
-            List<String> kept = new ArrayList<>();
-            boolean whole = false;
-            // Each of them is looked at, whatever the others are: one that is no path of the
-            // repository is refused wherever it stands among them.
-            for (String path : paths) {
-                // The separator of the machine is no part of a name there; elsewhere it may be,
-                // as may a letter and a colon at the start, which is a drive on Windows only.
-                boolean windows = File.separatorChar == '\\';
-                String slashed = windows ? path.replace('\\', '/') : path;
-                if (slashed.startsWith("/") || windows && slashed.matches("[A-Za-z]:.*")) {
-                    throw new IllegalArgumentException("Not relative to the repository root: " + path);
-                }
-                List<String> names = new ArrayList<>();
-                for (String name : slashed.split("/")) {
-                    if (name.equals("..")) {
-                        // Up one folder, while there is one to go up from inside the repository.
-                        if (names.isEmpty()) {
-                            throw new IllegalArgumentException("Outside the repository root: " + path);
-                        }
-                        names.remove(names.size() - 1);
-                    } else if (!name.isEmpty() && !name.equals(".")) {
-                        names.add(name);
-                    }
-                }
-                if (names.isEmpty()) {
-                    whole = true;
-                    continue;
-                }
-                String joined = String.join("/", names);
-                if (!kept.contains(joined)) {
-                    kept.add(joined);
-                }
-            }
-            return whole ? List.of() : List.copyOf(kept);
+            paths = List.copyOf(paths);
         }
 
         /** The last commits of what is checked out that changed {@code paths}, merges included. */

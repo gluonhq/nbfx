@@ -26,21 +26,6 @@
         <apidef name="netbeansfx_editor">NetBeansFX Editor API</apidef>
     </apidefs>
     <changes>
-        <change id="content.manager.opens.documents">
-            <api name="netbeansfx_editor"/>
-            <summary>An editor area says whether it shows the documents it is handed.</summary>
-            <version major="1" minor="6"/>
-            <date day="1" month="12" year="2026"/>
-            <author login="jpereda"/>
-            <compatibility addition="yes" semantic="compatible"/>
-            <description>
-                Adds <code>ContentManager.opensDocuments()</code>, <code>false</code> by default as
-                the default <code>openDocument</code> does nothing. Who makes a document to hand
-                to <code>openDocument</code> asks first, and makes none where it would be left
-                unshown and never closed. The editor area of the shell answers <code>true</code>.
-            </description>
-            <class package="org.netbeans.api.nbfx.editor" name="ContentManager"/>
-        </change>
         <change id="editor.document.restore">
             <api name="netbeansfx_editor"/>
             <summary>Documents that are the editor of no file are opened again with the session.</summary>
