@@ -86,6 +86,85 @@ public class ViewTabPaneTest {
         });
     }
 
+    @Test
+    public void theHeaderIsCountedOnTheSideItIsOn() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ViewTabPane pane = new ViewTabPane();
+            pane.getTabs().add(new Tab("a tab with a rather long title to it", content(300, 200)));
+            SplitPane split = shown(Orientation.HORIZONTAL, pane);
+            for (javafx.geometry.Side side : java.util.List.of(javafx.geometry.Side.LEFT, javafx.geometry.Side.RIGHT)) {
+                pane.setSide(side);
+                split.applyCss();
+                split.layout();
+                // Turned beside the content: how thick it is, not how long, and in the width.
+                double thick = header(pane);
+                assertTrue(side + " " + thick, thick > 0 && thick < 60);
+                assertEquals(side.toString(), 300 + thick, pane.minWidth(-1), 1);
+                assertEquals(side.toString(), 200, pane.minHeight(-1), 0.5);
+            }
+            pane.setSide(javafx.geometry.Side.BOTTOM);
+            split.applyCss();
+            split.layout();
+            assertEquals(300, pane.minWidth(-1), 0.5);
+            assertEquals(200 + header(pane), pane.minHeight(-1), 1);
+        });
+    }
+
+    @Test
+    public void contentWhoseLeastWidthDependsOnItsHeightIsAskedWithTheRoomItHas() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            // The lower it is, the wider it has to be.
+            Region flowing = new Region() {
+                @Override
+                public Orientation getContentBias() {
+                    return Orientation.VERTICAL;
+                }
+
+                @Override
+                protected double computeMinWidth(double height) {
+                    return height < 0 ? 200 : Math.max(200, 60000 / Math.max(height, 100));
+                }
+
+                @Override
+                protected double computeMinHeight(double width) {
+                    return 100;
+                }
+            };
+            ViewTabPane pane = new ViewTabPane();
+            pane.getTabs().add(new Tab("flowing", flowing));
+            shown(Orientation.HORIZONTAL, pane);
+            double header = header(pane);
+
+            assertEquals(200, pane.minWidth(-1), 0.5);
+            // Asked for a height, what it needs in the height left under the header.
+            assertEquals(60000 / 200.0, pane.minWidth(200 + header), 1);
+            assertEquals(60000 / 150.0, pane.minWidth(150 + header), 1);
+            assertEquals(100 + header, pane.minHeight(400), 1);
+        });
+    }
+
+    @Test
+    public void contentThatGrowsWhereItIsIsFollowedAStepLater() throws Exception {
+        ViewTabPane pane = JavaFxTestSupport.onFx(ViewTabPane::new);
+        Region grown = JavaFxTestSupport.onFx(() -> content(300, 100));
+        JavaFxTestSupport.onFx(() -> {
+            pane.getTabs().add(new Tab("tab", grown));
+            SplitPane split = shown(Orientation.HORIZONTAL, pane);
+            split.setDividerPositions(0.999);
+            split.layout();
+            assertTrue(pane.getWidth() + "", pane.getWidth() < 320);
+            // As a tree that is filtered, or a text that grows: it needs more where it is.
+            grown.setMinWidth(600);
+        });
+        // Asked its least size again once what made it grow is over, with nothing laid out by hand.
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(600, JavaFxTestSupport.onFx(() -> pane.minWidth(-1)), 0.5);
+        for (int i = 0; i < 100 && JavaFxTestSupport.onFx(() -> pane.getWidth()) < 600; i++) {
+            Thread.sleep(30);
+        }
+        assertTrue(JavaFxTestSupport.onFx(() -> pane.getWidth()) + "", JavaFxTestSupport.onFx(() -> pane.getWidth()) >= 600);
+    }
+
     private static double header(ViewTabPane pane) {
         Node header = pane.getChildrenUnmodifiable().stream()
                 .filter(child -> child.getStyleClass().contains("tab-header-area")).findFirst().orElseThrow();

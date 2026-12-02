@@ -18,8 +18,10 @@
  */
 package org.netbeans.api.nbfx.view;
 
+import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.scene.Node;
+import javafx.scene.Parent;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 
@@ -32,14 +34,47 @@ import javafx.scene.control.TabPane;
  * still be made as small as the pane lets any view be, with what the selected tab shows cut off
  * at its edge. With this one the view stops where that content is at its least.
  * <p>
- * The header counted is that of this pane, where it is and as high as it is: none while it is
- * hidden, as the views hide it for one tab alone. FX thread.
+ * The content is asked its least size within the room it has: for a height or a width that is
+ * given, less the header where that is on the same axis, so that content whose width depends on
+ * its height is measured as it will be laid out. The pane follows the tab selected, the content
+ * it is given, and content that comes to need other room where it is - a tree that is filtered,
+ * a text that grows - a step after it asks to be laid out.
+ * <p>
+ * The header counted is that of this pane, where it is and as thick as it is: none while it is
+ * hidden, as the views hide it for one tab alone. It is asked of the part the default skin draws
+ * it with, a child of this pane with the style class {@code tab-header-area}; with a skin that
+ * has no such part it is taken for none. FX thread.
  *
  * @since 1.10
  */
 public class ViewTabPane extends TabPane {
 
-    private final ChangeListener<Node> contentReplaced = (observable, was, now) -> contentChanged();
+    private final ChangeListener<Node> contentReplaced = (observable, was, now) -> {
+        watchContent();
+        contentChanged();
+    };
+
+    /**
+     * What the skin shows the content of the selected tab in, and the least size that content
+     * had when it was last asked. The skin lays that out by itself: what the content asks for
+     * from there down is not told to the pane, whose least size would stay what it was.
+     */
+    private Parent contentHolder;
+    private double contentMinWidth = -1;
+    private double contentMinHeight = -1;
+    private boolean contentCheckPending;
+    private final ChangeListener<Boolean> contentToLayOut = (observable, was, now) -> {
+        if (now && !contentCheckPending) {
+            // Not here and now: this is told from inside the request for a layout, which may
+            // come while the window is being laid out, and of content that is half put
+            // together. It is measured once what is going on is over, in a step of its own.
+            contentCheckPending = true;
+            Platform.runLater(() -> {
+                contentCheckPending = false;
+                contentMayNeedOtherRoom();
+            });
+        }
+    };
 
     /** A pane with no tab yet. */
     public ViewTabPane() {
@@ -51,6 +86,7 @@ public class ViewTabPane extends TabPane {
             if (now != null) {
                 now.contentProperty().addListener(contentReplaced);
             }
+            watchContent();
             contentChanged();
         });
     }
@@ -59,7 +95,11 @@ public class ViewTabPane extends TabPane {
     protected double computeMinWidth(double height) {
         Node content = selectedContent();
         double header = getSide().isVertical() ? headerSize() : 0;
-        double least = content == null ? 0 : snapSizeX(content.minWidth(-1));
+        // Asked for a height, the content is asked for what is left of it: under the header,
+        // when that is above or below it.
+        double within = height < 0 ? -1 : Math.max(0, height - snappedTopInset() - snappedBottomInset()
+                - (getSide().isHorizontal() ? headerSize() : 0));
+        double least = content == null ? 0 : snapSizeX(content.minWidth(within));
         return snappedLeftInset() + header + least + snappedRightInset();
     }
 
@@ -67,8 +107,17 @@ public class ViewTabPane extends TabPane {
     protected double computeMinHeight(double width) {
         Node content = selectedContent();
         double header = getSide().isHorizontal() ? headerSize() : 0;
-        double least = content == null ? 0 : snapSizeY(content.minHeight(-1));
+        double within = width < 0 ? -1 : Math.max(0, width - snappedLeftInset() - snappedRightInset()
+                - (getSide().isVertical() ? headerSize() : 0));
+        double least = content == null ? 0 : snapSizeY(content.minHeight(within));
         return snappedTopInset() + header + least + snappedBottomInset();
+    }
+
+    @Override
+    protected void layoutChildren() {
+        super.layoutChildren();
+        // The skin is there by now, and the content of the selected tab where it shows it.
+        watchContent();
     }
 
     private Node selectedContent() {
@@ -76,10 +125,39 @@ public class ViewTabPane extends TabPane {
         return selected == null ? null : selected.getContent();
     }
 
+    /** Follows the layout of what holds the content of the selected tab, once the skin has it there. */
+    private void watchContent() {
+        Node content = selectedContent();
+        Parent holder = content == null || content.getParent() == this ? null : content.getParent();
+        if (holder != contentHolder) {
+            if (contentHolder != null) {
+                contentHolder.needsLayoutProperty().removeListener(contentToLayOut);
+            }
+            contentHolder = holder;
+            if (holder != null) {
+                holder.needsLayoutProperty().addListener(contentToLayOut);
+            }
+        }
+    }
+
+    /** The content was laid out again: if it needs another room at its least, the pane says so. */
+    private void contentMayNeedOtherRoom() {
+        Node content = selectedContent();
+        if (content == null) {
+            return;
+        }
+        double width = content.minWidth(-1);
+        double height = content.minHeight(-1);
+        if (width != contentMinWidth || height != contentMinHeight) {
+            contentMinWidth = width;
+            contentMinHeight = height;
+            contentChanged();
+        }
+    }
+
     /**
-     * How much of the pane the header of the tabs takes, across the side it is on: asked of the
-     * part the default skin draws it with, a child of this pane with the style class
-     * {@code tab-header-area}. None before it is there, or with a skin that has no such part.
+     * How much of the pane the header of the tabs takes, across the side it is on; none before
+     * it is there.
      */
     private double headerSize() {
         for (Node child : getChildrenUnmodifiable()) {

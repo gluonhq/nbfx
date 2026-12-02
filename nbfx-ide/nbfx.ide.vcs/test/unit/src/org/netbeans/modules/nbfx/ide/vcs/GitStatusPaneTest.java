@@ -112,9 +112,13 @@ public class GitStatusPaneTest {
             // The name of the branch is not what the view is kept wide for.
             assertTrue(pane.minWidth(-1) + "", pane.minWidth(-1) < needed + 150);
             assertTrue(pane.getWidth() + "", pane.getWidth() < needed + 150);
-            // None went to the menu at the end of the bar: each is there, and whole.
+            // None went to the menu at the end of the bar: each is in the box the bar lays its
+            // items out in, and whole. The name of the branch is what went there.
+            Node container = pane.getTop().lookup(".container");
+            Node branch = ((ToolBar) pane.getTop()).getItems().get(((ToolBar) pane.getTop()).getItems().size() - 1);
+            assertTrue("the name of the branch is still in the bar", !within(branch, container));
             for (ButtonBase button : buttons) {
-                assertTrue(button.getAccessibleText(), button.getScene() != null && button.isVisible());
+                assertTrue(button.getAccessibleText(), within(button, container) && button.isVisible());
                 javafx.geometry.Bounds in = pane.sceneToLocal(button.localToScene(button.getBoundsInLocal()));
                 assertTrue(button.getAccessibleText() + " " + in, in.getMinX() >= 0 && in.getMaxX() <= pane.getWidth());
             }
@@ -351,6 +355,15 @@ public class GitStatusPaneTest {
             }
             collect(pane, item, indent + "  ", rows);
         }
+    }
+
+    private static boolean within(Node node, Node ancestor) {
+        for (Node at = node; at != null; at = at.getParent()) {
+            if (at == ancestor) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static List<ButtonBase> buttons(GitStatusPane pane) {

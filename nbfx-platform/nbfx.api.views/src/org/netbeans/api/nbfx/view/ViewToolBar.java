@@ -36,8 +36,10 @@ import javafx.scene.layout.VBox;
  * A {@link ToolBar} has no least size of its own: in a view made narrower than its bar, the
  * items go one after the other to the menu at the end of it, the buttons among them. This one
  * says how much room it needs, along the way it runs, for its items up to the last control that
- * is to stay - a button, or any control that is not a {@link Label} - and the docking area does
- * not make the view smaller than that.
+ * is to stay - a button, or any control that is neither a {@link Label} nor a {@link Separator}
+ * - and the docking area does not make the view smaller than that. A separator stays when a
+ * control that is to stay follows it, and gives way when none does: it parts what is in the bar,
+ * and keeps nothing there by itself.
  * <p>
  * <strong>What gives way is what comes after the last such control</strong>: a label that only
  * tells something, as the name of a branch, or a region that only takes up room. Those go to the
@@ -49,7 +51,9 @@ import javafx.scene.layout.VBox;
  * a bar does not make an item smaller to fit it. A text field that asks for much room keeps the
  * view that wide; give it the size it is to have.
  * <p>
- * Items that are not shown, or not laid out, are not counted. The bar of a view that would rather
+ * An item that is not laid out ({@link Node#isManaged() managed}) is not counted. One that is
+ * only made invisible is: a tool bar keeps its room, and sends it to the menu, as if it were
+ * shown. Take an item away by making it unmanaged as well, or by removing it. The bar of a view that would rather
  * give up its buttons than its room - one along the side of a view that may be a few lines high
  * - sets its least size to zero, as with any tool bar. FX thread.
  * <p>
@@ -81,11 +85,15 @@ public class ViewToolBar extends ToolBar {
         return needed < 0 ? super.computeMinHeight(width) : snappedTopInset() + needed + snappedBottomInset();
     }
 
-    /** The items that are shown and laid out, in their order. */
+    /**
+     * The items the bar lays out, in their order: those that are managed, shown or not. That is
+     * what its skin goes by when it decides what fits and what goes to the menu, so it is what
+     * is counted here: counting less would leave a button without the room the skin takes from it.
+     */
     private List<Node> shown() {
         List<Node> shown = new ArrayList<>();
         for (Node item : getItems()) {
-            if (item.isManaged() && item.isVisible()) {
+            if (item.isManaged()) {
                 shown.add(item);
             }
         }
@@ -151,6 +159,12 @@ public class ViewToolBar extends ToolBar {
         for (int i = 0; i < staying; i++) {
             double size = width ? shown.get(i).prefWidth(-1) : shown.get(i).prefHeight(-1);
             room = Math.max(room, width ? snapSizeX(size) : snapSizeY(size));
+        }
+        // The menu what gives way goes to is in the bar too, at its end: no narrower than it.
+        Node overflow = staying < shown.size() ? lookup(".tool-bar-overflow-button") : null;
+        if (overflow != null) {
+            double menu = width ? overflow.prefWidth(-1) : overflow.prefHeight(-1);
+            room = Math.max(room, width ? snapSizeX(menu) : snapSizeY(menu));
         }
         return room;
     }

@@ -180,23 +180,88 @@ public class ViewToolBarTest {
     }
 
     @Test
-    public void whatIsNotShownIsNotCountedNorTheRoomAfterTheLastItem() throws Exception {
+    public void whatIsNotLaidOutIsNotCountedAndWhatIsOnlyHiddenIsAsTheBarLaysItOut() throws Exception {
         JavaFxTestSupport.onFx(() -> {
+            // Taken out of the layout: as if it were not there.
+            Button gone = new Button("A button with a long text that is there and not laid out");
+            gone.setVisible(false);
+            gone.setManaged(false);
             Button one = new Button("One");
             Button two = new Button("Two");
-            Button hidden = new Button("A button with a long text that is there and not shown");
-            hidden.setVisible(false);
-            ViewToolBar bar = new ViewToolBar(one, two, hidden);
+            ViewToolBar bar = new ViewToolBar(gone, one, two);
             ViewToolBar plain = new ViewToolBar(new Button("One"), new Button("Two"));
             narrow(bar, Orientation.HORIZONTAL);
             narrow(plain, Orientation.HORIZONTAL);
-
-            // As the bar of the two that are shown, and no wider.
             assertEquals(plain.minWidth(-1), bar.minWidth(-1), 0.5);
+            assertTrue(inBar(bar, one) && inBar(bar, two));
             // The room between the items, not one after the last: the two, one gap and the edges.
             double spacing = ((HBox) plain.lookup(".container")).getSpacing();
             double edges = plain.snappedLeftInset() + plain.snappedRightInset();
             assertEquals(one.prefWidth(-1) + two.prefWidth(-1) + spacing + edges, plain.minWidth(-1), 1.5);
+
+            // Only made invisible, a tool bar keeps its room and counts it for what fits: so
+            // does this one, before the buttons, between them and after them - and the buttons
+            // that are shown stay in the bar, with no menu at its end.
+            for (int at = 0; at < 3; at++) {
+                Button first = new Button("One");
+                Button second = new Button("Two");
+                Button hidden = new Button("Hidden and wide enough to matter");
+                hidden.setVisible(false);
+                List<javafx.scene.Node> items = new java.util.ArrayList<>(List.of(first, second));
+                items.add(at, hidden);
+                ViewToolBar with = new ViewToolBar(items.toArray(javafx.scene.Node[]::new));
+                BorderPane view = narrow(with, Orientation.HORIZONTAL);
+                String where = "hidden at " + at;
+                assertTrue(where + " " + with.minWidth(-1), with.minWidth(-1) >= first.prefWidth(-1)
+                        + second.prefWidth(-1) + hidden.prefWidth(-1));
+                assertTrue(where, inBar(with, first) && inBar(with, second));
+                javafx.scene.Node overflow = with.lookup(".tool-bar-overflow-button");
+                assertTrue(where + ": a menu with nothing to show", overflow == null || !overflow.isVisible());
+                for (Button button : List.of(first, second)) {
+                    Bounds in = view.sceneToLocal(button.localToScene(button.getBoundsInLocal()));
+                    assertTrue(where + " " + in, in.getMinX() >= 0 && in.getMaxX() <= view.getWidth());
+                    assertTrue(where + " " + button.getWidth(), button.getWidth() >= Math.floor(button.prefWidth(-1)));
+                }
+            }
+        });
+    }
+
+    @Test
+    public void aSeparatorStaysBeforeAButtonAndGivesWayAfterTheLast() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            Button one = new Button("One");
+            Button two = new Button("Two");
+            Separator between = new Separator(Orientation.VERTICAL);
+            Separator last = new Separator(Orientation.VERTICAL);
+            Label told = new Label("something told at the end of the bar, after a separator");
+            ViewToolBar bar = new ViewToolBar(one, between, two, last, told);
+            narrow(bar, Orientation.HORIZONTAL);
+
+            assertTrue(inBar(bar, one) && inBar(bar, between) && inBar(bar, two));
+            // What follows the last button keeps nothing in the bar: the label, nor its separator.
+            assertFalse(inBar(bar, told));
+            double needed = one.prefWidth(-1) + between.prefWidth(-1) + two.prefWidth(-1);
+            assertTrue(bar.minWidth(-1) + " for " + needed, bar.minWidth(-1) >= needed);
+            assertTrue(bar.minWidth(-1) + "", bar.minWidth(-1) < needed + told.prefWidth(-1));
+        });
+    }
+
+    @Test
+    public void aBarOnTheSideIsNoNarrowerThanTheMenuAtItsEnd() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            // Buttons narrower than the menu would be, with something below them that gives way.
+            Button small = new Button();
+            small.setMinSize(4, 20);
+            small.setPrefSize(4, 20);
+            small.setMaxSize(4, 20);
+            ViewToolBar bar = new ViewToolBar(small, new Label("told"));
+            bar.setOrientation(Orientation.VERTICAL);
+            narrow(bar, Orientation.HORIZONTAL);
+
+            javafx.scene.Node overflow = bar.lookup(".tool-bar-overflow-button");
+            org.junit.Assume.assumeNotNull(overflow);
+            assertTrue(bar.minWidth(-1) + " for " + overflow.prefWidth(-1),
+                    bar.minWidth(-1) >= overflow.prefWidth(-1));
         });
     }
 
