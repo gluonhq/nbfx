@@ -28,19 +28,24 @@
     <changes>
         <change id="view.toolbar">
             <api name="netbeansfx_views"/>
-            <summary>A tool bar for a view that keeps its buttons in a narrow one.</summary>
+            <summary>A tool bar and a tab pane for a view, with the least size of what they hold.</summary>
             <version major="1" minor="10"/>
-            <date day="1" month="12" year="2026"/>
+            <date day="2" month="12" year="2026"/>
             <author login="jpereda"/>
             <compatibility addition="yes" semantic="compatible"/>
             <description>
                 Adds <code>ViewToolBar</code>, a <code>ToolBar</code> whose least size along the
-                way it runs has room for its buttons and separators, and for the menu the other
-                items go to. A docked pane is not made smaller than the content of its selected
-                tab can be laid out in: with this bar on its edge, a view keeps its buttons
-                however narrow it is docked, and what gives way is a label or a spacer.
+                way it runs has room for its items up to the last control that is to stay, and
+                for the menu the items after it go to. What may give way - a label, a spacer -
+                is put at the end: a tool bar sends to its menu every item from the first that
+                does not fit on. Adds <code>ViewTabPane</code>, a <code>TabPane</code> whose
+                least size is that of what its selected tab shows, under its header: for the
+                tabs a view has inside it. A docked pane is not made smaller than the content of
+                its selected tab can be laid out in: with these, a view keeps its buttons and
+                what its inner tab shows however small it is docked.
             </description>
             <class package="org.netbeans.api.nbfx.view" name="ViewToolBar"/>
+            <class package="org.netbeans.api.nbfx.view" name="ViewTabPane"/>
         </change>
         <change id="tabpane.activation">
             <api name="netbeansfx_views"/>

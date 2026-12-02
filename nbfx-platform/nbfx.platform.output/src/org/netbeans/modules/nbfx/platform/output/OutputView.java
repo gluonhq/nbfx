@@ -35,6 +35,7 @@ import javafx.scene.control.ToolBar;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.BorderPane;
 import org.netbeans.api.nbfx.icons.ThemedImageView;
+import org.netbeans.api.nbfx.view.ViewTabPane;
 import org.netbeans.api.nbfx.views.TabPaneActivation;
 import org.openide.util.NbBundle;
 
@@ -53,7 +54,7 @@ final class OutputView extends BorderPane {
 
     private final ConsoleRegistry output;
     private final OutputSettings settings;
-    private final TabPane tabs = new TabPane();
+    private final TabPane tabs = new ViewTabPane();
     private final Button rerun = button("rerun", "TIP_Rerun");
     private final Button rerunWith = button("rerun-mod", "TIP_RerunWith");
     private final Button stop = button("stop", "TIP_Stop");
