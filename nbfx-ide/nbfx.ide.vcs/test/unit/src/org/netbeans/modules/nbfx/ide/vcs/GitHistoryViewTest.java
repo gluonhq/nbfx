@@ -72,15 +72,48 @@ public class GitHistoryViewTest {
         Files.createDirectories(root.resolve(".git"));
         MockServices.setServices(Content.class);
         Content.OPENED.clear();
+        // A layout of its own: not that of whoever runs the tests, which a History opened
+        // through the view would be laid out as, and would write to.
+        preferences = java.util.prefs.Preferences.userRoot().node("nbfx-test-history-view-" + System.nanoTime());
+        GitHistorySettings.keepIn(preferences);
         source = Files.createDirectories(root.resolve("ui/src")).resolve("App.java").toFile();
         Files.writeString(source.toPath(), "class App {}");
     }
 
+    private java.util.prefs.Preferences preferences;
+
     @After
-    public void hideWindows() throws InterruptedException {
+    public void hideWindows() throws Exception {
         // Closed, as their tabs would be: none is left for the next test to find open.
         JavaFxTestSupport.onFx(() -> List.copyOf(Content.OPENED).forEach(EditorDocument::dispose));
         JavaFxTestSupport.hideWindows();
+        // Once they are closed, and write no more.
+        JavaFxTestSupport.onFx(() -> { });
+        GitHistorySettings.keepIn(null);
+        if (preferences != null) {
+            preferences.removeNode();
+        }
+    }
+
+    @Test
+    public void aHistoryOpenedThroughTheViewIsLaidOutFromTheLayoutItIsGiven() throws Exception {
+        // Left on the diff, beside the commits: in the node of the test, not in that of the module.
+        preferences.putBoolean("history.diff", true);
+        preferences.putBoolean("history.diff.beside", true);
+        Scope scope = GitHistoryView.scopeOf(source, null);
+
+        GitHistoryDocument document = JavaFxTestSupport.onFx(() -> GitHistoryView.document(scope));
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                assertTrue(document.pane().isDiffMode());
+                assertTrue(document.pane().isBeside());
+                // And what the user changes of it is kept there.
+                document.pane().summaryModeButton().fire();
+            });
+            assertFalse(preferences.getBoolean("history.diff", true));
+        } finally {
+            JavaFxTestSupport.onFx(document::dispose);
+        }
     }
 
     /** The editor area: keeps what it was asked to open, in the order it was asked. */

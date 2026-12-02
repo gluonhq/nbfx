@@ -45,8 +45,19 @@ final class GitHistorySettings {
 
     /** Lays {@code pane} out as the last one was left, and keeps what the user changes of it. */
     static void attach(GitHistoryPane pane) {
-        attach(pane, NbPreferences.forModule(GitHistorySettings.class));
+        attach(pane, node != null ? node : NbPreferences.forModule(GitHistorySettings.class));
     }
+
+    /**
+     * Where the layout is kept, in place of the preferences of the module; {@code null} for
+     * those. For tests: what a developer last left a History as is not what they start from,
+     * nor what they leave behind.
+     */
+    static void keepIn(Preferences preferences) {
+        node = preferences;
+    }
+
+    private static volatile Preferences node;
 
     /** As {@link #attach(GitHistoryPane)}, kept in {@code preferences}. */
     static void attach(GitHistoryPane pane, Preferences preferences) {

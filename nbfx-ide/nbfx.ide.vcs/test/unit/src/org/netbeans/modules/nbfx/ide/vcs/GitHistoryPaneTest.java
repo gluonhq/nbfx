@@ -1140,7 +1140,7 @@ public class GitHistoryPaneTest {
             pane.layout();
         });
         JavaFxTestSupport.onFx(() -> {
-            pane.focusRows();
+            // With nothing asked for by hand: the table has it once it is laid out.
             assertEquals(pane.table().view(), pane.getScene().getFocusOwner());
             pane.setDiffMode(false);
             pane.applyCss();
@@ -1620,6 +1620,79 @@ public class GitHistoryPaneTest {
             pane.focusRows();
             assertEquals(pane.filterText(), pane.getScene().getFocusOwner());
         });
+    }
+
+    @Test
+    public void theKeyboardOnWhatGoesWithTheDiffGoesToTheCommitsWhenTheSummaryIsShown() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> pane.setDiffMode(true));
+        await(() -> pane.diffNote() == null);
+
+        // On a button that is of the diff alone, and is of no use in the summary.
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            pane.besideButton().requestFocus();
+            assertEquals(pane.besideButton(), pane.getScene().getFocusOwner());
+            pane.setDiffMode(false);
+            pane.applyCss();
+            pane.layout();
+            assertEquals(pane.list(), pane.getScene().getFocusOwner());
+        });
+        // And inside the diff itself, which is taken away.
+        JavaFxTestSupport.onFx(() -> pane.setDiffMode(true));
+        await(() -> pane.diffNote() == null);
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            javafx.scene.Node panel = ((javafx.scene.control.SplitPane) pane.getCenter()).getItems().get(1);
+            javafx.scene.Node inside = panel.lookupAll("*").stream()
+                    .filter(node -> node != panel && node.isFocusTraversable() && node.getScene() != null)
+                    .findFirst().orElse(panel);
+            inside.requestFocus();
+            org.junit.Assume.assumeTrue("nothing in the diff takes the keyboard here",
+                    pane.getScene().getFocusOwner() != null && within(pane.getScene().getFocusOwner(), panel));
+            pane.setDiffMode(false);
+            pane.applyCss();
+            pane.layout();
+            assertEquals(pane.list(), pane.getScene().getFocusOwner());
+        });
+    }
+
+    @Test
+    public void aViewThatIsClosedWritesNoLayout() throws Exception {
+        java.util.prefs.Preferences preferences = java.util.prefs.Preferences.userRoot()
+                .node("nbfx-test-history-" + System.nanoTime());
+        GitHistoryPane pane = show(List.of("src"));
+        try {
+            await(() -> pane.rows().size() == 3);
+            JavaFxTestSupport.onFx(() -> {
+                GitHistorySettings.attach(pane, preferences);
+                pane.diffModeButton().fire();
+                pane.applyCss();
+                pane.layout();
+            });
+            assertTrue(preferences.getBoolean("history.diff", false));
+            assertFalse(preferences.getBoolean("history.diff.beside", false));
+            double kept = preferences.getDouble("history.diff.share", -1);
+
+            // Closed with its tab: what happens to it afterwards is not the user laying it out.
+            JavaFxTestSupport.onFx(() -> {
+                pane.dispose();
+                pane.setBeside(true);
+                ((javafx.scene.control.SplitPane) pane.getCenter()).setDividerPositions(0.8);
+                pane.setDiffMode(false);
+            });
+            JavaFxTestSupport.onFx(() -> { });
+            assertTrue(preferences.getBoolean("history.diff", false));
+            assertFalse(preferences.getBoolean("history.diff.beside", false));
+            assertEquals(kept, preferences.getDouble("history.diff.share", -1), 0.0001);
+        } finally {
+            JavaFxTestSupport.onFx(pane::dispose);
+            JavaFxTestSupport.onFx(() -> { });
+            preferences.removeNode();
+        }
     }
 
     @Test

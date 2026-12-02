@@ -357,8 +357,14 @@ final class GitHistoryPane extends BorderPane {
         Row selected = currentRow();
         // The keyboard stays with the commits when it was with them: in the list or in the table.
         Node rows = isDiffMode() ? table.view() : list;
-        boolean keyboard = rows.getScene() != null && rows.getScene().getFocusOwner() != null
-                && within(rows.getScene().getFocusOwner(), rows);
+        Node owner = rows.getScene() == null ? null : rows.getScene().getFocusOwner();
+        boolean keyboard = owner != null && within(owner, rows);
+        if (!shown && owner != null && (within(owner, diff.getNode()) || owner == nextDifference
+                || owner == previousDifference || owner == beside)) {
+            // On what goes with the diff: taken away, or of no use, once the summary is shown.
+            // The keyboard would be left on nothing: it goes to the commits.
+            keyboard = true;
+        }
         arranging = true;
         try {
             (shown ? diffMode : summaryMode).setSelected(true);
