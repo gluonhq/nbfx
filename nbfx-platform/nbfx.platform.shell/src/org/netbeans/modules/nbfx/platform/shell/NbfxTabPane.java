@@ -19,6 +19,8 @@
 package org.netbeans.modules.nbfx.platform.shell;
 
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import org.netbeans.api.nbfx.actions.Command;
 import java.util.HashMap;
 import java.util.ArrayList;
@@ -951,8 +953,27 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         // Not one that is shown again by now, or about to be: a document that keeps one tab for
         // what it shows is opened again with the tab it had just closed, and letting go of it
         // here would dispose of what that tab then shows.
-        if (document != null && context != null && !isShown(document) && !ContentManagerService.isArriving(document)) {
+        if (document != null && context != null && !isShown(document) && !ARRIVING.contains(document)) {
             context.unregister(document);
+        }
+    }
+
+    /**
+     * The documents that are on their way to a tab of a pane: asked to be opened, and attached
+     * in a later step. Kept here, with the panes and their tabs, which are of the whole
+     * application: whoever opens a document, the tab it had is let go of here. FX thread.
+     */
+    private static final Set<EditorDocument> ARRIVING = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    /**
+     * Tells that {@code document} is on its way to a tab, or that it is there, or will not be.
+     * While it is on its way, the tab it had before, closed meanwhile, does not take it along.
+     */
+    static void arriving(EditorDocument document, boolean onItsWay) {
+        if (onItsWay) {
+            ARRIVING.add(document);
+        } else {
+            ARRIVING.remove(document);
         }
     }
 

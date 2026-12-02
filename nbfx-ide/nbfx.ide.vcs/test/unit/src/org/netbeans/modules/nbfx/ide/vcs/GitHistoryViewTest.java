@@ -341,8 +341,15 @@ public class GitHistoryViewTest {
         // a path that leaves it or is not as one is written.
         assertNull(Scope.ofSaved("repo\nui\nname"));
         assertNull(Scope.ofSaved(root + "/../elsewhere\nui\nname"));
-        for (String path : List.of("../other", "ui/../../other", "/etc", "ui//src", "ui/", "./ui", "ui/.")) {
+        for (String path : List.of("../other", "ui/../../other", "/etc", "ui//src", "ui/", "./ui", "ui/.", "ui/..",
+                "ui/\u0000/src")) {
             assertNull(path, Scope.ofSaved(root + "\n" + path + "\nname"));
+        }
+        if (java.io.File.separatorChar == '\\') {
+            // As Windows writes a way out, a drive and a share.
+            for (String path : List.of("..\\..\\outside", "C:relative", "C:\\outside", "\\\\server\\share\\file")) {
+                assertNull(path, Scope.ofSaved(root + "\n" + path.replace("\\", "\\\\") + "\nname"));
+            }
         }
 
         // Whatever a folder or a file is called: with a line end, a backslash, or nothing but spaces.

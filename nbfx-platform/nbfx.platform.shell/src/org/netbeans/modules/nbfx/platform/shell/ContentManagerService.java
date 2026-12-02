@@ -63,16 +63,7 @@ public class ContentManagerService implements ContentManager {
 
     private final TabPane mainPane;
     /** The documents whose tab is asked for and not attached yet, by identity; of the FX thread. */
-    private static final Set<EditorDocument> attaching = Collections.newSetFromMap(new IdentityHashMap<>());
-
-    /**
-     * Whether {@code document} was asked to be opened and its tab is not there yet. One whose
-     * tab was closed just before is then not let go of: it is about to be shown again. FX thread.
-     */
-    static boolean isArriving(EditorDocument document) {
-        return attaching.contains(document);
-    }
-
+    private final Set<EditorDocument> attaching = Collections.newSetFromMap(new IdentityHashMap<>());
     public ContentManagerService() {
         LOG.info("Creating main pane");
         mainPane = new NbfxTabPane(PaneRole.MAIN);
@@ -136,6 +127,9 @@ public class ContentManagerService implements ContentManager {
                 // Its tab is attached in a later step: asked for again before that, the document
                 // is on its way already, and a second tab would share it with the first.
                 if (attaching.add(document)) {
+                    // Told to the panes too: the tab it had, closed just before, is let go of in
+                    // a later step, and must not take the document with it.
+                    NbfxTabPane.arriving(document, true);
                     attachNewTab(document, graphic);
                 }
             });
@@ -161,6 +155,7 @@ public class ContentManagerService implements ContentManager {
                 throw ex;
             } finally {
                 attaching.remove(document);
+                NbfxTabPane.arriving(document, false);
             }
         });
     }

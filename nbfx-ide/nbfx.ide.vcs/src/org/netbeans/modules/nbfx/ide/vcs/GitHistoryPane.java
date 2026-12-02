@@ -180,6 +180,11 @@ final class GitHistoryPane extends BorderPane {
     private final AtomicLong diffs = new AtomicLong();
     /** The commit and the file the diff shown, or on its way, is of; {@code null} for none. */
     private String diffOf;
+    /**
+     * The commit and the file whose diff could not be read, while that is what is said: not
+     * asked for again each time the rows are put in place, but when the user chooses its row.
+     */
+    private String diffFailed;
     /** What is said in place of a diff, or {@code null} while one is shown. */
     private String diffNote;
     /** How much of the room the commits have beside the diff; less than zero until told. */
@@ -259,7 +264,7 @@ final class GitHistoryPane extends BorderPane {
     GitHistoryPane(Reader reader, List<String> paths) {
         this.reader = Objects.requireNonNull(reader);
         // No path, or the root itself, is the whole repository: nothing is searched for by path.
-        this.paths = paths.stream().anyMatch(path -> path.isEmpty() || path.equals(".")) ? List.of()
+        this.paths = paths.stream().anyMatch(path -> path.matches("(\\./+)*\\.?")) ? List.of()
                 : List.copyOf(paths);
         getStylesheets().add(Objects.requireNonNull(GitHistoryPane.class.getResource("history.css")).toExternalForm());
         getStyleClass().add("git-history");
@@ -273,7 +278,8 @@ final class GitHistoryPane extends BorderPane {
 
             @Override
             public void selected(Row row) {
-                showDiffOf(row);
+                // Chosen by the user: what could not be read of it is asked for again.
+                showDiffOf(row, true);
             }
 
             @Override
@@ -344,6 +350,10 @@ final class GitHistoryPane extends BorderPane {
             return;
         }
         Row selected = currentRow();
+        // The keyboard stays with the commits when it was with them: in the list or in the table.
+        Node rows = isDiffMode() ? table.view() : list;
+        boolean keyboard = rows.getScene() != null && rows.getScene().getFocusOwner() != null
+                && within(rows.getScene().getFocusOwner(), rows);
         arranging = true;
         try {
             (shown ? diffMode : summaryMode).setSelected(true);
@@ -357,6 +367,7 @@ final class GitHistoryPane extends BorderPane {
                 // and the one shown is let go of with its editors.
                 diffs.incrementAndGet();
                 diffOf = null;
+                diffFailed = null;
                 showDiffNote(message("Git.history.diff.none"));
                 split.getItems().clear();
                 rowsBox.getChildren().setAll(notice, list, problem);
@@ -366,7 +377,21 @@ final class GitHistoryPane extends BorderPane {
             arranging = false;
         }
         showRowsSelecting(selected);
+        if (keyboard || focusWanted != null) {
+            // Also what was asked of the commits of the view before, and not given yet.
+            focusRows();
+        }
         layoutChanged();
+    }
+
+    /** Whether {@code node} is {@code ancestor}, or in it. */
+    private static boolean within(Node node, Node ancestor) {
+        for (Node at = node; at != null; at = at.getParent()) {
+            if (at == ancestor) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Whether the commits are shown as a table over the diff of the file selected. */
@@ -395,6 +420,14 @@ final class GitHistoryPane extends BorderPane {
     /** How much of the room the commits have beside the diff, from 0 to 1; a third until told. */
     double share() {
         return split.getDividers().isEmpty() ? (share < 0 ? DEFAULT_SHARE : share) : split.getDividerPositions()[0];
+    }
+
+    /**
+     * The share to keep for the next History: where the divider was last left between its ends,
+     * or the usual third. Not where it is while it is dragged to one of them.
+     */
+    double shareToKeep() {
+        return share < 0 ? DEFAULT_SHARE : share;
     }
 
     /**
@@ -427,7 +460,12 @@ final class GitHistoryPane extends BorderPane {
     private void layoutChanged() {
         if (!arranging && !closed) {
             if (!split.getDividers().isEmpty()) {
-                share = split.getDividerPositions()[0];
+                double position = split.getDividerPositions()[0];
+                // Dragged to an end, the commits or the diff are hidden: not what is kept for
+                // the next History, nor put back when the view is laid out again.
+                if (position > 0 && position < 1) {
+                    share = position;
+                }
             }
             onLayoutChanged.run();
         }
@@ -441,16 +479,19 @@ final class GitHistoryPane extends BorderPane {
     void focusRows() {
         Node rows = isDiffMode() ? table.view() : list;
         if (rows.getScene() != null) {
+            focusWanted = null;
             rows.requestFocus();
-        } else if (!focusPending) {
-            focusPending = true;
+        } else if (focusWanted != rows) {
+            focusWanted = rows;
             rows.sceneProperty().addListener(new ChangeListener<>() {
                 @Override
                 public void changed(ObservableValue<? extends Scene> observable, Scene was, Scene now) {
                     if (now != null) {
                         rows.sceneProperty().removeListener(this);
-                        focusPending = false;
-                        if (!closed && rows == (isDiffMode() ? table.view() : list)) {
+                        // Still the one that is wanted: not the list, with the view switched to
+                        // the table meanwhile, which then waits for its own window.
+                        if (!closed && focusWanted == rows) {
+                            focusWanted = null;
                             rows.requestFocus();
                         }
                     }
@@ -459,8 +500,11 @@ final class GitHistoryPane extends BorderPane {
         }
     }
 
-    /** Whether the commits were asked to take the keyboard before they were in a window. */
-    private boolean focusPending;
+    /**
+     * The commits that were asked to take the keyboard before they were in a window, and are
+     * still to: the list or the table; {@code null} for none.
+     */
+    private Node focusWanted;
 
     /** The row selected, in the list or in the table, whichever is shown. */
     private Row currentRow() {
@@ -472,6 +516,17 @@ final class GitHistoryPane extends BorderPane {
      * Read off the FX thread, and not shown for a selection that moved on meanwhile.
      */
     private void showDiffOf(Row row) {
+        showDiffOf(row, false);
+    }
+
+    /**
+     * As {@link #showDiffOf(Row)}.
+     *
+     * @param chosen whether the user chose the row - selected it, clicked it, or pressed Enter on
+     *        it - and so asks again for a diff that could not be read. The rows being put in
+     *        place again, for a filter or a commit opened, do not: what failed stays said
+     */
+    private void showDiffOf(Row row, boolean chosen) {
         if (!isDiffMode() || closed) {
             return;
         }
@@ -487,15 +542,18 @@ final class GitHistoryPane extends BorderPane {
         if (change == null) {
             diffs.incrementAndGet();
             diffOf = null;
+            diffFailed = null;
             showDiffNote(message(commit == null ? "Git.history.diff.none" : "Git.history.diff.noFiles"));
             return;
         }
         String wanted = commit.id() + "\n" + change.path();
-        if (wanted.equals(diffOf)) {
-            // Shown already, or on its way: the rows are put in place again for many a reason.
+        if (wanted.equals(diffOf) || !chosen && wanted.equals(diffFailed)) {
+            // Shown already, or on its way, or said to have failed: the rows are put in place
+            // again for many a reason, and none of them is the user asking for it again.
             return;
         }
         diffOf = wanted;
+        diffFailed = null;
         long asked = diffs.incrementAndGet();
         showDiffNote(message("Git.history.diff.loading"));
         BooleanSupplier cancelled = () -> diffs.get() != asked;
@@ -516,8 +574,9 @@ final class GitHistoryPane extends BorderPane {
                     return;
                 }
                 if (pair == null) {
-                    // Asked for again when it is selected again.
+                    // Asked for again when its row is chosen again, not before.
                     diffOf = null;
+                    diffFailed = wanted;
                     showDiffNote(NbBundle.getMessage(GitHistoryPane.class, "Git.history.diff.failed", failed));
                 } else {
                     diffNote = null;
@@ -544,14 +603,24 @@ final class GitHistoryPane extends BorderPane {
     /**
      * Says below the rows what failed, each on its line, or nothing when nothing did. More commits
      * and the other files of each commit are told apart: one that is read at last takes back what
-     * was said of it, and leaves what was said of the others.
+     * was said of it, and leaves what was said of the others. What is said of the files of a
+     * commit is said while the row it is about is there - the commit opened, left by the filter,
+     * and all its files asked for - and in the order of the commits, whichever was answered first.
      */
     private void sayProblems() {
         List<String> said = new ArrayList<>();
         if (moreProblem != null) {
             said.add(moreProblem);
         }
-        said.addAll(changesProblems.values());
+        if (showAll.isSelected()) {
+            for (Commit commit : commits) {
+                String failed = changesProblems.get(commit.id());
+                if (failed != null && expanded.contains(commit.id())
+                        && HistoryRows.matches(commit, changesOf(commit), field.getValue(), contains.getText())) {
+                    said.add(failed);
+                }
+            }
+        }
         problem.setText(String.join("\n", said));
         problem.setVisible(!said.isEmpty());
         problem.setManaged(!said.isEmpty());
@@ -835,6 +904,7 @@ final class GitHistoryPane extends BorderPane {
         // What the diff was of is of the commits before.
         diffs.incrementAndGet();
         diffOf = null;
+        diffFailed = null;
         failure = null;
         searching = true;
         readingMore = false;
@@ -850,6 +920,9 @@ final class GitHistoryPane extends BorderPane {
             try {
                 found = reader.read(criteria, 0, cancelled);
             } catch (CancellationException ex) {
+                // Given up for a search that came after it, or for the pane being closed: that
+                // one set what is being read anew, and nothing of this one is to be taken back.
+                // So it is for the commits past those shown and for the files of a commit below.
                 return;
             } catch (IOException | RuntimeException ex) {
                 said = said(ex);
@@ -910,22 +983,17 @@ final class GitHistoryPane extends BorderPane {
                 boolean wasAsking = currentRow() instanceof MoreRow;
                 commits.addAll(history.commits());
                 more = history.more();
-                showRows();
-                if (wasAsking) {
-                    // The row that asked is gone, or further down with more to ask for: the first
-                    // commit it brought that is shown is where the selection goes on from, in the
-                    // list or in the table. With none shown, as the filter leaves none, the row
-                    // keeps it.
-                    for (Commit brought : history.commits()) {
-                        if (HistoryRows.matches(brought, changesOf(brought), field.getValue(), contains.getText())) {
-                            if (isDiffMode()) {
-                                table.select(new CommitRow(brought, false));
-                            } else {
-                                select(indexOf(list.getItems(), new CommitRow(brought, false)));
-                            }
-                            break;
-                        }
-                    }
+                // The row that asked is gone, or further down with more to ask for: the first
+                // commit it brought that is shown is where the selection goes on from, in the
+                // list or in the table. With none shown, as the filter leaves none, the row
+                // keeps it. Selected as the rows are put in place, not after: the diff read is
+                // that of this commit, and of no other first.
+                Commit next = !wasAsking ? null : history.commits().stream().filter(brought -> HistoryRows.matches(
+                        brought, changesOf(brought), field.getValue(), contains.getText())).findFirst().orElse(null);
+                if (next == null) {
+                    showRows();
+                } else {
+                    showRowsSelecting(new CommitRow(next, false));
                 }
             });
         });
@@ -963,6 +1031,8 @@ final class GitHistoryPane extends BorderPane {
         if (paths.isEmpty() || closed || allChanges.containsKey(commit.id()) || !readingChanges.add(commit.id())) {
             return;
         }
+        // Asked for again: what was said of the last time is no longer what is known.
+        changesProblems.remove(commit.id());
         long asked = searches.get();
         BooleanSupplier cancelled = () -> searches.get() != asked;
         RP.post(() -> {
@@ -1037,6 +1107,8 @@ final class GitHistoryPane extends BorderPane {
             }
             // Of what is selected by now: another file, when the one it was of is gone.
             showDiffOf(table.selected());
+            // And of the rows of the table, as below of those of the list.
+            sayProblems();
             return;
         }
         List<Row> rows = HistoryRows.of(commits, expanded, this::changesOf, field.getValue(), contains.getText(),
@@ -1051,6 +1123,8 @@ final class GitHistoryPane extends BorderPane {
         } else {
             list.getSelectionModel().clearSelection();
         }
+        // Of the rows there are by now: not of a commit closed, or filtered away, meanwhile.
+        sayProblems();
     }
 
     /** Selects the row at {@code index}, and brings it into view if it is out of it. */
@@ -1359,8 +1433,13 @@ final class GitHistoryPane extends BorderPane {
                 setTooltip(moved);
             }
             setGraphic(fileBox);
-            setAccessibleText(NbBundle.getMessage(GitHistoryPane.class, "Git.history.file.accessible",
-                    message("Git.kind." + change.kind().name()), change.path(), commit.shortId(), commit.summary()));
+            // With where it was, for one moved or copied: the row shows that under the pointer only.
+            setAccessibleText(change.originalPath() == null
+                    ? NbBundle.getMessage(GitHistoryPane.class, "Git.history.file.accessible",
+                            message("Git.kind." + change.kind().name()), change.path(), commit.shortId(), commit.summary())
+                    : NbBundle.getMessage(GitHistoryPane.class, "Git.history.file.accessible.moved",
+                            message("Git.kind." + change.kind().name()), change.path(), commit.shortId(), commit.summary(),
+                            change.originalPath()));
         }
     }
 }

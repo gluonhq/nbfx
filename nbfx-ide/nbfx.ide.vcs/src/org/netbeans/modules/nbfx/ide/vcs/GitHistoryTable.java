@@ -196,8 +196,10 @@ final class GitHistoryTable {
             }
         });
         view.addEventHandler(MouseEvent.MOUSE_CLICKED, event -> {
-            // The row selected, clicked again: no change of the selection tells of it.
-            if (event.getButton() == MouseButton.PRIMARY && selected() != null && !(selected() instanceof MoreRow)) {
+            // The row selected, clicked again: no change of the selection tells of it. On that
+            // row, not below the rows or on the header, where a click chooses nothing.
+            if (event.getButton() == MouseButton.PRIMARY && selected() != null && !(selected() instanceof MoreRow)
+                    && event.getPickResult() != null && selected().equals(rowAt(event.getPickResult().getIntersectedNode()))) {
                 host.selected(selected());
             }
         });

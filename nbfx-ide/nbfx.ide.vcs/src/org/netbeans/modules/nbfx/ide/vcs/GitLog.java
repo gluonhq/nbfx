@@ -105,10 +105,11 @@ final class GitLog {
         if (criteria.limit() < 1) {
             return new GitHistory(List.of(), false);
         }
-        requireRoot(root);
+        requireRoot(root, cancelled);
         GitClient.Result result = GitClient.result(root, ENVIRONMENT, cancelled, arguments(criteria, skip));
         if (result.exitCode() != 0) {
-            if (!hasCommits(root) && isCheckedOut(root, start(criteria)) && isUnbornOrNone(root, criteria.from())) {
+            if (!hasCommits(root, cancelled) && isCheckedOut(root, start(criteria), cancelled)
+                    && isUnbornOrNone(root, criteria.from(), cancelled)) {
                 // A repository just made: no history yet, and that is no failure - also when the
                 // branch it will have is asked for by its name. A commit to start from that there
                 // is none of is one, as in any repository.
@@ -209,11 +210,11 @@ final class GitLog {
      * Whether {@code revision} names what is checked out: {@code HEAD}, or the branch it is on,
      * which has no commit to be named by while the repository has none.
      */
-    private static boolean isCheckedOut(Path root, String revision) {
+    private static boolean isCheckedOut(Path root, String revision, BooleanSupplier cancelled) {
         if (revision.equals("HEAD")) {
             return true;
         }
-        GitClient.Result head = GitClient.result(root, ENVIRONMENT, "symbolic-ref", "--quiet", "HEAD");
+        GitClient.Result head = GitClient.result(root, ENVIRONMENT, cancelled, "symbolic-ref", "--quiet", "HEAD");
         String ref = head.output().strip();
         return head.exitCode() == 0 && (revision.equals(ref) || ("refs/heads/" + revision).equals(ref));
     }
@@ -222,19 +223,19 @@ final class GitLog {
      * Whether {@code from}, the oldest commit wanted, is no reason for a repository without
      * commits to fail: none, a day, or what is checked out by its name.
      */
-    private static boolean isUnbornOrNone(Path root, String from) throws IOException {
-        return blank(from) || isDate(from) || isCheckedOut(root, revision(from));
+    private static boolean isUnbornOrNone(Path root, String from, BooleanSupplier cancelled) throws IOException {
+        return blank(from) || isDate(from) || isCheckedOut(root, revision(from), cancelled);
     }
 
     /**
      * Refuses a folder inside a working tree: the paths of a search are relative to its root.
      * What is no repository at all is left for git to say.
      */
-    private static void requireRoot(Path root) throws IOException {
+    private static void requireRoot(Path root, BooleanSupplier cancelled) throws IOException {
         if (Files.exists(root.resolve(".git"))) {
             return;
         }
-        GitClient.Result top = GitClient.result(root, ENVIRONMENT, "rev-parse", "--show-toplevel");
+        GitClient.Result top = GitClient.result(root, ENVIRONMENT, cancelled, "rev-parse", "--show-toplevel");
         if (top.exitCode() == 0 && !top.output().isBlank()) {
             Path found = Path.of(top.output().strip());
             boolean same;
@@ -283,8 +284,8 @@ final class GitLog {
         }
     }
 
-    private static boolean hasCommits(Path root) {
-        GitClient.Result head = GitClient.result(root, ENVIRONMENT, "rev-parse", "--quiet", "--verify", "HEAD");
+    private static boolean hasCommits(Path root, BooleanSupplier cancelled) {
+        GitClient.Result head = GitClient.result(root, ENVIRONMENT, cancelled, "rev-parse", "--quiet", "--verify", "HEAD");
         // Said with 1 and nothing else when there is none; anything else is a failure to tell.
         return !(head.exitCode() == 1 && head.output().isBlank());
     }

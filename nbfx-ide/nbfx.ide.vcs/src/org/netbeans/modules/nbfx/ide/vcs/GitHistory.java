@@ -133,8 +133,8 @@ record GitHistory(List<Commit> commits, boolean more) {
      *        searched; all the repository if empty. Each is the name it reads, not a pattern,
      *        and is kept as git tells a path: {@code ./src}, {@code src//a} and {@code src/} are
      *        {@code src} and {@code src/a}, and the root itself ({@code .}) is all the
-     *        repository. One that is absolute, or that leaves the root with {@code ..}, is
-     *        refused
+     *        repository; {@code a/../b} is {@code b}. One that is absolute, or that leaves the
+     *        root with {@code ..}, is refused, wherever it stands among the others
      * @throws IllegalArgumentException for a path that is not one inside the repository
      */
     record Criteria(String revision, String message, String author, String from, String to, int limit,
@@ -153,30 +153,39 @@ record GitHistory(List<Commit> commits, boolean more) {
          */
         private static List<String> normalized(List<String> paths) {
             List<String> kept = new ArrayList<>();
+            boolean whole = false;
+            // Each of them is looked at, whatever the others are: one that is no path of the
+            // repository is refused wherever it stands among them.
             for (String path : paths) {
-                // The separator of the machine is no part of a name there; elsewhere it may be.
-                String slashed = File.separatorChar == '/' ? path : path.replace(File.separatorChar, '/');
-                if (slashed.startsWith("/") || slashed.matches("[A-Za-z]:/.*")) {
+                // The separator of the machine is no part of a name there; elsewhere it may be,
+                // as may a letter and a colon at the start, which is a drive on Windows only.
+                boolean windows = File.separatorChar == '\\';
+                String slashed = windows ? path.replace('\\', '/') : path;
+                if (slashed.startsWith("/") || windows && slashed.matches("[A-Za-z]:.*")) {
                     throw new IllegalArgumentException("Not relative to the repository root: " + path);
                 }
                 List<String> names = new ArrayList<>();
                 for (String name : slashed.split("/")) {
                     if (name.equals("..")) {
-                        throw new IllegalArgumentException("Outside the repository root: " + path);
-                    }
-                    if (!name.isEmpty() && !name.equals(".")) {
+                        // Up one folder, while there is one to go up from inside the repository.
+                        if (names.isEmpty()) {
+                            throw new IllegalArgumentException("Outside the repository root: " + path);
+                        }
+                        names.remove(names.size() - 1);
+                    } else if (!name.isEmpty() && !name.equals(".")) {
                         names.add(name);
                     }
                 }
                 if (names.isEmpty()) {
-                    return List.of();
+                    whole = true;
+                    continue;
                 }
                 String joined = String.join("/", names);
                 if (!kept.contains(joined)) {
                     kept.add(joined);
                 }
             }
-            return List.copyOf(kept);
+            return whole ? List.of() : List.copyOf(kept);
         }
 
         /** The last commits of what is checked out that changed {@code paths}, merges included. */
