@@ -278,30 +278,37 @@ final class GitHistoryView {
      */
     static String title(Scope scope) {
         String plain = NbBundle.getMessage(GitHistoryView.class, "Git.history.title", scope.name());
-        List<GitHistoryDocument> others = OPEN.values().stream()
-                .filter(other -> other.scope().name().equals(scope.name()) && !other.scope().sameAs(scope)).toList();
-        if (others.isEmpty()) {
+        // Every other history that is open: one called otherwise may have this very title too -
+        // a file whose name ends as a folder is told after another.
+        List<GitHistoryDocument> others = OPEN.values().stream().filter(other -> !other.scope().sameAs(scope)).toList();
+        boolean sameName = others.stream().anyMatch(other -> other.scope().name().equals(scope.name()));
+        if (!sameName && taken(plain, others)) {
+            sameName = true;
+        }
+        if (!sameName) {
             return plain;
         }
-        String title = plain;
-        for (String where : wheres(scope)) {
-            title = NbBundle.getMessage(GitHistoryView.class, "Git.history.title.where", scope.name(), where);
-            String told = title;
-            if (others.stream().noneMatch(other -> told.equals(other.getTitle()))) {
-                return title;
+        List<String> wheres = wheres(scope);
+        for (String where : wheres) {
+            String told = NbBundle.getMessage(GitHistoryView.class, "Git.history.title.where", scope.name(), where);
+            if (!taken(told, others)) {
+                return told;
             }
         }
-        // The whole way to it is that of another one still - a repository inside another may
-        // spell the same - so by a number at last: whatever is open, no two are called the same.
-        List<String> wheres = wheres(scope);
+        // The whole way to it is the title of another one still - a repository inside another
+        // may spell the same - so by a number at last: whatever is open, no two are called the same.
         String last = wheres.get(wheres.size() - 1);
         for (int count = 2;; count++) {
             String told = NbBundle.getMessage(GitHistoryView.class, "Git.history.title.where", scope.name(),
                     last + " (" + count + ")");
-            if (others.stream().noneMatch(other -> told.equals(other.getTitle()))) {
+            if (!taken(told, others)) {
                 return told;
             }
         }
+    }
+
+    private static boolean taken(String title, List<GitHistoryDocument> others) {
+        return others.stream().anyMatch(other -> title.equals(other.getTitle()));
     }
 
     /** Where {@code scope} is, from the least that may tell it apart to the whole way to it. */

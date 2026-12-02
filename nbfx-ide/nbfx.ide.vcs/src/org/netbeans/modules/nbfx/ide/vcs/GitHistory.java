@@ -181,6 +181,10 @@ record GitHistory(List<Commit> commits, boolean more) {
                     continue;
                 }
                 String joined = String.join("/", names);
+                if (windows && joined.matches("[A-Za-z]:.*")) {
+                    // A drive it comes to once its dots are gone: "a/../C:/x".
+                    throw new IllegalArgumentException("Not relative to the repository root: " + path);
+                }
                 if (!kept.contains(joined)) {
                     kept.add(joined);
                 }

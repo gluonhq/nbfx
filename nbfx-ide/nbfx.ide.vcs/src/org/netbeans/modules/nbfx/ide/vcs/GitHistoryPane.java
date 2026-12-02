@@ -469,6 +469,12 @@ final class GitHistoryPane extends BorderPane {
      * place when it is first laid out - they take it once they are.
      */
     void focusRows() {
+        if (closed) {
+            // Asked of a view that is closed, as its tab goes: nothing takes the keyboard, and
+            // nothing waits to.
+            focusWanted = null;
+            return;
+        }
         Node rows = isDiffMode() ? table.view() : list;
         if (rows.getScene() != null) {
             focusWanted = null;
@@ -940,7 +946,13 @@ final class GitHistoryPane extends BorderPane {
                     return;
                 }
                 boolean wasAsking = currentRow() instanceof MoreRow;
-                commits.addAll(history.commits());
+                // Those not shown yet: a commit made on the branch since the page before moves
+                // every one after it down by one, and the first of this page is then the last of
+                // that one. Listed once, as each row is of one commit. One that the move left
+                // between two pages is found by searching again.
+                Set<String> shown = new HashSet<>();
+                commits.forEach(commit -> shown.add(commit.id()));
+                history.commits().stream().filter(commit -> shown.add(commit.id())).forEach(commits::add);
                 more = history.more();
                 // The row that asked is gone, or further down with more to ask for: the first
                 // commit it brought that is shown is where the selection goes on from, in the

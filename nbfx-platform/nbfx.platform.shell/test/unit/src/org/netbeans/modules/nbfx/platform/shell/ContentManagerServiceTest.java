@@ -142,6 +142,59 @@ public class ContentManagerServiceTest {
     }
 
     @Test
+    public void aDocumentClosedThroughTheEditorAreaAndOpenedAgainAtOnceIsNotDisposedOf() throws Exception {
+        ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
+        EditorDocument document = document(() -> null);
+        JavaFxTestSupport.onFx(() -> service.openDocument(document, null));
+        assertEquals(1, tabsOf(document));
+
+        // Its tab is taken out in a later step: until then it is still there, and is not the one
+        // to bring to the front - it would be gone with the document as soon as it is.
+        JavaFxTestSupport.onFx(() -> {
+            service.closeDocument(document);
+            service.openDocument(document, null);
+        });
+        assertEquals(1, tabsOf(document));
+        JavaFxTestSupport.onFx(() -> { });
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(1, tabsOf(document));
+        assertNull("disposed of while it is shown", JavaFxTestSupport.onFx(() -> DISPOSED.get(document)));
+
+        // Closed and left closed, it is let go of: once.
+        JavaFxTestSupport.onFx(() -> service.closeDocument(document));
+        assertEquals(0, tabsOf(document));
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(Integer.valueOf(1), JavaFxTestSupport.onFx(() -> DISPOSED.get(document)));
+    }
+
+    @Test
+    public void aDocumentAskedForThroughTwoEditorAreasBeforeItsTabIsThereHasOneTab() throws Exception {
+        ContentManagerService first = JavaFxTestSupport.onFx(ContentManagerService::new);
+        ContentManagerService second = JavaFxTestSupport.onFx(ContentManagerService::new);
+        EditorDocument document = document(() -> null);
+
+        JavaFxTestSupport.onFx(() -> {
+            first.openDocument(document, null);
+            second.openDocument(document, null);
+        });
+        assertEquals(1, tabsOf(document));
+        // And once it is there, neither takes it for one still on its way.
+        JavaFxTestSupport.onFx(() -> {
+            for (TabPane pane : NbfxTabPane.tabPanes()) {
+                pane.getTabs().removeIf(tab -> NbfxTabPane.documentOf(tab) == document);
+            }
+        });
+        assertEquals(0, tabsOf(document));
+        JavaFxTestSupport.onFx(() -> second.openDocument(document, null));
+        assertEquals(1, tabsOf(document));
+        JavaFxTestSupport.onFx(() -> {
+            for (TabPane pane : NbfxTabPane.tabPanes()) {
+                pane.getTabs().removeIf(tab -> NbfxTabPane.documentOf(tab) == document);
+            }
+        });
+    }
+
+    @Test
     public void aDocumentThatFailsToTellOrTellsTooMuchIsNotRestoredAndNothingIsThrown() {
         SavedDocument small = new SavedDocument("git-diff", "HEAD_VS_INDEX\nfile\n/repo/A.java");
         TabEntry entry = SessionRestorer.documentEntry(document(() -> small));

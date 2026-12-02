@@ -19,9 +19,6 @@
 package org.netbeans.modules.nbfx.platform.shell;
 
 
-import java.util.Set;
-import java.util.IdentityHashMap;
-import java.util.Collections;
 import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.editor.EditorContext;
 import org.netbeans.api.nbfx.editor.EditorDocument;
@@ -62,8 +59,6 @@ public class ContentManagerService implements ContentManager {
     private static final PseudoClass READONLY = PseudoClass.getPseudoClass("readonly");
 
     private final TabPane mainPane;
-    /** The documents whose tab is asked for and not attached yet, by identity; of the FX thread. */
-    private final Set<EditorDocument> attaching = Collections.newSetFromMap(new IdentityHashMap<>());
     public ContentManagerService() {
         LOG.info("Creating main pane");
         mainPane = new NbfxTabPane(PaneRole.MAIN);
@@ -121,22 +116,34 @@ public class ContentManagerService implements ContentManager {
         if (document == null) {
             return;
         }
-        NbfxTabPane.findTab(document).ifPresentOrElse(
+        // A tab that is being closed is not one to bring to the front: it is gone in a step,
+        // and the document it shows is then opened in a tab of its own, as one that had none.
+        NbfxTabPane.findTab(document).filter(tab -> !NbfxTabPane.isClosing(tab)).ifPresentOrElse(
             NbfxTabPane::selectTabAndMoveToFront,
             () -> {
-                // Its tab is attached in a later step: asked for again before that, the document
-                // is on its way already, and a second tab would share it with the first.
-                if (attaching.add(document)) {
-                    // Told to the panes too: the tab it had, closed just before, is let go of in
-                    // a later step, and must not take the document with it.
-                    NbfxTabPane.arriving(document, true);
-                    attachNewTab(document, graphic);
+                // Its tab is attached in a later step: asked for again before that, by whoever
+                // asks, the document is on its way already, and a second tab would share it
+                // with the first. Known to the panes, which are of the whole application: the
+                // tab it had, closed just before, is let go of in a later step, and must not
+                // take the document with it.
+                if (NbfxTabPane.arriving(document, true)) {
+                    attachNewTab(document, graphic, true);
                 }
             });
     }
 
     /** Builds a tab for a freshly created {@code document} and adds it to the pane editors open in. */
     private void attachNewTab(EditorDocument document, Node graphic) {
+        attachNewTab(document, graphic, false);
+    }
+
+    /**
+     * As {@link #attachNewTab(EditorDocument, Node)}.
+     *
+     * @param arriving whether the document was told to the panes as on its way, by who calls
+     *        this: taken back here once it is there, and not for one that was never told
+     */
+    private void attachNewTab(EditorDocument document, Node graphic, boolean arriving) {
         LOG.info("Open tab named " + document.getTitle() + " with content " + document.getNode());
         Platform.runLater(() -> {
             EditorContext editorContext = Lookup.getDefault().lookup(EditorContext.class);
@@ -144,8 +151,9 @@ public class ContentManagerService implements ContentManager {
                 Tab tab = createTab(document, graphic, editorContext);
                 NbfxTabPane.attachTab(NbfxTabPane.editorHome(mainPane, editorContext), tab);
             } finally {
-                attaching.remove(document);
-                NbfxTabPane.arriving(document, false);
+                if (arriving) {
+                    NbfxTabPane.arriving(document, false);
+                }
             }
         });
     }
