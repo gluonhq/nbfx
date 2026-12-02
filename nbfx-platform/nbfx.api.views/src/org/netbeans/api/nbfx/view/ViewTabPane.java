@@ -20,6 +20,7 @@ package org.netbeans.api.nbfx.view;
 
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
+import javafx.geometry.Orientation;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.control.Tab;
@@ -71,7 +72,10 @@ public class ViewTabPane extends TabPane {
             contentCheckPending = true;
             Platform.runLater(() -> {
                 contentCheckPending = false;
-                contentMayNeedOtherRoom();
+                // Taken out of its window meanwhile, with its view: nothing to measure for.
+                if (getScene() != null) {
+                    contentMayNeedOtherRoom();
+                }
             });
         }
     };
@@ -88,6 +92,14 @@ public class ViewTabPane extends TabPane {
             }
             watchContent();
             contentChanged();
+        });
+        // Out of a window, it follows nothing: what held its content is let go of, so that a
+        // pane that is discarded is not kept by what it listened to. Back in one, it follows
+        // again as it is laid out.
+        sceneProperty().addListener((observable, was, now) -> {
+            if (now == null) {
+                unwatchContent();
+            }
         });
     }
 
@@ -128,7 +140,8 @@ public class ViewTabPane extends TabPane {
     /** Follows the layout of what holds the content of the selected tab, once the skin has it there. */
     private void watchContent() {
         Node content = selectedContent();
-        Parent holder = content == null || content.getParent() == this ? null : content.getParent();
+        Parent holder = getScene() == null || content == null || content.getParent() == this ? null
+                : content.getParent();
         if (holder != contentHolder) {
             if (contentHolder != null) {
                 contentHolder.needsLayoutProperty().removeListener(contentToLayOut);
@@ -140,14 +153,27 @@ public class ViewTabPane extends TabPane {
         }
     }
 
-    /** The content was laid out again: if it needs another room at its least, the pane says so. */
+    private void unwatchContent() {
+        if (contentHolder != null) {
+            contentHolder.needsLayoutProperty().removeListener(contentToLayOut);
+            contentHolder = null;
+        }
+    }
+
+    /**
+     * The content was laid out again: if it needs another room at its least, the pane says so.
+     * Asked as it is laid out: content whose least width depends on its height is asked for
+     * the height it has, and the other way round - asked for no size in particular, it may
+     * answer the same while what it needs where it is has changed.
+     */
     private void contentMayNeedOtherRoom() {
         Node content = selectedContent();
         if (content == null) {
             return;
         }
-        double width = content.minWidth(-1);
-        double height = content.minHeight(-1);
+        Orientation bias = content.getContentBias();
+        double width = content.minWidth(bias == Orientation.VERTICAL ? content.getLayoutBounds().getHeight() : -1);
+        double height = content.minHeight(bias == Orientation.HORIZONTAL ? content.getLayoutBounds().getWidth() : -1);
         if (width != contentMinWidth || height != contentMinHeight) {
             contentMinWidth = width;
             contentMinHeight = height;
