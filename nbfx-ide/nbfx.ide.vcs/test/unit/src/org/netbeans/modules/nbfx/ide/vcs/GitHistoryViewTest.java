@@ -187,9 +187,13 @@ public class GitHistoryViewTest {
             GitHistoryView.open(GitHistoryView.scopeOf(source, null));
             GitHistoryView.open(GitHistoryView.scopeOf(other, null));
             GitHistoryView.open(GitHistoryView.scopeOf(root.resolve("ui").toFile(), null));
+            // One called as another that is right in the repository: by the repository.
+            GitHistoryView.open(new Scope(root, "App.java", "App.java"));
         });
 
-        assertEquals(List.of("Show History - App.java", "Show History - App.java [repo/core/src]", "Show History - ui"),
+        // By the folder it is in, not by the whole way to it.
+        assertEquals(List.of("Show History - App.java", "Show History - App.java [src]", "Show History - ui",
+                "Show History - App.java [repo]"),
                 Content.OPENED.stream().map(EditorDocument::getTitle).toList());
     }
 
@@ -338,6 +342,12 @@ public class GitHistoryViewTest {
             public List<GitHistory.Change> changes(String id, BooleanSupplier cancelled) {
                 asked.incrementAndGet();
                 return List.of();
+            }
+
+            @Override
+            public org.netbeans.modules.nbfx.ide.diff.DiffPair diff(GitHistory.Commit commit, GitHistory.Change change,
+                    BooleanSupplier cancelled) {
+                throw new IllegalStateException("no diff is asked for here");
             }
         };
         GitHistoryDocument document = JavaFxTestSupport.onFx(() -> new GitHistoryDocument(
