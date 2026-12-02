@@ -41,9 +41,9 @@ import org.openide.util.NbBundle;
 import org.openide.util.lookup.ServiceProvider;
 
 /**
- * The Git entries of the Team menu, as in NetBeans: Show Changes, Diff and Repository &#9656;
- * Repository Browser while the selected project is in a Git working tree, and Git &#9656;
- * Initialize Repository... while it is not.
+ * The Git entries of the Team menu, as in NetBeans: Show Changes, Diff, Show History and
+ * Repository &#9656; Repository Browser while the selected project is in a Git working tree, and
+ * Git &#9656; Initialize Repository... while it is not.
  *
  * @since 1.2
  */
@@ -66,12 +66,13 @@ public final class GitTeamMenuFactory implements DynamicMenu.Factory {
         private final MenuItem showChanges = new MenuItem(message("CTL_SelectGitCommand"),
                 GitIcons.menuView(GitIcons.SHOW_CHANGES));
         private final MenuItem diff = new MenuItem(message("Git.diff"));
+        private final MenuItem showHistory = new MenuItem(message("Git.history.menu"));
         private final MenuItem initialize = new MenuItem(message("Git.init.menu"));
         private final Menu git = new Menu(message("Git.menu"), null, initialize);
         private final MenuItem browser = new MenuItem(message("Git.browser.menu"));
         private final Menu repository = new Menu(message("Git.repository.menu"), null, browser);
         private final ObservableList<MenuItem> items = FXCollections.observableArrayList(showChanges, diff,
-                repository, git);
+                showHistory, repository, git);
         private final List<Lookup.Result<?>> contextResults = new ArrayList<>();
         private final LookupListener contextListener = event -> Platform.runLater(this::refresh);
         private final EventHandler<Event> showing = event -> refresh();
@@ -85,6 +86,7 @@ public final class GitTeamMenuFactory implements DynamicMenu.Factory {
                 }
             });
             diff.setOnAction(event -> GitDiff.open(diffTarget()));
+            showHistory.setOnAction(event -> GitHistoryView.show(ProjectContext.selectedProject()));
             browser.setOnAction(event -> {
                 GitRepositoryBrowserProvider view = GitRepositoryBrowserProvider.instance();
                 if (view != null) {
@@ -128,6 +130,7 @@ public final class GitTeamMenuFactory implements DynamicMenu.Factory {
             showChanges.setVisible(versioned);
             // Shown for what choosing it would compare: the file in the context, or the project.
             diff.setVisible(diffTarget() != null);
+            showHistory.setVisible(versioned);
             repository.setVisible(versioned);
             git.setVisible(!versioned);
         }

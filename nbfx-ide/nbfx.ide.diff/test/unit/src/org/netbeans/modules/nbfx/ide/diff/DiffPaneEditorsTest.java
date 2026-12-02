@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.ide.diff;
 
+import java.io.File;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.BooleanSupplier;
@@ -743,6 +744,97 @@ public class DiffPaneEditorsTest {
         assertEquals(1, EDITORS.get(0).disposed);
         assertEquals(1, EDITORS.get(1).disposed);
         assertFalse(EDITORS.get(0).bands.size() > 0);
+    }
+
+    @Test
+    public void aPanelShowsTheDiffItIsGivenInPlaceOfTheOneBeforeAndStepsThroughIt() throws Exception {
+        MockServices.setServices(Editors.class, Content.class);
+        int before = EDITORS.size();
+        DiffPanel panel = JavaFxTestSupport.onFx(DiffPanel::new);
+        JavaFxTestSupport.onFx(() -> {
+            // Nothing yet: nothing to step through, nothing to say.
+            assertNull(panel.pane());
+            assertFalse(panel.canNextProperty().get());
+            assertFalse(panel.canPreviousProperty().get());
+            assertEquals("", panel.summaryProperty().get());
+            panel.showMessage("Reading...");
+            assertEquals("Reading...", panel.message());
+            panel.show(new DiffPair(head("a\nb\nc\nd\ne\n"), working("a\nx\nc\nd\ny\n")));
+            assertNull(panel.message());
+        });
+        DiffPane first = JavaFxTestSupport.onFx(panel::pane);
+        awaitComparison(first);
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals(2, first.differences().size());
+            assertEquals(first.summary(), panel.summaryProperty().get());
+            // No bar of its own: who shows it steps through the differences.
+            assertTrue(first.lookupAll(".diff-bar").isEmpty());
+            int at = first.current();
+            assertTrue(panel.canNextProperty().get() || panel.canPreviousProperty().get());
+            if (panel.canNextProperty().get()) {
+                panel.next();
+            } else {
+                panel.previous();
+            }
+            assertTrue(at != first.current());
+        });
+        assertEquals(before + 2, EDITORS.size());
+
+        // Another diff in its place: the editors of the first are let go of.
+        JavaFxTestSupport.onFx(() -> panel.show(new DiffPair(head("a\n"), working("a\n"), "File mode changed")));
+        DiffPane second = JavaFxTestSupport.onFx(panel::pane);
+        assertNotSame(first, second);
+        awaitComparison(second);
+        assertEquals(1, EDITORS.get(before).disposed);
+        assertEquals(1, EDITORS.get(before + 1).disposed);
+        JavaFxTestSupport.onFx(() -> {
+            assertFalse(panel.canNextProperty().get());
+            assertFalse(panel.canPreviousProperty().get());
+            // Asked for where there is none: nothing happens.
+            panel.next();
+            panel.previous();
+        });
+
+        // In place of a diff, what there is to say; and disposed of, nothing more is shown.
+        JavaFxTestSupport.onFx(() -> {
+            panel.showMessage("No file selected");
+            assertNull(panel.pane());
+            assertEquals("No file selected", panel.message());
+            assertEquals("", panel.summaryProperty().get());
+            panel.show(new DiffPair(head("a\n"), working("b\n")));
+        });
+        int made = EDITORS.size();
+        JavaFxTestSupport.onFx(() -> {
+            panel.dispose();
+            assertNull(panel.pane());
+            panel.show(new DiffPair(head("a\n"), working("c\n")));
+            panel.showMessage("late");
+            assertNull(panel.pane());
+        });
+        assertEquals(made, EDITORS.size());
+        assertEquals(1, EDITORS.get(made - 1).disposed);
+        assertEquals(1, EDITORS.get(made - 2).disposed);
+    }
+
+    @Test
+    public void aPanelShowsNoSideThatIsEdited() throws Exception {
+        MockServices.setServices(Editors.class, Content.class);
+        File onDisk = File.createTempFile("nbfx-diff-panel", ".txt");
+        try {
+            org.openide.filesystems.LocalFileSystem disk = new org.openide.filesystems.LocalFileSystem();
+            disk.setRootDirectory(onDisk.getParentFile());
+            FileObject file = disk.findResource(onDisk.getName());
+            DiffPanel panel = JavaFxTestSupport.onFx(DiffPanel::new);
+
+            JavaFxTestSupport.onFx(() -> {
+                assertThrows(IllegalArgumentException.class,
+                        () -> panel.show(new DiffPair(head("a\n"), DiffSource.editable("Working Tree", file, "a\n"))));
+                assertNull(panel.pane());
+                panel.dispose();
+            });
+        } finally {
+            onDisk.delete();
+        }
     }
 
     private static DiffSource head(String text) {

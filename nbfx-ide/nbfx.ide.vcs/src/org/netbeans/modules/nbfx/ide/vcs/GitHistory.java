@@ -42,6 +42,11 @@ record GitHistory(List<Commit> commits, boolean more) {
         commits = List.copyOf(commits);
     }
 
+    /** The start of {@code id}, the id of a commit, as the user is told one. */
+    static String shortId(String id) {
+        return id.length() <= SHORT_ID_LENGTH ? id : id.substring(0, SHORT_ID_LENGTH);
+    }
+
     /**
      * One commit.
      *
@@ -66,7 +71,7 @@ record GitHistory(List<Commit> commits, boolean more) {
 
         /** The start of the id, as the user is told a commit. */
         String shortId() {
-            return id.length() <= SHORT_ID_LENGTH ? id : id.substring(0, SHORT_ID_LENGTH);
+            return GitHistory.shortId(id);
         }
 
         /**
@@ -99,7 +104,9 @@ record GitHistory(List<Commit> commits, boolean more) {
     /**
      * What to search the history for. Every text may be {@code null} or blank for no such limit.
      *
-     * @param revision the branch, tag or commit whose history is searched; that checked out if none
+     * @param revision the branch, tag or commit whose history is searched; that checked out if
+     *        none. Left aside when {@code to} is a revision: the history searched is then that
+     *        one's, whatever branch it is of
      * @param message text the message of a commit holds, whatever the case of its letters - of all
      *        letters where the machine has the UTF-8 locale git is run in, else of those of ASCII
      * @param author text the name or the address of the author holds, whatever the case, as

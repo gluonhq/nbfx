@@ -126,7 +126,7 @@ final class GitBrowserActions {
     }
 
     /** What {@code command} answers, or the failure of one that could not be run to its end. */
-    private static GitClient.Result attempt(Supplier<GitClient.Result> command) {
+    static GitClient.Result attempt(Supplier<GitClient.Result> command) {
         try {
             return command.get();
         } catch (RuntimeException ex) {
@@ -693,13 +693,13 @@ final class GitBrowserActions {
         return item;
     }
 
-    private static TextField nameField(String text) {
+    static TextField nameField(String text) {
         TextField field = new TextField(text);
         field.setPrefColumnCount(28);
         return field;
     }
 
-    private static boolean confirmed(String titleKey, String question) {
+    static boolean confirmed(String titleKey, String question) {
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION, question, ButtonType.OK, ButtonType.CANCEL);
         alert.setTitle(message(titleKey));
         alert.setHeaderText(null);
@@ -732,7 +732,7 @@ final class GitBrowserActions {
      * A dialog that asks for what an action needs: the revision it is of, with the commit that is,
      * and the rows added below.
      */
-    private static final class Form {
+    static final class Form {
 
         private final Dialog<ButtonType> dialog = new Dialog<>();
         private final GridPane grid = new GridPane();

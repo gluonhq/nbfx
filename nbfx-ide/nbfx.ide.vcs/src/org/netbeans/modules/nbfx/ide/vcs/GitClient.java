@@ -164,8 +164,20 @@ final class GitClient {
      */
     static Charset storedCharset(Path root, String path, Charset working, boolean committed,
             BooleanSupplier cancelled) {
+        return storedCharset(root, path, working, committed ? "HEAD" : null, cancelled);
+    }
+
+    /**
+     * As {@link #storedCharset(Path, String, Charset, boolean, BooleanSupplier)}, of what the
+     * commit {@code revision} names has of the file: the attribute is read from the attributes of
+     * that commit. For {@code null} it is read from those in the index.
+     *
+     * @throws CancellationException when {@code cancelled} answered {@code true}
+     */
+    static Charset storedCharset(Path root, String path, Charset working, String revision,
+            BooleanSupplier cancelled) {
         Output attribute = run(root, Map.of("GIT_LITERAL_PATHSPECS", "1"), cancelled, "check-attr",
-                committed ? "--source=HEAD" : "--cached", "-z", "working-tree-encoding", "--", path);
+                revision != null ? "--source=" + revision : "--cached", "-z", "working-tree-encoding", "--", path);
         // "<path> NUL <attribute> NUL <value> NUL"; no commit yet, or a git that knows no
         // "--source", is no attribute.
         String[] fields = new String(attribute.output(), StandardCharsets.UTF_8).split("\u0000");

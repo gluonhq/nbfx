@@ -45,7 +45,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
 
 /**
- * Reads the content git has of a file, in the last commit or in the index, as a
+ * Reads the content git has of a file, in the last commit, in any other or in the index, as a
  * {@link GitContent}. What is at the path is looked up once - its kind and the id of its object -
  * and that object is then read by its id, so that the content is of one moment even while the
  * branch or the index moves. The size of the object is known before any of it is read, and
@@ -94,14 +94,39 @@ final class GitContentReader {
      *         was interrupted, which it stays
      */
     static GitContent head(Path root, String path, Charset charset, long maxBytes, BooleanSupplier cancelled) {
+        return committed(root, "HEAD", path, charset, maxBytes, cancelled);
+    }
+
+    /**
+     * The content the file at {@code path}, relative to {@code root}, has in the commit
+     * {@code revision} names, as {@link #head} tells that of the last one. A file the commit has
+     * none of at that path is {@link GitContent.Missing}; a revision git knows none of is a
+     * failure.
+     *
+     * @param revision the id of a commit, or what else names one: not what git would take for
+     *        an option
+     * @since 1.9
+     */
+    static GitContent revision(Path root, String revision, String path, Charset charset, long maxBytes,
+            BooleanSupplier cancelled) {
+        Objects.requireNonNull(revision, "revision");
+        if (revision.isBlank() || revision.startsWith("-")) {
+            return new GitContent.Failed("Not a revision: " + revision);
+        }
+        return committed(root, revision, path, charset, maxBytes, cancelled);
+    }
+
+    private static GitContent committed(Path root, String revision, String path, Charset charset, long maxBytes,
+            BooleanSupplier cancelled) {
         Objects.requireNonNull(charset, "charset");
         Objects.requireNonNull(cancelled, "cancelled");
-        GitClient.Output listed = GitClient.run(root, LITERAL, cancelled, "ls-tree", "-z", "--full-tree", "HEAD",
+        GitClient.Output listed = GitClient.run(root, LITERAL, cancelled, "ls-tree", "-z", "--full-tree", revision,
                 "--", path);
         if (listed.exitCode() != 0) {
             // No commit yet is no content, and no failure - but only when that is what git said:
             // a command that could not run, or a branch that cannot be read, is a failure.
-            boolean noHead = listed.exitCode() == NO_SUCH_OBJECT && listed.error().contains(NO_HEAD);
+            boolean noHead = revision.equals("HEAD") && listed.exitCode() == NO_SUCH_OBJECT
+                    && listed.error().contains(NO_HEAD);
             return noHead && isUnborn(root, cancelled) ? new GitContent.Missing() : failed(listed);
         }
         Entry entry = null;

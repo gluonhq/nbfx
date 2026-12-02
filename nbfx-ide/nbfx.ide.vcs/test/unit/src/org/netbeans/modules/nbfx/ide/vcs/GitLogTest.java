@@ -306,7 +306,19 @@ public class GitLogTest {
         assertEquals(List.of("Add the guide", "Move and change"),
                 summaries(GitLog.read(root, between("2026-03-02", "v1"))));
 
+        // With a revision to search to, the branch is left aside: the history is that revision's.
+        List<String> both = List.of(GitLog.arguments(new Criteria("side", null, null, null, "v1", 50, true, List.of()), 0));
+        assertTrue(both.toString(), both.contains("v1") && !both.contains("side"));
+        assertEquals(List.of("Add the guide", "Move and change", "first"),
+                summaries(GitLog.read(root, new Criteria("side", null, null, null, "v1", 50, true, List.of()))));
+        // To a day, it is the branch that is searched.
+        List<String> toDay = List.of(GitLog.arguments(new Criteria("side", null, null, null, "2026-03-04", 50, true, List.of()), 0));
+        assertTrue(toDay.toString(), toDay.contains("side") && toDay.contains("--until=2026-03-04 23:59:59"));
+
         assertTrue(GitLog.isDate("2026-03-02"));
+        // A day there is none of is no day: taken for a revision, which git knows none of.
+        assertFalse(GitLog.isDate("2026-02-30"));
+        assertThrows(IOException.class, () -> GitLog.read(root, between("2026-02-30", null)));
         assertFalse(GitLog.isDate("2026-13-02"));
         assertFalse(GitLog.isDate("v1"));
         assertFalse(GitLog.isDate(null));
