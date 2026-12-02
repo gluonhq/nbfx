@@ -46,6 +46,9 @@ import static org.junit.Assert.assertNull;
  */
 public class ContentManagerServiceTest {
 
+    /** The documents of the tests that fail to give their node, while they are in here. */
+    private static final java.util.Set<Object> BROKEN = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
     /** How often each document of the tests was disposed of. */
     private static final java.util.Map<Object, Integer> DISPOSED = new java.util.IdentityHashMap<>();
 
@@ -195,6 +198,36 @@ public class ContentManagerServiceTest {
     }
 
     @Test
+    public void aDocumentThatFailsAsItsTabIsMadeIsNotLeftAsOnItsWay() throws Exception {
+        ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
+        EditorDocument document = document(() -> null);
+        BROKEN.add(document);
+        try {
+            // It throws as it is asked what to show: where that is asked, the request for it
+            // fails there or in the step that makes its tab. Either way it has no tab...
+            try {
+                JavaFxTestSupport.onFx(() -> service.openDocument(document, null));
+            } catch (RuntimeException | AssertionError expected) {
+                // Thrown to who asked, if it is asked at once.
+            }
+            JavaFxTestSupport.onFx(() -> { });
+            JavaFxTestSupport.onFx(() -> { });
+            assertEquals(0, tabsOf(document));
+        } finally {
+            BROKEN.remove(document);
+        }
+        // ...and is not told as on its way any longer: asked for again, it is opened.
+        JavaFxTestSupport.onFx(() -> service.openDocument(document, null));
+        assertEquals(1, tabsOf(document));
+        JavaFxTestSupport.onFx(() -> {
+            for (TabPane pane : NbfxTabPane.tabPanes()) {
+                pane.getTabs().removeIf(tab -> NbfxTabPane.documentOf(tab) == document);
+            }
+        });
+        assertEquals(0, tabsOf(document));
+    }
+
+    @Test
     public void aDocumentThatFailsToTellOrTellsTooMuchIsNotRestoredAndNothingIsThrown() {
         SavedDocument small = new SavedDocument("git-diff", "HEAD_VS_INDEX\nfile\n/repo/A.java");
         TabEntry entry = SessionRestorer.documentEntry(document(() -> small));
@@ -233,6 +266,9 @@ public class ContentManagerServiceTest {
         InvocationHandler handler = (proxy, method, args) -> {
             switch (method.getName()) {
                 case "getNode":
+                    if (BROKEN.contains(proxy)) {
+                        throw new IllegalStateException("no node to show");
+                    }
                     return node;
                 case "getTitle":
                     return "A.txt [ Diff ]";

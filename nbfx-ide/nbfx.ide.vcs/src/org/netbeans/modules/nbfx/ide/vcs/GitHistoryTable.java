@@ -310,6 +310,10 @@ final class GitHistoryTable {
      * Brings the row of {@code item}, selected by the view and not by the user, into view if it
      * is out of it: the first commit a page brought, below what is shown, or the one that was
      * selected far down the list of the summary. Not moved while it is in view.
+     * <p>
+     * What is in view is asked of the part the default skin lists its rows with (the
+     * {@code virtual-flow}): there is no public way to it. Before that is there, or with a skin
+     * that has none, nothing is moved - the row is selected all the same, and may be out of view.
      */
     private void reveal(TreeItem<Row> item) {
         int index = view.getRow(item);
