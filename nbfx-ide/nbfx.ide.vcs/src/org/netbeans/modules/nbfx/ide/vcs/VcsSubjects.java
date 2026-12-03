@@ -19,10 +19,14 @@
 package org.netbeans.modules.nbfx.ide.vcs;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Path;
+import org.netbeans.api.nbfx.project.OpenProject;
+import org.netbeans.api.nbfx.project.ProjectRegistry;
 import org.netbeans.modules.nbfx.project.context.ProjectContext;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
+import org.openide.util.Lookup;
 
 /**
  * What a History or a diff is of, for who asks what is selected and what to close with a project:
@@ -64,9 +68,38 @@ final class VcsSubjects {
         return null;
     }
 
-    /** Whether an open project has {@code file}; not for {@code null}. */
+    /**
+     * Whether an open project has {@code file}; not for {@code null}. A project opened through a
+     * link to its folder knows its files by the link's path; what a tab is of, read back from a
+     * saved state, is where the disk has it. Both are the same place, and the project has it.
+     */
     static boolean inOpenProject(FileObject file) {
-        return ProjectContext.projectOf(file) != null;
+        if (file == null) {
+            return false;
+        }
+        if (ProjectContext.projectOf(file) != null) {
+            return true;
+        }
+        ProjectRegistry registry = Lookup.getDefault().lookup(ProjectRegistry.class);
+        Path real = registry == null ? null : realPath(FileUtil.toFile(file));
+        if (real == null) {
+            return false;
+        }
+        for (OpenProject project : registry.getOpenProjects()) {
+            Path root = project.getPath() == null ? null : realPath(new File(project.getPath()));
+            if (root != null && real.startsWith(root)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Path realPath(File file) {
+        try {
+            return file == null ? null : file.toPath().toRealPath();
+        } catch (IOException | RuntimeException ex) {
+            return null;
+        }
     }
 
     /**

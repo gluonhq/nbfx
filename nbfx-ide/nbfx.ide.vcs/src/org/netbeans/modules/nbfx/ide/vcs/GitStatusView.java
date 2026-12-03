@@ -94,6 +94,11 @@ final class GitStatusView extends BorderPane {
     private final ListChangeListener<OpenProject> projectsListener = change -> projectsChanged();
     /** The folder whose changes are shown, on the FX thread; {@code null} until one is known. */
     private Target target;
+    /**
+     * Whether what is shown stands in for the project of the last session, which was not open
+     * again when something had to be shown: the view moves to that project once it is.
+     */
+    private boolean standIn;
     private final ReadOnlyStringWrapper title = new ReadOnlyStringWrapper(message("Git.title"));
     private final GitStatusPane pane = new GitStatusPane(
             stored(KEY_MODE, VcsCompareMode.HEAD_VS_WORKING_TREE), stored(KEY_FLAVOUR, GitStatusPane.Flavour.TREE));
@@ -155,7 +160,8 @@ final class GitStatusView extends BorderPane {
             }
         });
         // The project shown is closed: the view follows the open projects, as the Repository
-        // Browser does. And one restored at start-up shows its project once that is open again.
+        // Browser does. And one restored at start-up shows the project of the last session once
+        // that is open again, whichever of the projects opens first.
         if (projects != null) {
             projects.addListener(projectsListener);
         }
@@ -170,8 +176,14 @@ final class GitStatusView extends BorderPane {
      */
     private void projectsChanged() {
         if (target != null && target.project() != null && !projects.contains(target.project())) {
-            // Not the one to come back to either: what is shown next, if anything, is.
-            preferences.remove(KEY_PROJECT);
+            if (!standIn) {
+                // Not the one to come back to either: what is shown next, if anything, is.
+                preferences.remove(KEY_PROJECT);
+            }
+            target = null;
+        }
+        if (standIn && storedProject() != null) {
+            // The project of the last session is open again: it is the one to show.
             target = null;
         }
         if (target == null) {
@@ -204,6 +216,7 @@ final class GitStatusView extends BorderPane {
     private void show(Path folder, String name, OpenProject project) {
         if (folder != null) {
             target = new Target(folder, name == null ? String.valueOf(folder.getFileName()) : name, project);
+            standIn = false;
             // Kept, so that the view restored at start-up shows it again.
             preferences.put(KEY_PROJECT, folder.toString());
         }
@@ -223,7 +236,10 @@ final class GitStatusView extends BorderPane {
             OpenProject shown = stored != null ? stored : selectedProject();
             Path folder = GitMenus.folderOf(shown);
             target = folder == null ? null : new Target(folder, shown.getDisplayName(), shown);
-            if (target != null && stored == null) {
+            // The one selected stands in while the folder kept is still there to come back to: the
+            // session may open its project yet, after this one.
+            standIn = target != null && stored == null && storedFolder() != null;
+            if (target != null && stored == null && !standIn) {
                 preferences.put(KEY_PROJECT, folder.toString());
             }
         }
@@ -301,15 +317,21 @@ final class GitStatusView extends BorderPane {
         pane.setCommitDisabled(true, null);
     }
 
-    /** The open project of the folder kept in the preferences, or {@code null}. */
-    private OpenProject storedProject() {
+    /** The folder kept in the preferences, while it is still a folder on disk; else {@code null}. */
+    private java.io.File storedFolder() {
         String path = preferences.get(KEY_PROJECT, null);
         java.io.File folder = path == null ? null : new java.io.File(path);
-        FileObject root = folder == null || !folder.isDirectory() ? null : FileUtil.toFileObject(folder);
+        return folder != null && folder.isDirectory() ? folder : null;
+    }
+
+    /** The open project of the folder kept in the preferences, or {@code null}. */
+    private OpenProject storedProject() {
+        java.io.File folder = storedFolder();
+        FileObject root = folder == null ? null : FileUtil.toFileObject(folder);
         OpenProject owner = ProjectContext.projectOf(root);
         // Of that very folder: a file of a project that was closed may be in another that is open.
         // And one of the projects the view follows: not one closed since, asked before the list says so.
-        return owner != null && path.equals(owner.getPath()) && (projects == null || projects.contains(owner))
+        return owner != null && folder.getPath().equals(owner.getPath()) && (projects == null || projects.contains(owner))
                 ? owner : null;
     }
 

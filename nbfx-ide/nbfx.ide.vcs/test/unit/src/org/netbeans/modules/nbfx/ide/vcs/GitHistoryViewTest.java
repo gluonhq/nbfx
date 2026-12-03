@@ -38,9 +38,11 @@ import javafx.scene.Node;
 import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.editor.SavedDocument;
+import org.netbeans.api.nbfx.project.OpenProject;
 import org.netbeans.junit.MockServices;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Commit;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistoryView.Scope;
+import org.netbeans.modules.nbfx.project.context.ProjectContext;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
@@ -268,6 +270,57 @@ public class GitHistoryViewTest {
             GitHistoryView.open(linked);
         });
         assertSame(Content.OPENED.get(0), Content.OPENED.get(1));
+    }
+
+    @Test
+    public void aHistoryOfAProjectOpenedThroughALinkIsClosedWithItAndOpenedAgainWithIt() throws Exception {
+        Path link = temp.getRoot().toPath().resolve("link");
+        try {
+            Files.createSymbolicLink(link, root);
+        } catch (IOException | UnsupportedOperationException ex) {
+            org.junit.Assume.assumeNoException("no links to make here", ex);
+        }
+        MockServices.setServices(Content.class, OpenProjectsStub.class);
+        OpenProjectsStub.reset();
+        try {
+            // The project knows its files by the link's path; the history, by where the disk has them.
+            OpenProject project = JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(link.resolve("ui")));
+            File asked = link.resolve("ui/src/App.java").toFile();
+            Scope scope = GitHistoryView.scopeOf(asked, null);
+            assertEquals(root, scope.root());
+            JavaFxTestSupport.onFx(() -> GitHistoryView.open(scope, asked));
+            assertEquals(1, Content.OPENED.size());
+            EditorDocument document = Content.OPENED.get(0);
+            SavedDocument saved;
+            try {
+                // Of the project as the project knows the file: what closes it with the project.
+                assertEquals(project, ProjectContext.projectOf(document.getLookup().lookup(FileObject.class)));
+                saved = document.getSavedState();
+                assertEquals(new SavedDocument("git-history", "project\n" + scope.saved()), saved);
+            } finally {
+                JavaFxTestSupport.onFx(document::dispose);
+                Content.OPENED.clear();
+            }
+
+            // Read back, it is of the file where the disk has it: the project opened through the
+            // link still has that, and the history comes back with it.
+            JavaFxTestSupport.onFx(() -> new GitHistoryView.Restorer().restore(saved.state()));
+            assertEquals(1, Content.OPENED.size());
+            assertEquals(scope, ((GitHistoryDocument) Content.OPENED.get(0)).scope());
+            JavaFxTestSupport.onFx(() -> Content.OPENED.get(0).dispose());
+            Content.OPENED.clear();
+
+            // Not without it.
+            JavaFxTestSupport.onFx(() -> {
+                OpenProjectsStub.reset();
+                new GitHistoryView.Restorer().restore(saved.state());
+            });
+            assertTrue(Content.OPENED.isEmpty());
+        } finally {
+            OpenProjectsStub.reset();
+            MockServices.setServices(Content.class);
+            Files.delete(link);
+        }
     }
 
     @Test

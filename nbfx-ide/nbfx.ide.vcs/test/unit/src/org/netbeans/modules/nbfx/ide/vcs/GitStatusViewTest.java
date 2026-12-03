@@ -119,6 +119,36 @@ public class GitStatusViewTest {
         assertTrue(title(view), title(view).startsWith("Git - first [first] - "));
     }
 
+    @Test
+    public void showsTheProjectOfTheLastSessionOnceItIsOpenAgainWhicheverProjectOpensFirst() throws Exception {
+        MockServices.setServices(OpenProjectsStub.class);
+        OpenProjectsStub.reset();
+        Path a = Files.createDirectories(first.resolve("a"));
+        Path b = Files.createDirectories(first.resolve("b"));
+        write(a, "x.txt", "new\n");
+        write(b, "y.txt", "new\n");
+        // The last session ended with b shown; this one opens a first.
+        java.util.prefs.Preferences preferences = org.openide.util.NbPreferences.forModule(GitStatusView.class);
+        preferences.put("status.project", b.toString());
+        GitStatusView view = JavaFxTestSupport.onFx(() -> new GitStatusView());
+        assertEquals("Git", title(view));
+
+        // Meanwhile a, opened and then selected - which the view without a project takes, as it
+        // takes what is selected on screen - stands in, without taking b's place as the one to come back to.
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(a));
+        JavaFxTestSupport.onFx(view::reload);
+        await(() -> rows(view).equals(List.of("x.txt")));
+        assertEquals(b.toString(), preferences.get("status.project", null));
+
+        // Open again, b is shown, and a further project opened and selected does not move the view.
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(b));
+        await(() -> rows(view).equals(List.of("y.txt")));
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(second));
+        JavaFxTestSupport.onFx(view::reload);
+        await(() -> rows(view).equals(List.of("y.txt")));
+        assertEquals(b.toString(), preferences.get("status.project", null));
+    }
+
     private static ProjectRegistry registry() {
         return Lookup.getDefault().lookup(ProjectRegistry.class);
     }

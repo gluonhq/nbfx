@@ -95,6 +95,23 @@ public class ProjectEditorScopeTest {
     }
 
     @Test
+    public void aDiffWithUnsavedEditsIsAmongWhatTheProjectAsksAboutBeforeItCloses() {
+        // What closeProject hands to the unsaved-changes confirmation: the project's documents,
+        // a diff that edits one of its files among them, modified or not - the confirmation sorts them.
+        Document editor = new Document(source, null);
+        Document diff = new Document(null, source);
+        diff.modified.set(true);
+        Document ofElsewhere = new Document(null, elsewhere);
+        ofElsewhere.modified.set(true);
+        documents.setAll(editor, diff, ofElsewhere);
+
+        List<EditorDocument> asked = ProjectEditorScope.documentsOf(project.getPath());
+
+        assertEquals(List.of(editor, diff), asked);
+        assertEquals(List.of(diff), asked.stream().filter(EditorDocument::isModified).toList());
+    }
+
+    @Test
     public void theProjectClosesItsEditorsByTheirFileAndItsOtherDocumentsByThemselves() {
         Document editor = new Document(source, null);
         Document history = new Document(null, projectRoot);
@@ -270,7 +287,7 @@ public class ProjectEditorScopeTest {
 
         private final FileObject file;
         private final FileObject subject;
-        private final ReadOnlyBooleanWrapper never = new ReadOnlyBooleanWrapper(false);
+        final ReadOnlyBooleanWrapper modified = new ReadOnlyBooleanWrapper(false);
 
         Document(FileObject file, FileObject subject) {
             this.file = file;
@@ -300,12 +317,12 @@ public class ProjectEditorScopeTest {
 
         @Override
         public boolean isModified() {
-            return false;
+            return modified.get();
         }
 
         @Override
         public ReadOnlyBooleanProperty modifiedProperty() {
-            return never.getReadOnlyProperty();
+            return modified.getReadOnlyProperty();
         }
 
         @Override
@@ -334,22 +351,22 @@ public class ProjectEditorScopeTest {
 
         @Override
         public ReadOnlyBooleanProperty canUndoProperty() {
-            return never.getReadOnlyProperty();
+            return new ReadOnlyBooleanWrapper(false).getReadOnlyProperty();
         }
 
         @Override
         public ReadOnlyBooleanProperty canRedoProperty() {
-            return never.getReadOnlyProperty();
+            return new ReadOnlyBooleanWrapper(false).getReadOnlyProperty();
         }
 
         @Override
         public ReadOnlyBooleanProperty hasSelectionProperty() {
-            return never.getReadOnlyProperty();
+            return new ReadOnlyBooleanWrapper(false).getReadOnlyProperty();
         }
 
         @Override
         public ReadOnlyBooleanProperty editableProperty() {
-            return never.getReadOnlyProperty();
+            return new ReadOnlyBooleanWrapper(false).getReadOnlyProperty();
         }
 
         @Override
