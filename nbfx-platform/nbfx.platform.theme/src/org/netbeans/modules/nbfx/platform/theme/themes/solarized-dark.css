@@ -22,10 +22,11 @@
  * Every color the shell, the code editor and its popups use is defined in this file, on .root.
  * The Modena block at the end styles the stock JavaFX controls (buttons, fields, check boxes).
  *
- * The palette is kept for the syntax colours, the fills and the marks. It was not made for the
- * 4.5:1 contrast of normal text on its base02 surface, so where a colour is text - the accent as
- * text, faint text, an error, a success - and on the selection bar, the theme departs from it
- * towards a lighter or darker shade of the same hue, as far as that contrast asks.
+ * The palette is kept for the syntax colours, the marks and the fills of its own. It was not made
+ * for the 4.5:1 contrast of normal text on its base02 surface, so where a colour is text - the
+ * accent as text, faint text, an error, a success, a link - and on the selection bar, the theme
+ * departs from it towards a lighter or darker shade of the same hue, as far as that contrast asks.
+ * The fills derived from those text colours (the selection bar, the diff blocks) move with them.
  */
 .root {
     -nbfx-accent: #1E6FA8;
@@ -132,7 +133,7 @@
     -fx-selection-bar: #1E6FA8;
     -fx-selection-bar-non-focused: #2B4F5A;
     -fx-selection-bar-text: #FDF6E3;
-    -fx-hyperlink-color: #2AA198;
+    -fx-hyperlink-color: #35B5AB;
 
     /* Completion and breadcrumb popups */
     -nbfx-popup-bg: #073642;

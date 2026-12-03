@@ -61,9 +61,11 @@ import org.netbeans.modules.nbfx.ide.vcs.HistoryRows.Row;
 import org.netbeans.modules.nbfx.ide.vcs.model.VcsChangeKind;
 import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
+import org.openide.util.NbPreferences;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -101,8 +103,10 @@ public class GitHistoryPaneTest {
     @After
     public void hideWindows() throws InterruptedException {
         JavaFxTestSupport.hideWindows();
-        // Forgets the scenes a themed test tracked, and its listeners.
+        // Forgets the scenes a themed test tracked, its listeners, and the theme it chose.
         NbfxTheme.dispose();
+        NbPreferences.forModule(NbfxTheme.class).remove("theme");
+        NbPreferences.forModule(NbfxTheme.class).remove("themeMode");
     }
 
     @Test
@@ -411,6 +415,8 @@ public class GitHistoryPaneTest {
         Color strong = colourOf(pane, "-nbfx-text-strong");
         Color onAccent = colourOf(pane, "-nbfx-on-accent");
         Color modified = colourOf(pane, "-nbfx-accent-text");
+        // Under the dark theme the accent as text is not the fill: a row drawn with the fill would show.
+        assertNotEquals(colourOf(pane, "-nbfx-accent"), modified);
 
         JavaFxTestSupport.onFx(() -> {
             pane.toggle(NEWEST);
@@ -450,9 +456,13 @@ public class GitHistoryPaneTest {
         });
     }
 
-    /** The pane under the theme in use, as the rows look their colours up through it. */
+    /**
+     * The pane under the dark theme, as the rows look their colours up through it: the one whose
+     * accent as text differs from the accent fill, so that the two cannot be confused.
+     */
     private static void themed(GitHistoryPane pane) throws InterruptedException {
         JavaFxTestSupport.onFx(() -> {
+            NbfxTheme.setTheme("dark");
             NbfxTheme.apply(pane.getScene());
             pane.applyCss();
             pane.layout();
@@ -1294,6 +1304,8 @@ public class GitHistoryPaneTest {
         Color strong = colourOf(pane, "-nbfx-text-strong");
         Color onAccent = colourOf(pane, "-nbfx-on-accent");
         Color modified = colourOf(pane, "-nbfx-accent-text");
+        // Under the dark theme the accent as text is not the fill: a row drawn with the fill would show.
+        assertNotEquals(colourOf(pane, "-nbfx-accent"), modified);
         JavaFxTestSupport.onFx(() -> {
             pane.setDiffMode(true);
             pane.table().view().getRoot().getChildren().get(0).setExpanded(true);

@@ -22,6 +22,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,6 +31,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import javafx.scene.paint.Color;
 import org.junit.Test;
 
@@ -104,6 +107,39 @@ public class ThemeContrastTest {
         assertEquals(1.0, contrast(Color.WHITE, Color.WHITE), 0.001);
         // The grey the WCAG tools give as the lightest to pass AA on white, 4.54:1.
         assertEquals(4.54, contrast(Color.web("#767676"), Color.WHITE), 0.005);
+    }
+
+    /** The accent is a fill; text in the accent colour takes -nbfx-accent-text, which a dark theme sets lighter. */
+    private static final Pattern ACCENT_AS_TEXT =
+            Pattern.compile("-fx-text-fill\\s*:\\s*-nbfx-accent\\s*;");
+
+    @Test
+    public void noStylesheetDrawsTextWithTheAccentFill() throws IOException {
+        Path root = NbfxThemeTest.repositoryRoot();
+        List<String> offenders = new ArrayList<>();
+        for (String cluster : List.of("nbfx-platform", "nbfx-ide", "nbfx-java")) {
+            Path folder = root.resolve(cluster);
+            if (!Files.isDirectory(folder)) {
+                continue;
+            }
+            try (Stream<Path> files = Files.walk(folder)) {
+                for (Path css : files.filter(ThemeContrastTest::isStylesheet).toList()) {
+                    String text = Files.readString(css, StandardCharsets.UTF_8)
+                            .replaceAll("(?s)/\\*.*?\\*/", "");
+                    if (ACCENT_AS_TEXT.matcher(text).find()) {
+                        offenders.add(root.relativize(css).toString());
+                    }
+                }
+            }
+        }
+        assertTrue("text drawn with -nbfx-accent, the fill, instead of -nbfx-accent-text: " + offenders,
+                offenders.isEmpty());
+    }
+
+    private static boolean isStylesheet(Path path) {
+        String name = path.toString().replace('\\', '/');
+        return Files.isRegularFile(path) && name.endsWith(".css")
+                && !name.contains("/build/") && !name.contains("/dist/");
     }
 
     /** The tokens as the theme leaves them: the platform defaults, then the theme over them. */
