@@ -251,7 +251,8 @@ final class DefaultWindowManager implements WindowManager {
         Location after = location(content);
         if (sourceState != null && sourceState.supported()) {
             recordCustomEdit(() -> restoreGroupSource(sourceState, List.of(tab)),
-                    () -> moveInternal(content, after.group(), after.index(), selected), null,
+                    () -> moveInternal(content, after.group(), after.index(), selected),
+                    selected ? content : null,
                     () -> groupSourceUndoApplicable(sourceState, List.of(tab)),
                     () -> paneForGroup(after.group()) != null && findTab(content).isPresent());
         } else {
