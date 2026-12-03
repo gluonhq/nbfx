@@ -239,23 +239,24 @@ final class DefaultWindowManager implements WindowManager {
             return;
         }
         Tab tab = findTab(content).orElse(null);
+        boolean selected = tab != null && tab.isSelected();
         TabPane source = logicalPane(tab);
         GroupSourceState sourceState = source instanceof NbfxTabPane nbfx
                 && !nbfx.role().isPermanent() && groupTabs(source).size() == 1
                 ? captureGroupSource(nbfx) : null;
         Location before = location(content);
-        if (!moveInternal(content, target, index, false)) {
+        if (!moveInternal(content, target, index, selected)) {
             return;
         }
         Location after = location(content);
         if (sourceState != null && sourceState.supported()) {
             recordCustomEdit(() -> restoreGroupSource(sourceState, List.of(tab)),
-                    () -> moveInternal(content, after.group(), after.index(), false), null,
+                    () -> moveInternal(content, after.group(), after.index(), selected), null,
                     () -> groupSourceUndoApplicable(sourceState, List.of(tab)),
                     () -> paneForGroup(after.group()) != null && findTab(content).isPresent());
         } else {
-            recordEdit(content, before, false,
-                    () -> moveInternal(content, after.group(), after.index(), false));
+            recordEdit(content, before, selected,
+                    () -> moveInternal(content, after.group(), after.index(), selected));
         }
     }
 
@@ -561,7 +562,7 @@ final class DefaultWindowManager implements WindowManager {
         }
         NbfxTabPane.moveTab(pane, tab, index);
         if (select) {
-            NbfxTabPane.selectTabAndMoveToFront(tab);
+            NbfxTabPane.selectTabWithoutActivation(tab);
         }
         return true;
     }
