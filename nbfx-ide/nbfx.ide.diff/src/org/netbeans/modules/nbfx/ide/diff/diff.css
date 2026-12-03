@@ -240,7 +240,7 @@
 
 /* File names by change, as the status view colours them. */
 .diff-files .diff-file-cell.diff-file-modified {
-    -fx-text-fill: -nbfx-accent;
+    -fx-text-fill: -nbfx-accent-text;
 }
 
 /* A file edited here and not saved: as the title of a tab with edits. */

@@ -252,7 +252,7 @@
 .search-pane .search-link {
     -fx-padding: 0 0 0 2;
     -fx-border-width: 0;
-    -fx-text-fill: -nbfx-accent;
+    -fx-text-fill: -nbfx-accent-text;
 }
 
 .search-ignore-list > .content {

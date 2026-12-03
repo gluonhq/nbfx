@@ -42,6 +42,7 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.input.PickResult;
+import javafx.scene.layout.Region;
 import javafx.scene.paint.Color;
 import javafx.stage.Stage;
 import org.junit.After;
@@ -58,6 +59,7 @@ import org.netbeans.modules.nbfx.ide.vcs.HistoryRows.FileRow;
 import org.netbeans.modules.nbfx.ide.vcs.HistoryRows.MoreRow;
 import org.netbeans.modules.nbfx.ide.vcs.HistoryRows.Row;
 import org.netbeans.modules.nbfx.ide.vcs.model.VcsChangeKind;
+import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 
 import static org.junit.Assert.assertEquals;
@@ -99,6 +101,8 @@ public class GitHistoryPaneTest {
     @After
     public void hideWindows() throws InterruptedException {
         JavaFxTestSupport.hideWindows();
+        // Forgets the scenes a themed test tracked, and its listeners.
+        NbfxTheme.dispose();
     }
 
     @Test
@@ -403,14 +407,12 @@ public class GitHistoryPaneTest {
     public void theTextsOfASelectedRowAreThoseThatReadOnIt() throws Exception {
         GitHistoryPane pane = show(List.of("src"));
         await(() -> pane.rows().size() == 3);
-        Color strong = Color.web("#010203");
-        Color onAccent = Color.web("#040506");
+        themed(pane);
+        Color strong = colourOf(pane, "-nbfx-text-strong");
+        Color onAccent = colourOf(pane, "-nbfx-on-accent");
+        Color modified = colourOf(pane, "-nbfx-accent-text");
 
         JavaFxTestSupport.onFx(() -> {
-            // The colours of the theme, as far as the rows look them up.
-            pane.setStyle("-nbfx-text-strong: #010203; -nbfx-on-accent: #040506; -nbfx-accent: #2775BF;"
-                    + " -nbfx-output-success: #1E9347; -nbfx-text-faint: #8A8A8A; -nbfx-border: #C0C0C0;"
-                    + " -nbfx-danger: #C00000;");
             pane.toggle(NEWEST);
             // Something else has the focus: the row is selected on the neutral bar.
             pane.filterText().requestFocus();
@@ -444,7 +446,31 @@ public class GitHistoryPaneTest {
             pane.list().getSelectionModel().select(0);
             pane.applyCss();
             pane.layout();
-            assertEquals(Color.web("#2775BF"), ((Labeled) cell(pane, 1).lookup(".git-history-kind")).getTextFill());
+            assertEquals(modified, ((Labeled) cell(pane, 1).lookup(".git-history-kind")).getTextFill());
+        });
+    }
+
+    /** The pane under the theme in use, as the rows look their colours up through it. */
+    private static void themed(GitHistoryPane pane) throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTheme.apply(pane.getScene());
+            pane.applyCss();
+            pane.layout();
+        });
+    }
+
+    /** The colour {@code token} resolves to in the theme in use. */
+    private static Color colourOf(GitHistoryPane pane, String token) throws InterruptedException {
+        return JavaFxTestSupport.onFx(() -> {
+            Label probe = new Label(token);
+            probe.setStyle("-fx-text-fill: " + token + ";");
+            pane.getChildren().add(probe);
+            try {
+                probe.applyCss();
+                return (Color) probe.getTextFill();
+            } finally {
+                pane.getChildren().remove(probe);
+            }
         });
     }
 
@@ -1264,12 +1290,11 @@ public class GitHistoryPaneTest {
     public void theTextsOfASelectedRowOfTheTableAreThoseThatReadOnIt() throws Exception {
         GitHistoryPane pane = show(List.of("src"));
         await(() -> pane.rows().size() == 3);
-        Color strong = Color.web("#010203");
-        Color onAccent = Color.web("#040506");
+        themed(pane);
+        Color strong = colourOf(pane, "-nbfx-text-strong");
+        Color onAccent = colourOf(pane, "-nbfx-on-accent");
+        Color modified = colourOf(pane, "-nbfx-accent-text");
         JavaFxTestSupport.onFx(() -> {
-            pane.setStyle("-nbfx-text-strong: #010203; -nbfx-on-accent: #040506; -nbfx-accent: #2775BF;"
-                    + " -nbfx-output-success: #1E9347; -nbfx-text-faint: #8A8A8A; -nbfx-border: #C0C0C0;"
-                    + " -nbfx-danger: #C00000; -nbfx-canvas: #F0F0F0; -nbfx-hover: #E0E0E0; -nbfx-pressed: #D0D0D0;");
             pane.setDiffMode(true);
             pane.table().view().getRoot().getChildren().get(0).setExpanded(true);
         });
@@ -1291,6 +1316,13 @@ public class GitHistoryPaneTest {
                     assertFalse(texts.isEmpty());
                     texts.forEach(text -> assertEquals(focused + " " + index + " " + text.getStyleClass(),
                             focused ? onAccent : strong, text.getTextFill()));
+                    // And the chevron of the commit reads on the bar as its text does.
+                    if (index == 0) {
+                        Region arrow = (Region) tableRow(view, index).lookup(".tree-disclosure-node > .arrow");
+                        assertNotNull(arrow);
+                        assertEquals(focused + " chevron", focused ? onAccent : strong,
+                                arrow.getBackground().getFills().get(0).getFill());
+                    }
                 });
             }
         }
@@ -1299,7 +1331,7 @@ public class GitHistoryPaneTest {
             pane.table().view().getSelectionModel().select(0);
             pane.applyCss();
             pane.layout();
-            assertEquals(Color.web("#2775BF"),
+            assertEquals(modified,
                     ((Labeled) tableRow(pane.table().view(), 1).lookup(".git-history-file-name")).getTextFill());
         });
     }

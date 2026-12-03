@@ -21,12 +21,18 @@
  *
  * Every color the shell, the code editor and its popups use is defined in this file, on .root.
  * The Modena block at the end styles the stock JavaFX controls (buttons, fields, check boxes).
+ *
+ * The palette is kept for the syntax colours, the fills and the marks. It was not made for the
+ * 4.5:1 contrast of normal text on its base02 surface, so where a colour is text - the accent as
+ * text, faint text, an error, a success - and on the selection bar, the theme departs from it
+ * towards a lighter or darker shade of the same hue, as far as that contrast asks.
  */
 .root {
-    -nbfx-accent: #268BD2;
-    -nbfx-accent-hover: #3A9BDC;
-    -nbfx-accent-tint: #268BD280;
+    -nbfx-accent: #1E6FA8;
+    -nbfx-accent-hover: #2A7DB8;
+    -nbfx-accent-tint: #1E6FA880;
     -nbfx-on-accent: #FDF6E3;
+    -nbfx-accent-text: #52A9E2;
 
     -nbfx-canvas: #002B36;
     -nbfx-surface: #073642;
@@ -40,7 +46,7 @@
     -nbfx-text-strong: #FDF6E3;
     -nbfx-text: #EEE8D5;
     -nbfx-text-muted: #93A1A1;
-    -nbfx-text-faint: #839496;
+    -nbfx-text-faint: #8D9D9F;
     -nbfx-text-disabled: #586E75;
 
     -nbfx-icon: #93A1A1;
@@ -57,7 +63,7 @@
     -nbfx-thumb-hover: #586E75;
     -nbfx-thumb-pressed: #657B83;
 
-    -nbfx-danger: #DC322F;
+    -nbfx-danger: #F07A77;
     -nbfx-danger-soft: #5C2420;
     -nbfx-danger-pressed: #7A2D2A;
     -nbfx-drop-indicator: #DC322F;
@@ -80,19 +86,19 @@
     -nbfx-editor-squiggle-warning: #B58900;
     -nbfx-editor-bar-border: #124552;
     -nbfx-editor-text: #93A1A1;
-    -nbfx-editor-text-error: #DC322F;
+    -nbfx-editor-text-error: #F07A77;
     -nbfx-editor-error-bg: #4A1F24;
     -nbfx-editor-separator: #586E75;
     -nbfx-editor-crumb-hover: #0B4352;
     -nbfx-editor-button-selected-hover: #1A5464;
 
     /* Output window: the result of a build that passed; the other kinds follow the tokens above */
-    -nbfx-output-success: #859900;
+    -nbfx-output-success: #93A800;
 
     /* Diff: the fill of a block, its outline colour let through; the outlines follow the tokens above */
-    -nbfx-diff-added-bg: #8599004D;
-    -nbfx-diff-deleted-bg: #DC322F4D;
-    -nbfx-diff-changed-bg: #268BD24D;
+    -nbfx-diff-added-bg: #93A8004D;
+    -nbfx-diff-deleted-bg: #F07A774D;
+    -nbfx-diff-changed-bg: #1E6FA84D;
 
     /* Syntax colors, tuned for the dark editor surface */
     -nbfx-code-keyword: #859900;
@@ -121,9 +127,9 @@
     -fx-text-background-color: #FDF6E3;
     -fx-text-base-color: #EEE8D5;
     -fx-text-box-border: #2B4F5A;
-    -fx-focus-color: #268BD2;
-    -fx-faint-focus-color: #268BD240;
-    -fx-selection-bar: #268BD2;
+    -fx-focus-color: #1E6FA8;
+    -fx-faint-focus-color: #1E6FA840;
+    -fx-selection-bar: #1E6FA8;
     -fx-selection-bar-non-focused: #2B4F5A;
     -fx-selection-bar-text: #FDF6E3;
     -fx-hyperlink-color: #2AA198;
