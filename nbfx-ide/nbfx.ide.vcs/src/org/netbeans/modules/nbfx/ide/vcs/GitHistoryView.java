@@ -81,17 +81,53 @@ final class GitHistoryView {
             return escaped(root.toString()) + "\n" + escaped(path) + "\n" + escaped(name);
         }
 
-        /** The scope {@link #saved()} wrote, or {@code null} when {@code state} is not one. */
+        /**
+         * The scope {@link #saved()} wrote, or {@code null} when {@code state} is not one: also
+         * when its root is not a whole way to a folder, or its path is not one inside that root,
+         * as a layout that was damaged may have them. What is opened again is what was open.
+         */
         static Scope ofSaved(String state) {
             String[] parts = state == null ? new String[0] : state.split("\n", -1);
             if (parts.length != 3 || parts[0].isBlank() || parts[2].isEmpty()) {
                 return null;
             }
             try {
-                return new Scope(Path.of(unescaped(parts[0])), unescaped(parts[1]), unescaped(parts[2]));
+                Path root = Path.of(unescaped(parts[0]));
+                String path = unescaped(parts[1]);
+                if (!root.isAbsolute() || !root.equals(root.normalize()) || !inside(root, path)) {
+                    return null;
+                }
+                return new Scope(root, path, unescaped(parts[2]));
             } catch (RuntimeException ex) {
                 return null;
             }
+        }
+
+        /**
+         * Whether {@code path} is the root itself or names something in it, as {@link #scopeOf}
+         * writes one: names with {@code /} between them. Asked of the machine, which knows what
+         * its paths are made of: on Windows a backslash parts names, a drive or a share is a
+         * root, and so {@code ..\\..\\out}, {@code C:out} and {@code \\\\server\\share} are refused
+         * there, as {@code ../../out} is everywhere. One the machine has no path for - with a NUL
+         * in it - is refused by who asks, as any that cannot be read.
+         */
+        private static boolean inside(Path root, String path) {
+            if (path.isEmpty()) {
+                return true;
+            }
+            Path relative = Path.of(path);
+            if (relative.isAbsolute() || relative.getRoot() != null) {
+                return false;
+            }
+            List<String> names = new ArrayList<>();
+            for (Path name : relative) {
+                if (name.toString().equals(".") || name.toString().equals("..")) {
+                    return false;
+                }
+                names.add(name.toString());
+            }
+            // As it is written, and nothing else: no name left out, none parted otherwise.
+            return String.join("/", names).equals(path) && root.resolve(relative).normalize().startsWith(root);
         }
 
         private static String escaped(String text) {
@@ -237,21 +273,63 @@ final class GitHistoryView {
      * The title of the tab of {@code scope}: "Show History - name", and the folder it is in while
      * another history that is open is called the same - a file of that name in another folder,
      * or another repository - so that the two are told apart. The folder by its name, not by the
-     * way to it: a title is read at a glance.
+     * way to it: a title is read at a glance. Where that is the title of another one still - the
+     * same folders in two repositories - by the repository too, and at last by the whole way.
      */
     static String title(Scope scope) {
         String plain = NbBundle.getMessage(GitHistoryView.class, "Git.history.title", scope.name());
-        boolean taken = OPEN.values().stream().anyMatch(other -> other.scope().name().equals(scope.name())
-                && !other.scope().sameAs(scope));
-        if (!taken) {
+        // Every other history that is open: one called otherwise may have this very title too -
+        // a file whose name ends as a folder is told after another.
+        List<GitHistoryDocument> others = OPEN.values().stream().filter(other -> !other.scope().sameAs(scope)).toList();
+        boolean sameName = others.stream().anyMatch(other -> other.scope().name().equals(scope.name()));
+        if (!sameName && taken(plain, others)) {
+            sameName = true;
+        }
+        if (!sameName) {
             return plain;
         }
+        List<String> wheres = wheres(scope);
+        for (String where : wheres) {
+            String told = NbBundle.getMessage(GitHistoryView.class, "Git.history.title.where", scope.name(), where);
+            if (!taken(told, others)) {
+                return told;
+            }
+        }
+        // The whole way to it is the title of another one still - a repository inside another
+        // may spell the same - so by a number at last: whatever is open, no two are called the same.
+        String last = wheres.get(wheres.size() - 1);
+        for (int count = 2;; count++) {
+            String told = NbBundle.getMessage(GitHistoryView.class, "Git.history.title.where", scope.name(),
+                    last + " (" + count + ")");
+            if (!taken(told, others)) {
+                return told;
+            }
+        }
+    }
+
+    private static boolean taken(String title, List<GitHistoryDocument> others) {
+        return others.stream().anyMatch(other -> title.equals(other.getTitle()));
+    }
+
+    /** Where {@code scope} is, from the least that may tell it apart to the whole way to it. */
+    private static List<String> wheres(Scope scope) {
         int end = scope.path().lastIndexOf('/');
+        String within = end < 0 ? "" : scope.path().substring(0, end);
         Path folder = scope.root().getFileName();
+        String repository = folder == null ? scope.root().toString() : folder.toString();
+        Path above = scope.root().getParent();
+        String aboveName = above == null || above.getFileName() == null ? null : above.getFileName().toString();
+        List<String> wheres = new ArrayList<>();
         // In the repository itself, that one; else the folder it is in.
-        String where = end >= 0 ? scope.path().substring(scope.path().lastIndexOf('/', end - 1) + 1, end)
-                : folder == null ? scope.root().toString() : folder.toString();
-        return NbBundle.getMessage(GitHistoryView.class, "Git.history.title.where", scope.name(), where);
+        wheres.add(within.isEmpty() ? repository : within.substring(within.lastIndexOf('/') + 1));
+        // The repository and the folders in it; and the folder the repository is in.
+        wheres.add(within.isEmpty() ? (aboveName == null ? repository : aboveName + "/" + repository)
+                : repository + "/" + within);
+        if (aboveName != null && !within.isEmpty()) {
+            wheres.add(aboveName + "/" + repository + "/" + within);
+        }
+        wheres.add(within.isEmpty() ? scope.root().toString() : scope.root() + "/" + within);
+        return wheres;
     }
 
     /** Opens the History tabs of the last session again, while what they were of is still a working tree. */

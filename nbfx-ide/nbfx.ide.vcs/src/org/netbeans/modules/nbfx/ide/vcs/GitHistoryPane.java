@@ -36,12 +36,15 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.ObservableValue;
 import javafx.collections.ListChangeListener;
 import javafx.css.PseudoClass;
 import javafx.geometry.HPos;
 import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
+import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
@@ -366,7 +369,8 @@ final class GitHistoryPane extends BorderPane {
             arranging = false;
         }
         showRowsSelecting(selected);
-        if (keyboard) {
+        if (keyboard || focusWanted != null) {
+            // Also what was asked of the commits of the view before, and not given yet.
             focusRows();
         }
         layoutChanged();
@@ -410,7 +414,19 @@ final class GitHistoryPane extends BorderPane {
         return split.getDividers().isEmpty() ? (share < 0 ? DEFAULT_SHARE : share) : split.getDividerPositions()[0];
     }
 
-    /** Gives the commits {@code share} of the room, from 0 to 1; anything else is the usual third. */
+    /**
+     * The share to keep for the next History: where the divider was last left between its ends,
+     * or the usual third. Not where it is while it is dragged to one of them.
+     */
+    double shareToKeep() {
+        return share < 0 ? DEFAULT_SHARE : share;
+    }
+
+    /**
+     * Gives the commits {@code share} of the room, between 0 and 1; anything else is the usual
+     * third. Neither end is taken: a divider left at one of them hides the commits or the diff,
+     * and a History that opens so would show only half of what this view is chosen for.
+     */
     void setShare(double share) {
         this.share = share > 0 && share < 1 ? share : -1;
         arranging = true;
@@ -436,16 +452,57 @@ final class GitHistoryPane extends BorderPane {
     private void layoutChanged() {
         if (!arranging && !closed) {
             if (!split.getDividers().isEmpty()) {
-                share = split.getDividerPositions()[0];
+                double position = split.getDividerPositions()[0];
+                // Dragged to an end, the commits or the diff are hidden: not what is kept for
+                // the next History, nor put back when the view is laid out again.
+                if (position > 0 && position < 1) {
+                    share = position;
+                }
             }
             onLayoutChanged.run();
         }
     }
 
-    /** Gives the keyboard to the commits: to the list, or to the table when that is what is shown. */
+    /**
+     * Gives the keyboard to the commits: to the list, or to the table when that is what is shown.
+     * Asked before they are in a window - a History that opens on the diff has its table put in
+     * place when it is first laid out - they take it once they are.
+     */
     void focusRows() {
-        (isDiffMode() ? table.view() : list).requestFocus();
+        if (closed) {
+            // Asked of a view that is closed, as its tab goes: nothing takes the keyboard, and
+            // nothing waits to.
+            focusWanted = null;
+            return;
+        }
+        Node rows = isDiffMode() ? table.view() : list;
+        if (rows.getScene() != null) {
+            focusWanted = null;
+            rows.requestFocus();
+        } else if (focusWanted != rows) {
+            focusWanted = rows;
+            rows.sceneProperty().addListener(new ChangeListener<>() {
+                @Override
+                public void changed(ObservableValue<? extends Scene> observable, Scene was, Scene now) {
+                    if (now != null) {
+                        rows.sceneProperty().removeListener(this);
+                        // Still the one that is wanted: not the list, with the view switched to
+                        // the table meanwhile, which then waits for its own window.
+                        if (!closed && focusWanted == rows) {
+                            focusWanted = null;
+                            rows.requestFocus();
+                        }
+                    }
+                }
+            });
+        }
     }
+
+    /**
+     * The commits that were asked to take the keyboard before they were in a window, and are
+     * still to: the list or the table; {@code null} for none.
+     */
+    private Node focusWanted;
 
     /** The row selected, in the list or in the table, whichever is shown. */
     private Row currentRow() {
@@ -889,7 +946,13 @@ final class GitHistoryPane extends BorderPane {
                     return;
                 }
                 boolean wasAsking = currentRow() instanceof MoreRow;
-                commits.addAll(history.commits());
+                // Those not shown yet: a commit made on the branch since the page before moves
+                // every one after it down by one, and the first of this page is then the last of
+                // that one. Listed once, as each row is of one commit. One that the move left
+                // between two pages is found by searching again.
+                Set<String> shown = new HashSet<>();
+                commits.forEach(commit -> shown.add(commit.id()));
+                history.commits().stream().filter(commit -> shown.add(commit.id())).forEach(commits::add);
                 more = history.more();
                 // The row that asked is gone, or further down with more to ask for: the first
                 // commit it brought that is shown is where the selection goes on from, in the

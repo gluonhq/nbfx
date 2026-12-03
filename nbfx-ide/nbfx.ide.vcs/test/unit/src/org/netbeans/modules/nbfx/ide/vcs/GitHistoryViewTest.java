@@ -274,6 +274,47 @@ public class GitHistoryViewTest {
     }
 
     @Test
+    public void theSameFoldersInTwoRepositoriesAreToldApartByTheRepositoryAndTheWayToIt() throws Exception {
+        Path a = root.resolveSibling("a").resolve("repo");
+        Path b = root.resolveSibling("b").resolve("repo");
+
+        JavaFxTestSupport.onFx(() -> {
+            GitHistoryView.open(new Scope(root, "ui/src/App.java", "App.java"));
+            GitHistoryView.open(new Scope(root, "core/src/App.java", "App.java"));
+            // Same folder, another repository called otherwise; then two called the same.
+            GitHistoryView.open(new Scope(a.resolveSibling("other"), "core/src/App.java", "App.java"));
+            GitHistoryView.open(new Scope(a, "core/src/App.java", "App.java"));
+            GitHistoryView.open(new Scope(b, "core/src/App.java", "App.java"));
+            // And right in two repositories called the same.
+            GitHistoryView.open(new Scope(a, "App.java", "App.java"));
+            GitHistoryView.open(new Scope(b, "App.java", "App.java"));
+        });
+
+        List<String> titles = Content.OPENED.stream().map(EditorDocument::getTitle).toList();
+        assertEquals(List.of("Show History - App.java", "Show History - App.java [src]",
+                "Show History - App.java [other/core/src]", "Show History - App.java [repo/core/src]",
+                "Show History - App.java [b/repo/core/src]", "Show History - App.java [repo]",
+                "Show History - App.java [b/repo]"), titles);
+        // Every one its own.
+        assertEquals(titles.size(), titles.stream().distinct().count());
+    }
+
+    @Test
+    public void aHistoryCalledAsTheTitleOfAnotherIsToldApartToo() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            GitHistoryView.open(new Scope(root, "ui/src/App.java", "App.java"));
+            GitHistoryView.open(new Scope(root, "core/src/App.java", "App.java"));
+            // A file whose own name is what the second one is told as, folder and all.
+            GitHistoryView.open(new Scope(root, "docs/App.java [src]", "App.java [src]"));
+        });
+
+        List<String> titles = Content.OPENED.stream().map(EditorDocument::getTitle).toList();
+        assertEquals(List.of("Show History - App.java", "Show History - App.java [src]",
+                "Show History - App.java [src] [docs]"), titles);
+        assertEquals(titles.size(), titles.stream().distinct().count());
+    }
+
+    @Test
     public void aScopeIsReadBackFromWhatItWasSavedAs() {
         Scope scope = new Scope(root, "ui/src/App.java", "App.java");
 
@@ -286,11 +327,36 @@ public class GitHistoryViewTest {
         assertNull(Scope.ofSaved("\nui\nname"));
         assertNull(Scope.ofSaved(root + "\nui\n"));
         assertNull(Scope.ofSaved(root + "\nui\nname\nand more"));
+        // Nor one a layout that was damaged may hold: a root that is no whole way to a folder,
+        // a path that leaves it or is not as one is written.
+        assertNull(Scope.ofSaved("repo\nui\nname"));
+        assertNull(Scope.ofSaved(root + "/../elsewhere\nui\nname"));
+        for (String path : List.of("../other", "ui/../../other", "/etc", "ui//src", "ui/", "./ui", "ui/.", "ui/..",
+                "ui/\u0000/src")) {
+            assertNull(path, Scope.ofSaved(root + "\n" + path + "\nname"));
+        }
+        if (java.io.File.separatorChar == '\\') {
+            // As Windows writes a way out, a drive and a share.
+            for (String path : List.of("..\\..\\outside", "C:relative", "C:\\outside", "\\\\server\\share\\file")) {
+                assertNull(path, Scope.ofSaved(root + "\n" + path.replace("\\", "\\\\") + "\nname"));
+            }
+        }
 
-        // Whatever a folder or a file is called: with a line end, a backslash, or nothing but spaces.
-        Scope odd = new Scope(root.resolve("two\nlines"), "a\\n/b\nc", "  ");
-        assertEquals(3, odd.saved().lines().count());
-        assertEquals(odd, Scope.ofSaved(odd.saved()));
+        // Whatever it is called: nothing but spaces, and a folder with a space in its name.
+        Scope plain = new Scope(root.resolve("two words"), "a b/c", "  ");
+        assertEquals(3, plain.saved().lines().count());
+        assertEquals(plain, Scope.ofSaved(plain.saved()));
+        // And whatever a folder or a file is called where a name may hold it: a line end, a
+        // backslash. On Windows neither is a letter of a name - a backslash parts names, and a
+        // path with a line end is none at all, not even to make one for the test.
+        if (java.io.File.separatorChar == '/') {
+            Scope spaced = new Scope(root.resolve("two\nlines"), "a/b\nc", "  ");
+            assertEquals(3, spaced.saved().lines().count());
+            assertEquals(spaced, Scope.ofSaved(spaced.saved()));
+            Scope odd = new Scope(root.resolve("two\nlines"), "a\\n/b\nc", "  ");
+            assertEquals(3, odd.saved().lines().count());
+            assertEquals(odd, Scope.ofSaved(odd.saved()));
+        }
 
         // The same history, whatever it is called; another one, elsewhere.
         assertTrue(scope.sameAs(new Scope(root, "ui/src/App.java", "other name")));

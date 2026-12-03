@@ -36,6 +36,7 @@ import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import org.openide.util.Lookup;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 
 /**
@@ -44,6 +45,12 @@ import static org.junit.Assert.assertNull;
  * document says of how to open it again.
  */
 public class ContentManagerServiceTest {
+
+    /** The documents of the tests that fail to give their node, while they are in here. */
+    private static final java.util.Set<Object> BROKEN = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+    /** How often each document of the tests was disposed of. */
+    private static final java.util.Map<Object, Integer> DISPOSED = new java.util.IdentityHashMap<>();
 
     @Test
     public void aDocumentAskedForTwiceBeforeItsTabIsThereHasOneTab() throws Exception {
@@ -78,6 +85,146 @@ public class ContentManagerServiceTest {
                 pane.getTabs().removeIf(tab -> NbfxTabPane.documentOf(tab) == document);
             }
         });
+    }
+
+    @Test
+    public void aDocumentOpenedAgainRightAfterItsTabIsClosedIsNotDisposedOf() throws Exception {
+        // With who lets go of the document of a tab that is closed: without it nothing would be
+        // disposed of, shown again or not, and the test would say nothing.
+        assertNotNull(Lookup.getDefault().lookup(org.netbeans.api.nbfx.editor.EditorContext.class));
+        ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
+        EditorDocument document = document(() -> null);
+        JavaFxTestSupport.onFx(() -> service.openDocument(document, null));
+        assertEquals(1, tabsOf(document));
+
+        // Closed and asked for again in one step: the tab that was closed is let go of in a later
+        // one, when the document is on its way to another tab, or in it already.
+        JavaFxTestSupport.onFx(() -> {
+            for (TabPane pane : NbfxTabPane.tabPanes()) {
+                pane.getTabs().removeIf(tab -> NbfxTabPane.documentOf(tab) == document);
+            }
+            service.openDocument(document, null);
+        });
+        assertEquals(1, tabsOf(document));
+        JavaFxTestSupport.onFx(() -> { });
+        assertNull("disposed of while it is shown", JavaFxTestSupport.onFx(() -> DISPOSED.get(document)));
+
+        // Closed for good, it is: once.
+        JavaFxTestSupport.onFx(() -> {
+            for (TabPane pane : NbfxTabPane.tabPanes()) {
+                pane.getTabs().removeIf(tab -> NbfxTabPane.documentOf(tab) == document);
+            }
+        });
+        assertEquals(0, tabsOf(document));
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(Integer.valueOf(1), JavaFxTestSupport.onFx(() -> DISPOSED.get(document)));
+
+        // Opened through another editor area than the one that is asked next: what is on its
+        // way is known to the panes, not to one of the two.
+        EditorDocument other = document(() -> null);
+        ContentManagerService second = JavaFxTestSupport.onFx(ContentManagerService::new);
+        JavaFxTestSupport.onFx(() -> service.openDocument(other, null));
+        assertEquals(1, tabsOf(other));
+        JavaFxTestSupport.onFx(() -> {
+            for (TabPane pane : NbfxTabPane.tabPanes()) {
+                pane.getTabs().removeIf(tab -> NbfxTabPane.documentOf(tab) == other);
+            }
+            second.openDocument(other, null);
+        });
+        assertEquals(1, tabsOf(other));
+        JavaFxTestSupport.onFx(() -> { });
+        assertNull("disposed of while it is shown", JavaFxTestSupport.onFx(() -> DISPOSED.get(other)));
+        JavaFxTestSupport.onFx(() -> {
+            for (TabPane pane : NbfxTabPane.tabPanes()) {
+                pane.getTabs().removeIf(tab -> NbfxTabPane.documentOf(tab) == other);
+            }
+        });
+        assertEquals(0, tabsOf(other));
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(Integer.valueOf(1), JavaFxTestSupport.onFx(() -> DISPOSED.get(other)));
+    }
+
+    @Test
+    public void aDocumentClosedThroughTheEditorAreaAndOpenedAgainAtOnceIsNotDisposedOf() throws Exception {
+        ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
+        EditorDocument document = document(() -> null);
+        JavaFxTestSupport.onFx(() -> service.openDocument(document, null));
+        assertEquals(1, tabsOf(document));
+
+        // Its tab is taken out in a later step: until then it is still there, and is not the one
+        // to bring to the front - it would be gone with the document as soon as it is.
+        JavaFxTestSupport.onFx(() -> {
+            service.closeDocument(document);
+            service.openDocument(document, null);
+        });
+        assertEquals(1, tabsOf(document));
+        JavaFxTestSupport.onFx(() -> { });
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(1, tabsOf(document));
+        assertNull("disposed of while it is shown", JavaFxTestSupport.onFx(() -> DISPOSED.get(document)));
+
+        // Closed and left closed, it is let go of: once.
+        JavaFxTestSupport.onFx(() -> service.closeDocument(document));
+        assertEquals(0, tabsOf(document));
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(Integer.valueOf(1), JavaFxTestSupport.onFx(() -> DISPOSED.get(document)));
+    }
+
+    @Test
+    public void aDocumentAskedForThroughTwoEditorAreasBeforeItsTabIsThereHasOneTab() throws Exception {
+        ContentManagerService first = JavaFxTestSupport.onFx(ContentManagerService::new);
+        ContentManagerService second = JavaFxTestSupport.onFx(ContentManagerService::new);
+        EditorDocument document = document(() -> null);
+
+        JavaFxTestSupport.onFx(() -> {
+            first.openDocument(document, null);
+            second.openDocument(document, null);
+        });
+        assertEquals(1, tabsOf(document));
+        // And once it is there, neither takes it for one still on its way.
+        JavaFxTestSupport.onFx(() -> {
+            for (TabPane pane : NbfxTabPane.tabPanes()) {
+                pane.getTabs().removeIf(tab -> NbfxTabPane.documentOf(tab) == document);
+            }
+        });
+        assertEquals(0, tabsOf(document));
+        JavaFxTestSupport.onFx(() -> second.openDocument(document, null));
+        assertEquals(1, tabsOf(document));
+        JavaFxTestSupport.onFx(() -> {
+            for (TabPane pane : NbfxTabPane.tabPanes()) {
+                pane.getTabs().removeIf(tab -> NbfxTabPane.documentOf(tab) == document);
+            }
+        });
+    }
+
+    @Test
+    public void aDocumentThatFailsAsItsTabIsMadeIsNotLeftAsOnItsWay() throws Exception {
+        ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
+        EditorDocument document = document(() -> null);
+        BROKEN.add(document);
+        try {
+            // It throws as it is asked what to show: where that is asked, the request for it
+            // fails there or in the step that makes its tab. Either way it has no tab...
+            try {
+                JavaFxTestSupport.onFx(() -> service.openDocument(document, null));
+            } catch (RuntimeException | AssertionError expected) {
+                // Thrown to who asked, if it is asked at once.
+            }
+            JavaFxTestSupport.onFx(() -> { });
+            JavaFxTestSupport.onFx(() -> { });
+            assertEquals(0, tabsOf(document));
+        } finally {
+            BROKEN.remove(document);
+        }
+        // ...and is not told as on its way any longer: asked for again, it is opened.
+        JavaFxTestSupport.onFx(() -> service.openDocument(document, null));
+        assertEquals(1, tabsOf(document));
+        JavaFxTestSupport.onFx(() -> {
+            for (TabPane pane : NbfxTabPane.tabPanes()) {
+                pane.getTabs().removeIf(tab -> NbfxTabPane.documentOf(tab) == document);
+            }
+        });
+        assertEquals(0, tabsOf(document));
     }
 
     @Test
@@ -119,6 +266,9 @@ public class ContentManagerServiceTest {
         InvocationHandler handler = (proxy, method, args) -> {
             switch (method.getName()) {
                 case "getNode":
+                    if (BROKEN.contains(proxy)) {
+                        throw new IllegalStateException("no node to show");
+                    }
                     return node;
                 case "getTitle":
                     return "A.txt [ Diff ]";
@@ -134,6 +284,9 @@ public class ContentManagerServiceTest {
                     return proxy == args[0];
                 case "toString":
                     return "document";
+                case "dispose":
+                    DISPOSED.merge(proxy, 1, Integer::sum);
+                    return null;
                 default:
                     if (method.isDefault()) {
                         return InvocationHandler.invokeDefault(proxy, method, args);

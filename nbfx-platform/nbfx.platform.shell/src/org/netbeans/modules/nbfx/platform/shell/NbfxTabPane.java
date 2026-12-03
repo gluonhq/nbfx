@@ -19,6 +19,8 @@
 package org.netbeans.modules.nbfx.platform.shell;
 
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import org.netbeans.api.nbfx.actions.Command;
 import java.util.HashMap;
 import java.util.ArrayList;
@@ -845,12 +847,28 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
      * documents and lets detached windows close once emptied, via the existing pane listeners.
      */
     public static void closeTabs(Predicate<EditorDocument> filter) {
+        // Known as being closed from now on: a document opened again before they are gone is
+        // given a tab of its own, not one that is about to go.
+        List<Tab> closing = new ArrayList<>();
+        for (TabPane tabPane : TAB_PANES) {
+            for (Tab tab : tabPane.getTabs()) {
+                EditorDocument document = documentOf(tab);
+                if (document != null && filter.test(document)) {
+                    closing.add(tab);
+                }
+            }
+        }
+        CLOSING.addAll(closing);
         Platform.runLater(() -> {
-            for (TabPane tabPane : List.copyOf(TAB_PANES)) {
-                tabPane.getTabs().removeIf(tab -> {
-                    EditorDocument document = documentOf(tab);
-                    return document != null && filter.test(document);
-                });
+            try {
+                for (TabPane tabPane : List.copyOf(TAB_PANES)) {
+                    tabPane.getTabs().removeIf(tab -> {
+                        EditorDocument document = documentOf(tab);
+                        return closing.contains(tab) || document != null && filter.test(document);
+                    });
+                }
+            } finally {
+                CLOSING.removeAll(closing);
             }
         });
     }
@@ -869,10 +887,15 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
      * its document and close the owning detached window if it becomes empty.
      */
     public static void closeTab(Tab tab) {
+        CLOSING.add(tab);
         Platform.runLater(() -> {
-            TabPane pane = tab.getTabPane();
-            if (pane != null) {
-                pane.getTabs().remove(tab);
+            try {
+                TabPane pane = tab.getTabPane();
+                if (pane != null) {
+                    pane.getTabs().remove(tab);
+                }
+            } finally {
+                CLOSING.remove(tab);
             }
         });
     }
@@ -1106,9 +1129,53 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         EditorSplit.dispose(tab);
         EditorDocument document = documentOf(tab);
         EditorContext context = editorContext();
-        if (document != null && context != null) {
+        // Not one that is shown again by now, or about to be: a document that keeps one tab for
+        // what it shows is opened again with the tab it had just closed, and letting go of it
+        // here would dispose of what that tab then shows.
+        if (document != null && context != null && !isShown(document) && !ARRIVING.contains(document)) {
             context.unregister(document);
         }
+    }
+
+    /**
+     * The documents that are on their way to a tab of a pane: asked to be opened, and attached
+     * in a later step. Kept here, with the panes and their tabs, which are of the whole
+     * application: whoever opens a document, the tab it had is let go of here. FX thread.
+     */
+    private static final Set<EditorDocument> ARRIVING = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    /**
+     * Tells that {@code document} is on its way to a tab, or that it is there, or will not be.
+     * While it is on its way, the tab it had before, closed meanwhile, does not take it along.
+     *
+     * @return whether that changed what is known: {@code false} for one told as on its way
+     *         that was so already, by whoever told it first
+     */
+    static boolean arriving(EditorDocument document, boolean onItsWay) {
+        return onItsWay ? ARRIVING.add(document) : ARRIVING.remove(document);
+    }
+
+    /**
+     * The tabs that were asked to be closed and are taken out of their pane in a later step:
+     * still in it until then, and no longer where their document is to be shown.
+     */
+    private static final Set<Tab> CLOSING = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    /** Whether {@code tab} was asked to be closed, and is still in its pane until the step that takes it out. */
+    static boolean isClosing(Tab tab) {
+        return CLOSING.contains(tab);
+    }
+
+    /** Whether a tab that is in a pane shows {@code document}. */
+    private static boolean isShown(EditorDocument document) {
+        for (TabPane tabPane : TAB_PANES) {
+            for (Tab tab : tabPane.getTabs()) {
+                if (documentOf(tab) == document) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean isTabAttached(Tab tab) {

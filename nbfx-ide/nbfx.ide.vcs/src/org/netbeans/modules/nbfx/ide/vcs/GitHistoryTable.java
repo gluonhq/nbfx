@@ -42,6 +42,7 @@ import javafx.scene.control.TreeTableCell;
 import javafx.scene.control.TreeTableColumn;
 import javafx.scene.control.TreeTableRow;
 import javafx.scene.control.TreeTableView;
+import javafx.scene.control.skin.VirtualFlow;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseEvent;
@@ -163,7 +164,10 @@ final class GitHistoryTable {
         // The actions of a commit, for the keyboard too: the menu of its row, or of one of its files.
         view.setContextMenu(menu);
         view.setOnContextMenuRequested(event -> {
-            Commit commit = switch (selected()) {
+            // Of the row that is pointed at, whichever is selected; of the one selected when it
+            // is asked for with the keyboard. Below the rows there is none to offer it for.
+            Commit commit = switch (event.isKeyboardTrigger() ? selected()
+                    : rowAt(event.getPickResult().getIntersectedNode())) {
                 case CommitRow row -> row.commit();
                 case ActionsRow row -> row.commit();
                 case FileRow row -> row.commit();
@@ -276,6 +280,7 @@ final class GitHistoryTable {
                 view.getSelectionModel().clearSelection();
             } else if (again != view.getSelectionModel().getSelectedItem()) {
                 view.getSelectionModel().select(again);
+                reveal(again);
             }
             // The row that asks for more says how many commits it is alone after.
             view.refresh();
@@ -297,6 +302,25 @@ final class GitHistoryTable {
             view.getSelectionModel().clearSelection();
         } else {
             view.getSelectionModel().select(item);
+            reveal(item);
+        }
+    }
+
+    /**
+     * Brings the row of {@code item}, selected by the view and not by the user, into view if it
+     * is out of it: the first commit a page brought, below what is shown, or the one that was
+     * selected far down the list of the summary. Not moved while it is in view.
+     * <p>
+     * What is in view is asked of the part the default skin lists its rows with (the
+     * {@code virtual-flow}): there is no public way to it. Before that is there, or with a skin
+     * that has none, nothing is moved - the row is selected all the same, and may be out of view.
+     */
+    private void reveal(TreeItem<Row> item) {
+        int index = view.getRow(item);
+        if (index >= 0 && view.lookup(".virtual-flow") instanceof VirtualFlow<?> flow && flow.getFirstVisibleCell() != null
+                && flow.getLastVisibleCell() != null
+                && (index < flow.getFirstVisibleCell().getIndex() || index > flow.getLastVisibleCell().getIndex())) {
+            view.scrollTo(index);
         }
     }
 

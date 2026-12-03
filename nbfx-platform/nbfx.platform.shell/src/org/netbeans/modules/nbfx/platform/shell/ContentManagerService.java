@@ -19,9 +19,6 @@
 package org.netbeans.modules.nbfx.platform.shell;
 
 
-import java.util.Set;
-import java.util.IdentityHashMap;
-import java.util.Collections;
 import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.editor.EditorContext;
 import org.netbeans.api.nbfx.editor.EditorDocument;
@@ -62,9 +59,6 @@ public class ContentManagerService implements ContentManager {
     private static final PseudoClass READONLY = PseudoClass.getPseudoClass("readonly");
 
     private final TabPane mainPane;
-    /** The documents whose tab is asked for and not attached yet, by identity; of the FX thread. */
-    private final Set<EditorDocument> attaching = Collections.newSetFromMap(new IdentityHashMap<>());
-
     public ContentManagerService() {
         LOG.info("Creating main pane");
         mainPane = new NbfxTabPane(PaneRole.MAIN);
@@ -122,27 +116,53 @@ public class ContentManagerService implements ContentManager {
         if (document == null) {
             return;
         }
-        NbfxTabPane.findTab(document).ifPresentOrElse(
+        // A tab that is being closed is not one to bring to the front: it is gone in a step,
+        // and the document it shows is then opened in a tab of its own, as one that had none.
+        NbfxTabPane.findTab(document).filter(tab -> !NbfxTabPane.isClosing(tab)).ifPresentOrElse(
             NbfxTabPane::selectTabAndMoveToFront,
             () -> {
-                // Its tab is attached in a later step: asked for again before that, the document
-                // is on its way already, and a second tab would share it with the first.
-                if (attaching.add(document)) {
-                    attachNewTab(document, graphic);
+                // Its tab is attached in a later step: asked for again before that, by whoever
+                // asks, the document is on its way already, and a second tab would share it
+                // with the first. Known to the panes, which are of the whole application: the
+                // tab it had, closed just before, is let go of in a later step, and must not
+                // take the document with it.
+                if (NbfxTabPane.arriving(document, true)) {
+                    try {
+                        attachNewTab(document, graphic, true);
+                    } catch (RuntimeException | Error ex) {
+                        // Not even asked to be attached: not on its way after all.
+                        NbfxTabPane.arriving(document, false);
+                        throw ex;
+                    }
                 }
             });
     }
 
     /** Builds a tab for a freshly created {@code document} and adds it to the pane editors open in. */
     private void attachNewTab(EditorDocument document, Node graphic) {
-        LOG.info("Open tab named " + document.getTitle() + " with content " + document.getNode());
+        attachNewTab(document, graphic, false);
+    }
+
+    /**
+     * As {@link #attachNewTab(EditorDocument, Node)}.
+     *
+     * @param arriving whether the document was told to the panes as on its way, by who calls
+     *        this: taken back here once it is there, and not for one that was never told
+     */
+    private void attachNewTab(EditorDocument document, Node graphic, boolean arriving) {
+        // Nothing is asked of the document here: what it throws would leave it told as on its
+        // way for good, with every later request for it refused and its dispose skipped. All
+        // of it is in the step below, which takes that back whatever happens.
         Platform.runLater(() -> {
             EditorContext editorContext = Lookup.getDefault().lookup(EditorContext.class);
             try {
+                LOG.info("Open tab named " + document.getTitle() + " with content " + document.getNode());
                 Tab tab = createTab(document, graphic, editorContext);
                 NbfxTabPane.attachTab(NbfxTabPane.editorHome(mainPane, editorContext), tab);
             } finally {
-                attaching.remove(document);
+                if (arriving) {
+                    NbfxTabPane.arriving(document, false);
+                }
             }
         });
     }

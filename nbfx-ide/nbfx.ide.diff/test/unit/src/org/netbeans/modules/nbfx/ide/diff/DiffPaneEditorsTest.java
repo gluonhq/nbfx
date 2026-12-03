@@ -809,15 +809,63 @@ public class DiffPaneEditorsTest {
         });
         int made = EDITORS.size();
         JavaFxTestSupport.onFx(() -> {
+            // The pair that is shown already is left as it is: no other editors for it.
+            DiffPane kept = panel.pane();
+            panel.show(new DiffPair(head("a\n"), working("b\n")));
+            assertSame(kept, panel.pane());
+            assertEquals(made, EDITORS.size());
+
             panel.dispose();
             assertNull(panel.pane());
             panel.show(new DiffPair(head("a\n"), working("c\n")));
             panel.showMessage("late");
             assertNull(panel.pane());
+            assertNull(panel.message());
         });
         assertEquals(made, EDITORS.size());
         assertEquals(1, EDITORS.get(made - 1).disposed);
         assertEquals(1, EDITORS.get(made - 2).disposed);
+    }
+
+    @Test
+    public void whatAPanelSaidIsNeitherShownNorCountedOnceItSaysNothing() throws Exception {
+        MockServices.setServices(Editors.class, Content.class);
+        DiffPanel panel = JavaFxTestSupport.onFx(DiffPanel::new);
+        JavaFxTestSupport.onFx(() -> {
+            javafx.scene.layout.Region root = (javafx.scene.layout.Region) panel.getNode();
+            javafx.scene.Node label = root.lookup(".diff-placeholder");
+            // In a scene, so that the label has the skin it is measured by.
+            new javafx.scene.Scene(new javafx.scene.layout.StackPane(root), 600, 400);
+            root.applyCss();
+            // Nothing said yet: no label that is empty, and none that takes room.
+            assertNull(panel.message());
+            assertFalse(label.isVisible() || label.isManaged());
+            double bare = root.prefWidth(-1);
+
+            panel.showMessage("A message long enough to ask for far more room than a panel that says nothing");
+            assertTrue(label.isVisible() && label.isManaged());
+            root.applyCss();
+            assertTrue(root.prefWidth(-1) + " over " + bare, root.prefWidth(-1) > bare + 100);
+
+            // Told nothing, it says nothing: as before it said anything.
+            panel.showMessage(null);
+            assertNull(panel.message());
+            assertFalse(label.isVisible() || label.isManaged());
+            assertEquals(bare, root.prefWidth(-1), 0.5);
+
+            // Under a diff, what was said before does not count for its size.
+            panel.showMessage("A message long enough to ask for far more room than a panel that says nothing");
+            panel.show(new DiffPair(head("a\n"), working("b\n")));
+            assertNull(panel.message());
+            assertFalse(label.isVisible() || label.isManaged());
+
+            // And disposed of after a message, it shows none.
+            panel.showMessage("Reading...");
+            panel.dispose();
+            assertNull(panel.message());
+            assertFalse(label.isVisible() || label.isManaged());
+            assertEquals("", ((javafx.scene.control.Label) label).getText());
+        });
     }
 
     @Test

@@ -282,9 +282,29 @@
     -fx-text-fill: -nbfx-text-faint;
 }
 
-/* On the selection bar every text is the one that reads on it. */
-.git-history-table:focused .tree-table-row-cell:filled:selected .git-history-file-name {
+/*
+ * On a selected row every text is the one that reads on its background, as in the list of the
+ * summary: that of any row at its strongest while the table is not focused and the row is on the
+ * neutral bar, and that of the selection bar while it is. The name of a file is then told how it
+ * changed by its letter alone.
+ */
+.git-history-table .tree-table-row-cell:filled:selected .git-history-file-name,
+.git-history-table .tree-table-row-cell:filled:selected .git-history-revision,
+.git-history-table .tree-table-row-cell:filled:selected .tree-table-cell,
+.git-history-table .tree-table-row-cell:filled:selected .hyperlink {
+    -fx-text-fill: -nbfx-text-strong;
+}
+
+.git-history-table:focused .tree-table-row-cell:filled:selected .git-history-file-name,
+.git-history-table:focused .tree-table-row-cell:filled:selected .git-history-revision,
+.git-history-table:focused .tree-table-row-cell:filled:selected .tree-table-cell,
+.git-history-table:focused .tree-table-row-cell:filled:selected .hyperlink {
     -fx-text-fill: -nbfx-on-accent;
+}
+
+/* Not told by its colour there: by the line under it. */
+.git-history-table .tree-table-row-cell:filled:selected .hyperlink {
+    -fx-underline: true;
 }
 
 .git-history-split {
