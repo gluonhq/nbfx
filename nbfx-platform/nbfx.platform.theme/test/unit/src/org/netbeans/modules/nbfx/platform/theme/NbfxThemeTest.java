@@ -161,7 +161,6 @@ public class NbfxThemeTest {
     }
 
     /** The source tree root; the test runs from a module build directory inside it. */
-    /** The root of the checkout, found from the module's location or the working directory. */
     static Path repositoryRoot() throws IOException {
         Path root = findRoot(moduleLocation());
         if (root == null) {
