@@ -138,6 +138,36 @@ public class ContentManagerService implements ContentManager {
             });
     }
 
+    @Override
+    public boolean opensDocuments() {
+        return true;
+    }
+
+    /**
+     * Lets go of {@code document}, whose tab could not be made or put in a pane: disposed of
+     * once, and known to {@code context} no longer. A tab that got into a pane before what
+     * failed is taken out of it: the pane then lets go of its document as of any tab closed,
+     * in a later step, and nothing is disposed of here.
+     *
+     * @param tab the tab made for it, or {@code null} if none was
+     */
+    static void letGoOf(EditorDocument document, Tab tab, EditorContext context) {
+        if (tab != null && tab.getTabPane() != null) {
+            tab.getTabPane().getTabs().remove(tab);
+            if (context == null) {
+                // Nobody the pane could have let go of it through: disposed of here.
+                document.dispose();
+            }
+            return;
+        }
+        if (context != null && context.getDocuments().contains(document)) {
+            // Registered as its tab was made: unregistered, which disposes of it.
+            context.unregister(document);
+        } else {
+            document.dispose();
+        }
+    }
+
     /** Builds a tab for a freshly created {@code document} and adds it to the pane editors open in. */
     private void attachNewTab(EditorDocument document, Node graphic) {
         attachNewTab(document, graphic, false);
@@ -155,10 +185,16 @@ public class ContentManagerService implements ContentManager {
         // of it is in the step below, which takes that back whatever happens.
         Platform.runLater(() -> {
             EditorContext editorContext = Lookup.getDefault().lookup(EditorContext.class);
+            Tab[] made = new Tab[1];
             try {
                 LOG.info("Open tab named " + document.getTitle() + " with content " + document.getNode());
-                Tab tab = createTab(document, graphic, editorContext);
-                NbfxTabPane.attachTab(NbfxTabPane.editorHome(mainPane, editorContext), tab);
+                made[0] = createTab(document, graphic, editorContext);
+                NbfxTabPane.attachTab(NbfxTabPane.editorHome(mainPane, editorContext), made[0]);
+            } catch (RuntimeException ex) {
+                // No tab for it after all: let go of, as one whose tab was closed, so that who
+                // made it does not keep it for one that is open.
+                letGoOf(document, made[0], editorContext);
+                throw ex;
             } finally {
                 if (arriving) {
                     NbfxTabPane.arriving(document, false);
@@ -179,8 +215,15 @@ public class ContentManagerService implements ContentManager {
             return null;
         }
         EditorContext editorContext = Lookup.getDefault().lookup(EditorContext.class);
-        Tab tab = createTab(clone, null, editorContext);
-        NbfxTabPane.attachTabAt(pane, tab, pane.getTabs().indexOf(original) + 1);
+        Tab[] made = new Tab[1];
+        try {
+            made[0] = createTab(clone, null, editorContext);
+            NbfxTabPane.attachTabAt(pane, made[0], pane.getTabs().indexOf(original) + 1);
+        } catch (RuntimeException ex) {
+            // No tab for the clone after all: let go of, as a document whose tab could not be attached.
+            letGoOf(clone, made[0], editorContext);
+            throw ex;
+        }
         clone.restoreView(document.getTopParagraph(), document.getCaretParagraph(), document.getCaretColumn());
         return clone;
     }

@@ -145,6 +145,54 @@ public class ContentManagerServiceTest {
     }
 
     @Test
+    public void aDocumentWhoseTabCouldNotBeAttachedIsLetGoOfOnceAndKnownNoLonger() throws Exception {
+        org.netbeans.api.nbfx.editor.EditorContext context =
+                Lookup.getDefault().lookup(org.netbeans.api.nbfx.editor.EditorContext.class);
+        assertNotNull(context);
+
+        // Registered as its tab was made, and no tab in a pane: unregistered, and disposed of once.
+        EditorDocument registered = document(() -> null);
+        JavaFxTestSupport.onFx(() -> {
+            context.register(registered);
+            ContentManagerService.letGoOf(registered, new Tab(), context);
+            assertEquals(false, context.getDocuments().contains(registered));
+        });
+        assertEquals(Integer.valueOf(1), JavaFxTestSupport.onFx(() -> DISPOSED.get(registered)));
+
+        // Not registered yet when it failed: disposed of all the same, once.
+        EditorDocument early = document(() -> null);
+        JavaFxTestSupport.onFx(() -> ContentManagerService.letGoOf(early, null, context));
+        assertEquals(Integer.valueOf(1), JavaFxTestSupport.onFx(() -> DISPOSED.get(early)));
+
+        // Its tab got into a pane before what failed: taken out of it, and the document let go
+        // of as that of any tab closed - once, and not here as well.
+        ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
+        EditorDocument attached = document(() -> null);
+        JavaFxTestSupport.onFx(() -> service.openDocument(attached, null));
+        assertEquals(1, tabsOf(attached));
+        JavaFxTestSupport.onFx(() -> {
+            Tab tab = NbfxTabPane.findTab(attached).orElseThrow();
+            ContentManagerService.letGoOf(attached, tab, context);
+            assertEquals(null, tab.getTabPane());
+        });
+        assertEquals(0, tabsOf(attached));
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(Integer.valueOf(1), JavaFxTestSupport.onFx(() -> DISPOSED.get(attached)));
+        assertEquals(false, JavaFxTestSupport.onFx(() -> context.getDocuments().contains(attached)));
+
+        // With nobody the pane could let go of it through: its tab taken out, and disposed of here.
+        EditorDocument alone = document(() -> null);
+        JavaFxTestSupport.onFx(() -> {
+            Tab tab = new Tab("alone");
+            TabPane pane = NbfxTabPane.tabPanes().iterator().next();
+            pane.getTabs().add(tab);
+            ContentManagerService.letGoOf(alone, tab, null);
+            assertEquals(null, tab.getTabPane());
+        });
+        assertEquals(Integer.valueOf(1), JavaFxTestSupport.onFx(() -> DISPOSED.get(alone)));
+    }
+
+    @Test
     public void aDocumentClosedThroughTheEditorAreaAndOpenedAgainAtOnceIsNotDisposedOf() throws Exception {
         ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
         EditorDocument document = document(() -> null);

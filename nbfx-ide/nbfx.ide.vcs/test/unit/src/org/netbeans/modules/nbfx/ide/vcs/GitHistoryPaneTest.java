@@ -85,6 +85,8 @@ public class GitHistoryPaneTest {
     private volatile String moreFailure;
     private volatile String changesFailure;
     private volatile String diffFailure;
+    /** While set, a search is ended as if from outside: given up without the pane having asked. */
+    private volatile boolean interrupted;
     private static final String FAILED_DIFF = "The file could not be read: fatal: bad object\nClick its row, or press Enter on it, to try again.";
     /** While set, the two sides of a file are not answered: they wait to be given up. */
     private volatile boolean diffHeld;
@@ -936,6 +938,45 @@ public class GitHistoryPaneTest {
     }
 
     @Test
+    public void inANarrowViewTheLinksOfACommitTakeTheLinesTheyNeed() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        // More of them, and longer, than the view at its narrowest has room for in a line.
+        List<String> texts = List.of("Checkout 3333333...", "Tag Commit...", "Cherry Pick...", "Export Commit...",
+                "Revert Commit...", "Another thing to do with a commit...", "And one more of them, with a long name...",
+                "The last of the things to do with it...");
+        JavaFxTestSupport.onFx(() -> {
+            pane.setCommitActions(commit -> texts.stream()
+                    .map(text -> new GitHistoryPane.CommitAction(text, () -> { })).toList());
+            pane.toggle(NEWEST);
+        });
+        await(() -> links(pane).size() == texts.size());
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            // With room for all of them, in one line.
+            pane.resize(1600, 500);
+            pane.layout();
+            pane.applyCss();
+            pane.layout();
+            assertEquals(1, links(pane).stream().map(link -> Math.round(link.getLayoutY())).distinct().count());
+            // In a view narrower than they are long, over more than one: each one whole, and in the list.
+            pane.resize(600, 500);
+            pane.layout();
+            pane.applyCss();
+            pane.layout();
+            List<Hyperlink> links = links(pane);
+            assertEquals(texts, links.stream().map(Hyperlink::getText).toList());
+            assertTrue(links.stream().map(link -> Math.round(link.getLayoutY())).distinct().count() > 1);
+            for (Hyperlink link : links) {
+                javafx.geometry.Bounds in = pane.list().sceneToLocal(link.localToScene(link.getBoundsInLocal()));
+                assertTrue(link.getText() + " " + in, in.getMinX() >= 0 && in.getMaxX() <= pane.list().getWidth());
+                assertTrue(link.getText() + " " + link.getWidth(), link.getWidth() >= Math.floor(link.prefWidth(-1)));
+            }
+        });
+    }
+
+    @Test
     public void inANarrowViewTheButtonsOfTheBarStayWholeAndTheFilterGivesWay() throws Exception {
         GitHistoryPane pane = show(List.of("src"));
         await(() -> pane.rows().size() == 3);
@@ -1099,7 +1140,7 @@ public class GitHistoryPaneTest {
             pane.layout();
         });
         JavaFxTestSupport.onFx(() -> {
-            pane.focusRows();
+            // With nothing asked for by hand: the table has it once it is laid out.
             assertEquals(pane.table().view(), pane.getScene().getFocusOwner());
             pane.setDiffMode(false);
             pane.applyCss();
@@ -1348,6 +1389,40 @@ public class GitHistoryPaneTest {
     }
 
     @Test
+    public void whatTheRepositoryIsInTheMiddleOfIsSaidAboveTheCommitsWithWhatCanBeDone() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        List<String> done = new CopyOnWriteArrayList<>();
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals(null, pane.noticeText());
+            assertTrue(pane.noticeLinks().isEmpty());
+
+            pane.setNotice("A cherry-pick is not finished.", List.of(
+                    new GitHistoryPane.CommitAction("Continue", () -> done.add("continue")),
+                    new GitHistoryPane.CommitAction("Abort", () -> done.add("abort"))));
+            assertEquals("A cherry-pick is not finished.", pane.noticeText());
+            assertEquals(List.of("Continue", "Abort"), pane.noticeLinks().stream().map(Hyperlink::getText).toList());
+            pane.noticeLinks().get(1).fire();
+            assertEquals(List.of("abort"), done);
+            // Above the commits in the table as in the list.
+            pane.setDiffMode(true);
+            pane.applyCss();
+            pane.layout();
+            assertEquals("A cherry-pick is not finished.", pane.noticeText());
+            assertTrue(pane.noticeLinks().get(0).getScene() != null);
+            pane.setDiffMode(false);
+            pane.applyCss();
+            pane.layout();
+            assertTrue(pane.noticeLinks().get(0).getScene() != null);
+
+            // Done with: nothing is said, and nothing takes its room.
+            pane.setNotice(null, List.of());
+            assertEquals(null, pane.noticeText());
+            assertTrue(pane.noticeLinks().isEmpty());
+        });
+    }
+
+    @Test
     public void aCommitThatMovedIntoTheNextPageIsListedOnce() throws Exception {
         // A commit made since the first page moved the last of it down: it comes again with the next.
         next = new GitHistory(List.of(MIDDLE, OLDEST), false);
@@ -1364,6 +1439,132 @@ public class GitHistoryPaneTest {
             pane.setDiffMode(true);
             assertEquals(List.of("3333333", "2222222", "1111111"), pane.table().texts());
         });
+    }
+
+    @Test
+    public void aSearchEndedFromOutsideIsSaidAndNotLeftAsOnItsWay() throws Exception {
+        interrupted = true;
+        GitHistoryPane pane = show(List.of("src"));
+        // Not "Searching..." for ever: said, as what failed.
+        await(() -> "Reading the history was interrupted".equals(pane.placeholderText()));
+        assertTrue(JavaFxTestSupport.onFx(() -> pane.rows().isEmpty()));
+
+        // And searched again, it is found.
+        interrupted = false;
+        JavaFxTestSupport.onFx(pane::search);
+        await(() -> pane.rows().size() == 3);
+
+        // The commits past those shown, ended the same way: the row to ask again stays, and can.
+        interrupted = true;
+        JavaFxTestSupport.onFx(pane::showMore);
+        await(() -> pane.problemText() != null);
+        assertEquals("No more commits could be read: Reading the history was interrupted",
+                JavaFxTestSupport.onFx(pane::problemText));
+        interrupted = false;
+        JavaFxTestSupport.onFx(pane::showMore);
+        await(() -> pane.rows().size() == 3 && !(pane.rows().get(2) instanceof MoreRow));
+    }
+
+    @Test
+    public void theLinkOfTheRowThatAsksForMoreIsNoStopOfItsOwnForTheKeyboard() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            // The row answers to Enter and Space: the link in it is not reached by Tab as well.
+            Hyperlink inList = (Hyperlink) cell(pane, 2).lookup(".hyperlink");
+            assertFalse(inList.isFocusTraversable());
+            pane.setDiffMode(true);
+            pane.applyCss();
+            pane.layout();
+            Hyperlink inTable = (Hyperlink) pane.table().view().lookupAll(".hyperlink").iterator().next();
+            assertFalse(inTable.isFocusTraversable());
+        });
+    }
+
+    @Test
+    public void aMenuAskedForWithNothingPointedAtOffersNothingAndARowIsToldByTheEventItIsSent() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            pane.setCommitActions(commit -> List.of(new GitHistoryPane.CommitAction("Checkout " + commit.shortId(),
+                    () -> { })));
+            pane.applyCss();
+            pane.layout();
+            // An event made by hand may say nothing of what is pointed at: no menu, and nothing thrown.
+            pane.list().getOnContextMenuRequested().handle(new ContextMenuEvent(
+                    ContextMenuEvent.CONTEXT_MENU_REQUESTED, 0, 0, 0, 0, false, null));
+            assertTrue(pane.list().getContextMenu().getItems().isEmpty());
+            pane.setDiffMode(true);
+            pane.applyCss();
+            pane.layout();
+            pane.table().view().getOnContextMenuRequested().handle(new ContextMenuEvent(
+                    ContextMenuEvent.CONTEXT_MENU_REQUESTED, 0, 0, 0, 0, false, null));
+            assertTrue(pane.table().view().getContextMenu().getItems().isEmpty());
+            pane.setDiffMode(false);
+            pane.applyCss();
+            pane.layout();
+
+            // And as the list itself is asked: the event sent to a row, on its way up to the list,
+            // not handed to what the list does with it. Whether the menu is then on screen is
+            // not asked here: the toolkit of the tests shows no popups.
+            javafx.scene.Node row = cell(pane, 1);
+            javafx.geometry.Point2D at = row.localToScreen(5, 5);
+            Event.fireEvent(row, new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED, 5, 5,
+                    at == null ? 0 : at.getX(), at == null ? 0 : at.getY(), false, new PickResult(row, 5, 5)));
+            assertEquals(List.of("Checkout 2222222"),
+                    pane.list().getContextMenu().getItems().stream().map(MenuItem::getText).toList());
+            pane.list().getContextMenu().hide();
+        });
+    }
+
+    @Test
+    public void theDiffOfTheRowSelectedIsDrawnBesideTheTableWithItsTwoSides() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> pane.setDiffMode(true));
+        await(() -> pane.diffNote() == null);
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            javafx.scene.control.SplitPane split = (javafx.scene.control.SplitPane) pane.getCenter();
+            assertEquals(2, split.getItems().size());
+            // The table on one side, with the newest commit selected...
+            assertTrue(within(pane.table().view(), split.getItems().get(0)));
+            assertEquals(NEWEST, ((CommitRow) pane.table().selected()).commit());
+            // ...and on the other its diff: the two sides of its first file, each under its heading.
+            javafx.scene.Node panel = split.getItems().get(1);
+            javafx.scene.Node drawn = panel.lookup(".diff-pane");
+            assertTrue("no diff is drawn", drawn != null && drawn.getScene() != null);
+            List<String> headings = drawn.lookupAll(".diff-heading").stream()
+                    .flatMap(heading -> heading.lookupAll(".label").stream())
+                    .map(label -> ((Labeled) label).getText()).filter(text -> text != null && !text.isBlank()).toList();
+            assertTrue(headings.toString(), headings.contains("App.java"));
+            assertTrue(headings.toString(), headings.contains("App.java (3333333)"));
+        });
+        // Another row, another diff in its place.
+        JavaFxTestSupport.onFx(() -> pane.table().select(new CommitRow(MIDDLE, false)));
+        await(() -> asked.contains("diff 2222222 src/app/App.java") && pane.diffNote() == null);
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            javafx.scene.Node drawn = ((javafx.scene.control.SplitPane) pane.getCenter()).getItems().get(1)
+                    .lookup(".diff-pane");
+            List<String> headings = drawn.lookupAll(".diff-heading").stream()
+                    .flatMap(heading -> heading.lookupAll(".label").stream())
+                    .map(label -> ((Labeled) label).getText()).filter(text -> text != null).toList();
+            assertTrue(headings.toString(), headings.contains("App.java (2222222)"));
+        });
+    }
+
+    private static boolean within(javafx.scene.Node node, javafx.scene.Node ancestor) {
+        for (javafx.scene.Node at = node; at != null; at = at.getParent()) {
+            if (at == ancestor) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Test
@@ -1419,6 +1620,79 @@ public class GitHistoryPaneTest {
             pane.focusRows();
             assertEquals(pane.filterText(), pane.getScene().getFocusOwner());
         });
+    }
+
+    @Test
+    public void theKeyboardOnWhatGoesWithTheDiffGoesToTheCommitsWhenTheSummaryIsShown() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> pane.setDiffMode(true));
+        await(() -> pane.diffNote() == null);
+
+        // On a button that is of the diff alone, and is of no use in the summary.
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            pane.besideButton().requestFocus();
+            assertEquals(pane.besideButton(), pane.getScene().getFocusOwner());
+            pane.setDiffMode(false);
+            pane.applyCss();
+            pane.layout();
+            assertEquals(pane.list(), pane.getScene().getFocusOwner());
+        });
+        // And inside the diff itself, which is taken away.
+        JavaFxTestSupport.onFx(() -> pane.setDiffMode(true));
+        await(() -> pane.diffNote() == null);
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            javafx.scene.Node panel = ((javafx.scene.control.SplitPane) pane.getCenter()).getItems().get(1);
+            javafx.scene.Node inside = panel.lookupAll("*").stream()
+                    .filter(node -> node != panel && node.isFocusTraversable() && node.getScene() != null)
+                    .findFirst().orElse(panel);
+            inside.requestFocus();
+            org.junit.Assume.assumeTrue("nothing in the diff takes the keyboard here",
+                    pane.getScene().getFocusOwner() != null && within(pane.getScene().getFocusOwner(), panel));
+            pane.setDiffMode(false);
+            pane.applyCss();
+            pane.layout();
+            assertEquals(pane.list(), pane.getScene().getFocusOwner());
+        });
+    }
+
+    @Test
+    public void aViewThatIsClosedWritesNoLayout() throws Exception {
+        java.util.prefs.Preferences preferences = java.util.prefs.Preferences.userRoot()
+                .node("nbfx-test-history-" + System.nanoTime());
+        GitHistoryPane pane = show(List.of("src"));
+        try {
+            await(() -> pane.rows().size() == 3);
+            JavaFxTestSupport.onFx(() -> {
+                GitHistorySettings.attach(pane, preferences);
+                pane.diffModeButton().fire();
+                pane.applyCss();
+                pane.layout();
+            });
+            assertTrue(preferences.getBoolean("history.diff", false));
+            assertFalse(preferences.getBoolean("history.diff.beside", false));
+            double kept = preferences.getDouble("history.diff.share", -1);
+
+            // Closed with its tab: what happens to it afterwards is not the user laying it out.
+            JavaFxTestSupport.onFx(() -> {
+                pane.dispose();
+                pane.setBeside(true);
+                ((javafx.scene.control.SplitPane) pane.getCenter()).setDividerPositions(0.8);
+                pane.setDiffMode(false);
+            });
+            JavaFxTestSupport.onFx(() -> { });
+            assertTrue(preferences.getBoolean("history.diff", false));
+            assertFalse(preferences.getBoolean("history.diff.beside", false));
+            assertEquals(kept, preferences.getDouble("history.diff.share", -1), 0.0001);
+        } finally {
+            JavaFxTestSupport.onFx(pane::dispose);
+            JavaFxTestSupport.onFx(() -> { });
+            preferences.removeNode();
+        }
     }
 
     @Test
@@ -1482,6 +1756,10 @@ public class GitHistoryPaneTest {
             @Override
             public GitHistory read(Criteria criteria, int skip, BooleanSupplier cancelled) throws IOException {
                 asked.add(criteria + " skip " + skip);
+                if (interrupted) {
+                    // As a reader ended from outside: not by the pane, which asked for nothing else.
+                    throw new CancellationException();
+                }
                 while (held && !cancelled.getAsBoolean()) {
                     try {
                         Thread.sleep(5);

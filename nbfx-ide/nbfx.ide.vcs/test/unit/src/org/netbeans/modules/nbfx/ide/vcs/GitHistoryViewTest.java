@@ -39,6 +39,7 @@ import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.editor.SavedDocument;
 import org.netbeans.junit.MockServices;
+import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Commit;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistoryView.Scope;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import org.openide.filesystems.FileObject;
@@ -71,15 +72,48 @@ public class GitHistoryViewTest {
         Files.createDirectories(root.resolve(".git"));
         MockServices.setServices(Content.class);
         Content.OPENED.clear();
+        // A layout of its own: not that of whoever runs the tests, which a History opened
+        // through the view would be laid out as, and would write to.
+        preferences = java.util.prefs.Preferences.userRoot().node("nbfx-test-history-view-" + System.nanoTime());
+        GitHistorySettings.keepIn(preferences);
         source = Files.createDirectories(root.resolve("ui/src")).resolve("App.java").toFile();
         Files.writeString(source.toPath(), "class App {}");
     }
 
+    private java.util.prefs.Preferences preferences;
+
     @After
-    public void hideWindows() throws InterruptedException {
+    public void hideWindows() throws Exception {
         // Closed, as their tabs would be: none is left for the next test to find open.
         JavaFxTestSupport.onFx(() -> List.copyOf(Content.OPENED).forEach(EditorDocument::dispose));
         JavaFxTestSupport.hideWindows();
+        // Once they are closed, and write no more.
+        JavaFxTestSupport.onFx(() -> { });
+        GitHistorySettings.keepIn(null);
+        if (preferences != null) {
+            preferences.removeNode();
+        }
+    }
+
+    @Test
+    public void aHistoryOpenedThroughTheViewIsLaidOutFromTheLayoutItIsGiven() throws Exception {
+        // Left on the diff, beside the commits: in the node of the test, not in that of the module.
+        preferences.putBoolean("history.diff", true);
+        preferences.putBoolean("history.diff.beside", true);
+        Scope scope = GitHistoryView.scopeOf(source, null);
+
+        GitHistoryDocument document = JavaFxTestSupport.onFx(() -> GitHistoryView.document(scope));
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                assertTrue(document.pane().isDiffMode());
+                assertTrue(document.pane().isBeside());
+                // And what the user changes of it is kept there.
+                document.pane().summaryModeButton().fire();
+            });
+            assertFalse(preferences.getBoolean("history.diff", true));
+        } finally {
+            JavaFxTestSupport.onFx(document::dispose);
+        }
     }
 
     /** The editor area: keeps what it was asked to open, in the order it was asked. */
@@ -90,6 +124,14 @@ public class GitHistoryViewTest {
         @Override
         public void openDocument(EditorDocument document, Node graphic) {
             OPENED.add(document);
+        }
+
+        /** While set, an editor area that shows no document it is handed, as the default is. */
+        static volatile boolean deaf;
+
+        @Override
+        public boolean opensDocuments() {
+            return !deaf;
         }
 
         @Override
@@ -297,6 +339,66 @@ public class GitHistoryViewTest {
                 "Show History - App.java [b/repo]"), titles);
         // Every one its own.
         assertEquals(titles.size(), titles.stream().distinct().count());
+    }
+
+    @Test
+    public void noHistoryIsMadeForAnEditorAreaThatShowsNoDocument() throws Exception {
+        Scope scope = GitHistoryView.scopeOf(source, null);
+        Content.deaf = true;
+        try {
+            assertFalse(JavaFxTestSupport.onFx(() -> GitHistoryView.open(scope)));
+            // None made, none read for, and none kept as the one that is open.
+            assertEquals(0, Content.OPENED.size());
+            assertNull(JavaFxTestSupport.onFx(() -> GitHistoryView.openFor(scope)));
+        } finally {
+            Content.deaf = false;
+        }
+        // One that does: opened as ever.
+        assertTrue(JavaFxTestSupport.onFx(() -> GitHistoryView.open(scope)));
+        assertEquals(1, Content.OPENED.size());
+    }
+
+    @Test
+    public void aFileThatIsALinkHasTheHistoryOfTheLinkNotOfWhatItPointsAt() throws Exception {
+        Path outside = temp.newFolder("outside").toPath().resolve("target.txt");
+        Files.writeString(outside, "elsewhere");
+        Path link = root.resolve("ui/link.txt");
+        try {
+            Files.createSymbolicLink(link, outside);
+        } catch (IOException | UnsupportedOperationException ex) {
+            org.junit.Assume.assumeNoException("no links to make here", ex);
+        }
+
+        // An entry of this repository, where it is: not in no working tree, as what it points at is.
+        Scope scope = GitHistoryView.scopeOf(link.toFile(), null);
+        assertEquals(GitHistoryView.scopeOf(source, null).root(), scope.root());
+        assertEquals("ui/link.txt", scope.path());
+        assertEquals("link.txt", scope.name());
+        assertNull(GitHistoryView.scopeOf(outside.toFile(), null));
+
+        // And pointing into the repository, still the link: not the file it points at.
+        Path inner = root.resolve("ui/inner.txt");
+        Files.createSymbolicLink(inner, source.toPath());
+        assertEquals("ui/inner.txt", GitHistoryView.scopeOf(inner.toFile(), null).path());
+    }
+
+    @Test
+    public void theHistoryOfAProjectHasTheActionsOfItsCommits() throws Exception {
+        Scope scope = GitHistoryView.scopeOf(source, null);
+        GitHistoryDocument document = JavaFxTestSupport.onFx(() -> GitHistoryView.document(scope));
+        try {
+            Commit commit = new Commit("1234567890abcdef", List.of(), "Ada", "ada@example.invalid",
+                    java.time.Instant.ofEpochSecond(1_770_000_000L), "first", List.of());
+            // As the view is put together: the links of a commit are those of the actions.
+            assertEquals(List.of("Checkout 1234567...", "Tag Commit...", "Cherry Pick...", "Export Commit...",
+                    "Revert Commit..."), JavaFxTestSupport.onFx(() -> document.pane().actionsOf(commit).stream()
+                            .map(GitHistoryPane.CommitAction::text).toList()));
+            // And nothing is said above the commits of a repository that is in the middle of nothing.
+            JavaFxTestSupport.onFx(() -> { });
+            assertNull(JavaFxTestSupport.onFx(() -> document.pane().noticeText()));
+        } finally {
+            JavaFxTestSupport.onFx(document::dispose);
+        }
     }
 
     @Test

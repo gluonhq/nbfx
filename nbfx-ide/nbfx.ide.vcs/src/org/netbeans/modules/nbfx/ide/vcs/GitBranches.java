@@ -50,8 +50,10 @@ final class GitBranches {
             return moved;
         }
         // By its full ref a local branch would be taken for a revision too, and not be the one checked out.
-        return revision instanceof Branch branch && !branch.remote() ? git(root, "checkout", branch.name(), "--")
-                : git(root, "checkout", "--detach", revision.ref());
+        // In neither way over a file git is told to ignore: see GitCommits.NO_OVERWRITE_IGNORE.
+        return revision instanceof Branch branch && !branch.remote()
+                ? git(root, "checkout", GitCommits.NO_OVERWRITE_IGNORE, branch.name(), "--")
+                : git(root, "checkout", GitCommits.NO_OVERWRITE_IGNORE, "--detach", revision.ref());
     }
 
     /**
@@ -65,7 +67,8 @@ final class GitBranches {
         if (moved != null) {
             return moved;
         }
-        return checkout ? git(root, "checkout", "-b", name, from.ref()) : git(root, "branch", "--", name, from.ref());
+        return checkout ? git(root, "checkout", GitCommits.NO_OVERWRITE_IGNORE, "-b", name, from.ref())
+                : git(root, "branch", "--", name, from.ref());
     }
 
     /**
