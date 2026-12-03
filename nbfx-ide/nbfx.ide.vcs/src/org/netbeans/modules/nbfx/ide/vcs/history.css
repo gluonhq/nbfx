@@ -94,7 +94,7 @@
 }
 
 .git-history-list .git-history-kind:vcs-modified {
-    -fx-text-fill: -nbfx-accent;
+    -fx-text-fill: -nbfx-accent-text;
 }
 
 .git-history-list .git-history-kind:vcs-deleted {
@@ -290,7 +290,7 @@
 }
 
 .git-history-table .git-history-file-name:vcs-modified {
-    -fx-text-fill: -nbfx-accent;
+    -fx-text-fill: -nbfx-accent-text;
 }
 
 .git-history-table .git-history-file-name:vcs-deleted {

@@ -1165,8 +1165,9 @@ public class DiffEditingTest {
                 pane.revertAllButton().fire();
             });
             until(() -> pane.differences().isEmpty());
-            // And what it did can be undone from here, as from the two sides.
-            until(() -> document.canUndoProperty().get());
+            // And what it did can be undone from here, as from the two sides; the Textual tab says
+            // "No differences" once the unified diff is written again, not while it is.
+            until(() -> document.canUndoProperty().get() && !pane.isWritingUnified());
             JavaFxTestSupport.onFx(() -> {
                 assertSame(pane.editor(), pane.editorProperty().getValue());
                 assertTrue(document.isModified());

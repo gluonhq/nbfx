@@ -27,6 +27,7 @@
     -nbfx-accent-hover: #FFFF66;
     -nbfx-accent-tint: #FFFF0080;
     -nbfx-on-accent: #000000;
+    -nbfx-accent-text: -nbfx-accent;
 
     -nbfx-canvas: #000000;
     -nbfx-surface: #000000;

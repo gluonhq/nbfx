@@ -113,7 +113,7 @@
 
 /* File names by change, as NetBeans colours them. */
 .git-status-table .git-file-cell:vcs-modified {
-    -fx-text-fill: -nbfx-accent;
+    -fx-text-fill: -nbfx-accent-text;
 }
 
 .git-status-table .git-file-cell:vcs-added {
