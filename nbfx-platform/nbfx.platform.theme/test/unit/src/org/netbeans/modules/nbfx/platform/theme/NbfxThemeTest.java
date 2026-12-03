@@ -161,7 +161,7 @@ public class NbfxThemeTest {
     }
 
     /** The source tree root; the test runs from a module build directory inside it. */
-    private static Path repositoryRoot() throws IOException {
+    static Path repositoryRoot() throws IOException {
         Path root = findRoot(moduleLocation());
         if (root == null) {
             root = findRoot(Path.of(System.getProperty("user.dir")).toAbsolutePath());

@@ -36,7 +36,7 @@
 
 .tree-cell:vcs-modified,
 .tree-cell:filled:selected:vcs-modified {
-    -fx-text-fill: -nbfx-accent;
+    -fx-text-fill: -nbfx-accent-text;
 }
 
 .tree-cell:vcs-deleted,
@@ -74,7 +74,7 @@
 }
 
 .tooltip.vcs-tooltip .vcs-tooltip-state:vcs-modified {
-    -fx-text-fill: -nbfx-accent;
+    -fx-text-fill: -nbfx-accent-text;
 }
 
 .tooltip.vcs-tooltip .vcs-tooltip-state:vcs-deleted {

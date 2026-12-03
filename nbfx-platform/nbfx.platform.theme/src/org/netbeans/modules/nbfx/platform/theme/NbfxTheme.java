@@ -40,7 +40,10 @@ import java.util.logging.Logger;
 import java.util.stream.Stream;
 import javafx.application.ColorScheme;
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.ObservableValue;
 import javafx.collections.ListChangeListener;
+import javafx.collections.ObservableList;
 import javafx.scene.Scene;
 import javafx.scene.control.DialogPane;
 import javafx.stage.Window;
@@ -105,6 +108,10 @@ public final class NbfxTheme {
     private static final Map<Scene, Boolean> SCENES =
             Collections.synchronizedMap(new WeakHashMap<>());
     private static Subscription platformSubscription;
+    /** The windows installed on: the platform's, or a test's. */
+    private static ObservableList<Window> listenedWindows;
+    /** Whether {@link #WINDOWS} is on {@link #listenedWindows} yet. */
+    private static boolean windowsListened;
     private static boolean warnedAboutUserDirectory;
     /**
      * Themes every window as it is shown: dialogs and popups of any module, not only the shell's.
@@ -123,43 +130,91 @@ public final class NbfxTheme {
     private NbfxTheme() {
     }
 
-    /** Installs the OS color-scheme listener and the window listener; idempotent. */
+    /**
+     * Installs the OS color-scheme listener and the window listener, and themes the windows there
+     * are; idempotent. Asked for again from within - a scene applied to under a theme that
+     * follows the system - it returns at once.
+     * <p>
+     * On the FX thread a failure leaves the theme not installed: the listeners are taken back,
+     * the windows reached before it keep the theme, and the next call installs again and themes
+     * the others. Off it the windows are themed later, on the FX thread; a failure there is
+     * logged, the theme stays installed, and the windows it did not reach are themed when the
+     * theme is next applied to them.
+     */
     public static synchronized void install() {
+        install(Platform.getPreferences().colorSchemeProperty(), Window.getWindows());
+    }
+
+    /**
+     * Installs on the scheme and the windows given instead of the platform's; for tests, which
+     * cannot make those fail.
+     */
+    static synchronized void install(ObservableValue<ColorScheme> scheme, ObservableList<Window> windows) {
         if (platformSubscription != null) {
             return;
         }
-        // Known as installed before it listens: a subscription is told at once, and what that
-        // applies - to the scenes there are, when the theme follows the system - installs again.
-        platformSubscription = Subscription.EMPTY;
+        // Added and taken back by hand: subscribe() tells the listener before it hands back the
+        // subscription, and a failure then would leave the listener behind.
+        ChangeListener<ColorScheme> onScheme = (observable, was, now) -> onPlatformSchemeChanged();
+        scheme.addListener(onScheme);
+        // Known as installed before it is told: what the first notification applies - to the
+        // scenes there are, when the theme follows the system - installs again.
+        platformSubscription = () -> scheme.removeListener(onScheme);
+        listenedWindows = windows;
         try {
-            platformSubscription = Platform.getPreferences().colorSchemeProperty()
-                    .subscribe(scheme -> onPlatformSchemeChanged());
+            onPlatformSchemeChanged();
+            if (Platform.isFxApplicationThread()) {
+                applyToWindows(windows);
+            } else {
+                Subscription installed = platformSubscription;
+                Platform.runLater(() -> {
+                    synchronized (NbfxTheme.class) {
+                        if (platformSubscription != installed) {
+                            // Disposed, or installed again, meanwhile: not of this installation.
+                            return;
+                        }
+                        try {
+                            applyToWindows(windows);
+                        } catch (RuntimeException ex) {
+                            LOG.log(Level.WARNING, "Cannot theme the windows there are; the theme stays"
+                                    + " installed, and the windows not reached are themed when it is"
+                                    + " next applied to them", ex);
+                        }
+                    }
+                });
+            }
         } catch (RuntimeException | Error ex) {
             // Not installed after all: the next one that asks tries again.
-            platformSubscription = null;
+            uninstall();
             throw ex;
         }
-        Runnable windows = () -> {
-            Window.getWindows().addListener(WINDOWS);
-            for (Window window : Window.getWindows()) {
-                applyToWindow(window);
-            }
-        };
-        if (Platform.isFxApplicationThread()) {
-            windows.run();
-        } else {
-            Platform.runLater(windows);
+    }
+
+    /** Listens to {@code windows} for those shown later, and themes those there are. */
+    private static void applyToWindows(ObservableList<Window> windows) {
+        windows.addListener(WINDOWS);
+        windowsListened = true;
+        for (Window window : windows) {
+            applyToWindow(window);
         }
     }
 
     /** Disposes the listeners and forgets tracked scenes. */
     public static synchronized void dispose() {
+        uninstall();
+        SCENES.clear();
+    }
+
+    private static void uninstall() {
         if (platformSubscription != null) {
             platformSubscription.unsubscribe();
             platformSubscription = null;
-            Window.getWindows().removeListener(WINDOWS);
         }
-        SCENES.clear();
+        if (windowsListened) {
+            listenedWindows.removeListener(WINDOWS);
+            windowsListened = false;
+        }
+        listenedWindows = null;
     }
 
     private static void applyToWindow(Window window) {
@@ -523,7 +578,12 @@ public final class NbfxTheme {
     private static void applyToAll() {
         Runnable apply = () -> {
             Set<Scene> scenes = new LinkedHashSet<>();
-            for (Window window : Window.getWindows()) {
+            List<Window> windows;
+            synchronized (NbfxTheme.class) {
+                // The windows installed on: the platform's, unless a test gave its own.
+                windows = listenedWindows != null ? listenedWindows : Window.getWindows();
+            }
+            for (Window window : windows) {
                 Scene scene = window.getScene();
                 if (scene != null) {
                     scenes.add(scene);

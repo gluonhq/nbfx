@@ -23,10 +23,11 @@
  * The Modena block at the end styles the stock JavaFX controls (buttons, fields, check boxes).
  */
 .root {
-    -nbfx-accent: #3D8BD9;
-    -nbfx-accent-hover: #5A9DE0;
-    -nbfx-accent-tint: #3D8BD980;
+    -nbfx-accent: #3174BA;
+    -nbfx-accent-hover: #3D82C6;
+    -nbfx-accent-tint: #3174BA80;
     -nbfx-on-accent: white;
+    -nbfx-accent-text: #6AA7E4;
 
     -nbfx-canvas: #383838;
     -nbfx-surface: #2B2B2B;
@@ -57,7 +58,7 @@
     -nbfx-thumb-hover: #7B7B7B;
     -nbfx-thumb-pressed: #8D8D8D;
 
-    -nbfx-danger: #E06C6D;
+    -nbfx-danger: #E67778;
     -nbfx-danger-soft: #8B3A3A;
     -nbfx-danger-pressed: #A34B4B;
     -nbfx-drop-indicator: #FF5C5C;
@@ -92,7 +93,7 @@
     /* Diff: the fill of a block, its outline colour let through; the outlines follow the tokens above */
     -nbfx-diff-added-bg: #73C9914D;
     -nbfx-diff-deleted-bg: #F487714D;
-    -nbfx-diff-changed-bg: #3D8BD94D;
+    -nbfx-diff-changed-bg: #3174BA4D;
 
     /* Syntax colors, tuned for the dark editor surface */
     -nbfx-code-keyword: #569CD6;
@@ -121,9 +122,9 @@
     -fx-text-background-color: #EEEEEE;
     -fx-text-base-color: #EEEEEE;
     -fx-text-box-border: #575757;
-    -fx-focus-color: #3D8BD9;
-    -fx-faint-focus-color: #3D8BD940;
-    -fx-selection-bar: #3D8BD9;
+    -fx-focus-color: #3174BA;
+    -fx-faint-focus-color: #3174BA40;
+    -fx-selection-bar: #3174BA;
     -fx-selection-bar-non-focused: #575757;
     -fx-selection-bar-text: white;
     -fx-hyperlink-color: #5A9DE0;
