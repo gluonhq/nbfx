@@ -106,7 +106,12 @@ public final class GitStatusViewProvider implements ViewProvider {
         Path projectFolder = GitMenus.folderOf(project);
         Path folder = GitMenus.changesFolder(file, projectFolder);
         boolean ofProject = folder != null && folder.equals(projectFolder);
-        front().show(folder, ofProject ? project.getDisplayName() : null);
+        if (ofProject) {
+            // As the project: closed with it, the view moves on.
+            front().show(project);
+        } else {
+            front().show(folder, null);
+        }
     }
 
     private GitStatusView front() {
