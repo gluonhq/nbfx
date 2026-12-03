@@ -570,4 +570,52 @@ public class GitHistoryViewTest {
         assertTrue(Content.OPENED.toString(), Content.OPENED.isEmpty());
         assertNull(JavaFxTestSupport.onFx(() -> GitHistoryView.openFor(scope)));
     }
+
+    @Test
+    public void aHistoryOfAProjectIsSavedAsSuchAndOpenedAgainOnlyWhileAProjectOfItIsOpen() throws Exception {
+        MockServices.setServices(Content.class, OpenProjectsStub.class);
+        OpenProjectsStub.reset();
+        try {
+            Path ui = root.resolve("ui");
+            Scope ofProject = new Scope(root, "ui/src/App.java", "App.java");
+            Scope ofNone = new Scope(root, "", "repo");
+            JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(ui));
+
+            // Of a project while an open one has what it is of: said so in what it is saved as.
+            GitHistoryDocument document = JavaFxTestSupport.onFx(() -> GitHistoryView.document(ofProject));
+            GitHistoryDocument whole = JavaFxTestSupport.onFx(() -> GitHistoryView.document(ofNone));
+            try {
+                assertEquals(new SavedDocument("git-history", "project\n" + ofProject.saved()), document.getSavedState());
+                assertEquals(new SavedDocument("git-history", ofNone.saved()), whole.getSavedState());
+            } finally {
+                JavaFxTestSupport.onFx(() -> {
+                    document.dispose();
+                    whole.dispose();
+                });
+            }
+
+            // With its project open: opened again, and saved as it was, for the session to find its tab.
+            String saved = "project\n" + ofProject.saved();
+            JavaFxTestSupport.onFx(() -> new GitHistoryView.Restorer().restore(saved));
+            assertEquals(1, Content.OPENED.size());
+            assertEquals(new SavedDocument("git-history", saved), Content.OPENED.get(0).getSavedState());
+            JavaFxTestSupport.onFx(() -> Content.OPENED.get(0).dispose());
+            Content.OPENED.clear();
+
+            // Its project not open again - another of the repository is - it is not; one of no project is.
+            Path core = Files.createDirectories(root.resolve("core"));
+            JavaFxTestSupport.onFx(() -> {
+                OpenProjectsStub.reset();
+                OpenProjectsStub.open(core);
+                new GitHistoryView.Restorer().restore(saved);
+                new GitHistoryView.Restorer().restore(ofNone.saved());
+            });
+            assertEquals(1, Content.OPENED.size());
+            assertEquals(ofNone, ((GitHistoryDocument) Content.OPENED.get(0)).scope());
+            assertNull(JavaFxTestSupport.onFx(() -> GitHistoryView.openFor(ofProject)));
+        } finally {
+            OpenProjectsStub.reset();
+            MockServices.setServices(Content.class);
+        }
+    }
 }

@@ -30,6 +30,7 @@ import org.netbeans.api.nbfx.dialogs.ErrorReporter;
 import org.netbeans.api.nbfx.actions.ActionContext;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.project.OpenProject;
+import org.netbeans.api.nbfx.project.ProjectRegistry;
 import org.netbeans.modules.nbfx.ide.vcs.model.VcsCompareMode;
 import org.netbeans.modules.nbfx.ide.vcs.model.VcsStatus;
 import org.netbeans.modules.nbfx.project.context.ProjectContext;
@@ -38,6 +39,8 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.prefs.Preferences;
 import javafx.application.Platform;
+import javafx.collections.ListChangeListener;
+import javafx.collections.ObservableList;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.DialogPane;
@@ -58,6 +61,8 @@ import org.openide.util.RequestProcessor;
  * not those of the other projects of its repository - in a {@link GitStatusPane}, with Refresh and
  * Commit, which takes those changes. It runs the {@code git} command line off the FX thread and hands
  * the result to the pane; the compare mode and the tree or list view are remembered between sessions.
+ * It follows the open projects: when the project shown is closed, it moves to the one selected, or
+ * shows none; a folder of a repository that is no project stays.
  *
  * @since 1.0
  */
@@ -73,8 +78,8 @@ final class GitStatusView extends BorderPane {
     /** How long a read waits for another to be asked for, in milliseconds: one read serves them all. */
     private static final int READ_DELAY = 100;
 
-    /** A folder whose changes the view shows, and what its tab calls it. */
-    private record Target(Path folder, String name) {
+    /** A folder whose changes the view shows, what its tab calls it, and the project it is, or {@code null} for none. */
+    private record Target(Path folder, String name, OpenProject project) {
     }
 
     /** A read asked for: of what, and which one of {@link #reads}. */
@@ -84,6 +89,9 @@ final class GitStatusView extends BorderPane {
     private final Preferences preferences = NbPreferences.forModule(GitStatusView.class);
     /** Kept, as a lookup result is only weakly held by the context and would lose its listener. */
     private final List<Lookup.Result<?>> contextResults = new ArrayList<>();
+    /** The open projects, or {@code null} without a registry of them; kept with its listener. */
+    private final ObservableList<OpenProject> projects;
+    private final ListChangeListener<OpenProject> projectsListener = change -> projectsChanged();
     /** The folder whose changes are shown, on the FX thread; {@code null} until one is known. */
     private Target target;
     private final ReadOnlyStringWrapper title = new ReadOnlyStringWrapper(message("Git.title"));
@@ -101,6 +109,18 @@ final class GitStatusView extends BorderPane {
     private final RequestProcessor.Task reader = RP.create(this::read);
 
     GitStatusView() {
+        this(openProjects());
+    }
+
+    /** The open projects there are, or {@code null} without a registry of them. */
+    private static ObservableList<OpenProject> openProjects() {
+        ProjectRegistry registry = Lookup.getDefault().lookup(ProjectRegistry.class);
+        return registry == null ? null : registry.getOpenProjects();
+    }
+
+    /** A view that follows {@code projects} as the open ones, or none for {@code null}; for tests. */
+    GitStatusView(ObservableList<OpenProject> projects) {
+        this.projects = projects;
         pane.modeProperty().subscribe(mode -> preferences.put(KEY_MODE, mode.name()));
         pane.flavourProperty().subscribe(flavour -> preferences.put(KEY_FLAVOUR, flavour.name()));
         pane.restoreColumns(storedColumns());
@@ -134,7 +154,29 @@ final class GitStatusView extends BorderPane {
                 reload();
             }
         });
+        // The project shown is closed: the view follows the open projects, as the Repository
+        // Browser does. And one restored at start-up shows its project once that is open again.
+        if (projects != null) {
+            projects.addListener(projectsListener);
+        }
         reload();
+    }
+
+    /**
+     * The open projects changed. With the project shown among them no more, the view moves to the
+     * project that is selected by now, or shows none; a folder shown that is of no project - a
+     * repository above the projects - is left. Without a target yet, one of the projects opened
+     * may be the one to show.
+     */
+    private void projectsChanged() {
+        if (target != null && target.project() != null && !projects.contains(target.project())) {
+            // Not the one to come back to either: what is shown next, if anything, is.
+            preferences.remove(KEY_PROJECT);
+            target = null;
+        }
+        if (target == null) {
+            reload();
+        }
     }
 
     /** What the tab of the view reads: "Git", or with the project, the repository and the branch shown. */
@@ -145,18 +187,23 @@ final class GitStatusView extends BorderPane {
     /** Shows the changes of {@code project} from now on; {@code null} keeps what is shown and refreshes. */
     void show(OpenProject project) {
         Path folder = GitMenus.folderOf(project);
-        show(folder, folder == null ? null : project.getDisplayName());
+        show(folder, folder == null ? null : project.getDisplayName(), project);
     }
 
     /**
      * Shows the changes in {@code folder} from now on, a project folder or one of a repository without
-     * a project; {@code null} keeps what is shown and refreshes.
+     * a project; {@code null} keeps what is shown and refreshes. Shown so, the folder is of no
+     * project for the view, and stays when the projects close: {@link #show(OpenProject)} shows one.
      *
      * @param name what the tab calls the folder
      */
     void show(Path folder, String name) {
+        show(folder, name, null);
+    }
+
+    private void show(Path folder, String name, OpenProject project) {
         if (folder != null) {
-            target = new Target(folder, name == null ? String.valueOf(folder.getFileName()) : name);
+            target = new Target(folder, name == null ? String.valueOf(folder.getFileName()) : name, project);
             // Kept, so that the view restored at start-up shows it again.
             preferences.put(KEY_PROJECT, folder.toString());
         }
@@ -171,11 +218,11 @@ final class GitStatusView extends BorderPane {
     void reload() {
         if (target == null) {
             // The project shown in the last session, if it is open - it may not be yet at start-up,
-            // and is asked for again when the selection changes - else the one selected.
+            // and is asked for again when the selection changes or a project opens - else the one selected.
             OpenProject stored = storedProject();
-            OpenProject shown = stored != null ? stored : ProjectContext.selectedProject();
+            OpenProject shown = stored != null ? stored : selectedProject();
             Path folder = GitMenus.folderOf(shown);
-            target = folder == null ? null : new Target(folder, shown.getDisplayName());
+            target = folder == null ? null : new Target(folder, shown.getDisplayName(), shown);
             if (target != null && stored == null) {
                 preferences.put(KEY_PROJECT, folder.toString());
             }
@@ -261,7 +308,22 @@ final class GitStatusView extends BorderPane {
         FileObject root = folder == null || !folder.isDirectory() ? null : FileUtil.toFileObject(folder);
         OpenProject owner = ProjectContext.projectOf(root);
         // Of that very folder: a file of a project that was closed may be in another that is open.
-        return owner != null && path.equals(owner.getPath()) ? owner : null;
+        // And one of the projects the view follows: not one closed since, asked before the list says so.
+        return owner != null && path.equals(owner.getPath()) && (projects == null || projects.contains(owner))
+                ? owner : null;
+    }
+
+    /**
+     * The project that is selected: that of what is selected on screen, else the one the registry
+     * has as selected - the Projects tree may still stand on a file of a project just closed.
+     */
+    private OpenProject selectedProject() {
+        OpenProject selected = ProjectContext.selectedProject();
+        if (selected != null && (projects == null || projects.contains(selected))) {
+            return selected;
+        }
+        ProjectRegistry registry = Lookup.getDefault().lookup(ProjectRegistry.class);
+        return registry == null ? null : registry.getSelected();
     }
 
     private <E extends Enum<E>> E stored(String key, E fallback) {

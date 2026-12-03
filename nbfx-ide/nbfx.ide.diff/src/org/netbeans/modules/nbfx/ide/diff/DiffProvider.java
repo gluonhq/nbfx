@@ -22,6 +22,7 @@ import java.util.function.BooleanSupplier;
 import java.io.IOException;
 import java.util.List;
 import org.netbeans.api.nbfx.editor.SavedDocument;
+import org.openide.filesystems.FileObject;
 
 /**
  * What a diff tab shows when it is of more than two fixed texts: the files that differ, each with
@@ -100,6 +101,16 @@ public interface DiffProvider {
      * @param mode one of {@link #modes()}
      */
     default void modeChosen(DiffMode mode) {
+    }
+
+    /**
+     * The file or folder on disk this diff is of, or {@code null} when it is of none the file
+     * system knows: with the tab of the diff active, the project of it is the one selected, and
+     * the diff is closed with that project, as the editors of its files are. Called on the JavaFX
+     * Application Thread; answers at once. The default is {@code null}.
+     */
+    default FileObject subject() {
+        return null;
     }
 
     /**

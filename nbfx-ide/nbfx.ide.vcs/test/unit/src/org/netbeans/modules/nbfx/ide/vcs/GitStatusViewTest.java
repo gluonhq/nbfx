@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import javafx.scene.control.ButtonBase;
+import javafx.scene.control.Label;
 import javafx.scene.control.ToolBar;
 import javafx.scene.control.TreeItem;
 import org.junit.After;
@@ -34,7 +35,11 @@ import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import org.netbeans.api.nbfx.project.OpenProject;
+import org.netbeans.api.nbfx.project.ProjectRegistry;
+import org.netbeans.junit.MockServices;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
+import org.openide.util.Lookup;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -63,6 +68,63 @@ public class GitStatusViewTest {
     @After
     public void hideWindows() throws InterruptedException {
         JavaFxTestSupport.hideWindows();
+        MockServices.setServices();
+        OpenProjectsStub.reset();
+    }
+
+    @Test
+    public void followsTheOpenProjectsAndLeavesAFolderOfNoProject() throws Exception {
+        MockServices.setServices(OpenProjectsStub.class);
+        OpenProjectsStub.reset();
+        // Two projects of one repository, and one of another.
+        Path a = Files.createDirectories(first.resolve("a"));
+        Path b = Files.createDirectories(first.resolve("b"));
+        write(a, "x.txt", "new\n");
+        write(b, "y.txt", "new\n");
+        write(second, "new.txt", "new\n");
+        GitStatusView view = JavaFxTestSupport.onFx(() -> new GitStatusView());
+        assertEquals("Git", title(view));
+
+        OpenProject ofA = JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(a));
+        OpenProject ofB = JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(b));
+        JavaFxTestSupport.onFx(() -> view.show(ofA));
+        await(() -> rows(view).equals(List.of("x.txt")));
+        assertTrue(title(view), title(view).startsWith("Git - a [first] - "));
+
+        // Its project closed, the view moves to the one selected: the other of the same repository.
+        JavaFxTestSupport.onFx(() -> registry().close(ofA));
+        await(() -> rows(view).equals(List.of("y.txt")));
+        assertTrue(title(view), title(view).startsWith("Git - b [first] - "));
+
+        // Another project opened and selected does not move the view; closing the one shown does.
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(second));
+        JavaFxTestSupport.onFx(view::reload);
+        await(() -> rows(view).equals(List.of("y.txt")));
+        JavaFxTestSupport.onFx(() -> registry().close(ofB));
+        await(() -> rows(view).equals(List.of("new.txt")));
+        assertTrue(title(view), title(view).startsWith("Git - second [second] - "));
+
+        // All closed: nothing to show, and a title without a project.
+        JavaFxTestSupport.onFx(() -> registry().closeAll());
+        await(() -> rows(view).isEmpty() && "Git".equals(view.titleProperty().get()));
+        assertEquals("No project selected", placeholder(view));
+        assertTrue(commit(view).isDisabled());
+
+        // A folder shown that is no project - a repository above the projects - stays when they close.
+        JavaFxTestSupport.onFx(() -> view.show(first, null));
+        await(() -> rows(view).equals(List.of("a/x.txt", "b/y.txt")) || rows(view).equals(List.of("x.txt", "y.txt")));
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(second));
+        JavaFxTestSupport.onFx(() -> registry().closeAll());
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(title(view), title(view).startsWith("Git - first [first] - "));
+    }
+
+    private static ProjectRegistry registry() {
+        return Lookup.getDefault().lookup(ProjectRegistry.class);
+    }
+
+    private static String placeholder(GitStatusView view) throws InterruptedException {
+        return JavaFxTestSupport.onFx(() -> ((Label) ((GitStatusPane) view.getCenter()).table().getPlaceholder()).getText());
     }
 
     @Test
@@ -70,7 +132,7 @@ public class GitStatusViewTest {
         write(first, "a.txt", "changed\n");
         write(second, "new.txt", "new\n");
         write(second, "b.txt", "changed\n");
-        GitStatusView view = JavaFxTestSupport.onFx(GitStatusView::new);
+        GitStatusView view = JavaFxTestSupport.onFx(() -> new GitStatusView());
 
         JavaFxTestSupport.onFx(() -> view.show(first, "First"));
         await(() -> rows(view).equals(List.of("a.txt")));
@@ -100,7 +162,7 @@ public class GitStatusViewTest {
         write(first, "a.txt", "ours\n");
         git(first, "commit", "--quiet", "-am", "ours");
         assertTrue(GitClient.result(first, java.util.Map.of(), "merge", "--quiet", "feature").exitCode() != 0);
-        GitStatusView view = JavaFxTestSupport.onFx(GitStatusView::new);
+        GitStatusView view = JavaFxTestSupport.onFx(() -> new GitStatusView());
 
         JavaFxTestSupport.onFx(() -> view.show(first, "First"));
         await(() -> rows(view).equals(List.of("a.txt")));
