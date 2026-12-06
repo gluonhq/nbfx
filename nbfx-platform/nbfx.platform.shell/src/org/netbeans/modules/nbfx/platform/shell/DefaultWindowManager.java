@@ -62,6 +62,7 @@ import org.netbeans.api.nbfx.shell.DockResult;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.shell.SessionState;
 import org.netbeans.api.nbfx.shell.SessionWindowState;
+
 import org.netbeans.api.nbfx.shell.ShellChromeProfile;
 import org.netbeans.api.nbfx.shell.ShellProfileRegistry;
 import org.netbeans.api.nbfx.shell.WindowClosePolicy;
@@ -160,6 +161,19 @@ final class DefaultWindowManager implements WindowManager {
         if (controller != null) {
             focusController = controller;
         }
+    }
+
+    /** Publishes MAIN plus every live detached/custom window in stable order. */
+    void refreshWindowList() {
+        Set<WindowId> ids = new LinkedHashSet<>();
+        ids.add(SessionWindowState.MAIN_ID);
+        for (FloatingWindow window : floating.values()) {
+            ids.add(window.id());
+        }
+        for (CustomWindow window : custom.values()) {
+            ids.add(window.windowId());
+        }
+        focusController.windowsChanged(List.copyOf(ids));
     }
 
     private void wireFocus(Stage stage, WindowId id) {
@@ -503,6 +517,7 @@ final class DefaultWindowManager implements WindowManager {
             }
             NbfxTabPane.closeFloatingPane(nbfx, true, false);
             NbfxTabPane.unregister(nbfx);
+            refreshWindowList();
         }
     }
 
@@ -1050,6 +1065,7 @@ final class DefaultWindowManager implements WindowManager {
                 NbfxTabPane.closeFloatingPane(window.pane(), true, false);
                 window.markClosed();
                 floating.remove(window.pane(), window);
+                refreshWindowList();
                 Docking.area().reattach(window.pane(), anchor);
                 window.pane().markDocked();
             }, () -> {
@@ -1155,6 +1171,7 @@ final class DefaultWindowManager implements WindowManager {
         custom.put(id, window);
         wireFocus(window.stage(), id);
         wireCustomActiveComponent(window);
+        refreshWindowList();
         unresolvedCustomWindows.remove(id);
         if (visible) {
             window.show();
@@ -1287,6 +1304,7 @@ final class DefaultWindowManager implements WindowManager {
                 NbfxTabPane.unregister(window.pane());
             }
             floating.remove(window.pane());
+            refreshWindowList();
             NbfxTabPane.selectTabAndMoveToFront(selected);
             return DockResult.accepted(decision, ((NbfxTabPane) pane).groupId());
         }
@@ -1306,6 +1324,7 @@ final class DefaultWindowManager implements WindowManager {
             area.dockDetached(window.pane(), dropTargetFor(placement, targetPane));
             window.pane().markDocked();
             floating.remove(window.pane());
+            refreshWindowList();
             NbfxTabPane.selectTabAndMoveToFront(selected);
             return DockResult.accepted(decision, window.pane().groupId());
         }
@@ -1331,6 +1350,7 @@ final class DefaultWindowManager implements WindowManager {
                 result.add(window);
             } else {
                 floating.remove(window.pane(), window);
+                refreshWindowList();
             }
         }
         result.addAll(custom.values());
@@ -1575,6 +1595,7 @@ final class DefaultWindowManager implements WindowManager {
             }
             wireFocus(window.stage(), state.id());
             wireCustomActiveComponent(window);
+            refreshWindowList();
             if (state.visible()) {
                 window.stage().show();
             }
@@ -1584,6 +1605,7 @@ final class DefaultWindowManager implements WindowManager {
             if (window != null) {
                 if (custom.remove(state.id(), window)) {
                     unresolvedCustomWindows.add(state.id());
+                    refreshWindowList();
                 }
                 try {
                     window.stage().setOnCloseRequest(null);
@@ -1603,6 +1625,7 @@ final class DefaultWindowManager implements WindowManager {
                 appState.removeCustomWindowState(window.windowId());
             }
         }
+        refreshWindowList();
         undoStack.clear();
         redoStack.clear();
     }
@@ -1646,6 +1669,7 @@ final class DefaultWindowManager implements WindowManager {
         floating.remove(pane, window);
         window.markClosed();
         window.detachClosePolicy();
+        refreshWindowList();
         undoStack.clear();
         redoStack.clear();
         NbfxTabPane.closeFloatingPane(pane, false, false);
@@ -1670,6 +1694,7 @@ final class DefaultWindowManager implements WindowManager {
         if (closed) {
             window.markClosed();
             floating.remove(window.pane(), window);
+            refreshWindowList();
             undoStack.clear();
             redoStack.clear();
         }
@@ -1860,10 +1885,12 @@ final class DefaultWindowManager implements WindowManager {
                 this, pane, stage, anchor, anchorShape, anchorLeaves, options);
         floating.put(pane, window);
         wireFocus(stage, window.id());
+        refreshWindowList();
         stage.addEventFilter(WindowEvent.WINDOW_HIDDEN, _ -> {
             if (NbfxTabPane.isClosingWindow(stage)) {
                 window.markClosed();
                 floating.remove(pane, window);
+                refreshWindowList();
             }
         });
         return window;
