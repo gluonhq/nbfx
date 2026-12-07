@@ -538,6 +538,66 @@ public class GitHistoryViewTest {
     }
 
     @Test
+    public void aFolderOnTheWayToWhatAHistoryIsOfOpensItsOwnHistoryOnce() throws Exception {
+        Scope ofFile = new Scope(root, "ui/src/App.java", "App.java");
+        JavaFxTestSupport.onFx(() -> GitHistoryView.open(ofFile));
+        GitHistoryDocument first = (GitHistoryDocument) Content.OPENED.get(0);
+        GitHistoryPathWay way = JavaFxTestSupport.onFx(() -> first.pane().pathWay());
+        // The repository, called as its folder, and the folders down to the file.
+        assertEquals(List.of("repo", "ui", "src"),
+                JavaFxTestSupport.onFx(() -> way.links().stream().map(link -> link.getText()).toList()));
+
+        JavaFxTestSupport.onFx(() -> way.links().get(1).fire());
+        // In a tab of its own, with a way of its own; the one it was asked from is as it was.
+        Scope ofFolder = new Scope(root, "ui", "ui");
+        GitHistoryDocument folder = JavaFxTestSupport.onFx(() -> GitHistoryView.openFor(ofFolder));
+        assertNotNull(folder);
+        assertEquals("Show History - ui", folder.getTitle());
+        assertEquals(ofFolder, folder.scope());
+        assertEquals(ofFolder, Scope.ofSaved(ofFolder.saved()));
+        assertSame(first, JavaFxTestSupport.onFx(() -> GitHistoryView.openFor(ofFile)));
+        assertEquals("repo / ui", JavaFxTestSupport.onFx(() -> {
+            folder.pane().applyCss();
+            folder.pane().layout();
+            return folder.pane().pathWay().shown();
+        }));
+
+        // Asked for again, from either: the same one, brought to the front.
+        JavaFxTestSupport.onFx(() -> way.links().get(1).fire());
+        assertSame(folder, Content.OPENED.get(Content.OPENED.size() - 1));
+        assertEquals(2, Content.OPENED.stream().distinct().count());
+
+        // The repository: its whole history, which has no way to show.
+        JavaFxTestSupport.onFx(() -> folder.pane().pathWay().links().get(0).fire());
+        GitHistoryDocument whole = JavaFxTestSupport.onFx(() -> GitHistoryView.openFor(new Scope(root, "", "repo")));
+        assertNotNull(whole);
+        assertEquals("Show History - repo", whole.getTitle());
+        assertNull(JavaFxTestSupport.onFx(() -> whole.pane().pathWay()));
+        assertEquals(3, Content.OPENED.stream().distinct().count());
+    }
+
+    @Test
+    public void theFoldersBetweenAProjectAndItsSourcesAreTheOnesLeftOutOfAWay() {
+        assertEquals(java.util.Set.of("app/src", "app/src/main", "app/src/main/java"),
+                GitHistoryView.between("app", "app/src/main/java", "app/src/main/java/com/x/App.java"));
+        // A project that is the repository, or that the repository is inside of.
+        assertEquals(java.util.Set.of("src", "src/main", "src/main/java"),
+                GitHistoryView.between("", "src/main/java", "src/main/java/com/App.java"));
+        assertEquals(java.util.Set.of("src"), GitHistoryView.between(null, "src", "src/App.java"));
+        // The sources themselves, or a folder over them, are said whole: what a history is of
+        // is not left out of its way. Nor anything for what is in no sources.
+        assertEquals(java.util.Set.of(), GitHistoryView.between("app", "app/src/main/java", "app/src/main/java"));
+        assertEquals(java.util.Set.of(), GitHistoryView.between("app", "app/src/main/java", "app/src/main"));
+        assertEquals(java.util.Set.of(), GitHistoryView.between("app", "app/src/main/java", "app/docs/a.md"));
+        assertEquals(java.util.Set.of(), GitHistoryView.between("app", null, "app/docs/a.md"));
+        // Sources that are the folder of the project have nothing between the two.
+        assertEquals(java.util.Set.of(), GitHistoryView.between("app", "app", "app/App.java"));
+        assertEquals(java.util.Set.of(), GitHistoryView.between("", "", "App.java"));
+        // Nor sources that are not in the project they are said of.
+        assertEquals(java.util.Set.of(), GitHistoryView.between("app", "lib/src", "lib/src/A.java"));
+    }
+
+    @Test
     public void aScopeIsReadBackFromWhatItWasSavedAs() {
         Scope scope = new Scope(root, "ui/src/App.java", "App.java");
 

@@ -34,6 +34,7 @@ import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
@@ -161,6 +162,10 @@ final class GitHistoryPane extends BorderPane {
     private final Label placeholder = new Label();
     /** The paths the commits are those of only, in the bar; not shown for a whole repository. */
     private final Label pathsNote = new Label();
+    /** The row of buttons over the commits. */
+    private HBox bar;
+    /** What says the paths in the bar: the note, or the way to the one path with its links. */
+    private Node pathsShown = pathsNote;
     /** The same, in the table: a node is in one place. */
     private final Label tablePlaceholder = new Label();
     private final ToggleButton summaryMode = new ToggleButton(message("Git.history.mode.summary"));
@@ -669,11 +674,15 @@ final class GitHistoryPane extends BorderPane {
     }
 
     private HBox createBar() {
-        // Nothing more to show when the history is that of the whole repository: not offered, as
-        // one that cannot be chosen has no way to say why.
-        showAll.setVisible(!paths.isEmpty());
-        showAll.setManaged(!paths.isEmpty());
-        showAll.setTooltip(new Tooltip(message("Git.history.showAll.tooltip")));
+        // Nothing more to show when the history is that of the whole repository: every file of
+        // a commit is listed there. Said so, in its place, and not to be changed: the bar is the
+        // same from one history to the next, and it reads as what is shown.
+        if (paths.isEmpty()) {
+            showAll.setSelected(true);
+            showAll.setDisable(true);
+        }
+        showAll.setTooltip(new Tooltip(message(paths.isEmpty() ? "Git.history.showAll.whole"
+                : "Git.history.showAll.tooltip")));
         showAll.selectedProperty().subscribe(selected -> {
             if (selected) {
                 commits.stream().filter(commit -> expanded.contains(commit.id())).forEach(this::readAllChanges);
@@ -786,7 +795,7 @@ final class GitHistoryPane extends BorderPane {
         pathsNote.setMinWidth(0);
         pathsNote.setVisible(!paths.isEmpty());
         pathsNote.setManaged(!paths.isEmpty());
-        HBox bar = new HBox(summaryMode, diffMode, new Separator(Orientation.VERTICAL), nextDifference,
+        bar = new HBox(summaryMode, diffMode, new Separator(Orientation.VERTICAL), nextDifference,
                 previousDifference, new Separator(Orientation.VERTICAL), beside, showAll, pathsNote, gap, filter, field,
                 containsLabel, contains);
         bar.getStyleClass().add("git-history-bar");
@@ -1365,7 +1374,40 @@ final class GitHistoryPane extends BorderPane {
 
     /** What the bar says the commits are limited to, or {@code null} for those of the whole repository. */
     String pathsNote() {
-        return pathsNote.isVisible() ? pathsNote.getText() : null;
+        return paths.isEmpty() ? null : pathsNote.getText();
+    }
+
+    /**
+     * Has the path the history is of shown as the way to it: the repository, called
+     * {@code repository}, and each folder down to it a link, which hands {@code opener} the way
+     * of that folder in the repository - empty for the repository itself - to open its history.
+     * Nothing for a history of the whole repository, which has no way to show, nor for one of
+     * several paths, which is said as it was.
+     */
+    void setPathOpener(String repository, Consumer<String> opener) {
+        setPathOpener(repository, opener, Set.of());
+    }
+
+    /**
+     * As {@link #setPathOpener(String, Consumer)}, with the folders on the way that are not
+     * shown, by their way in the repository: those every file of a project is under, as
+     * {@code src/main/java}, which tell nothing one from another.
+     */
+    void setPathOpener(String repository, Consumer<String> opener, Set<String> omitted) {
+        if (paths.size() != 1) {
+            return;
+        }
+        GitHistoryPathWay way = new GitHistoryPathWay(repository, paths.get(0), opener, omitted);
+        // What it means is told when it is pointed at, as it was of the path alone.
+        Tooltip.install(way, pathsNote.getTooltip());
+        way.setAccessibleText(pathsNote.getAccessibleText());
+        bar.getChildren().set(bar.getChildren().indexOf(pathsShown), way);
+        pathsShown = way;
+    }
+
+    /** The way to the one path of the history, or {@code null} where it is not shown as one. */
+    GitHistoryPathWay pathWay() {
+        return pathsShown instanceof GitHistoryPathWay way ? way : null;
     }
 
     /** What is told of {@link #pathsNote()} when it is pointed at, or {@code null} with none. */

@@ -176,6 +176,21 @@
     -fx-text-overrun: center-ellipsis;
 }
 
+/* The way to the path the history is of: each folder a link to its own history. */
+.git-history-path-way .hyperlink {
+    -fx-padding: 0;
+    -fx-border-width: 0;
+}
+
+.git-history-path-way .git-history-path-separator {
+    -fx-text-fill: -nbfx-text-muted;
+    -fx-padding: 0 3 0 3;
+}
+
+.git-history-path-way .git-history-path-name {
+    -fx-text-fill: -nbfx-text-muted;
+}
+
 /* What git said when it failed: read as a failure, not as a list that happens to be empty. */
 .git-history-empty:failed,
 .git-history-problem {
