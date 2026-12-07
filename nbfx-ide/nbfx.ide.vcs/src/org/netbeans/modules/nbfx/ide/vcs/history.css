@@ -115,6 +115,12 @@
     -fx-border-width: 0;
 }
 
+/* Under the first line of the message of a commit that is opened: shows the rest of it, or hides it. */
+.git-history-list .git-history-message-link {
+    -fx-padding: 0;
+    -fx-border-width: 0;
+}
+
 .git-history-list .list-cell.git-history-more {
     -fx-padding: 4 8 4 24;
 }

@@ -27,7 +27,6 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 import javafx.scene.control.ButtonBase;
 import javafx.scene.control.Label;
-import javafx.scene.control.ToolBar;
 import javafx.scene.control.TreeItem;
 import org.junit.After;
 import org.junit.Assume;
@@ -401,7 +400,7 @@ public class GitStatusViewTest {
 
     private static ButtonBase commit(GitStatusView view) {
         GitStatusPane pane = (GitStatusPane) view.getCenter();
-        return ((ToolBar) pane.getTop()).getItems().stream()
+        return pane.barItems().stream()
                 .filter(ButtonBase.class::isInstance).map(ButtonBase.class::cast).toList().get(6);
     }
 

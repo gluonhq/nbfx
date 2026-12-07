@@ -25,6 +25,7 @@ import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.value.ObservableValue;
+import javafx.scene.control.SingleSelectionModel;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.layout.Region;
@@ -324,6 +325,95 @@ public class ContentManagerServiceTest {
                 for (TabPane pane : NbfxTabPane.tabPanes()) {
                     pane.getTabs().removeIf(tab -> NbfxTabPane.documentOf(tab) == original
                             || NbfxTabPane.documentOf(tab) == last);
+                }
+            });
+        }
+    }
+
+    @Test
+    public void aTabThatFailsAsItIsPutInItsPaneIsTakenOutAgainAndItsDocumentLetGoOfOnce() throws Exception {
+        org.netbeans.api.nbfx.editor.EditorContext context =
+                Lookup.getDefault().lookup(org.netbeans.api.nbfx.editor.EditorContext.class);
+        ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
+        EditorDocument original = document(() -> null);
+        JavaFxTestSupport.onFx(() -> service.openDocument(original, null));
+        assertEquals(1, tabsOf(original));
+        TabPane pane = JavaFxTestSupport.onFx(() -> NbfxTabPane.findTab(original).orElseThrow().getTabPane());
+        SingleSelectionModel<Tab> usual = JavaFxTestSupport.onFx(pane::getSelectionModel);
+        boolean[] refuses = {true};
+        java.util.List<Throwable> thrown = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Thread.UncaughtExceptionHandler[] before = new Thread.UncaughtExceptionHandler[1];
+        EditorDocument clone = document(() -> null);
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                // A pane that takes the tab, and then fails to show it: the tab is made, and is
+                // in the pane, when attaching it throws.
+                pane.setSelectionModel(new SingleSelectionModel<>() {
+                    @Override
+                    protected Tab getModelItem(int index) {
+                        return index < 0 || index >= pane.getTabs().size() ? null : pane.getTabs().get(index);
+                    }
+
+                    @Override
+                    protected int getItemCount() {
+                        return pane.getTabs().size();
+                    }
+
+                    @Override
+                    public void select(Tab tab) {
+                        if (refuses[0]) {
+                            throw new IllegalStateException("no tab to select");
+                        }
+                        super.select(tab);
+                    }
+                });
+                // What a later step throws is told to the thread: kept here, to see that it was.
+                before[0] = Thread.currentThread().getUncaughtExceptionHandler();
+                Thread.currentThread().setUncaughtExceptionHandler((thread, failure) -> thrown.add(failure));
+            });
+
+            // Opened: its tab is attached in a later step, which fails.
+            EditorDocument opened = document(() -> null);
+            JavaFxTestSupport.onFx(() -> service.openDocument(opened, null));
+            assertEquals(0, tabsOf(opened));
+            assertEquals(1, thrown.size());
+            assertEquals("no tab to select", thrown.get(0).getMessage());
+            // Taken out of the pane it got into, and let go of as that of any tab closed: once.
+            JavaFxTestSupport.onFx(() -> { });
+            assertEquals(Integer.valueOf(1), JavaFxTestSupport.onFx(() -> DISPOSED.get(opened)));
+            if (context != null) {
+                assertEquals(false, JavaFxTestSupport.onFx(() -> context.getDocuments().contains(opened)));
+            }
+            // The one that was there keeps its tab.
+            assertEquals(1, tabsOf(original));
+
+            // A clone, whose tab is attached at once: thrown to who asked for it, and no tab kept.
+            CLONES.put(original, clone);
+            IllegalStateException refused = JavaFxTestSupport.onFx(() -> org.junit.Assert.assertThrows(
+                    IllegalStateException.class, () -> service.cloneDocument(original)));
+            assertEquals("no tab to select", refused.getMessage());
+            assertEquals(0, tabsOf(clone));
+            JavaFxTestSupport.onFx(() -> { });
+            assertEquals(Integer.valueOf(1), JavaFxTestSupport.onFx(() -> DISPOSED.get(clone)));
+            assertEquals(1, tabsOf(original));
+
+            // And not left as on its way: with a pane that takes it, a document is opened as ever.
+            refuses[0] = false;
+            EditorDocument next = document(() -> null);
+            JavaFxTestSupport.onFx(() -> service.openDocument(next, null));
+            assertEquals(1, tabsOf(next));
+            assertEquals(1, thrown.size());
+            JavaFxTestSupport.onFx(() -> pane.getTabs().removeIf(tab -> NbfxTabPane.documentOf(tab) == next));
+        } finally {
+            CLONES.remove(original);
+            JavaFxTestSupport.onFx(() -> {
+                if (before[0] != null) {
+                    Thread.currentThread().setUncaughtExceptionHandler(before[0]);
+                }
+                pane.setSelectionModel(usual);
+                for (TabPane each : NbfxTabPane.tabPanes()) {
+                    each.getTabs().removeIf(tab -> NbfxTabPane.documentOf(tab) == original
+                            || NbfxTabPane.documentOf(tab) == clone);
                 }
             });
         }

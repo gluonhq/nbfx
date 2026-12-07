@@ -491,6 +491,53 @@ public class GitHistoryViewTest {
     }
 
     @Test
+    public void aHistoryWhoseWholeWayIsTheTitleOfAnotherIsToldApartByANumber() throws Exception {
+        // The way to a file is spelt with the separator of the disk up to its repository and with
+        // a slash from there: where the two differ, no two repositories spell the same way.
+        org.junit.Assume.assumeTrue(java.io.File.separatorChar == '/');
+        // Repositories one inside another, and one file in the innermost: its history can be
+        // asked for as of each of them, and the whole way to it is the same for all.
+        Path outer = root.resolveSibling("n").resolve("a");
+        Path middle = outer.resolve("x");
+        Path inner = middle.resolve("sub");
+        Path innermost = inner.resolve("dir");
+        Scope ofInnermost = new Scope(innermost, "f.txt", "f.txt");
+
+        JavaFxTestSupport.onFx(() -> {
+            GitHistoryView.open(ofInnermost);
+            GitHistoryView.open(new Scope(middle, "sub/dir/f.txt", "f.txt"));
+            GitHistoryView.open(new Scope(inner, "dir/f.txt", "f.txt"));
+            // Two repositories elsewhere, called as the folders on the way to it are: told as
+            // the outer one would be, by its name and then by the folder it is in.
+            GitHistoryView.open(new Scope(root.resolveSibling("q").resolve("a"), "x/sub/dir/f.txt", "f.txt"));
+            GitHistoryView.open(new Scope(root.resolveSibling("zz").resolve("n"), "a/x/sub/dir/f.txt", "f.txt"));
+            // So that the outer one is left with the whole way.
+            GitHistoryView.open(new Scope(outer, "x/sub/dir/f.txt", "f.txt"));
+        });
+        List<String> titles = Content.OPENED.stream().map(EditorDocument::getTitle).toList();
+        assertEquals(List.of("Show History - f.txt", "Show History - f.txt [dir]", "Show History - f.txt [sub/dir]",
+                "Show History - f.txt [a/x/sub/dir]", "Show History - f.txt [n/a/x/sub/dir]",
+                "Show History - f.txt [" + innermost + "]"), titles);
+
+        // The first one closed and asked for again: its folder, the folder that is in and the
+        // whole way to it are the titles of three that are open. A number, at last.
+        JavaFxTestSupport.onFx(() -> {
+            Content.OPENED.get(0).dispose();
+            GitHistoryView.open(ofInnermost);
+        });
+        List<String> after = Content.OPENED.stream().map(EditorDocument::getTitle).toList();
+        String numbered = "Show History - f.txt [" + innermost + " (2)]";
+        assertEquals(after.toString(), numbered, after.get(after.size() - 1));
+        // Every one that is open its own.
+        List<String> open = JavaFxTestSupport.onFx(() -> Content.OPENED.stream()
+                .filter(document -> GitHistoryView.openFor(((GitHistoryDocument) document).scope()) == document)
+                .map(EditorDocument::getTitle).toList());
+        assertEquals(open.toString(), 6, open.size());
+        assertEquals(open.size(), open.stream().distinct().count());
+        assertTrue(open.contains(numbered));
+    }
+
+    @Test
     public void aScopeIsReadBackFromWhatItWasSavedAs() {
         Scope scope = new Scope(root, "ui/src/App.java", "App.java");
 
