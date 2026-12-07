@@ -30,6 +30,8 @@ import org.netbeans.api.nbfx.editor.CaretInfo;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.editor.SavedDocument;
 import org.openide.filesystems.FileObject;
+import org.openide.util.Lookup;
+import org.openide.util.lookup.Lookups;
 
 /**
  * The document of a diff tab in the editor area: a {@link DiffPane} that the shell treats as it does
@@ -85,6 +87,16 @@ final class DiffDocument implements EditorDocument {
     /** What this diff is of: opening a diff with the same key shows this one again. */
     Object key() {
         return key;
+    }
+
+    /**
+     * The diff itself and, where its content knows it, the file or folder it is of: with its tab
+     * active, the project of that is the one selected, and the diff is closed with that project.
+     */
+    @Override
+    public Lookup getLookup() {
+        FileObject subject = content.subject();
+        return subject == null ? Lookups.fixed(this) : Lookups.fixed(this, subject);
     }
 
     DiffContent content() {

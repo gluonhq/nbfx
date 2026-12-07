@@ -324,7 +324,7 @@ public class GitDiffSidesTest {
         // Both sides are of the one path, whichever two of the three they are.
         assertEquals(path, pair.left().path());
         assertEquals(path, pair.right().path());
-        return new DiffPair(pair.left().withPath(null), pair.right().withPath(null));
+        return new DiffPair(plain(pair.left()), plain(pair.right()));
     }
 
     @Test
@@ -352,9 +352,16 @@ public class GitDiffSidesTest {
         return unnamed(GitDiff.sides(root, root.resolve(path), path, path, working, () -> false));
     }
 
-    /** The two sides without their path, which is told apart from what they hold. */
+    /**
+     * The two sides without their path, and the working tree without the file it is edited as -
+     * both told apart from what the sides hold.
+     */
     private static GitDiff.Sides unnamed(GitDiff.Sides sides) {
-        return new GitDiff.Sides(sides.head().withPath(null), sides.workingTree().withPath(null));
+        return new GitDiff.Sides(sides.head().withPath(null), plain(sides.workingTree()));
+    }
+
+    private static DiffSource plain(DiffSource side) {
+        return new DiffSource(side.title(), side.fileName(), side.text(), side.problem(), null, null);
     }
 
     /** The blocks the diff view marks for {@code sides}. */

@@ -24,6 +24,7 @@ import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.value.ObservableValue;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.editor.SavedDocument;
+import org.openide.filesystems.FileObject;
 
 /** What a diff tab holds, as far as its {@link DiffDocument} needs to know. */
 interface DiffContent {
@@ -92,6 +93,14 @@ interface DiffContent {
 
     /** What opens the diff again in a later session, or {@code null} when it is not restored. */
     default SavedDocument savedState() {
+        return null;
+    }
+
+    /**
+     * The file or folder on disk the diff is of, for who asks what is selected and what to close
+     * with a project, or {@code null} when it is of none the file system knows.
+     */
+    default FileObject subject() {
         return null;
     }
 }

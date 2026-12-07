@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.project.context;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -36,6 +37,10 @@ import org.openide.util.Lookup;
 /**
  * Project-aware editor scope: the IDE contribution that maps open editor documents to the project
  * they belong to. It keeps project concepts out of the platform editor API.
+ * <p>
+ * A document belongs to the project of the file it edits; one that is the editor of no file - a
+ * diff, a history - to the project of the file or folder its {@linkplain EditorDocument#getLookup()
+ * lookup} says it is of, when it says so. Either is closed with that project.
  */
 public final class ProjectEditorScope {
 
@@ -62,10 +67,23 @@ public final class ProjectEditorScope {
             }
         }
         ProjectRegistry registry = Lookup.getDefault().lookup(ProjectRegistry.class);
-        OpenProject project = registry == null ? null : registry.ownerOf(document.getFileObject());
+        OpenProject project = registry == null ? null : registry.ownerOf(subjectOf(document));
         String path = project == null ? null : project.getPath();
         PROJECT_PATHS.put(document, path);
         return path;
+    }
+
+    /**
+     * The file {@code document} is about: the one it edits, or, for the editor of no file, the file
+     * or folder its lookup says it is of - {@code null} when it says nothing.
+     */
+    private static FileObject subjectOf(EditorDocument document) {
+        FileObject file = document.getFileObject();
+        if (file != null) {
+            return file;
+        }
+        Lookup lookup = document.getLookup();
+        return lookup == null ? null : lookup.lookup(FileObject.class);
     }
 
     /**
@@ -85,9 +103,10 @@ public final class ProjectEditorScope {
     }
 
     /**
-     * Closes every editor tab of the files belonging to the project rooted at {@code projectPath}.
-     * The file set is resolved before closing, so a project that is already being closed still
-     * closes its documents.
+     * Closes every editor tab of the files belonging to the project rooted at {@code projectPath},
+     * and every tab of a document of no file that is of something in it - a diff, a history. The
+     * documents are resolved before closing, so a project that is already being closed still
+     * closes them.
      *
      * @param projectPath the project path, or {@code null} for documents that belong to no project
      */
@@ -97,11 +116,19 @@ public final class ProjectEditorScope {
             return;
         }
         Set<FileObject> files = new LinkedHashSet<>();
+        List<EditorDocument> ofNoFile = new ArrayList<>();
         for (EditorDocument document : documentsOf(projectPath)) {
-            files.add(document.getFileObject());
+            if (document.getFileObject() != null) {
+                files.add(document.getFileObject());
+            } else {
+                ofNoFile.add(document);
+            }
         }
         for (FileObject file : files) {
             contentManager.closeFile(file);
+        }
+        for (EditorDocument document : ofNoFile) {
+            contentManager.closeDocument(document);
         }
     }
 }

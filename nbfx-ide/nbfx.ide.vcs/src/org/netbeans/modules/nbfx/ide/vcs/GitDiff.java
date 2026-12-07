@@ -109,18 +109,22 @@ final class GitDiff {
     private static final String SELECTED = "at:";
 
     /**
-     * Opens the diff saved as {@code state}, if what it was of is still in a working tree. Must
-     * run on the FX thread.
+     * Opens the diff saved as {@code state}, if what it was of is still in a working tree - and,
+     * for a diff that was of a project, if a project of it is open again. Must run on the FX thread.
      *
      * @return whether it was opened: not for a state that is of no diff any more, nor when there
      *         is no editor area to open it in
      */
     static boolean restore(String state) {
-        Saved saved = read(state);
+        VcsSubjects.Restored restored = VcsSubjects.restored(state);
+        Saved saved = read(restored.state());
         if (saved == null) {
             return false;
         }
         Path target = saved.root().resolve(saved.path());
+        if (!restored.opens(VcsSubjects.nearest(saved.root(), saved.path()))) {
+            return false;
+        }
         FileObject file = FileUtil.toFileObject(target.toFile());
         String name = target.getFileName() == null ? target.toString() : target.getFileName().toString();
         return open(saved.root(), saved.path(), saved.single(), name, file == null ? null : icon(file), saved.mode(),
@@ -363,8 +367,15 @@ final class GitDiff {
 
         @Override
         public SavedDocument savedState(DiffMode chosen, String location) {
-            return new SavedDocument(RESTORER_ID, state(VcsCompareMode.valueOf(chosen.id()), single,
-                    root.resolve(scope), single ? null : location));
+            // Of a project when an open one has what it is of: not opened again while that project is not.
+            return new SavedDocument(RESTORER_ID, VcsSubjects.saved(state(VcsCompareMode.valueOf(chosen.id()), single,
+                    root.resolve(scope), single ? null : location), VcsSubjects.inOpenProject(subject())));
+        }
+
+        /** The file or folder the diff is of, or once it is deleted the nearest folder still there. */
+        @Override
+        public FileObject subject() {
+            return VcsSubjects.nearest(root, scope);
         }
 
         @Override
