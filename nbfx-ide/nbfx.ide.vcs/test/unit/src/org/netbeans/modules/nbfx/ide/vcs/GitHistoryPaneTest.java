@@ -188,12 +188,21 @@ public class GitHistoryPaneTest {
             // With less room than the way is long, whole folders give way from the repository
             // on, said by three dots: the folders next to the file are the ones gone to most.
             assertEquals(0, way.minWidth(-1), 0);
-            way.resize(whole * 0.6, way.prefHeight(-1));
+            // The room of the dots and of the last two folders with the file, whatever the font
+            // the names are written in: the dots first, then the links and what parts them.
+            List<Node> laid = way.getChildren();
+            double room = Math.ceil(laid.get(0).prefWidth(-1));
+            for (Node part : laid.subList(laid.size() - 5, laid.size())) {
+                room += Math.ceil(part.prefWidth(-1));
+            }
+            way.resize(room + 1, way.prefHeight(-1));
             way.layout();
-            String narrow = way.shown();
-            assertTrue(narrow, narrow.startsWith("\u2026 ") && narrow.endsWith("/ app / App.java"));
-            assertFalse(narrow, narrow.contains("repo"));
+            assertEquals("\u2026 java / app / App.java", way.shown());
             assertFalse(way.links().get(0).isVisible());
+            // A folder that has not its whole room is left out whole: not cut.
+            way.resize(room - 2, way.prefHeight(-1));
+            way.layout();
+            assertEquals("\u2026 app / App.java", way.shown());
             // With room for the file alone, it is what is left; with less, it is still there.
             way.resize(1, way.prefHeight(-1));
             way.layout();
