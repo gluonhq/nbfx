@@ -103,6 +103,18 @@
     -fx-shape: "M4.974 3.174C5.208 2.94 5.592 2.94 5.826 3.174L9.426 6.774C9.66 7.008 9.66 7.392 9.426 7.626L5.826 11.226C5.592 11.46 5.208 11.46 4.974 11.226 4.74 10.992 4.74 10.608 4.974 10.374L8.154 7.2 4.974 4.026C4.74 3.792 4.74 3.408 4.974 3.174Z";
 }
 
+/* On a selected row the chevron is as the row's text: strong on the neutral bar, on-accent on the selection bar. */
+.tree-cell:filled:selected > .tree-disclosure-node > .arrow,
+.tree-table-row-cell:filled:selected > .tree-disclosure-node > .arrow {
+    -fx-background-color: -nbfx-text-strong;
+}
+.tree-view:focused > .virtual-flow > .clipped-container > .sheet > .tree-cell:filled:selected > .tree-disclosure-node > .arrow,
+.tree-view:focused > .virtual-flow > .clipped-container > .sheet > .tree-cell:focused > .tree-disclosure-node > .arrow,
+.tree-table-view:focused > .virtual-flow > .clipped-container > .sheet > .tree-table-row-cell:filled:selected > .tree-disclosure-node > .arrow,
+.tree-table-view:focused > .virtual-flow > .clipped-container > .sheet > .tree-table-row-cell:focused > .tree-disclosure-node > .arrow {
+    -fx-background-color: -nbfx-on-accent;
+}
+
 /** TableRow, TableCell, TreeTableRow, TreeTableCell **/
 
 .table-row-cell,

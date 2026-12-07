@@ -26,11 +26,18 @@
  * must have a default here. NbfxThemeTest checks that.
  */
 .root {
-    /* Accent: selection, focus, drop targets */
+    /*
+     * Accent: selection, focus, drop targets. -nbfx-accent fills a selected row, and -nbfx-on-accent
+     * is the text on it; -nbfx-accent-text is the accent as text on -nbfx-surface - a file
+     * modified, a link - which a dark theme sets lighter than the fill, as one value cannot read
+     * both ways. Each pair reaches 4.5:1, the AA contrast of normal text; ThemeContrastTest holds
+     * the bundled themes to it.
+     */
     -nbfx-accent: #2775BF;
     -nbfx-accent-hover: #3C83C5;
     -nbfx-accent-tint: #2775BF50;
     -nbfx-on-accent: white;
+    -nbfx-accent-text: -nbfx-accent;
 
     /* Surfaces: canvas behind panels, content surface for editors and lists */
     -nbfx-canvas: #F2F2F2;
@@ -42,11 +49,11 @@
     -nbfx-hover: #E0E0E0;
     -nbfx-pressed: #D0D0D0;
 
-    /* Text */
+    /* Text: each reads on -nbfx-surface at 4.5:1 or better, -nbfx-text-faint included */
     -nbfx-text-strong: black;
     -nbfx-text: #444444;
     -nbfx-text-muted: #666666;
-    -nbfx-text-faint: #8A8A8A;
+    -nbfx-text-faint: #6E6E6E;
     -nbfx-text-disabled: #999999;
 
     /* Icons and glyphs */
@@ -65,8 +72,8 @@
     -nbfx-thumb-hover: #B6B6B6;
     -nbfx-thumb-pressed: #9C9C9C;
 
-    /* Danger (close buttons) */
-    -nbfx-danger: #c74f50;
+    /* Danger: close buttons, and the text of an error, which reads on -nbfx-surface */
+    -nbfx-danger: #C04547;
     -nbfx-danger-soft: #E0A0A0;
     -nbfx-danger-pressed: #C88080;
     -nbfx-drop-indicator: red;
@@ -130,7 +137,7 @@
     -nbfx-output-text: -nbfx-editor-fg;
     -nbfx-output-error: -nbfx-editor-text-error;
     -nbfx-output-warning: -nbfx-editor-squiggle-warning;
-    -nbfx-output-success: #1E9347;
+    -nbfx-output-success: #1A7F3E;
     -nbfx-output-muted: -nbfx-text-faint;
 
     /*
@@ -140,8 +147,8 @@
      */
     -nbfx-diff-added: -nbfx-output-success;
     -nbfx-diff-deleted: -nbfx-editor-text-error;
-    -nbfx-diff-changed: -nbfx-accent;
-    -nbfx-diff-added-bg: #1E934747;
+    -nbfx-diff-changed: -nbfx-accent-text;
+    -nbfx-diff-added-bg: #1A7F3E47;
     -nbfx-diff-deleted-bg: #C6282842;
     -nbfx-diff-changed-bg: #2775BF42;
 }

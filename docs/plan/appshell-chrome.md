@@ -931,11 +931,21 @@ What landed:
   the desktop uses, so Follow System never goes dark. The release conf passes the flag; for
   `ant run`, which starts `nbexec` without the conf, the `SystemAppearance` CLI handler in
   `nbfx-platform/core/nbfx-noimport.jar` sets it in the bootstrap, before AWT loads;
-- shell/editor CSS and `TokenCategory` now use the `-nbfx-*` token vocabulary.
+- shell/editor CSS and `TokenCategory` now use the `-nbfx-*` token vocabulary;
+- the text tokens read at the AA contrast of normal text, 4.5:1, on what they sit on: the
+  `-nbfx-text*` shades, `-nbfx-danger` and `-nbfx-output-success` on `-nbfx-surface`,
+  `-nbfx-on-accent` on `-nbfx-accent`, `-nbfx-editor-text-error` on `-nbfx-editor-bg`. The accent
+  is a fill first (a selected row), and one value cannot read both as a fill under white text and
+  as text on a dark surface, so the accent as text (a modified file, a link) is its own token,
+  `-nbfx-accent-text`, equal to the accent in the light themes and lighter in the dark ones.
+  `ThemeContrastTest` holds every bundled theme to these pairs. Solarized Dark keeps its palette
+  for the syntax colours, fills and marks, and departs from it for text where the palette falls
+  short of 4.5:1 on its base02 surface.
 
 `.root` is the token contract. Component CSS may add namespaced tokens on `.root`; a theme that
 predates the component still gets the component default because the default sheet is applied before
-the theme.
+the theme. A token that is text has a fill it is meant for, named in `template.css`; a theme that
+sets one keeps the pair at 4.5:1.
 
 ---
 
