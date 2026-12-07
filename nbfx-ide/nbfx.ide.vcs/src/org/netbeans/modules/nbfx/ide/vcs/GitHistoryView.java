@@ -44,8 +44,11 @@ import org.openide.util.lookup.ServiceProvider;
  * titled "Show History - name", as in NetBeans. The history of the same is opened once: asked for
  * again, its tab is brought to the front. The tab is opened again with the session.
  * <p>
- * A history is of a working tree, not of a project: its tab stays when the project it was asked
- * for is closed, and is opened again with the session while the working tree is still one.
+ * A history is of a file or folder in a working tree. One of a project is closed with that
+ * project, as the editors of its files are, and is opened again with the session while the
+ * working tree is still one and a project of it is open again; one of what is in no project - a
+ * file opened from the disk, a repository above the projects - stays, and is opened again while
+ * the working tree is still one.
  *
  * @since 1.7
  */
@@ -384,7 +387,10 @@ final class GitHistoryView {
         return wheres;
     }
 
-    /** Opens the History tabs of the last session again, while what they were of is still a working tree. */
+    /**
+     * Opens the History tabs of the last session again, while what they were of is still a working
+     * tree - and, for one that was of a project, while a project of it is open again.
+     */
     @ServiceProvider(service = DocumentRestorer.class)
     public static final class Restorer implements DocumentRestorer {
 
@@ -395,8 +401,10 @@ final class GitHistoryView {
 
         @Override
         public void restore(String state) {
-            Scope scope = Scope.ofSaved(state);
-            if (scope != null && scope.root().equals(GitMenus.workingTreeOf(scope.root().toFile()))) {
+            VcsSubjects.Restored saved = VcsSubjects.restored(state);
+            Scope scope = Scope.ofSaved(saved.state());
+            if (scope != null && scope.root().equals(GitMenus.workingTreeOf(scope.root().toFile()))
+                    && saved.opens(VcsSubjects.nearest(scope.root(), scope.path()))) {
                 open(scope);
             }
         }
