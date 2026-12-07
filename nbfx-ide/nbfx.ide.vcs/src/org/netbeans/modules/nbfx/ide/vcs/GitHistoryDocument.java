@@ -38,6 +38,10 @@ import org.openide.util.lookup.Lookups;
  * as it does an editor - a tab with a title, closed and moved like the others - though it is the
  * editor of no file. There is nothing in it to save, undo or paste. It is told apart from other
  * histories by its {@link #scope()}, and opened again with the session from it.
+ * <p>
+ * It is the history of a file or folder, and says so in its lookup: with its tab active, the
+ * project of that is the one selected, and when that project is closed the tab is closed with
+ * it, as the editors of the project's files are ({@code ProjectEditorScope}).
  *
  * @since 1.7
  */
@@ -97,17 +101,7 @@ final class GitHistoryDocument implements EditorDocument {
                 return known;
             }
         }
-        File root = scope.root().toFile();
-        for (File at = scope.root().resolve(scope.path()).toFile(); at != null; at = at.getParentFile()) {
-            FileObject found = at.exists() ? FileUtil.toFileObject(at) : null;
-            if (found != null) {
-                return found;
-            }
-            if (at.equals(root)) {
-                break;
-            }
-        }
-        return null;
+        return VcsSubjects.nearest(scope.root(), scope.path());
     }
 
     /** What this is the history of: opening the history of the same shows this tab again. */
@@ -125,9 +119,14 @@ final class GitHistoryDocument implements EditorDocument {
         return null;
     }
 
+    /**
+     * What opens this history again with the session: its scope, and whether it is of a project -
+     * one of a project that is not opened again is not restored, as the editors of its files are not.
+     */
     @Override
     public SavedDocument getSavedState() {
-        return new SavedDocument(GitHistoryView.RESTORER_ID, scope.saved());
+        return new SavedDocument(GitHistoryView.RESTORER_ID,
+                VcsSubjects.saved(scope.saved(), VcsSubjects.inOpenProject(subject())));
     }
 
     @Override

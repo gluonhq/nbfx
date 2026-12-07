@@ -65,6 +65,7 @@ import javafx.util.Subscription;
 import org.netbeans.api.nbfx.editor.SavedDocument;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.icons.ToolIcons;
+import org.openide.filesystems.FileObject;
 import org.openide.util.NbBundle;
 import org.openide.util.RequestProcessor;
 
@@ -647,6 +648,17 @@ final class DiffBrowser extends BorderPane implements DiffContent {
         } catch (RuntimeException ex) {
             // Asked as the session is kept: a provider that fails is not restored, and nothing else is lost.
             LOG.log(Level.INFO, "The provider could not tell how to open its diff again", ex);
+            return null;
+        }
+    }
+
+    /** What the provider says the diff is of; nothing, of a provider that fails to say. */
+    @Override
+    public FileObject subject() {
+        try {
+            return provider.subject();
+        } catch (RuntimeException ex) {
+            LOG.log(Level.INFO, "The provider could not tell what its diff is of", ex);
             return null;
         }
     }
