@@ -425,11 +425,15 @@ final class ClassMemberPanelUI extends BorderPane implements ScanningPanel<Membe
         return button;
     }
 
+    /**
+     * A button of the Navigator that is an icon: named by its tooltip for who does not see the
+     * icon, and a stop of the keyboard as any button - a filter is not for the mouse alone.
+     */
     static void decorate(ButtonBase button, Node icon, String tooltipKey) {
         button.setGraphic(icon);
         button.setTooltip(new Tooltip(message(tooltipKey)));
+        button.setAccessibleText(message(tooltipKey));
         button.getStyleClass().add("navigator-tool-button");
-        button.setFocusTraversable(false);
     }
 
     static String message(String key, Object... args) {

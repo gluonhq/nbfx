@@ -153,6 +153,32 @@ public class GitHistoryPaneTest {
     }
 
     @Test
+    public void aHistoryOfSomePathsSaysThatItsCommitsAreThoseOfThemOnly() throws Exception {
+        GitHistoryPane ofOne = show(List.of("src"));
+        assertEquals("Only commits that changed src", JavaFxTestSupport.onFx(ofOne::pathsNote));
+        GitHistoryPane ofThree = show(List.of("src", "docs", "build.xml"));
+        assertEquals("Only commits that changed src and 2 more", JavaFxTestSupport.onFx(ofThree::pathsNote));
+        // Of the whole repository: every commit is listed, and nothing is said of paths.
+        GitHistoryPane ofAll = show(List.of());
+        assertEquals(null, JavaFxTestSupport.onFx(ofAll::pathsNote));
+    }
+
+    @Test
+    public void showMoreAsksFromWhereTheSearchStartedNotFromWhereTheBranchIsByNow() throws Exception {
+        GitHistoryPane pane = show(List.of("src"), new GitHistory(List.of(NEWEST, MIDDLE), true, NEWEST.id()));
+        await(() -> pane.rows().size() == 3);
+
+        JavaFxTestSupport.onFx(pane::showMore);
+        await(() -> pane.rows().size() == 3 && !(pane.rows().get(2) instanceof MoreRow));
+
+        assertEquals(new Criteria(NEWEST.id(), "", "", "", "", 50, true, List.of("src")) + " skip 2", asked.get(1));
+        // Searched again, it is of the branch as it is then.
+        JavaFxTestSupport.onFx(pane::search);
+        await(() -> asked.size() == 3);
+        assertEquals(new Criteria("", "", "", "", "", 50, true, List.of("src")) + " skip 0", asked.get(2));
+    }
+
+    @Test
     public void moreCommitsThatCannotBeReadAreSaidSoAndAskedForAgain() throws Exception {
         GitHistoryPane pane = show(List.of("src"));
         await(() -> pane.rows().size() == 3);

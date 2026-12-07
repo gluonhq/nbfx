@@ -48,6 +48,7 @@ import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -331,12 +332,32 @@ public class GitHistoryViewTest {
             // The history itself, for what is done with the tab.
             assertSame(document, document.getLookup().lookup(EditorDocument.class));
             FileObject subject = FileUtil.toFileObject(root.resolve("ui").toFile());
-            org.junit.Assume.assumeNotNull(subject);
+            assertNotNull("the tests have the files of the disk", subject);
             // And the folder it is of: the project of that folder is the one selected.
             assertEquals(subject, document.getLookup().lookup(FileObject.class));
         } finally {
             JavaFxTestSupport.onFx(document::dispose);
         }
+    }
+
+    @Test
+    public void onceItsFileIsDeletedAHistoryIsOfTheNearestFolderStillThere() throws Exception {
+        Scope scope = GitHistoryView.scopeOf(source, null);
+        JavaFxTestSupport.onFx(() -> GitHistoryView.open(scope, source));
+        assertEquals(1, Content.OPENED.size());
+        EditorDocument document = Content.OPENED.get(0);
+        assertEquals(FileUtil.toFileObject(source), document.getLookup().lookup(FileObject.class));
+
+        // The file gone: of its folder, which the project it was of still has.
+        Files.delete(source.toPath());
+        FileUtil.refreshFor(source.getParentFile());
+        assertEquals(FileUtil.toFileObject(source.getParentFile()), document.getLookup().lookup(FileObject.class));
+
+        // Its folders gone too: of the nearest one left, up to the root of the working tree.
+        Files.delete(source.getParentFile().toPath());
+        Files.delete(root.resolve("ui"));
+        FileUtil.refreshFor(root.toFile());
+        assertEquals(FileUtil.toFileObject(root.toFile()), document.getLookup().lookup(FileObject.class));
     }
 
     @Test

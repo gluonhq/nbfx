@@ -58,6 +58,7 @@ import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
 import javafx.collections.ListChangeListener;
 import javafx.css.PseudoClass;
+import javafx.geometry.Orientation;
 import javafx.geometry.Bounds;
 import javafx.geometry.Point2D;
 import javafx.geometry.Pos;
@@ -338,7 +339,9 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
     /** Follows the layout of what holds the content of the selected tab, once the skin has it there. */
     private void watchContent() {
         Node content = selectedContent();
-        Parent holder = content == null || content.getParent() == this ? null : content.getParent();
+        // In no window, it follows nothing: see what is done when it is taken out of one.
+        Parent holder = getScene() == null || content == null || content.getParent() == this ? null
+                : content.getParent();
         if (holder != contentHolder) {
             if (contentHolder != null) {
                 contentHolder.needsLayoutProperty().removeListener(contentToLayOut);
@@ -350,14 +353,31 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         }
     }
 
-    /** The content is laid out again: if it needs another room at its least, the pane says so. */
+    /**
+     * Lets go of what holds the content: for a pane out of its window, which would be kept by
+     * what it listened to once it is discarded. Back in one, it follows again as it is laid out.
+     */
+    private void unwatchContent() {
+        if (contentHolder != null) {
+            contentHolder.needsLayoutProperty().removeListener(contentToLayOut);
+            contentHolder = null;
+        }
+    }
+
+    /**
+     * The content is laid out again: if it needs another room at its least, the pane says so.
+     * Asked as it is laid out: content whose least width depends on its height is asked for
+     * the height it has, and the other way round - asked for no size in particular, it may
+     * answer the same while what it needs where it is has changed.
+     */
     private void contentMayNeedOtherRoom() {
         Node content = selectedContent();
-        if (content == null || role == PaneRole.SLIDE) {
+        if (content == null || role == PaneRole.SLIDE || getScene() == null) {
             return;
         }
-        double width = content.minWidth(-1);
-        double height = content.minHeight(-1);
+        Orientation bias = content.getContentBias();
+        double width = content.minWidth(bias == Orientation.VERTICAL ? content.getLayoutBounds().getHeight() : -1);
+        double height = content.minHeight(bias == Orientation.HORIZONTAL ? content.getLayoutBounds().getWidth() : -1);
         if (width != contentMinWidth || height != contentMinHeight) {
             contentMinWidth = width;
             contentMinHeight = height;
@@ -414,6 +434,11 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             }
             watchContent();
             contentSizeChanged();
+        });
+        sceneProperty().addListener((observable, was, now) -> {
+            if (now == null) {
+                unwatchContent();
+            }
         });
         // Record modifier keys on every press so a close-button click (which fires onCloseRequest
         // right after) can tell a plain click from Shift+click / Alt+click.
