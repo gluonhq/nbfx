@@ -20,6 +20,7 @@ package org.netbeans.modules.nbfx.platform.theme;
 
 import java.util.AbstractList;
 import java.util.Collection;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import javafx.application.ColorScheme;
 import javafx.application.Platform;
@@ -42,7 +43,9 @@ import org.openide.util.NbPreferences;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 /** What {@link NbfxTheme#install()} leaves behind: once installed, and nothing when it fails. */
 public class NbfxThemeInstallTest {
@@ -50,6 +53,8 @@ public class NbfxThemeInstallTest {
     /** A scheme that counts the listeners on it. */
     private static final class CountedScheme extends SimpleObjectProperty<ColorScheme> {
         int listeners;
+        /** Whether a listener cannot be taken back: it stays, and counted. */
+        boolean keepsListeners;
 
         CountedScheme() {
             super(ColorScheme.LIGHT);
@@ -63,6 +68,9 @@ public class NbfxThemeInstallTest {
 
         @Override
         public void removeListener(ChangeListener<? super ColorScheme> listener) {
+            if (keepsListeners) {
+                throw new IllegalStateException("the scheme keeps its listener");
+            }
             listeners--;
             super.removeListener(listener);
         }
@@ -73,6 +81,8 @@ public class NbfxThemeInstallTest {
         private final ObservableList<Window> delegate = FXCollections.observableArrayList();
         int listeners;
         boolean broken;
+        /** Whether a listener cannot be taken back: it stays, and counted. */
+        boolean keepsListeners;
 
         @Override
         public Window get(int index) {
@@ -95,6 +105,9 @@ public class NbfxThemeInstallTest {
 
         @Override
         public void removeListener(ListChangeListener<? super Window> listener) {
+            if (keepsListeners) {
+                throw new IllegalStateException("the windows keep their listener");
+            }
             listeners--;
             delegate.removeListener(listener);
         }
@@ -234,15 +247,7 @@ public class NbfxThemeInstallTest {
         CountedScheme second = new CountedScheme();
         CountedWindows secondWindows = new CountedWindows();
 
-        // The FX thread is held, so that what an installation defers to it waits.
-        CountDownLatch held = new CountDownLatch(1);
-        JavaFxTestSupport.onFx(() -> Platform.runLater(() -> {
-            try {
-                held.await();
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-            }
-        }));
+        CountDownLatch held = holdTheFxThread();
         NbfxTheme.install(first, firstWindows);
         assertEquals("the scheme is listened to at once", 1, first.listeners);
         assertEquals("the windows wait for the FX thread", 0, firstWindows.listeners);
@@ -259,6 +264,121 @@ public class NbfxThemeInstallTest {
         NbfxTheme.dispose();
         assertEquals(0, secondWindows.listeners);
         assertEquals(0, second.listeners);
+    }
+
+    @Test
+    public void installedOffTheFxThreadFollowingTheSystemNothingIsAppliedForAnInstallationSinceDisposed()
+            throws Exception {
+        // The theme follows the system, so the first notification applies it: later, off the FX thread.
+        followTheSystem();
+        assertFalse(Platform.isFxApplicationThread());
+        // A window of the platform's own list: what is applied after a dispose falls back on that list.
+        Scene scene = shown();
+        assertNull("not themed before anything is installed", scene.getProperties().get(NbfxTheme.THEME_URL_KEY));
+        CountedScheme first = new CountedScheme();
+        CountedWindows firstWindows = new CountedWindows();
+        firstWindows.addAll(scene.getWindow());
+
+        CountDownLatch held = holdTheFxThread();
+        NbfxTheme.install(first, firstWindows);
+        assertEquals("the scheme is listened to at once", 1, first.listeners);
+        NbfxTheme.dispose();
+        held.countDown();
+        JavaFxTestSupport.onFx(() -> { });
+
+        assertNull("disposed before the FX thread got to it: no theme is applied",
+                scene.getProperties().get(NbfxTheme.THEME_URL_KEY));
+        assertEquals("nor a stylesheet added", List.of(), scene.getStylesheets());
+        assertEquals(0, first.listeners);
+        assertEquals(0, firstWindows.listeners);
+        // Applying would have installed again, on the platform's scheme and windows: a window
+        // shown now would be themed by that listener.
+        assertNull("and the theme is not installed again", shown().getProperties().get(NbfxTheme.THEME_URL_KEY));
+
+        // Left installed, the same deferred step does theme the window.
+        CountedScheme second = new CountedScheme();
+        CountedWindows secondWindows = new CountedWindows();
+        secondWindows.addAll(scene.getWindow());
+        CountDownLatch heldAgain = holdTheFxThread();
+        NbfxTheme.install(second, secondWindows);
+        heldAgain.countDown();
+        JavaFxTestSupport.onFx(() -> { });
+
+        assertNotNull("the installation that is still there themes its window",
+                scene.getProperties().get(NbfxTheme.THEME_URL_KEY));
+        assertEquals(1, second.listeners);
+        assertEquals(1, secondWindows.listeners);
+    }
+
+    @Test
+    public void aWindowThatCannotBeThemedDoesNotStopThoseShownWithIt() throws Exception {
+        stayLight();
+        CountedScheme scheme = new CountedScheme();
+        CountedWindows windows = new CountedWindows();
+        // Shown before the theme is installed, and on the windows given: not in them yet, not themed.
+        Scene scene = shown();
+        assertEquals(List.of(), scene.getStylesheets());
+        JavaFxTestSupport.onFx(() -> NbfxTheme.install(scheme, windows));
+
+        // One change of the list: no window at all, which cannot be themed, and then the stage.
+        JavaFxTestSupport.onFx(() -> windows.addAll(null, scene.getWindow()));
+
+        assertTrue("the window after the one that failed is themed: " + scene.getStylesheets(),
+                scene.getStylesheets().containsAll(NbfxTheme.commonStylesheets()));
+        assertEquals("and the theme is still installed", 1, scheme.listeners);
+        assertEquals(1, windows.listeners);
+    }
+
+    @Test
+    public void windowsThatKeepTheirListenerLeaveTheThemeNotInstalled() throws Exception {
+        stayLight();
+        CountedScheme scheme = new CountedScheme();
+        CountedWindows windows = new CountedWindows();
+        JavaFxTestSupport.onFx(() -> NbfxTheme.install(scheme, windows));
+        windows.keepsListeners = true;
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class, NbfxTheme::dispose);
+
+        assertEquals("the windows keep their listener", failure.getMessage());
+        assertEquals("the scheme listener is taken back all the same", 0, scheme.listeners);
+        // Not installed: disposed again there is nothing to take back, and the next call installs.
+        NbfxTheme.dispose();
+        CountedWindows others = new CountedWindows();
+        JavaFxTestSupport.onFx(() -> NbfxTheme.install(scheme, others));
+        assertEquals("the next call installs", 1, scheme.listeners);
+        assertEquals(1, others.listeners);
+    }
+
+    @Test
+    public void aSchemeThatKeepsItsListenerLeavesTheWindowsNotListenedTo() throws Exception {
+        stayLight();
+        CountedScheme scheme = new CountedScheme();
+        CountedWindows windows = new CountedWindows();
+        JavaFxTestSupport.onFx(() -> NbfxTheme.install(scheme, windows));
+        scheme.keepsListeners = true;
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class, NbfxTheme::dispose);
+
+        assertEquals("the scheme keeps its listener", failure.getMessage());
+        assertEquals("the window listener is taken back all the same", 0, windows.listeners);
+        NbfxTheme.dispose();
+        CountedScheme other = new CountedScheme();
+        JavaFxTestSupport.onFx(() -> NbfxTheme.install(other, windows));
+        assertEquals("the next call installs", 1, other.listeners);
+        assertEquals(1, windows.listeners);
+    }
+
+    /** Holds the FX thread until the latch is counted down, so that what is deferred to it waits. */
+    private static CountDownLatch holdTheFxThread() throws InterruptedException {
+        CountDownLatch held = new CountDownLatch(1);
+        JavaFxTestSupport.onFx(() -> Platform.runLater(() -> {
+            try {
+                held.await();
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+        }));
+        return held;
     }
 
     /** A stage shown, with a scene of its own. */

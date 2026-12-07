@@ -115,13 +115,19 @@ public final class NbfxTheme {
     private static boolean warnedAboutUserDirectory;
     /**
      * Themes every window as it is shown: dialogs and popups of any module, not only the shell's.
-     * They get the common control styles the same way.
+     * They get the common control styles the same way. A window that cannot be themed is logged
+     * and left: the others shown with it are themed all the same, and the list goes on telling
+     * its other listeners.
      */
     private static final ListChangeListener<Window> WINDOWS = change -> {
         while (change.next()) {
             if (change.wasAdded()) {
                 for (Window window : change.getAddedSubList()) {
-                    applyToWindow(window);
+                    try {
+                        applyToWindow(window);
+                    } catch (RuntimeException ex) {
+                        LOG.log(Level.WARNING, "Cannot theme the window " + window + "; the others are themed", ex);
+                    }
                 }
             }
         }
@@ -139,7 +145,9 @@ public final class NbfxTheme {
      * the windows reached before it keep the theme, and the next call installs again and themes
      * the others. Off it the windows are themed later, on the FX thread; a failure there is
      * logged, the theme stays installed, and the windows it did not reach are themed when the
-     * theme is next applied to them.
+     * theme is next applied to them. Nothing deferred there outlives the installation: disposed
+     * before the FX thread gets to it, neither the windows nor the scenes are themed, and the
+     * theme is not installed again.
      */
     public static synchronized void install() {
         install(Platform.getPreferences().colorSchemeProperty(), Window.getWindows());
@@ -199,22 +207,37 @@ public final class NbfxTheme {
         }
     }
 
-    /** Disposes the listeners and forgets tracked scenes. */
+    /**
+     * Disposes the listeners and forgets tracked scenes: also when a listener cannot be taken
+     * back, which is then thrown once the rest is done.
+     */
     public static synchronized void dispose() {
-        uninstall();
-        SCENES.clear();
+        try {
+            uninstall();
+        } finally {
+            SCENES.clear();
+        }
     }
 
+    /**
+     * Not installed from here on, whatever taking the listeners back does: each of the two is
+     * asked to go though the other fails, and the next call installs anew.
+     */
     private static void uninstall() {
-        if (platformSubscription != null) {
-            platformSubscription.unsubscribe();
-            platformSubscription = null;
-        }
-        if (windowsListened) {
-            listenedWindows.removeListener(WINDOWS);
-            windowsListened = false;
-        }
+        Subscription subscription = platformSubscription;
+        ObservableList<Window> windows = windowsListened ? listenedWindows : null;
+        platformSubscription = null;
+        windowsListened = false;
         listenedWindows = null;
+        try {
+            if (subscription != null) {
+                subscription.unsubscribe();
+            }
+        } finally {
+            if (windows != null) {
+                windows.removeListener(WINDOWS);
+            }
+        }
     }
 
     private static void applyToWindow(Window window) {
@@ -575,31 +598,53 @@ public final class NbfxTheme {
         applyToAll();
     }
 
+    /**
+     * Applies the theme to the scenes of the windows and to those it was applied to before. Off
+     * the FX thread that is done later, on it, and only for the installation there was when it
+     * was asked: disposed or installed again meanwhile, nothing is applied - applying installs,
+     * and would bring back a theme that was disposed.
+     */
     private static void applyToAll() {
-        Runnable apply = () -> {
-            Set<Scene> scenes = new LinkedHashSet<>();
-            List<Window> windows;
-            synchronized (NbfxTheme.class) {
-                // The windows installed on: the platform's, unless a test gave its own.
-                windows = listenedWindows != null ? listenedWindows : Window.getWindows();
-            }
-            for (Window window : windows) {
-                Scene scene = window.getScene();
-                if (scene != null) {
-                    scenes.add(scene);
-                }
-            }
-            synchronized (SCENES) {
-                scenes.addAll(SCENES.keySet());
-            }
-            for (Scene scene : scenes) {
-                apply(scene);
-            }
-        };
         if (Platform.isFxApplicationThread()) {
-            apply.run();
-        } else {
-            Platform.runLater(apply);
+            applyToScenes();
+            return;
+        }
+        Subscription asked;
+        synchronized (NbfxTheme.class) {
+            asked = platformSubscription;
+        }
+        Platform.runLater(() -> {
+            // Held all the way, so that it is not disposed half way through the scenes either.
+            synchronized (NbfxTheme.class) {
+                if (asked != null && platformSubscription != asked) {
+                    // Disposed, or installed again, meanwhile: not of this installation.
+                    return;
+                }
+                applyToScenes();
+            }
+        });
+    }
+
+    /** Must run on the JavaFX Application Thread. */
+    private static void applyToScenes() {
+        Set<Scene> scenes = new LinkedHashSet<>();
+        List<Window> windows;
+        synchronized (NbfxTheme.class) {
+            // The windows installed on: the platform's, unless a test gave its own. As they are
+            // now: the list is not gone through outside the lock.
+            windows = List.copyOf(listenedWindows != null ? listenedWindows : Window.getWindows());
+        }
+        for (Window window : windows) {
+            Scene scene = window.getScene();
+            if (scene != null) {
+                scenes.add(scene);
+            }
+        }
+        synchronized (SCENES) {
+            scenes.addAll(SCENES.keySet());
+        }
+        for (Scene scene : scenes) {
+            apply(scene);
         }
     }
 }
