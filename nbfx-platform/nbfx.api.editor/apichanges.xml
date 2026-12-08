@@ -26,6 +26,33 @@
         <apidef name="netbeansfx_editor">NetBeansFX Editor API</apidef>
     </apidefs>
     <changes>
+        <change id="multiview.elements">
+            <api name="netbeansfx_editor"/>
+            <summary>The views of an editor tab are elements registered for the MIME type of its file.</summary>
+            <version major="1" minor="7"/>
+            <date day="8" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds the contract of the views an editor tab has of what it shows - its source,
+                its history, how it looks - after the multiview of NetBeans. The SPI,
+                <code>org.netbeans.spi.nbfx.multiview</code>: <code>MultiViewElement</code>, which
+                a module implements and declares with
+                <code>@MultiViewElementRegistration</code> for the MIME types whose tabs have it;
+                <code>MultiViewElementCallback</code>, with which an element asks its tab to show
+                it; and <code>MultiViewDescription</code>, what a tab knows of an element before
+                it creates it. The API, <code>org.netbeans.api.nbfx.multiview</code>:
+                <code>MultiViews</code>, which gives an editor area the descriptions registered
+                for a MIME type, by position, from the layer folder
+                <code>NbFx/MultiViews</code>. No editor area shows the elements yet: that is the
+                next step. The module now depends on the layer API.
+            </description>
+            <class package="org.netbeans.spi.nbfx.multiview" name="MultiViewElement"/>
+            <class package="org.netbeans.spi.nbfx.multiview" name="MultiViewElementRegistration"/>
+            <class package="org.netbeans.spi.nbfx.multiview" name="MultiViewElementCallback"/>
+            <class package="org.netbeans.spi.nbfx.multiview" name="MultiViewDescription"/>
+            <class package="org.netbeans.api.nbfx.multiview" name="MultiViews"/>
+        </change>
         <change id="content.manager.opens.documents">
             <api name="netbeansfx_editor"/>
             <summary>An editor area says whether it shows the documents it is handed.</summary>
