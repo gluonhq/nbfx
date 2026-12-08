@@ -119,7 +119,7 @@ public class GitHistoryViewTest {
     }
 
     /** The editor area: keeps what it was asked to open, in the order it was asked. */
-    public static final class Content implements ContentManager {
+    public static class Content implements ContentManager {
 
         static final List<EditorDocument> OPENED = new CopyOnWriteArrayList<>();
 
