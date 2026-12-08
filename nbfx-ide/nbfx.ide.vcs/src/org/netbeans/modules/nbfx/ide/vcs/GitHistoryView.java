@@ -344,11 +344,27 @@ final class GitHistoryView {
 
     /** The pane of the history of {@code scope}, with its actions, which searches it at once. */
     static History history(Scope scope) {
-        GitHistoryPane pane = new GitHistoryPane(scope.root(), scope.paths());
+        return history(scope, false);
+    }
+
+    /**
+     * As {@link #history(Scope)}.
+     *
+     * @param ofFile whether {@code scope} is a file whose history is shown in its editor tab:
+     *        its commits over the diff of the one selected, see {@link GitHistoryPane#ofFile}
+     */
+    static History history(Scope scope, boolean ofFile) {
+        GitHistoryPane pane = ofFile && !scope.path().isEmpty() ? GitHistoryPane.ofFile(scope.root(), scope.path())
+                : new GitHistoryPane(scope.root(), scope.paths());
         // What an action did is shown: the history is searched again, and the Projects and Files
         // trees mark their files anew - a checkout or a cherry-pick leaves other files changed.
         GitCommitActions actions = new GitCommitActions(scope.root(),
                 () -> GitStatusCache.getDefault().refresh(scope.root()), pane::search);
+        if (pane.isOfFile()) {
+            // All there is to search by - the options, the summary, the other files of a commit -
+            // is in Show History, in a tab of its own.
+            pane.setOnSearchHistory(() -> open(scope, scope.root().resolve(scope.path()).toFile()));
+        }
         pane.setCommitActions(actions::actions);
         // A cherry-pick or a revert left half way is said above the commits, with what goes on
         // with it or gives it up: as the view opens, after each action, and when the view is

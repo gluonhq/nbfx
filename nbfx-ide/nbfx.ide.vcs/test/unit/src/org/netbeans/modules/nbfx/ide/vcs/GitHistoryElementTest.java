@@ -120,6 +120,12 @@ public class GitHistoryElementTest {
 
             GitHistoryPane pane = element.pane();
             assertNotNull(pane);
+            // Of the file alone: its commits over the diff, as the History of an editor is.
+            assertTrue(pane.isOfFile() && pane.isDiffMode());
+            // Search Git History opens Show History on the file, in a tab of its own.
+            pane.searchHistoryLink().fire();
+            assertEquals(1, GitHistoryViewTest.Content.OPENED.size());
+            assertEquals("Show History - App.java", GitHistoryViewTest.Content.OPENED.get(0).getTitle());
             assertEquals(List.of(pane), holder.getChildren());
             assertSame("the same node each time", holder, element.getNode());
 

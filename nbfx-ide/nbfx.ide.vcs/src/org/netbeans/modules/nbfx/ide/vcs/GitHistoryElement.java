@@ -31,7 +31,9 @@ import org.openide.util.NbBundle;
 
 /**
  * The History of a file as one of the views of its editor tab, beside its Source: the commits
- * that changed the file, as Show History has them in a tab of its own for a folder or a project.
+ * that changed the file, over the diff of the one selected with the file as it is now - or with
+ * what the commit changed of it - as NetBeans' History of an editor. Not the summary of Show
+ * History, nor the files of each commit: those are of a folder or a project, in a tab of its own.
  * Registered for the files of every type, after the Source.
  * <p>
  * Nothing is read until the History is first shown. A file in no working tree has no history to
@@ -55,6 +57,8 @@ public final class GitHistoryElement implements MultiViewElement {
     private final Label none = new Label(NbBundle.getMessage(GitHistoryElement.class, "Git.history.element.none"));
     private GitHistoryView.History history;
     private boolean closed;
+    /** When the file was last changed on disk, as the History last saw it. */
+    private long seen;
 
     /**
      * @param context the context of the tab, with the {@link FileObject} it shows
@@ -88,7 +92,18 @@ public final class GitHistoryElement implements MultiViewElement {
             read();
         } else {
             history.shownAgain();
+            // Saved from the Source meanwhile: the diff with the file as it is now is read again.
+            long now = stamp();
+            if (now != seen) {
+                seen = now;
+                history.pane().currentChanged();
+            }
         }
+    }
+
+    private long stamp() {
+        File onDisk = file == null ? null : FileUtil.toFile(file);
+        return onDisk == null ? 0 : onDisk.lastModified();
     }
 
     @Override
@@ -121,7 +136,8 @@ public final class GitHistoryElement implements MultiViewElement {
         if (scope == null) {
             return;
         }
-        history = GitHistoryView.history(scope);
+        seen = stamp();
+        history = GitHistoryView.history(scope, true);
         holder.getChildren().setAll(history.pane());
     }
 }

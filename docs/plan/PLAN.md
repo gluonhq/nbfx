@@ -407,7 +407,7 @@ application framework; `platform.shell` is its composition root, not the whole A
 | `ide.debug` | debugger views + session UI on `api.debug` | replaces `nbfx.debug` UI |
 | `ide.profiler` | profiler views on `api.profile` | new |
 | `ide.tests` | test runner UI + coverage view | new |
-| `ide.vcs` | VCS framework + status/badges | replaces `nbfx.vcs`; the Git History of a file is a `MultiViewElement` of its editor tab (`GitHistoryElement`, every MIME type, after the Source), and Show History on a file opens the tab on it; a folder or project history keeps a tab of its own |
+| `ide.vcs` | VCS framework + status/badges | replaces `nbfx.vcs`; the Git History of a file is a `MultiViewElement` of its editor tab (`GitHistoryElement`, every MIME type, after the Source), showing the commits of the file over the diff of the one selected with the current file (or with what the commit changed), as NetBeans' editor History, and Show History on a file opens the tab on it; a folder or project history keeps a tab of its own, with its summary and the files of each commit |
 | `ide.vcs.git` | Git provider (jgit) | new |
 | `ide.diff` | diff/merge view + patch UI (landed so far: the side-by-side view of two texts in an editor-area tab, over `api.diff`, with connectors, navigation and an overview; and the header a `DiffProvider` feeds - compare-mode toggles, Refresh and the table of the files that differ; the Textual tab of the unified diff; the right side edited when it is a file on disk, compared again as it changes, with per-block Revert and Revert All) | new |
 | `ide.localhistory` | local history view | new |
