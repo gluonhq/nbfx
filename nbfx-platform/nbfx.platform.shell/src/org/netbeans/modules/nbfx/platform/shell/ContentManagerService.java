@@ -24,6 +24,8 @@ import org.netbeans.api.nbfx.editor.EditorContext;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.editor.EditorService;
 import org.netbeans.api.nbfx.editor.FileIconProvider;
+import org.netbeans.api.nbfx.multiview.MultiViews;
+import org.netbeans.spi.nbfx.multiview.MultiViewDescription;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -112,6 +114,42 @@ public class ContentManagerService implements ContentManager {
     }
 
     @Override
+    public boolean openElement(FileObject file, String elementId) {
+        if (file == null || !file.isData() || elementId == null) {
+            return false;
+        }
+        Tab existing = NbfxTabPane.findTab(file).orElse(null);
+        if (existing != null) {
+            // The tab as it was opened: one without that element is left as it is.
+            MultiViewTab elements = MultiViewTab.of(existing);
+            if (elements == null || !elements.select(elementId)) {
+                return false;
+            }
+            NbfxTabPane.selectTabAndMoveToFront(existing);
+            return true;
+        }
+        List<MultiViewDescription> descriptions = descriptionsOf(file);
+        EditorService editorService = Lookup.getDefault().lookup(EditorService.class);
+        if (editorService == null || !MultiViewTab.wanted(descriptions)
+                || !MultiViewTab.has(descriptions, elementId)) {
+            return false;
+        }
+        attachNewTab(editorService.createDocument(file), null, false, elementId);
+        return true;
+    }
+
+    /** The elements registered for the tabs of {@code file}; none when they cannot be read. */
+    private static List<MultiViewDescription> descriptionsOf(FileObject file) {
+        try {
+            return MultiViews.descriptions(file);
+        } catch (RuntimeException ex) {
+            // A tab with its editor alone, then: a file is opened whatever is registered for it.
+            LOG.log(java.util.logging.Level.WARNING, "The elements of " + file.getPath() + " could not be read", ex);
+            return List.of();
+        }
+    }
+
+    @Override
     public void openDocument(EditorDocument document, Node graphic) {
         if (document == null) {
             return;
@@ -152,6 +190,10 @@ public class ContentManagerService implements ContentManager {
      * @param tab the tab made for it, or {@code null} if none was
      */
     static void letGoOf(EditorDocument document, Tab tab, EditorContext context) {
+        if (tab != null && tab.getTabPane() == null) {
+            // Never in a pane, which would have closed its elements with it.
+            MultiViewTab.dispose(tab);
+        }
         if (tab != null && tab.getTabPane() != null) {
             tab.getTabPane().getTabs().remove(tab);
             if (context == null) {
@@ -180,6 +222,16 @@ public class ContentManagerService implements ContentManager {
      *        this: taken back here once it is there, and not for one that was never told
      */
     private void attachNewTab(EditorDocument document, Node graphic, boolean arriving) {
+        attachNewTab(document, graphic, arriving, null);
+    }
+
+    /**
+     * As {@link #attachNewTab(EditorDocument, Node, boolean)}.
+     *
+     * @param element the id of the element the tab shows first, or {@code null} for the first
+     *        of those it has
+     */
+    private void attachNewTab(EditorDocument document, Node graphic, boolean arriving, String element) {
         // Nothing is asked of the document here: what it throws would leave it told as on its
         // way for good, with every later request for it refused and its dispose skipped. All
         // of it is in the step below, which takes that back whatever happens.
@@ -188,7 +240,7 @@ public class ContentManagerService implements ContentManager {
             Tab[] made = new Tab[1];
             try {
                 LOG.info("Open tab named " + document.getTitle() + " with content " + document.getNode());
-                made[0] = createTab(document, graphic, editorContext);
+                made[0] = createTab(document, graphic, editorContext, element);
                 NbfxTabPane.attachTab(NbfxTabPane.editorHome(mainPane, editorContext), made[0]);
             } catch (RuntimeException ex) {
                 // No tab for it after all: let go of, as one whose tab was closed, so that who
@@ -230,6 +282,16 @@ public class ContentManagerService implements ContentManager {
 
     /** Builds the editor tab of {@code document} and registers the document with the editor context. */
     private Tab createTab(EditorDocument document, Node graphic, EditorContext editorContext) {
+        return createTab(document, graphic, editorContext, null);
+    }
+
+    /**
+     * As {@link #createTab(EditorDocument, Node, EditorContext)}.
+     *
+     * @param element the id of the element the tab shows first, where its file has several
+     *        registered, or {@code null} for the first of them
+     */
+    private Tab createTab(EditorDocument document, Node graphic, EditorContext editorContext, String element) {
         FileObject fileObject = document.getFileObject();
         ObservableList<EditorDocument> openDocuments = editorContext != null
                 ? editorContext.getDocuments() : FXCollections.emptyObservableList();
@@ -255,7 +317,15 @@ public class ContentManagerService implements ContentManager {
             titleLabel.setGraphic(icon);
         }
         tab.setGraphic(titleLabel);
-        tab.setContent(document.getNode());
+        // The editor of a file whose type has other elements registered - a History - is one of
+        // the elements of its tab, picked from a bar; with none but the Source, the tab is the
+        // editor alone.
+        List<MultiViewDescription> descriptions = fileObject == null ? List.of() : descriptionsOf(fileObject);
+        if (MultiViewTab.wanted(descriptions)) {
+            MultiViewTab.install(tab, document, descriptions, element);
+        } else {
+            tab.setContent(document.getNode());
+        }
         NbfxTabPane.installTabLabelTooltip(tab, TabTitles.tooltipFor(document));
         tab.setUserData(fileObject);
         tab.setOnCloseRequest(event -> {
@@ -364,7 +434,14 @@ public class ContentManagerService implements ContentManager {
 
     @Override
     public ObservableValue<EditorDocument> mainPaneActiveDocument() {
-        return mainPane.getSelectionModel().selectedItemProperty().map(NbfxTabPane::documentOf);
+        // The document of the tab selected; for a tab that shows an element other than its
+        // Source, what stands for it then, as that element comes and goes.
+        return mainPane.getSelectionModel().selectedItemProperty().flatMap(tab -> {
+            MultiViewTab elements = MultiViewTab.of(tab);
+            EditorDocument document = NbfxTabPane.documentOf(tab);
+            return elements == null ? new javafx.beans.property.SimpleObjectProperty<>(document)
+                    : elements.elementDocumentProperty().orElse(document);
+        });
     }
 
     @Override
