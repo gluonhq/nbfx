@@ -26,6 +26,26 @@
         <apidef name="netbeansfx_editor">NetBeansFX Editor API</apidef>
     </apidefs>
     <changes>
+        <change id="editor.document.line.actions">
+            <api name="netbeansfx_editor"/>
+            <summary>A document shifts and comments its lines, and toggles the search highlight.</summary>
+            <version major="1" minor="9"/>
+            <date day="8" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds to <code>EditorDocument</code> what the tool bar of the Source of an editor
+                tab does: <code>shiftLeft()</code>, <code>shiftRight()</code>,
+                <code>canComment()</code>, <code>comment()</code>, <code>uncomment()</code> and
+                <code>searchHighlightProperty()</code>; all do nothing by default. A language
+                says what its lines are commented with through
+                <code>BaseSyntaxDecorator.getLineCommentPrefix()</code> and
+                <code>getLineCommentSuffix()</code>; with none, the default, its lines are not
+                commented.
+            </description>
+            <class package="org.netbeans.api.nbfx.editor" name="EditorDocument"/>
+            <class package="org.netbeans.spi.nbfx.editor" name="BaseSyntaxDecorator"/>
+        </change>
         <change id="content.manager.open.element">
             <api name="netbeansfx_editor"/>
             <summary>A file is opened on one of the elements of its tab.</summary>

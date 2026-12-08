@@ -408,6 +408,64 @@ public interface EditorDocument extends Lookup.Provider {
     }
 
     /**
+     * Whether the matches of the search are highlighted in the text (Edit ▸ Toggle Highlight
+     * Search): set, it turns the highlight on or off, for this editor and those that share the
+     * setting. The default implementation is a property of its own that highlights nothing.
+     *
+     * @since 1.9
+     */
+    default BooleanProperty searchHighlightProperty() {
+        return new SimpleBooleanProperty(this, "searchHighlight", false);
+    }
+
+    /**
+     * Moves the lines of the selection - or the line of the caret - one indentation step to the
+     * left (Source ▸ Shift Left), as one edit. The default implementation does nothing.
+     *
+     * @since 1.9
+     */
+    default void shiftLeft() {
+    }
+
+    /**
+     * Moves the lines of the selection - or the line of the caret - one indentation step to the
+     * right (Source ▸ Shift Right), as one edit. The default implementation does nothing.
+     *
+     * @since 1.9
+     */
+    default void shiftRight() {
+    }
+
+    /**
+     * Whether the language of the document has a comment to put its lines in: what
+     * {@link #comment()} and {@link #uncomment()} need. {@code false} by default.
+     *
+     * @since 1.9
+     */
+    default boolean canComment() {
+        return false;
+    }
+
+    /**
+     * Makes comments of the lines of the selection - or of the line of the caret - as one edit
+     * (Source ▸ Comment). Nothing for a document that {@linkplain #canComment() has no comment}.
+     * The default implementation does nothing.
+     *
+     * @since 1.9
+     */
+    default void comment() {
+    }
+
+    /**
+     * Takes the comment off the lines of the selection - or the line of the caret - that are
+     * one, as one edit (Source ▸ Uncomment). The default implementation does nothing.
+     *
+     * @since 1.9
+     */
+    default void uncomment() {
+    }
+
+    /**
      * Marks blocks of whole lines with {@code bands}, replacing those set before; an empty list
      * removes them. The bands belong to this view of the document, follow its scrolling and its
      * text as it is edited, and are styled by their style classes, as descendants of

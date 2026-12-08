@@ -27,6 +27,12 @@
     -fx-border-width: 0 0 1 0;
 }
 
+/* Beside the buttons of an editor tab: in their bar, which has the edge and the room around. */
+.git-history-bar.git-history-bar-embedded {
+    -fx-padding: 0;
+    -fx-border-width: 0;
+}
+
 .git-history-list {
     -fx-background-insets: 0;
     -fx-padding: 0;

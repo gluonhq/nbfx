@@ -57,6 +57,7 @@ public final class GitHistoryElement implements MultiViewElement {
     private final Label none = new Label(NbBundle.getMessage(GitHistoryElement.class, "Git.history.element.none"));
     private GitHistoryView.History history;
     private boolean closed;
+    private Node toolBar;
     /** When the file was last changed on disk, as the History last saw it. */
     private long seen;
 
@@ -73,6 +74,16 @@ public final class GitHistoryElement implements MultiViewElement {
     @Override
     public Node getNode() {
         return holder;
+    }
+
+    /**
+     * The bar of the history - what steps through the diff, reverts and refreshes it, the
+     * filter and what is compared with - beside the buttons of the tab; none while the file is
+     * in no working tree.
+     */
+    @Override
+    public Node getToolBar() {
+        return toolBar;
     }
 
     /** The history shown, or {@code null} while the file is in no working tree; for tests. */
@@ -112,6 +123,7 @@ public final class GitHistoryElement implements MultiViewElement {
         if (history != null) {
             GitHistoryView.History shown = history;
             history = null;
+            toolBar = null;
             holder.getChildren().setAll(none);
             shown.close();
         }
@@ -138,6 +150,7 @@ public final class GitHistoryElement implements MultiViewElement {
         }
         seen = stamp();
         history = GitHistoryView.history(scope, true);
+        toolBar = history.pane().takeToolBar();
         holder.getChildren().setAll(history.pane());
     }
 }
