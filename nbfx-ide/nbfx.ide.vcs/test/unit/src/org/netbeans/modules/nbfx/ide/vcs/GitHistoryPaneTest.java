@@ -68,6 +68,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -154,6 +155,99 @@ public class GitHistoryPaneTest {
         await(() -> pane.rows().size() == 3 && pane.rows().get(2) instanceof MoreRow);
         assertEquals(3, asked.size());
         assertTrue(asked.toString(), asked.get(2).endsWith(" skip 0"));
+    }
+
+    @Test
+    public void theWayToThePathOfAHistoryIsALinkForEachFolderOnIt() throws Exception {
+        GitHistoryPane pane = show(List.of("src/main/java/app/App.java"));
+        List<String> opened = new ArrayList<>();
+        JavaFxTestSupport.onFx(() -> {
+            pane.setPathOpener("repo", opened::add);
+            pane.applyCss();
+            pane.layout();
+            GitHistoryPathWay way = pane.pathWay();
+            // With the room for all of it, which the bar may not have.
+            double whole = way.prefWidth(-1);
+            way.resize(whole, way.prefHeight(-1));
+            way.layout();
+            // The repository and each folder down to the file, and the file, which is no link:
+            // its history is the one shown.
+            assertEquals(List.of("repo", "src", "main", "java", "app"),
+                    way.links().stream().map(Hyperlink::getText).toList());
+            assertEquals("repo / src / main / java / app / App.java", way.shown());
+            // What the path alone told is still told, and each link says what it opens.
+            assertEquals("src/main/java/app/App.java", pane.pathsNote());
+            assertEquals("Only commits that changed src/main/java/app/App.java", way.getAccessibleText());
+            assertEquals("Show the history of src/main", way.links().get(2).getTooltip().getText());
+            assertEquals("Show the history of repo", way.links().get(0).getAccessibleText());
+
+            // Each is handed as the way of its folder in the repository; none for the repository.
+            way.links().get(2).fire();
+            way.links().get(0).fire();
+            way.links().get(4).fire();
+            assertEquals(List.of("src/main", "", "src/main/java/app"), opened);
+            assertFalse(way.links().get(2).isVisited());
+
+            // With less room than the way is long, whole folders give way from the repository
+            // on, said by three dots: the folders next to the file are the ones gone to most.
+            assertEquals(0, way.minWidth(-1), 0);
+            // The room of the dots and of the last two folders with the file, whatever the font
+            // the names are written in: the dots first, then the links and what parts them.
+            List<Node> laid = way.getChildren();
+            double room = Math.ceil(laid.get(0).prefWidth(-1));
+            for (Node part : laid.subList(laid.size() - 5, laid.size())) {
+                room += Math.ceil(part.prefWidth(-1));
+            }
+            way.resize(room + 1, way.prefHeight(-1));
+            way.layout();
+            assertEquals("\u2026 java / app / App.java", way.shown());
+            assertFalse(way.links().get(0).isVisible());
+            // A folder that has not its whole room is left out whole: not cut.
+            way.resize(room - 2, way.prefHeight(-1));
+            way.layout();
+            assertEquals("\u2026 app / App.java", way.shown());
+            // With room for the file alone, it is what is left; with less, it is still there.
+            way.resize(1, way.prefHeight(-1));
+            way.layout();
+            assertEquals("\u2026 App.java", way.shown());
+            // And all of it again with the room for it.
+            way.resize(whole, way.prefHeight(-1));
+            way.layout();
+            assertEquals("repo / src / main / java / app / App.java", way.shown());
+        });
+
+        // The folders between a project and its sources are left out, where they are said to be:
+        // the way goes from the project to the package. They are still what a link opens.
+        GitHistoryPane inSources = show(List.of("launcher/src/main/java/app/App.java"));
+        JavaFxTestSupport.onFx(() -> {
+            opened.clear();
+            inSources.setPathOpener("repo", opened::add,
+                    java.util.Set.of("launcher/src", "launcher/src/main", "launcher/src/main/java"));
+            GitHistoryPathWay way = inSources.pathWay();
+            way.resize(way.prefWidth(-1), way.prefHeight(-1));
+            way.layout();
+            assertEquals("repo / launcher / app / App.java", way.shown());
+            way.links().get(2).fire();
+            way.links().get(1).fire();
+            assertEquals(List.of("launcher/src/main/java/app", "launcher"), opened);
+        });
+
+        // A file at the top of the repository has the repository before it.
+        GitHistoryPane top = show(List.of("build.xml"));
+        JavaFxTestSupport.onFx(() -> {
+            top.setPathOpener("repo", opened::add);
+            assertEquals("repo / build.xml", top.pathWay().shown());
+        });
+        // Several paths have no one way, and are said as they were; the whole repository has none.
+        GitHistoryPane ofThree = show(List.of("src", "docs", "build.xml"));
+        GitHistoryPane ofAll = show(List.of());
+        JavaFxTestSupport.onFx(() -> {
+            ofThree.setPathOpener("repo", opened::add);
+            ofAll.setPathOpener("repo", opened::add);
+            assertNull(ofThree.pathWay());
+            assertNull(ofAll.pathWay());
+            assertEquals("src and 2 more", ofThree.pathsNote());
+        });
     }
 
     @Test
@@ -305,14 +399,14 @@ public class GitHistoryPaneTest {
             await(() -> pane.rows().size() == 3);
 
             assertEquals(written, List.of(new Criteria("", "", "", "", "", 50, true, List.of()) + " skip 0"), asked);
-            assertFalse(written,
-                    JavaFxTestSupport.onFx(() -> pane.showAll().isVisible() || pane.showAll().isManaged()));
+            assertTrue(written,
+                    JavaFxTestSupport.onFx(() -> pane.showAll().isDisabled() && pane.showAll().isSelected()));
         }
         // A folder is not it, nor one that only starts as it is written.
         asked.clear();
         GitHistoryPane ofFolder = show(List.of("./src"));
         await(() -> ofFolder.rows().size() == 3);
-        assertTrue(JavaFxTestSupport.onFx(() -> ofFolder.showAll().isVisible()));
+        assertTrue(JavaFxTestSupport.onFx(() -> !ofFolder.showAll().isDisabled() && !ofFolder.showAll().isSelected()));
     }
 
     @Test
@@ -772,8 +866,14 @@ public class GitHistoryPaneTest {
                 asked.get(1));
         // A new search starts with every commit closed.
         assertEquals(new CommitRow(NEWEST, false), JavaFxTestSupport.onFx(() -> pane.rows().get(0)));
-        // The whole repository has no other files to show: none are offered.
-        assertFalse(JavaFxTestSupport.onFx(() -> pane.showAll().isVisible() || pane.showAll().isManaged()));
+        // The whole repository has no other files to show: all are, which is said in the place
+        // of the choice, and is not one to make - the bar is the same from a history to the next.
+        JavaFxTestSupport.onFx(() -> {
+            assertTrue(pane.showAll().isVisible() && pane.showAll().isManaged());
+            assertTrue(pane.showAll().isDisabled() && pane.showAll().isSelected());
+            assertEquals("All files of each revision are shown: this is the history of the whole repository",
+                    pane.showAll().getTooltip().getText());
+        });
         // The options are closed until asked for, and say once what From and To take.
         JavaFxTestSupport.onFx(() -> {
             assertFalse(pane.options().isExpanded());

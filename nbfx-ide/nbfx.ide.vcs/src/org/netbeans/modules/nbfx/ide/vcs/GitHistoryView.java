@@ -24,13 +24,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.project.OpenProject;
+import org.netbeans.api.nbfx.project.ProjectSourceRoots;
+import org.netbeans.api.nbfx.project.SourceRoot;
 import org.netbeans.modules.nbfx.project.context.ProjectContext;
 import org.netbeans.spi.nbfx.editor.DocumentRestorer;
 import org.openide.filesystems.FileObject;
@@ -228,6 +232,93 @@ final class GitHistoryView {
         return new Scope(root, path, name != null ? name : file.getName());
     }
 
+    /** What the repository at {@code root} is called: as its folder. */
+    private static String nameOf(Path root) {
+        return root.getFileName() == null ? root.toString() : root.getFileName().toString();
+    }
+
+    private static File folderOf(Path root, String path) {
+        return path.isEmpty() ? root.toFile() : root.resolve(path).toFile();
+    }
+
+    /**
+     * What the history of the folder at {@code path} in the repository at {@code root} is of;
+     * that of the whole repository for an empty path. Called as the folder, or as the project
+     * whose folder it is, as one asked for in the Projects tree is. The folder is taken as it is
+     * written: it is on the way to something the repository holds, and may be on no disk any more.
+     */
+    static Scope scopeOfFolder(Path root, String path) {
+        File folder = folderOf(root, path);
+        FileObject file = FileUtil.toFileObject(FileUtil.normalizeFile(folder));
+        OpenProject project = file == null ? null : ProjectContext.projectOf(file);
+        boolean isProject = project != null && folder.toPath().equals(GitMenus.folderOf(project));
+        String name = isProject ? project.getDisplayName()
+                : path.isEmpty() ? nameOf(root) : path.substring(path.lastIndexOf('/') + 1);
+        return new Scope(root, path, name);
+    }
+
+    /**
+     * The folders on the way to {@code path}, in the repository at {@code root}, that are between
+     * its project and the sources it is in - {@code src/main/java} - by their way in the
+     * repository; none for what is in no sources of a project that is open.
+     */
+    private static Set<String> sourceFolders(Path root, String path) {
+        ProjectSourceRoots roots = Lookup.getDefault().lookup(ProjectSourceRoots.class);
+        if (roots == null || path.isEmpty()) {
+            return Set.of();
+        }
+        // What is there of it on the disk: the file, or the nearest folder left of one deleted.
+        FileObject file = null;
+        for (Path at = root.resolve(path); file == null && at != null && at.startsWith(root); at = at.getParent()) {
+            file = FileUtil.toFileObject(FileUtil.normalizeFile(at.toFile()));
+        }
+        SourceRoot in = file == null ? null : roots.describe(file);
+        OpenProject project = in == null ? null : ProjectContext.projectOf(in.root());
+        File sources = in == null ? null : FileUtil.toFile(in.root());
+        Path folder = project == null ? null : GitMenus.folderOf(project);
+        if (sources == null || folder == null) {
+            return Set.of();
+        }
+        return between(wayIn(root, real(folder.toFile()).toPath()), wayIn(root, real(sources).toPath()), path);
+    }
+
+    /** The way of {@code folder} in {@code root}; empty for the root, {@code null} outside it. */
+    private static String wayIn(Path root, Path folder) {
+        if (!folder.startsWith(root)) {
+            return null;
+        }
+        List<String> names = new ArrayList<>();
+        if (!folder.equals(root)) {
+            root.relativize(folder).forEach(part -> names.add(part.toString()));
+        }
+        return String.join("/", names);
+    }
+
+    /**
+     * The folders under {@code project} down to {@code sources}, that one too, each by its way:
+     * what is left out of the way to {@code path}. None unless the path is inside the sources and
+     * those inside the project: the folder a history is of is always said. A project that is not
+     * in the repository - the repository is inside it - counts as its top.
+     *
+     * @param project the way of the folder of the project, or {@code null} for one outside
+     * @param sources the way of the folder of the sources, or {@code null} for one outside
+     */
+    static Set<String> between(String project, String sources, String path) {
+        String top = project == null ? "" : project;
+        if (sources == null || sources.isEmpty() || !path.startsWith(sources + "/")
+                || !(top.isEmpty() || sources.startsWith(top + "/"))) {
+            return Set.of();
+        }
+        Set<String> between = new HashSet<>();
+        for (int end = sources.length(); end > top.length(); end = sources.lastIndexOf('/', end - 1)) {
+            between.add(sources.substring(0, end));
+            if (sources.lastIndexOf('/', end - 1) < 0) {
+                break;
+            }
+        }
+        return between;
+    }
+
     /** {@code file} as the disk has it, or as it is given where the disk cannot tell. */
     private static File real(File file) {
         try {
@@ -315,6 +406,10 @@ final class GitHistoryView {
                 actions.refreshUnfinished();
             }
         });
+        // The folders on the way to what it is of, each with a history of its own: opened in its
+        // own tab, or brought to the front, as one asked for anywhere else is.
+        pane.setPathOpener(nameOf(scope.root()), path -> open(scopeOfFolder(scope.root(), path),
+                folderOf(scope.root(), path)), sourceFolders(scope.root(), scope.path()));
         // As the last history was left: the summary or the diff, and how the diff is laid out.
         GitHistorySettings.attach(pane);
         return new GitHistoryDocument(scope, title(scope), pane, asked, () -> {
