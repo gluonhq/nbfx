@@ -219,12 +219,13 @@ public class ContentManagerService implements ContentManager {
         try {
             made[0] = createTab(clone, null, editorContext);
             NbfxTabPane.attachTabAt(pane, made[0], pane.getTabs().indexOf(original) + 1);
+            // With the rest: a clone that cannot be shown where its original is keeps no tab either.
+            clone.restoreView(document.getTopParagraph(), document.getCaretParagraph(), document.getCaretColumn());
         } catch (RuntimeException ex) {
             // No tab for the clone after all: let go of, as a document whose tab could not be attached.
             letGoOf(clone, made[0], editorContext);
             throw ex;
         }
-        clone.restoreView(document.getTopParagraph(), document.getCaretParagraph(), document.getCaretColumn());
         return clone;
     }
 
