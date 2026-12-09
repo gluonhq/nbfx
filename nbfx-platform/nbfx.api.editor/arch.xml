@@ -39,6 +39,16 @@
             still being separated. The SPI is typed on the JavaFX rich-text and lexer APIs; both are
             declared module dependencies.
         </p>
+        <p>
+            It also defines the <b>multiview</b> contract, after the one of NetBeans: the views an
+            editor tab has of what it shows. A module implements
+            <code>org.netbeans.spi.nbfx.multiview.MultiViewElement</code> and declares it with
+            <code>@MultiViewElementRegistration</code> for the MIME types whose tabs have it; the
+            editor area reads the registrations through
+            <code>org.netbeans.api.nbfx.multiview.MultiViews</code>. The contract is <b>devel</b>
+            until an editor area hosts the elements and a second element - the History - is
+            registered.
+        </p>
     </answer>
     
     <answer id="arch-overall">
