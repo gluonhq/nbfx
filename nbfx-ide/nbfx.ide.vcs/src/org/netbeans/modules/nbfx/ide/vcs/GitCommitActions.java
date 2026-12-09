@@ -93,6 +93,8 @@ final class GitCommitActions {
     private static final Map<Path, Boolean> TAKEN = new ConcurrentHashMap<>();
     /** Chooses the file a commit is written to as a patch, or none; a dialog, but in tests. */
     private Function<Commit, Path> chooser = GitCommitActions::chosen;
+    /** Reads a commit as a patch; git, but in tests. */
+    private Patches patches = GitCommits::patch;
     private volatile boolean closed;
 
     /**
@@ -427,6 +429,22 @@ final class GitCommitActions {
         this.chooser = Objects.requireNonNull(chooser);
     }
 
+    /** What reads a commit as the patch that is written, unless told meanwhile that it is no longer wanted. */
+    @FunctionalInterface
+    interface Patches {
+
+        /**
+         * @return the patch as the output of the result, or what git said for why there is none
+         * @throws CancellationException when given up
+         */
+        GitClient.Result of(Path root, Commit commit, BooleanSupplier cancelled);
+    }
+
+    /** Has {@code patches} read the commit to export instead of git; for tests. */
+    void setPatches(Patches patches) {
+        this.patches = Objects.requireNonNull(patches);
+    }
+
     /** The file chosen in a dialog to write {@code commit} to, or {@code null} for none. */
     private static Path chosen(Commit commit) {
         FileChooser chooser = new FileChooser();
@@ -476,7 +494,7 @@ final class GitCommitActions {
         GitClient.Result patch;
         try {
             // Given up with the view: nothing is changed by it, so that it can be.
-            patch = GitCommits.patch(root, commit, () -> closed);
+            patch = patches.of(root, commit, () -> closed);
         } catch (CancellationException ex) {
             // With the view closed, nothing more is said. Interrupted otherwise, the
             // patch was not written: a failure, not one to be told as exported.

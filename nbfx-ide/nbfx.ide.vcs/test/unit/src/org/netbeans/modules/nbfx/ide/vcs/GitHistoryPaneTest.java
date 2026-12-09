@@ -29,6 +29,7 @@ import java.util.function.BooleanSupplier;
 import javafx.event.Event;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.Label;
@@ -158,12 +159,16 @@ public class GitHistoryPaneTest {
     @Test
     public void aHistoryOfSomePathsSaysThatItsCommitsAreThoseOfThemOnly() throws Exception {
         GitHistoryPane ofOne = show(List.of("src"));
-        assertEquals("Only commits that changed src", JavaFxTestSupport.onFx(ofOne::pathsNote));
+        // The path alone in the bar, which has little room: what it means is told when pointed at.
+        assertEquals("src", JavaFxTestSupport.onFx(ofOne::pathsNote));
+        assertEquals("Only commits that changed src", JavaFxTestSupport.onFx(ofOne::pathsNoteTold));
         GitHistoryPane ofThree = show(List.of("src", "docs", "build.xml"));
-        assertEquals("Only commits that changed src and 2 more", JavaFxTestSupport.onFx(ofThree::pathsNote));
+        assertEquals("src and 2 more", JavaFxTestSupport.onFx(ofThree::pathsNote));
+        assertEquals("Only commits that changed src\ndocs\nbuild.xml", JavaFxTestSupport.onFx(ofThree::pathsNoteTold));
         // Of the whole repository: every commit is listed, and nothing is said of paths.
         GitHistoryPane ofAll = show(List.of());
         assertEquals(null, JavaFxTestSupport.onFx(ofAll::pathsNote));
+        assertEquals(null, JavaFxTestSupport.onFx(ofAll::pathsNoteTold));
     }
 
     @Test
@@ -647,10 +652,91 @@ public class GitHistoryPaneTest {
             pane.applyCss();
             pane.layout();
             ListCell<?> cell = cell(pane, 0);
-            // Opened, it takes the lines it needs.
-            assertTrue(cell.getHeight() + " over " + closed, cell.getHeight() > closed * 2);
+            // Opened, its first line takes the lines it needs.
+            assertTrue(cell.getHeight() + " over " + closed, cell.getHeight() > closed);
             assertTrue(cell.getWidth() <= pane.list().getWidth());
             assertTrue(cell.getAccessibleText(), cell.getAccessibleText().endsWith(", expanded"));
+        });
+    }
+
+    @Test
+    public void theRestOfAMessageIsShownWhenAskedForAndNotByItself() throws Exception {
+        String rest = "* one change\n\n* another\n\n* a third\n\n* a fourth\n\n* a fifth\n\n* and one more";
+        Commit wordy = commit("4444444ddd", "Ada Lovelace", "Many things at once\n\n" + rest, APP);
+        Commit terse = commit("5555555eee", "Ada Lovelace", "One line", APP);
+        GitHistoryPane pane = show(List.of("src"), new GitHistory(List.of(wordy, terse), false));
+        await(() -> pane.rows().size() == 2);
+
+        double[] opened = new double[1];
+        JavaFxTestSupport.onFx(() -> {
+            pane.list().getSelectionModel().select(0);
+            pane.toggle(wordy);
+            pane.toggle(terse);
+            pane.applyCss();
+            pane.layout();
+            // Opened, a commit shows its first line and its files: the rest of what it says
+            // would put them far below, and is one link away.
+            ListCell<?> cell = cell(pane, 0);
+            Hyperlink link = (Hyperlink) cell.lookup(".git-history-message-link");
+            assertTrue(link.isVisible());
+            assertEquals("Show the whole message", link.getText());
+            assertFalse(texts(cell).stream().anyMatch(text -> text.getText().contains("another")));
+            assertFalse(pane.isWholeMessage(wordy));
+            opened[0] = cell.getHeight();
+            // Not a stop of its own for the keyboard, as the other links of a row are not.
+            assertFalse(link.isFocusTraversable());
+            // A message of one line has nothing more to show.
+            ListCell<?> other = pane.list().lookupAll(".list-cell").stream().map(node -> (ListCell<?>) node)
+                    .filter(each -> each.getItem() instanceof CommitRow row && row.commit() == terse).findFirst()
+                    .orElseThrow();
+            assertFalse(other.lookup(".git-history-message-link").isVisible());
+            link.fire();
+        });
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            ListCell<?> cell = cell(pane, 0);
+            assertTrue(pane.isWholeMessage(wordy));
+            assertTrue(texts(cell).stream().anyMatch(text -> text.getText().equals(rest)));
+            assertTrue(cell.getHeight() + " over " + opened[0], cell.getHeight() > opened[0] * 2);
+            Hyperlink link = (Hyperlink) cell.lookup(".git-history-message-link");
+            assertEquals("Show the first line only", link.getText());
+            // The commit is as it was: opened, with its file under it, and selected.
+            assertEquals(new CommitRow(wordy, true), pane.rows().get(0));
+            assertEquals(new FileRow(wordy, APP), pane.rows().get(1));
+            assertEquals(new CommitRow(wordy, true), pane.list().getSelectionModel().getSelectedItem());
+            link.fire();
+        });
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            assertFalse(pane.isWholeMessage(wordy));
+            assertEquals(opened[0], cell(pane, 0).getHeight(), 0.5);
+
+            // With the keyboard: Right goes one step further in than opened, and Left comes back
+            // by that step before it closes the commit.
+            press(pane, KeyCode.RIGHT);
+            assertTrue(pane.isWholeMessage(wordy));
+            assertEquals(new CommitRow(wordy, true), pane.rows().get(0));
+            press(pane, KeyCode.LEFT);
+            assertFalse(pane.isWholeMessage(wordy));
+            assertEquals(new CommitRow(wordy, true), pane.rows().get(0));
+            press(pane, KeyCode.LEFT);
+            assertEquals(new CommitRow(wordy, false), pane.rows().get(0));
+
+            // Closed with its message whole, and opened again: its first line, as any other.
+            pane.toggle(wordy);
+            pane.setWholeMessage(wordy, true);
+            assertTrue(pane.isWholeMessage(wordy));
+            pane.toggle(wordy);
+            pane.toggle(wordy);
+            assertFalse(pane.isWholeMessage(wordy));
+            // Nor is anything shown whole of one that is not opened, or that has one line.
+            pane.toggle(wordy);
+            pane.setWholeMessage(wordy, true);
+            pane.setWholeMessage(terse, true);
+            assertFalse(pane.isWholeMessage(wordy));
+            assertFalse(pane.isWholeMessage(terse));
         });
     }
 
@@ -823,7 +909,7 @@ public class GitHistoryPaneTest {
 
     /** The menu asked for with the mouse over {@code node}; with the keyboard for {@code null}. */
     private static List<MenuItem> menuAt(GitHistoryPane pane, Node node) {
-        pane.list().getOnContextMenuRequested().handle(new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED,
+        Event.fireEvent(pane.list(), new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED,
                 0, 0, 0, 0, node == null, new PickResult(node == null ? pane.list() : node, 0, 0)));
         return List.copyOf(pane.list().getContextMenu().getItems());
     }
@@ -1222,6 +1308,81 @@ public class GitHistoryPaneTest {
     }
 
     @Test
+    public void theKeyboardMovedElsewhereAfterTheViewIsSwitchedIsLeftWhereItWasMoved() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            pane.list().requestFocus();
+            pane.setDiffMode(true);
+            // The table has it as the switch is made, laid out for it: it does not wait to, and
+            // so takes it from nothing it is moved to after.
+            assertEquals(pane.table().view(), pane.getScene().getFocusOwner());
+            pane.filterText().requestFocus();
+            pane.applyCss();
+            pane.layout();
+            assertEquals(pane.filterText(), pane.getScene().getFocusOwner());
+        });
+        // Nor a step later, with the window drawn again.
+        JavaFxTestSupport.onFx(() -> assertEquals(pane.filterText(), pane.getScene().getFocusOwner()));
+
+        JavaFxTestSupport.onFx(() -> {
+            // And back to the summary, the same.
+            pane.table().view().requestFocus();
+            pane.setDiffMode(false);
+            assertEquals(pane.list(), pane.getScene().getFocusOwner());
+            pane.filterText().requestFocus();
+            pane.applyCss();
+            pane.layout();
+            assertEquals(pane.filterText(), pane.getScene().getFocusOwner());
+        });
+    }
+
+    @Test
+    public void onTheButtonsOfTheTwoViewsLeftAndRightSwitchAndDownGoesToTheCommits() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            pane.summaryModeButton().requestFocus();
+            // Right shows the diff, and the keyboard is on its button: Left shows the summary again.
+            press(pane.summaryModeButton(), KeyCode.RIGHT);
+            assertTrue(pane.isDiffMode());
+            assertEquals(pane.diffModeButton(), pane.getScene().getFocusOwner());
+            press(pane.diffModeButton(), KeyCode.LEFT);
+            assertFalse(pane.isDiffMode());
+            assertEquals(pane.summaryModeButton(), pane.getScene().getFocusOwner());
+
+            // Up and Down do not: Up goes nowhere, and Down to the commits below.
+            press(pane.summaryModeButton(), KeyCode.UP);
+            assertFalse(pane.isDiffMode());
+            assertEquals(pane.summaryModeButton(), pane.getScene().getFocusOwner());
+            press(pane.summaryModeButton(), KeyCode.DOWN);
+            assertFalse(pane.isDiffMode());
+            assertEquals(pane.list(), pane.getScene().getFocusOwner());
+
+            // The same from the button of the diff, to its table.
+            pane.summaryModeButton().requestFocus();
+            press(pane.summaryModeButton(), KeyCode.RIGHT);
+            pane.applyCss();
+            pane.layout();
+            press(pane.diffModeButton(), KeyCode.UP);
+            assertTrue(pane.isDiffMode());
+            assertEquals(pane.diffModeButton(), pane.getScene().getFocusOwner());
+            press(pane.diffModeButton(), KeyCode.DOWN);
+            assertTrue(pane.isDiffMode());
+            assertEquals(pane.table().view(), pane.getScene().getFocusOwner());
+        });
+    }
+
+    private static void press(Node on, KeyCode code) {
+        Event.fireEvent(on, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code, false, false, false, false));
+        Event.fireEvent(on, new KeyEvent(KeyEvent.KEY_RELEASED, "", "", code, false, false, false, false));
+    }
+
+    @Test
     public void theRowsOfTheTableSayWhatTheyAreOfAndNothingOfARowBefore() throws Exception {
         GitHistoryPane pane = show(List.of("src"));
         await(() -> pane.rows().size() == 3);
@@ -1320,7 +1481,7 @@ public class GitHistoryPaneTest {
 
     /** The menu asked for with the mouse over {@code node}; with the keyboard for {@code null}. */
     private static List<String> tableMenuAt(TreeTableView<Row> view, Node node) {
-        view.getOnContextMenuRequested().handle(new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED,
+        Event.fireEvent(view, new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED,
                 0, 0, 0, 0, node == null, new PickResult(node == null ? view : node, 0, 0)));
         return view.getContextMenu().getItems().stream().map(MenuItem::getText).toList();
     }
@@ -1684,13 +1845,13 @@ public class GitHistoryPaneTest {
             pane.applyCss();
             pane.layout();
             // An event made by hand may say nothing of what is pointed at: no menu, and nothing thrown.
-            pane.list().getOnContextMenuRequested().handle(new ContextMenuEvent(
+            Event.fireEvent(pane.list(), new ContextMenuEvent(
                     ContextMenuEvent.CONTEXT_MENU_REQUESTED, 0, 0, 0, 0, false, null));
             assertTrue(pane.list().getContextMenu().getItems().isEmpty());
             pane.setDiffMode(true);
             pane.applyCss();
             pane.layout();
-            pane.table().view().getOnContextMenuRequested().handle(new ContextMenuEvent(
+            Event.fireEvent(pane.table().view(), new ContextMenuEvent(
                     ContextMenuEvent.CONTEXT_MENU_REQUESTED, 0, 0, 0, 0, false, null));
             assertTrue(pane.table().view().getContextMenu().getItems().isEmpty());
             pane.setDiffMode(false);
@@ -1708,6 +1869,64 @@ public class GitHistoryPaneTest {
                     pane.list().getContextMenu().getItems().stream().map(MenuItem::getText).toList());
             pane.list().getContextMenu().hide();
         });
+    }
+
+    @Test
+    public void theMenuOfACommitIsShownOnScreenAndNoneWhereThereIsNothingToOffer() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        List<String> ran = new CopyOnWriteArrayList<>();
+        JavaFxTestSupport.onFx(() -> {
+            pane.setCommitActions(commit -> List.of(new GitHistoryPane.CommitAction("Checkout " + commit.shortId(),
+                    () -> ran.add("checkout " + commit.shortId()))));
+            pane.applyCss();
+            pane.layout();
+            // As the mouse asks for it: sent to the row pointed at, on its way up to the list.
+            askForMenu(cell(pane, 1));
+        });
+        JavaFxTestSupport.onFx(() -> {
+            ContextMenu menu = pane.list().getContextMenu();
+            assertTrue(menu.isShowing());
+            assertEquals(List.of("Checkout 2222222"), menu.getItems().stream().map(MenuItem::getText).toList());
+            // In the window of the History, and what is chosen in it is done.
+            assertEquals(pane.getScene().getWindow(), menu.getOwnerWindow());
+            menu.getItems().get(0).fire();
+            assertEquals(List.of("checkout 2222222"), ran);
+            menu.hide();
+
+            // On the row that asks for more there is nothing to offer: no empty menu is left open.
+            askForMenu(cell(pane, 2));
+        });
+        JavaFxTestSupport.onFx(() -> {
+            assertTrue(pane.list().getContextMenu().getItems().isEmpty());
+            assertFalse(pane.list().getContextMenu().isShowing());
+
+            // The table, the same.
+            pane.setDiffMode(true);
+            pane.applyCss();
+            pane.layout();
+            askForMenu(tableRow(pane.table().view(), 0));
+        });
+        JavaFxTestSupport.onFx(() -> {
+            ContextMenu menu = pane.table().view().getContextMenu();
+            assertTrue(menu.isShowing());
+            assertEquals(List.of("Checkout 3333333"), menu.getItems().stream().map(MenuItem::getText).toList());
+            menu.getItems().get(0).fire();
+            assertEquals(List.of("checkout 2222222", "checkout 3333333"), ran);
+            menu.hide();
+            askForMenu(tableRow(pane.table().view(), 2));
+        });
+        JavaFxTestSupport.onFx(() -> {
+            assertTrue(pane.table().view().getContextMenu().getItems().isEmpty());
+            assertFalse(pane.table().view().getContextMenu().isShowing());
+        });
+    }
+
+    /** The menu asked for with the mouse on {@code row}, where it is on screen. */
+    private static void askForMenu(Node row) {
+        javafx.geometry.Point2D at = row.localToScreen(5, 5);
+        Event.fireEvent(row, new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED, 5, 5,
+                at == null ? 0 : at.getX(), at == null ? 0 : at.getY(), false, new PickResult(row, 5, 5)));
     }
 
     @Test
