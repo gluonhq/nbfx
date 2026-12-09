@@ -1415,6 +1415,11 @@ final class GitHistoryPane extends BorderPane {
         return pathsNote.isVisible() ? pathsNote.getTooltip().getText() : null;
     }
 
+    /** What is told of {@link #pathsNote()} when it is pointed at, or {@code null} with none. */
+    String pathsNoteTold() {
+        return pathsNote.isVisible() ? pathsNote.getTooltip().getText() : null;
+    }
+
     /** What is said in place of the rows when there are none. */
     String placeholderText() {
         return placeholder.getText();
