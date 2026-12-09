@@ -89,7 +89,9 @@ public interface MultiViewElement extends Lookup.Provider {
 
     /**
      * Called once when the tab is closed, if {@link #componentOpened()} was: what the element
-     * holds - what it reads, what it listens to - is released here. Does nothing by default.
+     * holds - what it reads, what it listens to - is released here. Called earlier, and once
+     * too, for an element the tab gives up: one whose {@link #getNode()}, {@link #getToolBar()}
+     * or {@link #getLookup()} throws, or that has no node. Does nothing by default.
      */
     default void componentClosed() {
     }

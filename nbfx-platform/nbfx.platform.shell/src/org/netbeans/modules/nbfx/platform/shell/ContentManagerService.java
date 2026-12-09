@@ -27,6 +27,9 @@ import org.netbeans.api.nbfx.editor.FileIconProvider;
 import org.netbeans.api.nbfx.multiview.MultiViews;
 import org.netbeans.spi.nbfx.multiview.MultiViewDescription;
 import java.io.IOException;
+import java.util.function.Supplier;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Logger;
@@ -61,6 +64,12 @@ public class ContentManagerService implements ContentManager {
     private static final PseudoClass READONLY = PseudoClass.getPseudoClass("readonly");
 
     private final TabPane mainPane;
+    /**
+     * The files whose tab is on its way since {@link #openElement} was asked for one, with the
+     * id of the element that tab is to show: from when it is asked for to the step that
+     * attaches the tab. On the FX thread.
+     */
+    private final Map<FileObject, String> arrivingElements = new HashMap<>();
     public ContentManagerService() {
         LOG.info("Creating main pane");
         mainPane = new NbfxTabPane(PaneRole.MAIN);
@@ -118,7 +127,9 @@ public class ContentManagerService implements ContentManager {
         if (file == null || !file.isData() || elementId == null) {
             return false;
         }
-        Tab existing = NbfxTabPane.findTab(file).orElse(null);
+        // A tab that is being closed is not one to show an element in: it is gone in a step, and
+        // the file is then opened in a tab of its own, as one that had none.
+        Tab existing = NbfxTabPane.findTab(file).filter(tab -> !NbfxTabPane.isClosing(tab)).orElse(null);
         if (existing != null) {
             // The tab as it was opened: one without that element is left as it is.
             MultiViewTab elements = MultiViewTab.of(existing);
@@ -134,7 +145,21 @@ public class ContentManagerService implements ContentManager {
                 || !MultiViewTab.has(descriptions, elementId)) {
             return false;
         }
-        attachNewTab(editorService.createDocument(file), null, false, elementId);
+        // Its tab is attached in a later step: asked for again before that, the file is on its
+        // way already, and a second tab would be of the same file. The one on its way shows
+        // the element asked for last.
+        if (arrivingElements.containsKey(file)) {
+            arrivingElements.put(file, elementId);
+            return true;
+        }
+        arrivingElements.put(file, elementId);
+        try {
+            attachNewTab(editorService.createDocument(file), null, false, () -> arrivingElements.remove(file));
+        } catch (RuntimeException | Error ex) {
+            // No document for it, or not even asked to be attached: not on its way after all.
+            arrivingElements.remove(file);
+            throw ex;
+        }
         return true;
     }
 
@@ -222,22 +247,25 @@ public class ContentManagerService implements ContentManager {
      *        this: taken back here once it is there, and not for one that was never told
      */
     private void attachNewTab(EditorDocument document, Node graphic, boolean arriving) {
-        attachNewTab(document, graphic, arriving, null);
+        attachNewTab(document, graphic, arriving, () -> null);
     }
 
     /**
      * As {@link #attachNewTab(EditorDocument, Node, boolean)}.
      *
-     * @param element the id of the element the tab shows first, or {@code null} for the first
-     *        of those it has
+     * @param first asked, in the step that makes the tab and whatever happens in it, for the id
+     *        of the element the tab shows first; {@code null} from it for the first of those
+     *        the tab has
      */
-    private void attachNewTab(EditorDocument document, Node graphic, boolean arriving, String element) {
+    private void attachNewTab(EditorDocument document, Node graphic, boolean arriving, Supplier<String> first) {
         // Nothing is asked of the document here: what it throws would leave it told as on its
         // way for good, with every later request for it refused and its dispose skipped. All
         // of it is in the step below, which takes that back whatever happens.
         Platform.runLater(() -> {
             EditorContext editorContext = Lookup.getDefault().lookup(EditorContext.class);
             Tab[] made = new Tab[1];
+            // Asked before anything that may fail: who waits for this step is told it has come.
+            String element = first.get();
             try {
                 LOG.info("Open tab named " + document.getTitle() + " with content " + document.getNode());
                 made[0] = createTab(document, graphic, editorContext, element);

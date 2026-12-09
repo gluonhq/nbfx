@@ -62,7 +62,8 @@ import org.openide.util.lookup.ProxyLookup;
  * on one that is out of sight - and with the lookup of the element before that of the document.
  * <p>
  * An element is created when it is first shown. What an element throws is logged and does not
- * reach the tab. FX thread.
+ * reach the tab; one that cannot give its content, its tool bar or its lookup is closed at once
+ * and not shown again. FX thread.
  */
 final class MultiViewTab {
 
@@ -79,6 +80,8 @@ final class MultiViewTab {
         /** What stands for the tab's document while this element is shown; none for the Source. */
         ElementDocument stand;
         boolean failed;
+        /** Whether the element was told it is opened, and is to be told it is closed. */
+        boolean opened;
         boolean showing;
         boolean active;
 
@@ -340,19 +343,38 @@ final class MultiViewTab {
             return false;
         }
         entry.element = element;
-        if (!(element instanceof SourceElement)) {
-            entry.stand = new ElementDocument(document, element);
+        try {
+            if (!(element instanceof SourceElement)) {
+                // Asks the element for its lookup, which it may fail to give.
+                entry.stand = new ElementDocument(document, element);
+            }
+        } catch (RuntimeException ex) {
+            fail(entry, ex);
+            return false;
         }
         tell(entry, () -> element.setMultiViewCallback(entry));
+        entry.opened = true;
         tell(entry, element::componentOpened);
         return true;
     }
 
-    /** An element that cannot be shown: its button stays, and says so by taking no click. */
+    /**
+     * An element that cannot be shown: its button stays, and says so by taking no click. One
+     * that was created is let go of here, closed if it was told it is opened: it will never be
+     * shown, and what it started as it was opened - a History reads from then on - is not left
+     * running, out of sight, for as long as the tab is open.
+     */
     private void fail(Entry entry, RuntimeException ex) {
         LOG.log(Level.WARNING, "The element " + entry.id() + " cannot be shown", ex);
         entry.failed = true;
         entry.button.setDisable(true);
+        MultiViewElement element = entry.element;
+        entry.element = null;
+        entry.stand = null;
+        if (element != null && entry.opened) {
+            entry.opened = false;
+            tell(entry, element::componentClosed);
+        }
     }
 
     private void syncButtons() {
@@ -444,7 +466,8 @@ final class MultiViewTab {
         }
         following.unsubscribe();
         for (Entry entry : entries) {
-            if (entry.element != null) {
+            if (entry.element != null && entry.opened) {
+                entry.opened = false;
                 tell(entry, entry.element::componentClosed);
             }
         }

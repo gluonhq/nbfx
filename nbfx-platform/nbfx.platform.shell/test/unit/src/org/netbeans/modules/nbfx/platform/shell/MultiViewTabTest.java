@@ -62,6 +62,7 @@ import org.openide.util.lookup.ServiceProvider;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -374,6 +375,145 @@ public class MultiViewTabTest {
             assertEquals("demo-history", MultiViewTab.of(tab).selectedId());
             assertSame("still the tab of the document of the file", second, NbfxTabPane.documentOf(tab).getFileObject());
         });
+    }
+
+    @Test
+    public void aFileAskedForTwiceBeforeItsTabIsThereIsOpenedOnceOnTheElementAskedForLast() throws Exception {
+        ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
+        registerHistory();
+        FileObject file = file("Twice.txt");
+
+        JavaFxTestSupport.onFx(() -> {
+            // The tab is attached in a later step: until then the file has none to be found.
+            assertTrue(service.openElement(file, "demo-history"));
+            assertTrue(NbfxTabPane.findTab(file).isEmpty());
+            assertTrue(service.openElement(file, "source"));
+            assertTrue(service.openElement(file, "demo-history"));
+            assertTrue(service.openElement(file, "source"));
+            // One it has not is refused as ever, and changes nothing of what is on its way.
+            assertFalse(service.openElement(file, "nope"));
+        });
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals("one tab for the file", 1, tabsOf(service, file).size());
+            MultiViewTab elements = MultiViewTab.of(tabsOf(service, file).get(0));
+            assertEquals("source", elements.selectedId());
+            // Nothing is on its way any more: the tab that is there is the one asked.
+            assertTrue(service.openElement(file, "demo-history"));
+            assertEquals("demo-history", elements.selectedId());
+            assertEquals(1, tabsOf(service, file).size());
+        });
+        JavaFxTestSupport.onFx(() -> assertEquals(1, tabsOf(service, file).size()));
+    }
+
+    @Test
+    public void aTabThatIsBeingClosedIsNotTheOneAnElementIsShownIn() throws Exception {
+        ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
+        registerHistory();
+        FileObject file = file("Closing.txt");
+        JavaFxTestSupport.onFx(() -> service.openFile(file, null));
+        Tab closing = JavaFxTestSupport.onFx(() -> NbfxTabPane.findTab(file).orElseThrow());
+
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane.closeTab(closing);
+            // Still in its pane until the step that takes it out, and gone then: the file is
+            // opened in a tab of its own, as one that had none.
+            assertTrue(service.openElement(file, "demo-history"));
+            assertEquals("source", MultiViewTab.of(closing).selectedId());
+        });
+        JavaFxTestSupport.onFx(() -> { });
+        JavaFxTestSupport.onFx(() -> {
+            assertNull(closing.getTabPane());
+            assertEquals(1, tabsOf(service, file).size());
+            Tab opened = tabsOf(service, file).get(0);
+            assertNotSame(closing, opened);
+            assertEquals("demo-history", MultiViewTab.of(opened).selectedId());
+        });
+    }
+
+    @Test
+    public void anElementThatFailsOnceItIsCreatedIsClosedThenAndNotAgain() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            Document document = new Document(file("A.txt"));
+            Tab tab = new Tab();
+            MultiViewDescription nodeFails = description("node", context -> new Demo("node", context) {
+                @Override
+                public Node getNode() {
+                    throw new IllegalStateException("no node");
+                }
+            });
+            MultiViewDescription toolsFail = description("tools", context -> new Demo("tools", context) {
+                @Override
+                public Node getToolBar() {
+                    throw new IllegalStateException("no tool bar");
+                }
+            });
+            MultiViewDescription lookupFails = description("lookup", context -> new Demo("lookup", context) {
+                @Override
+                public Lookup getLookup() {
+                    throw new IllegalStateException("no lookup");
+                }
+            });
+            MultiViewTab elements = MultiViewTab.install(tab, document,
+                    List.of(source(), nodeFails, toolsFail, lookupFails), null);
+
+            // Opened as it was created - it may read from then on - and closed as soon as it
+            // cannot be shown: not left as it is, out of sight, until the tab is closed.
+            assertFalse(elements.select("node"));
+            assertFalse(elements.select("tools"));
+            assertEquals(List.of("node created with document and file", "node callback", "node opened",
+                    "node closed", "tools created with document and file", "tools callback", "tools opened",
+                    "tools closed"), JOURNAL);
+            // One whose lookup fails was never told it is opened, and is told nothing more;
+            // what it throws does not reach who picked it.
+            JOURNAL.clear();
+            assertFalse(elements.select("lookup"));
+            assertEquals(List.of("lookup created with document and file"), JOURNAL);
+            assertEquals("source", elements.selectedId());
+            assertEquals(List.of(false, true, true, true),
+                    buttons(tab).stream().map(ToggleButton::isDisabled).toList());
+            // Asked for again, none is made again.
+            assertFalse(elements.select("node"));
+            assertEquals(1, JOURNAL.size());
+
+            // Nor is one of them closed again with the tab.
+            MultiViewTab.dispose(tab);
+            assertEquals(1, JOURNAL.size());
+        });
+    }
+
+    @Test
+    public void anElementThatAsksToBeActiveIsShownAndGivenTheKeyboard() throws Exception {
+        ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
+        registerHistory();
+        FileObject file = file("Active.txt");
+        JavaFxTestSupport.onFx(() -> service.openFile(file, null));
+        JavaFxTestSupport.onFx(() -> {
+            MultiViewTab elements = MultiViewTab.of(NbfxTabPane.findTab(file).orElseThrow());
+            // Created, so that it has its way back to the tab, and the Source shown again.
+            assertTrue(elements.select("demo-history"));
+            assertTrue(elements.selectSource());
+            JOURNAL.clear();
+            Demo.CALLBACKS.get("demo-history").requestActive();
+            assertEquals("demo-history", elements.selectedId());
+        });
+        JavaFxTestSupport.onFx(() -> { });
+        JavaFxTestSupport.onFx(() -> assertTrue(JOURNAL.toString(), JOURNAL.contains("demo-history focus")));
+    }
+
+    /** Registers a History for every file, as a module would. */
+    private static void registerHistory() throws java.io.IOException {
+        FileObject folder = FileUtil.createFolder(FileUtil.getConfigRoot(), LayerPaths.MULTIVIEWS);
+        FileObject entry = folder.createData("demo-history", "instance");
+        entry.setAttribute("instanceClass", RegisteredHistory.class.getName());
+        entry.setAttribute("displayName", "History");
+        entry.setAttribute("position", 5000);
+    }
+
+    /** The tabs of {@code file} in the pane editors open in. */
+    private static List<Tab> tabsOf(ContentManagerService service, FileObject file) {
+        return ((javafx.scene.control.TabPane) service.getMainPane()).getTabs().stream()
+                .filter(tab -> NbfxTabPane.documentOf(tab) != null
+                        && NbfxTabPane.documentOf(tab).getFileObject() == file).toList();
     }
 
     @Test
