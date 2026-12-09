@@ -93,6 +93,9 @@ public class GitHistoryPaneTest {
     private volatile String diffFailure;
     /** While set, a search is ended as if from outside: given up without the pane having asked. */
     private volatile boolean interrupted;
+    /** While set, the other files of a commit, or the two sides of a file, are ended the same way. */
+    private volatile boolean changesInterrupted;
+    private volatile boolean diffInterrupted;
     private static final String FAILED_DIFF = "The file could not be read: fatal: bad object\nClick its row, or press Enter on it, to try again.";
     /** While set, the two sides of a file are not answered: they wait to be given up. */
     private volatile boolean diffHeld;
@@ -1797,6 +1800,124 @@ public class GitHistoryPaneTest {
     }
 
     @Test
+    public void theOtherFilesOfACommitEndedFromOutsideAreSaidAndAskedForAgain() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+
+        changesInterrupted = true;
+        JavaFxTestSupport.onFx(() -> {
+            pane.showAll().setSelected(true);
+            pane.toggle(NEWEST);
+        });
+        // Not waited for for ever, with nothing said: said, as what failed.
+        await(() -> pane.problemText() != null);
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals("The other files of 3333333 could not be read: Reading the history was interrupted",
+                    pane.problemText());
+            // The files the search listed are shown meanwhile.
+            assertEquals(List.of(new CommitRow(NEWEST, true), new FileRow(NEWEST, APP), new CommitRow(MIDDLE, false),
+                    new MoreRow()), List.copyOf(pane.rows()));
+        });
+
+        // Not taken for read, nor for still on its way: closed and opened again, it is asked for again.
+        changesInterrupted = false;
+        JavaFxTestSupport.onFx(() -> {
+            pane.toggle(NEWEST);
+            pane.toggle(NEWEST);
+        });
+        await(() -> pane.rows().size() == 5);
+        assertEquals(null, JavaFxTestSupport.onFx(pane::problemText));
+        assertEquals(List.of("changes " + NEWEST.id(), "changes " + NEWEST.id()), asked.subList(1, 3));
+    }
+
+    @Test
+    public void aDiffEndedFromOutsideIsSaidAndAskedForAgainByChoosingItsRowAgain() throws Exception {
+        String ended = "The file could not be read: Reading the history was interrupted\n"
+                + "Click its row, or press Enter on it, to try again.";
+        diffInterrupted = true;
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> pane.setDiffMode(true));
+        // Not "Loading..." for ever: said, as what failed.
+        await(() -> ended.equals(pane.diffNote()));
+        assertEquals(List.of("diff 3333333 src/app/App.java"), asked.subList(1, asked.size()));
+
+        // As what failed, it is read again when its row is chosen again, and not before.
+        diffInterrupted = false;
+        JavaFxTestSupport.onFx(() -> pane.filterText().setText("a"));
+        JavaFxTestSupport.onFx(() -> pane.filterText().setText(""));
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(ended, JavaFxTestSupport.onFx(pane::diffNote));
+        assertEquals(2, asked.size());
+        JavaFxTestSupport.onFx(() -> click(selectedRow(pane), MouseButton.PRIMARY, 1));
+        await(() -> asked.size() == 3 && pane.diffNote() == null);
+        assertEquals("diff 3333333 src/app/App.java", asked.get(2));
+    }
+
+    @Test
+    public void aClickOnTheLinkOfTheTableThatAsksForMoreBringsTheNextCommits() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            pane.setDiffMode(true);
+            pane.applyCss();
+            pane.layout();
+            assertEquals(List.of("3333333", "2222222", "Show more..."), pane.table().texts());
+            List<Hyperlink> links = pane.table().view().lookupAll(".hyperlink").stream().map(Hyperlink.class::cast)
+                    .filter(link -> link.getScene() != null && link.isVisible()).toList();
+            // One link, in the row that asks: no other row of the table has one.
+            assertEquals(1, links.size());
+            assertEquals("Show more...", links.get(0).getText());
+            // As the mouse does it: pressed and let go on the link.
+            pressAndLetGo(links.get(0));
+        });
+        await(() -> pane.table().texts().equals(List.of("3333333", "2222222", "1111111")));
+        assertEquals(1, asked.stream().filter(what -> what.endsWith(" skip 2")).count());
+        // The link was clicked, not its row, which the click did not select: the commit that was
+        // selected still is, and it is its diff that is shown.
+        assertEquals(new CommitRow(NEWEST, false), JavaFxTestSupport.onFx(() -> pane.table().selected()));
+        assertFalse(asked.contains("diff 1111111 src/app/App.java"));
+    }
+
+    /** The primary button pressed and let go on {@code on}, in the middle of it. */
+    private static void pressAndLetGo(Node on) {
+        double x = on.getLayoutBounds().getCenterX();
+        double y = on.getLayoutBounds().getCenterY();
+        for (var type : List.of(MouseEvent.MOUSE_ENTERED, MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED)) {
+            boolean down = type == MouseEvent.MOUSE_PRESSED;
+            Event.fireEvent(on, new MouseEvent(type, x, y, 0, 0, MouseButton.PRIMARY, 1, false, false, false, false,
+                    down, false, false, true, false, true, new PickResult(on, x, y)));
+        }
+    }
+
+    @Test
+    public void theDocumentOfAHistoryAskedForTheKeyboardGivesItToTheCommitsShown() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            GitHistoryDocument document = new GitHistoryDocument(
+                    new GitHistoryView.Scope(java.nio.file.Path.of("repo").toAbsolutePath(), "src", "src"),
+                    "src [ History ]", pane);
+            // What the shell asks of a document whose tab is chosen.
+            pane.filterText().requestFocus();
+            document.requestFocus();
+            assertEquals(pane.list(), pane.getScene().getFocusOwner());
+            // On the diff, to the table: once that is in the window.
+            pane.filterText().requestFocus();
+            pane.setDiffMode(true);
+            document.requestFocus();
+            pane.applyCss();
+            pane.layout();
+            assertEquals(pane.table().view(), pane.getScene().getFocusOwner());
+            // And closed, the document asks for nothing.
+            pane.filterText().requestFocus();
+            document.dispose();
+            document.requestFocus();
+            assertEquals(pane.filterText(), pane.getScene().getFocusOwner());
+        });
+    }
+
+    @Test
     public void theLinkOfTheRowThatAsksForMoreIsNoStopOfItsOwnForTheKeyboard() throws Exception {
         GitHistoryPane pane = show(List.of("src"));
         await(() -> pane.rows().size() == 3);
@@ -2178,6 +2299,9 @@ public class GitHistoryPaneTest {
             @Override
             public List<Change> changes(String id, BooleanSupplier cancelled) throws IOException {
                 asked.add("changes " + id);
+                if (changesInterrupted) {
+                    throw new CancellationException();
+                }
                 if (changesFailure != null) {
                     throw new IOException(changesFailure);
                 }
@@ -2187,6 +2311,9 @@ public class GitHistoryPaneTest {
             @Override
             public DiffPair diff(Commit commit, Change change, BooleanSupplier cancelled) throws IOException {
                 asked.add("diff " + commit.shortId() + " " + change.path());
+                if (diffInterrupted) {
+                    throw new CancellationException();
+                }
                 while (diffHeld && !cancelled.getAsBoolean()) {
                     try {
                         Thread.sleep(5);

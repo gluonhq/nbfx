@@ -28,6 +28,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Rule;
@@ -450,6 +451,28 @@ public class GitLogTest {
         assertTrue(said.getMessage(), said.getMessage().contains("is not the root of its working tree"));
         // Nor with no path to search for.
         assertThrows(IOException.class, () -> GitLog.read(root.resolve("docs"), all()));
+    }
+
+    @Test(timeout = 20_000)
+    public void aSearchOfAFolderInsideTheWorkingTreeIsGivenUpWhileItsRootIsLookedFor() throws Exception {
+        // No longer wanted from the first: git is not asked where the root is, nor anything else.
+        int[] asked = new int[1];
+        assertThrows(CancellationException.class,
+                () -> GitLog.read(root.resolve("src"), Criteria.of(List.of("a.txt")), 0, () -> ++asked[0] > 0));
+        assertEquals(1, asked[0]);
+
+        // And with the git that looks for the root started: the thread is interrupted while it
+        // is waited for, which ends it. Given up, and not a folder said to be no root.
+        Thread.currentThread().interrupt();
+        try {
+            assertThrows(CancellationException.class,
+                    () -> GitLog.read(root.resolve("src"), Criteria.of(List.of("a.txt")), 0, () -> false));
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+        }
+        // Wanted again, it is said as before.
+        assertThrows(IOException.class, () -> GitLog.read(root.resolve("src"), Criteria.of(List.of("a.txt"))));
     }
 
     @Test

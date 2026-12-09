@@ -17,15 +17,15 @@ Every number the plan states is derived here from the tree. Regenerate with
 | public `Fx*` types in exporting modules | 0 |
 | files constructing TreeView/TreeTableView/TableView/ListView | 30 |
 | files mentioning a TreeView/TreeTableView/TableView/ListView | 39 |
-| `.subscribe(` call sites | 189 |
+| `.subscribe(` call sites | 188 |
 | files mentioning `dispose()` | 60 |
 | modules importing `org.netbeans.api.java.source` | 5: nbfx.java.editor, nbfx.java.model, nbfx.java.navigation, nbfx.java.navigation.structure, nbfx.java.usages |
 | files importing `org.netbeans.api.java.source` | 46 |
 | files touching the Java semantic surface (`java.source`, `api.java.*`, `com.sun.source`, `libs.javacapi`) | 62 |
 | files using `NbBundle` | 198 |
 | `Bundle.properties` files | 69 |
-| test files | 145 |
-| modules with tests | 42 of 69 |
+| test files | 149 |
+| modules with tests | 44 of 69 |
 | upstream editor/Java modules (ide/editor*, java/java.source*, java.java.hints*) | 50 |
 | of their source files, Swing/AWT-touching | 847 of 1647 |
 | upstream modules depending on `org.openide.nodes` | 388 |
