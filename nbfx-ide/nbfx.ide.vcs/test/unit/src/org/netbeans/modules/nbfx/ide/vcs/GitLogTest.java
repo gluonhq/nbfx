@@ -290,6 +290,38 @@ public class GitLogTest {
     }
 
     @Test
+    public void theCommitsPastThoseFoundAreThoseOfTheSameHistoryThoughTheBranchMoved() throws Exception {
+        Criteria two = new Criteria(null, null, null, null, null, 2, true, List.of());
+        GitHistory newest = GitLog.read(root, two);
+        assertEquals(List.of("merge", "Add the guide"), summaries(newest));
+        // Where it started from: the commit the branch stood at, by its whole id.
+        assertEquals(newest.commits().get(0).id(), newest.start());
+
+        // Committed to the branch since: every commit is one further down from its tip.
+        write("later.txt", "later\n");
+        git(9, "add", "-A");
+        git(9, "commit", "--quiet", "-m", "later");
+
+        // Counted from the tip as it is now, the next two start one too early...
+        assertEquals(List.of("Add the guide", "side"), summaries(GitLog.read(root, two, 2)));
+        // ...and from where the search started, they are the ones that follow those found.
+        Criteria pinned = GitLog.startingAt(two, newest.start());
+        GitHistory next = GitLog.read(root, pinned, 2);
+        assertEquals(List.of("side", "Move and change"), summaries(next));
+        assertEquals("only the search itself tells where it started", null, next.start());
+        assertEquals(List.of("first"), summaries(GitLog.read(root, pinned, 4)));
+
+        // Up to a revision, it is that end of the search that is kept; nothing to keep for no start.
+        Criteria upTo = new Criteria("main", null, null, null, "HEAD", 2, true, List.of());
+        assertEquals(new Criteria("main", null, null, null, "abc", 2, true, List.of()), GitLog.startingAt(upTo, "abc"));
+        assertEquals(new Criteria("abc", null, null, "2026-03-01", "2026-03-04", 2, true, List.of()), GitLog.startingAt(
+                new Criteria("main", null, null, "2026-03-01", "2026-03-04", 2, true, List.of()), "abc"));
+        assertEquals(two, GitLog.startingAt(two, null));
+        // A search that found all there is has no further commits to ask for from anywhere.
+        assertEquals(null, GitLog.read(root, new Criteria(null, null, null, null, null, 50, true, List.of())).start());
+    }
+
+    @Test
     public void fromAndToAreRevisionsOrDaysBothIncluded() throws Exception {
         // By day: the second to the fourth of March.
         assertEquals(List.of("Add the guide", "side", "Move and change"),

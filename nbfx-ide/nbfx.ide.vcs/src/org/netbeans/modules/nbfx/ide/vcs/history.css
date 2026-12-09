@@ -164,6 +164,12 @@
     -fx-padding: 12;
 }
 
+/* That the commits are those of some paths only: beside the buttons, and not one of them. */
+.git-history-paths {
+    -fx-text-fill: -nbfx-text-muted;
+    -fx-text-overrun: center-ellipsis;
+}
+
 /* What git said when it failed: read as a failure, not as a list that happens to be empty. */
 .git-history-empty:failed,
 .git-history-problem {

@@ -18,14 +18,14 @@ Every number the plan states is derived here from the tree. Regenerate with
 | files constructing TreeView/TreeTableView/TableView/ListView | 30 |
 | files mentioning a TreeView/TreeTableView/TableView/ListView | 39 |
 | `.subscribe(` call sites | 188 |
-| files mentioning `dispose()` | 59 |
+| files mentioning `dispose()` | 60 |
 | modules importing `org.netbeans.api.java.source` | 5: nbfx.java.editor, nbfx.java.model, nbfx.java.navigation, nbfx.java.navigation.structure, nbfx.java.usages |
 | files importing `org.netbeans.api.java.source` | 46 |
 | files touching the Java semantic surface (`java.source`, `api.java.*`, `com.sun.source`, `libs.javacapi`) | 62 |
 | files using `NbBundle` | 197 |
 | `Bundle.properties` files | 69 |
-| test files | 146 |
-| modules with tests | 42 of 69 |
+| test files | 147 |
+| modules with tests | 43 of 69 |
 | upstream editor/Java modules (ide/editor*, java/java.source*, java.java.hints*) | 50 |
 | of their source files, Swing/AWT-touching | 847 of 1647 |
 | upstream modules depending on `org.openide.nodes` | 388 |

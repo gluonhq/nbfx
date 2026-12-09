@@ -158,6 +158,8 @@ final class GitHistoryPane extends BorderPane {
     private final List<String> paths;
     private final ListView<Row> list = new ListView<>();
     private final Label placeholder = new Label();
+    /** Says, in the bar, that the commits are those of some paths only; not shown for a whole repository. */
+    private final Label pathsNote = new Label();
     /** The same, in the table: a node is in one place. */
     private final Label tablePlaceholder = new Label();
     private final ToggleButton summaryMode = new ToggleButton(message("Git.history.mode.summary"));
@@ -226,6 +228,8 @@ final class GitHistoryPane extends BorderPane {
     private final Set<String> readingChanges = new HashSet<>();
     /** What the commits shown were searched with. */
     private Criteria searched;
+    /** The commit the search shown started from, or {@code null} when that is not known. */
+    private String startedFrom;
     /** Counts the searches: what an earlier one finds is no longer wanted. */
     private final AtomicLong searches = new AtomicLong();
     /** What can be done with a commit; nothing unless told. */
@@ -738,8 +742,23 @@ final class GitHistoryPane extends BorderPane {
         field.setPrefWidth(FIELD_WIDTH);
         field.setMinWidth(FIELD_MIN_WIDTH);
         contains.setMinWidth(CONTAINS_MIN_WIDTH);
+        // A history of some paths lists the commits that changed them, which may be a few of
+        // many: said where the commits are, so that a short list is not taken for all of them.
+        // The first thing to give way in a narrow view, down to nothing: its tooltip has it whole.
+        if (!paths.isEmpty()) {
+            String where = paths.size() == 1 ? paths.get(0) : NbBundle.getMessage(GitHistoryPane.class,
+                    "Git.history.paths.more", paths.get(0), paths.size() - 1);
+            pathsNote.setText(NbBundle.getMessage(GitHistoryPane.class, "Git.history.paths", where));
+            pathsNote.setTooltip(new Tooltip(NbBundle.getMessage(GitHistoryPane.class, "Git.history.paths",
+                    String.join("\n", paths))));
+        }
+        pathsNote.getStyleClass().add("git-history-paths");
+        pathsNote.setMnemonicParsing(false);
+        pathsNote.setMinWidth(0);
+        pathsNote.setVisible(!paths.isEmpty());
+        pathsNote.setManaged(!paths.isEmpty());
         HBox bar = new HBox(summaryMode, diffMode, new Separator(Orientation.VERTICAL), nextDifference,
-                previousDifference, new Separator(Orientation.VERTICAL), beside, showAll, gap, filter, field,
+                previousDifference, new Separator(Orientation.VERTICAL), beside, showAll, pathsNote, gap, filter, field,
                 containsLabel, contains);
         bar.getStyleClass().add("git-history-bar");
         return bar;
@@ -920,6 +939,7 @@ final class GitHistoryPane extends BorderPane {
         Criteria criteria = criteria();
         long asked = searches.incrementAndGet();
         searched = criteria;
+        startedFrom = null;
         commits.clear();
         more = false;
         expanded.clear();
@@ -968,6 +988,7 @@ final class GitHistoryPane extends BorderPane {
                 if (history != null) {
                     commits.addAll(history.commits());
                     more = history.more();
+                    startedFrom = history.start();
                 }
                 showRows();
             });
@@ -980,7 +1001,9 @@ final class GitHistoryPane extends BorderPane {
             return;
         }
         long asked = searches.get();
-        Criteria criteria = searched;
+        // Of the history the commits shown are of: from where their search started, not from
+        // where the branch stands by now.
+        Criteria criteria = GitLog.startingAt(searched, startedFrom);
         int skip = commits.size();
         readingMore = true;
         moreProblem = null;
@@ -1016,10 +1039,11 @@ final class GitHistoryPane extends BorderPane {
                     return;
                 }
                 boolean wasAsking = currentRow() instanceof MoreRow;
-                // Those not shown yet: a commit made on the branch since the page before moves
+                // Those not shown yet. They are asked for from where the search started, and so
+                // are the ones that follow those shown; where that is not known - a reader that
+                // does not tell it - a commit made on the branch since the page before moves
                 // every one after it down by one, and the first of this page is then the last of
-                // that one. Listed once, as each row is of one commit. One that the move left
-                // between two pages is found by searching again.
+                // that one. Listed once either way, as each row is of one commit.
                 Set<String> shown = new HashSet<>();
                 commits.forEach(commit -> shown.add(commit.id()));
                 history.commits().stream().filter(commit -> shown.add(commit.id())).forEach(commits::add);
@@ -1265,6 +1289,11 @@ final class GitHistoryPane extends BorderPane {
 
     ListView<Row> list() {
         return list;
+    }
+
+    /** What the bar says the commits are limited to, or {@code null} for those of the whole repository. */
+    String pathsNote() {
+        return pathsNote.isVisible() ? pathsNote.getText() : null;
     }
 
     /** What is said in place of the rows when there are none. */

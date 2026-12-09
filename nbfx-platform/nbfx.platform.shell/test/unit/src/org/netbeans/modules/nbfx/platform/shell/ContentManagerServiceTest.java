@@ -49,6 +49,12 @@ public class ContentManagerServiceTest {
     /** The documents of the tests that fail to give their node, while they are in here. */
     private static final java.util.Set<Object> BROKEN = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
+    /** The documents of the tests that cannot be shown where another is, while they are in here. */
+    private static final java.util.Set<Object> BLIND = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+    /** What each document of the tests gives as its clone. */
+    private static final java.util.Map<Object, EditorDocument> CLONES = new java.util.IdentityHashMap<>();
+
     /** How often each document of the tests was disposed of. */
     private static final java.util.Map<Object, Integer> DISPOSED = new java.util.IdentityHashMap<>();
 
@@ -276,6 +282,54 @@ public class ContentManagerServiceTest {
     }
 
     @Test
+    public void aCloneWhoseTabCannotBeMadeOrWhoseViewCannotBeRestoredKeepsNoTab() throws Exception {
+        ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
+        EditorDocument original = document(() -> null);
+        JavaFxTestSupport.onFx(() -> service.openDocument(original, null));
+        assertEquals(1, tabsOf(original));
+        try {
+            // It throws as its tab is made: no tab, and disposed of once.
+            EditorDocument broken = document(() -> null);
+            BROKEN.add(broken);
+            CLONES.put(original, broken);
+            IllegalStateException noNode = JavaFxTestSupport.onFx(() -> org.junit.Assert.assertThrows(
+                    IllegalStateException.class, () -> service.cloneDocument(original)));
+            assertEquals("no node to show", noNode.getMessage());
+            assertEquals(0, tabsOf(broken));
+            assertEquals(Integer.valueOf(1), JavaFxTestSupport.onFx(() -> DISPOSED.get(broken)));
+
+            // Its tab is there, next to the original, and then it cannot be shown where that
+            // one is: the tab is taken out again, and the clone let go of as that of a tab closed.
+            EditorDocument blind = document(() -> null);
+            BLIND.add(blind);
+            CLONES.put(original, blind);
+            IllegalStateException noView = JavaFxTestSupport.onFx(() -> org.junit.Assert.assertThrows(
+                    IllegalStateException.class, () -> service.cloneDocument(original)));
+            assertEquals("no view to restore", noView.getMessage());
+            assertEquals(0, tabsOf(blind));
+            JavaFxTestSupport.onFx(() -> { });
+            assertEquals(Integer.valueOf(1), JavaFxTestSupport.onFx(() -> DISPOSED.get(blind)));
+
+            // One that can be: a tab of its own, and the original keeps its own.
+            EditorDocument clone = document(() -> null);
+            CLONES.put(original, clone);
+            assertEquals(clone, JavaFxTestSupport.onFx(() -> service.cloneDocument(original)));
+            assertEquals(1, tabsOf(clone));
+            assertEquals(1, tabsOf(original));
+        } finally {
+            EditorDocument last = CLONES.remove(original);
+            BROKEN.clear();
+            BLIND.clear();
+            JavaFxTestSupport.onFx(() -> {
+                for (TabPane pane : NbfxTabPane.tabPanes()) {
+                    pane.getTabs().removeIf(tab -> NbfxTabPane.documentOf(tab) == original
+                            || NbfxTabPane.documentOf(tab) == last);
+                }
+            });
+        }
+    }
+
+    @Test
     public void aDocumentThatFailsToTellOrTellsTooMuchIsNotRestoredAndNothingIsThrown() {
         SavedDocument small = new SavedDocument("git-diff", "HEAD_VS_INDEX\nfile\n/repo/A.java");
         TabEntry entry = SessionRestorer.documentEntry(document(() -> small));
@@ -318,6 +372,13 @@ public class ContentManagerServiceTest {
                         throw new IllegalStateException("no node to show");
                     }
                     return node;
+                case "cloneDocument":
+                    return CLONES.get(proxy);
+                case "restoreView":
+                    if (BLIND.contains(proxy)) {
+                        throw new IllegalStateException("no view to restore");
+                    }
+                    return null;
                 case "getTitle":
                     return "A.txt [ Diff ]";
                 case "getSavedState":
