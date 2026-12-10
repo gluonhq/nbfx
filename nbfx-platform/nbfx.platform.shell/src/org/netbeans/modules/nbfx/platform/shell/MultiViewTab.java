@@ -19,9 +19,12 @@
 package org.netbeans.modules.nbfx.platform.shell;
 
 import java.io.IOException;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javafx.beans.property.ReadOnlyBooleanProperty;
@@ -33,6 +36,9 @@ import javafx.scene.AccessibleRole;
 import javafx.scene.Node;
 import javafx.scene.control.Tab;
 import javafx.scene.control.ToggleButton;
+import javafx.scene.control.ToggleGroup;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -89,6 +95,11 @@ final class MultiViewTab {
             this.description = description;
             this.button = new ToggleButton(description.getDisplayName());
             button.setMnemonicParsing(false);
+            // One choice among those of the tab, and read out as one: not a button that is on
+            // or off by itself.
+            button.setToggleGroup(choice);
+            button.setAccessibleRole(AccessibleRole.RADIO_BUTTON);
+            button.setGraphic(icon(description));
             // Read whole, however little room the tool bar beside it is left with.
             button.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
             button.getStyleClass().add("multiview-button");
@@ -123,7 +134,12 @@ final class MultiViewTab {
         }
     }
 
+    /** The icons of the elements, by their resource: read once. */
+    private static final Map<String, Image> ICONS = new ConcurrentHashMap<>();
+
     private final Tab tab;
+    /** The buttons that pick the element: one of them is the one chosen. */
+    private final ToggleGroup choice = new ToggleGroup();
     private final EditorDocument document;
     private final Lookup context;
     private final BorderPane root = new BorderPane();
@@ -149,7 +165,8 @@ final class MultiViewTab {
             buttons.getChildren().add(entry.button);
         }
         // The buttons that pick the element are always there, whole: it is the tool bar of the
-        // element that gives way in a narrow tab, and what does not fit of it is not drawn.
+        // element that gives way in a narrow tab. One that is a ToolBar sends what does not fit
+        // to its menu; of any other node what does not fit is not drawn.
         buttons.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
         toolBar.setMinWidth(0);
         javafx.scene.shape.Rectangle clip = new javafx.scene.shape.Rectangle();
@@ -327,17 +344,42 @@ final class MultiViewTab {
         }
         selected = entry;
         content.getChildren().setAll(node);
-        if (tools == null) {
-            toolBar.getChildren().clear();
-        } else {
-            toolBar.getChildren().setAll(tools);
-        }
+        showTools(tools);
         elementDocument.set(entry.stand);
         syncButtons();
         refresh();
         // The active component is the tab with the element it shows: told again.
         NbfxTabPane.elementSelected(tab);
         return true;
+    }
+
+    private void showTools(Node tools) {
+        if (tools == null) {
+            toolBar.getChildren().clear();
+        } else if (toolBar.getChildren().size() != 1 || toolBar.getChildren().get(0) != tools) {
+            toolBar.getChildren().setAll(tools);
+        }
+    }
+
+    /**
+     * The icon of an element, for its button: the resource its registration names, read as
+     * NetBeans reads an {@code iconBase}; {@code null} for one without, or that is not found.
+     */
+    private static Node icon(MultiViewDescription description) {
+        String base = description.getIconBase();
+        if (base == null || base.isEmpty()) {
+            return null;
+        }
+        Image image = ICONS.computeIfAbsent(base, name -> {
+            ClassLoader loader = Lookup.getDefault().lookup(ClassLoader.class);
+            URL url = loader == null ? null : loader.getResource(name);
+            if (url == null) {
+                LOG.warning("Icon resource not found: " + name);
+                return null;
+            }
+            return new Image(url.toExternalForm());
+        });
+        return image == null ? null : new ImageView(image);
     }
 
     private boolean create(Entry entry) {
@@ -435,6 +477,15 @@ final class MultiViewTab {
             if (shown && !now.showing) {
                 now.showing = true;
                 tell(now, now.element::componentShowing);
+                // An element may have its tool bar only now: a History whose file has come to
+                // be in a working tree since it was picked.
+                if (now == selected && now.element != null) {
+                    try {
+                        showTools(now.element.getToolBar());
+                    } catch (RuntimeException ex) {
+                        LOG.log(Level.WARNING, "The tool bar of the element " + now.id() + " cannot be shown", ex);
+                    }
+                }
             }
             if (activated && !now.active && now == selected) {
                 now.active = true;

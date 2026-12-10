@@ -19,15 +19,19 @@
 package org.netbeans.modules.nbfx.ide.vcs;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import javafx.geometry.HPos;
 import javafx.geometry.VPos;
 import javafx.scene.Node;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.Pane;
 import org.openide.util.NbBundle;
@@ -51,6 +55,13 @@ final class GitHistoryPathWay extends Pane {
     /** A link and what parts it from the next, for each folder, and the name at the end. */
     private final List<Node> parts = new ArrayList<>();
     private final List<Hyperlink> links = new ArrayList<>();
+    /** Every folder on the way, from the repository on, by its way in it; the repository is empty. */
+    private final List<String> folders = new ArrayList<>();
+    /** The way of the folder each link opens. */
+    private final Map<Hyperlink, String> opens = new LinkedHashMap<>();
+    private final String repository;
+    private final Consumer<String> opener;
+    private final ContextMenu leftOut = new ContextMenu();
 
     /**
      * @param repository what the repository is called: its first link
@@ -67,7 +78,8 @@ final class GitHistoryPathWay extends Pane {
      * @param omitted the ways, in the repository, of the folders that have no link
      */
     GitHistoryPathWay(String repository, String path, Consumer<String> opener, Set<String> omitted) {
-        Objects.requireNonNull(opener);
+        this.opener = Objects.requireNonNull(opener);
+        this.repository = repository;
         getStyleClass().add("git-history-path-way");
         more.getStyleClass().add("git-history-path-separator");
         // Until the way is laid out with less room than it is long, nothing is left out.
@@ -82,6 +94,7 @@ final class GitHistoryPathWay extends Pane {
         for (int i = 0; i < names.size(); i++) {
             String to = way.toString();
             way.append(i == 0 ? "" : "/").append(names.get(i));
+            folders.add(to);
             if (i > 0 && omitted.contains(to)) {
                 continue;
             }
@@ -97,6 +110,39 @@ final class GitHistoryPathWay extends Pane {
         parts.add(name);
         getChildren().add(more);
         getChildren().addAll(parts);
+        // The folders that have no link in the way - left out of it, or with no room - are one
+        // step away all the same: in the menu of the way.
+        setOnContextMenuRequested(event -> {
+            List<String> hidden = notShown();
+            if (hidden.isEmpty()) {
+                return;
+            }
+            leftOut.getItems().setAll(hidden.stream().map(folder -> {
+                MenuItem item = new MenuItem(NbBundle.getMessage(GitHistoryPathWay.class, "Git.history.path.open",
+                        folder.isEmpty() ? this.repository : folder));
+                item.setMnemonicParsing(false);
+                item.setOnAction(chosen -> this.opener.accept(folder));
+                return item;
+            }).toList());
+            leftOut.show(this, event.getScreenX(), event.getScreenY());
+            event.consume();
+        });
+    }
+
+    /** The folders on the way that no link in sight opens, from the repository on. */
+    List<String> notShown() {
+        List<String> shown = new ArrayList<>();
+        opens.forEach((link, way) -> {
+            if (link.isVisible()) {
+                shown.add(way);
+            }
+        });
+        return folders.stream().filter(folder -> !shown.contains(folder)).toList();
+    }
+
+    /** What the dots tell who points at them, or does not see them; {@code null} with none left out. */
+    String dotsTold() {
+        return more.isVisible() ? more.getAccessibleText() : null;
     }
 
     private Hyperlink link(String text, String way, String told, Consumer<String> opener) {
@@ -111,6 +157,7 @@ final class GitHistoryPathWay extends Pane {
             opener.accept(way);
         });
         links.add(link);
+        opens.put(link, way);
         return link;
     }
 
@@ -200,6 +247,15 @@ final class GitHistoryPathWay extends Pane {
                 layoutInArea(part, x, top, room, height, 0, HPos.LEFT, VPos.CENTER);
                 x += room;
             }
+        }
+        // The dots say that folders are left out, and which, to who points at them and to who
+        // does not see them.
+        String told = cut ? NbBundle.getMessage(GitHistoryPathWay.class, "Git.history.path.more",
+                String.join(", ", notShown().stream().map(folder -> folder.isEmpty() ? repository : folder).toList()))
+                : null;
+        if (!Objects.equals(told, more.getAccessibleText())) {
+            more.setAccessibleText(told);
+            more.setTooltip(told == null ? null : new Tooltip(told));
         }
     }
 }

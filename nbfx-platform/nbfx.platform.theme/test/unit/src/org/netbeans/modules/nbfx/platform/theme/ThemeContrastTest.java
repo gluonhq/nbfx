@@ -68,6 +68,9 @@ public class ThemeContrastTest {
             new Pair("-nbfx-danger", "-nbfx-surface"),
             new Pair("-nbfx-output-success", "-nbfx-surface"),
             new Pair("-nbfx-on-accent", "-nbfx-accent"),
+            // What the mouse is over: a row, a button, a tab.
+            new Pair("-nbfx-text", "-nbfx-hover"),
+            new Pair("-nbfx-text-strong", "-nbfx-hover"),
             // The row selected in a view that is not focused. Its text only: the colours of a
             // change on that bar are below AA yet, and not held to it here.
             new Pair("-nbfx-text-strong", "-nbfx-neutral"),
@@ -87,6 +90,30 @@ public class ThemeContrastTest {
             }
         }
         assertTrue("text under the AA contrast of 4.5:1: " + failing, failing.isEmpty());
+    }
+
+    /**
+     * The state line of the tooltip of a changed file is on the dark background of a tooltip in
+     * every theme: its colours are of the tooltip, not tokens made for the surface, and read on
+     * it - as dark as it is, {@code rgba(30, 30, 30, 0.8)}, and as light as it gets, over white.
+     */
+    @Test
+    public void theStateOfAChangedFileReadsOnItsTooltip() throws IOException {
+        Path css = NbfxThemeTest.repositoryRoot().resolve(
+                "nbfx-java/nbfx.java.navigation/src/org/netbeans/modules/nbfx/java/navigation/fileexplorer.css");
+        String text = Files.readString(css, StandardCharsets.UTF_8).replaceAll("(?s)/\\*.*?\\*/", "");
+        Matcher rule = Pattern.compile("\\.vcs-tooltip-state:(vcs-[a-z]+)\\s*\\{\\s*-fx-text-fill:\\s*([^;]+);").matcher(text);
+        List<String> states = new ArrayList<>();
+        while (rule.find()) {
+            states.add(rule.group(1));
+            String value = rule.group(2).trim();
+            assertTrue(rule.group(1) + " is drawn with a token of the surface: " + value, value.startsWith("#"));
+            for (Color tooltip : List.of(Color.rgb(30, 30, 30), Color.rgb(75, 75, 75))) {
+                double ratio = contrast(Color.web(value), tooltip);
+                assertTrue(String.format(Locale.ROOT, "%s is %.2f:1 on a tooltip", rule.group(1), ratio), ratio >= AA);
+            }
+        }
+        assertEquals(List.of("vcs-added", "vcs-modified", "vcs-deleted", "vcs-conflicted"), states);
     }
 
     @Test
@@ -157,17 +184,20 @@ public class ThemeContrastTest {
         Path root = NbfxThemeTest.repositoryRoot();
         List<String> offenders = new ArrayList<>();
         for (String cluster : List.of("nbfx-platform", "nbfx-ide", "nbfx-java")) {
+            // Where it really is: in a build the clusters are reached through links, which a
+            // walk does not go through.
             Path folder = root.resolve(cluster);
-            if (!Files.isDirectory(folder)) {
-                continue;
-            }
+            assertTrue("no sources of " + cluster + " under " + root, Files.isDirectory(folder));
+            folder = folder.toRealPath();
             try (Stream<Path> files = Files.walk(folder)) {
-                for (Path css : files.filter(ThemeContrastTest::isStylesheet).toList()) {
+                List<Path> stylesheets = files.filter(ThemeContrastTest::isStylesheet).toList();
+                assertFalse("no stylesheet found under " + folder, stylesheets.isEmpty());
+                for (Path css : stylesheets) {
                     String text = Files.readString(css, StandardCharsets.UTF_8)
                             .replaceAll("(?s)/\\*.*?\\*/", "");
                     Matcher found = ACCENT_AS_TEXT.matcher(text);
                     while (found.find()) {
-                        offenders.add(root.relativize(css) + ": " + found.group(1));
+                        offenders.add(cluster + "/" + folder.relativize(css) + ": " + found.group(1));
                     }
                 }
             }

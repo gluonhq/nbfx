@@ -29,8 +29,14 @@
  *
  * Text should read at 4.5:1 (WCAG AA for normal text) on what it sits on: -nbfx-text-strong,
  * -nbfx-text, -nbfx-text-muted, -nbfx-text-faint, -nbfx-accent-text, -nbfx-danger and
- * -nbfx-output-success on -nbfx-surface, -nbfx-on-accent on -nbfx-accent, and
+ * -nbfx-output-success on -nbfx-surface, -nbfx-on-accent on -nbfx-accent, -nbfx-text and
+ * -nbfx-text-strong on -nbfx-hover and -nbfx-text-strong on -nbfx-neutral, and
  * -nbfx-editor-text-error on -nbfx-editor-bg. The bundled themes are tested for it.
+ *
+ * Not held to it: the colours of a change (added, modified, deleted, in conflict) on
+ * -nbfx-neutral, the row selected in a view that does not have the focus - the name of the row
+ * is, and the colour says again what its icon and its state already say; and -nbfx-on-accent on
+ * -nbfx-accent-hover, the accent as the mouse is over it.
  *
  * Groups:
  *   -nbfx-accent..-nbfx-pressed     shell surfaces, text, icons, borders, scroll bars, danger

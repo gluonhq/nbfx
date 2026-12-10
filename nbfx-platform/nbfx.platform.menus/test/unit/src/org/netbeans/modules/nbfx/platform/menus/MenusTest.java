@@ -19,6 +19,7 @@
 package org.netbeans.modules.nbfx.platform.menus;
 
 import org.junit.Test;
+import org.netbeans.api.nbfx.actions.ActionIds;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 
@@ -40,6 +41,21 @@ public class MenusTest {
         assertTitle("Tools", "Tools");
         assertTitle("Window", "Window");
         assertTitle("Help", "Help");
+    }
+
+    @Test
+    public void theLineEditsOfAnEditorAreInTheEditMenu() {
+        // What the tool bar of the Source does with the mouse, reached with the keyboard.
+        for (String id : new String[] {ActionIds.TOGGLE_SEARCH_HIGHLIGHT, ActionIds.SHIFT_LINE_LEFT,
+                ActionIds.SHIFT_LINE_RIGHT, ActionIds.COMMENT_LINES, ActionIds.UNCOMMENT_LINES}) {
+            FileObject reference = FileUtil.getConfigFile("NbFx/Menus/Edit/" + id + ".ref");
+            assertNotNull("no entry of the Edit menu for " + id, reference);
+            assertEquals(id, reference.getAttribute("actionId"));
+        }
+        // The highlight with what finds, the lines after the rest.
+        assertEquals(85, FileUtil.getConfigFile("NbFx/Menus/Edit/toggleSearchHighlight.ref").getAttribute("position"));
+        assertEquals(Boolean.TRUE,
+                FileUtil.getConfigFile("NbFx/Menus/Edit/shiftLineLeft.ref").getAttribute("separatorBefore"));
     }
 
     private static void assertTitle(String id, String title) {

@@ -11,13 +11,13 @@ Every number the plan states is derived here from the tree. Regenerate with
 | modules exporting packages (`<public-packages>`) | 48 |
 | of those, subtree exports (`<subpackages>`) | 15 |
 | modules with `arch.xml` | 22 |
-| modules with `apichanges.xml` | 16 |
+| modules with `apichanges.xml` | 17 |
 | distinct `OpenIDE-Module-Specification-Version` values | 5: 1.0, 1.1, 1.11, 1.2, 1.6 |
 | public `Fx*` types (total) | 4 |
 | public `Fx*` types in exporting modules | 0 |
 | files constructing TreeView/TreeTableView/TableView/ListView | 30 |
 | files mentioning a TreeView/TreeTableView/TableView/ListView | 39 |
-| `.subscribe(` call sites | 195 |
+| `.subscribe(` call sites | 196 |
 | files mentioning `dispose()` | 62 |
 | modules importing `org.netbeans.api.java.source` | 5: nbfx.java.editor, nbfx.java.model, nbfx.java.navigation, nbfx.java.navigation.structure, nbfx.java.usages |
 | files importing `org.netbeans.api.java.source` | 47 |

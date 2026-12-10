@@ -576,6 +576,64 @@ public class GitHistoryViewTest {
         assertEquals(3, Content.OPENED.stream().distinct().count());
     }
 
+    /** The sources of the projects that are open: {@code src/main/java} of each. */
+    public static final class Sources implements org.netbeans.api.nbfx.project.ProjectSourceRoots {
+
+        @Override
+        public List<org.netbeans.api.nbfx.project.SourceRoot> roots(org.netbeans.api.nbfx.project.OpenProject project) {
+            org.openide.filesystems.FileObject sources = project.getRoot().getFileObject("src/main/java");
+            return sources == null ? List.of()
+                    : List.of(new org.netbeans.api.nbfx.project.SourceRoot(sources, "Source Packages", false));
+        }
+
+        @Override
+        public org.netbeans.api.nbfx.project.SourceRoot describe(org.openide.filesystems.FileObject file) {
+            for (org.netbeans.api.nbfx.project.OpenProject project : OpenProjectsStub.PROJECTS) {
+                for (org.netbeans.api.nbfx.project.SourceRoot sources : roots(project)) {
+                    if (sources.root() == file || org.openide.filesystems.FileUtil.isParentOf(sources.root(), file)) {
+                        return sources;
+                    }
+                }
+            }
+            return null;
+        }
+    }
+
+    @Test
+    public void theFoldersLeftOutAreThoseOfTheProjectThatIsOpenAlsoWhenItIsOpenedThroughALink() throws Exception {
+        MockServices.setServices(Content.class, OpenProjectsStub.class, Sources.class);
+        OpenProjectsStub.reset();
+        try {
+            java.nio.file.Path code = java.nio.file.Files.createDirectories(root.resolve("app/src/main/java/com/x"));
+            java.nio.file.Files.writeString(code.resolve("App.java"), "class App {}");
+            java.util.Set<String> between = java.util.Set.of("app/src", "app/src/main", "app/src/main/java");
+
+            // No project is open: nothing is known to be between one and its sources.
+            assertEquals(java.util.Set.of(), GitHistoryView.sourceFolders(root, "app/src/main/java/com/x/App.java"));
+
+            JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(root.resolve("app")));
+            assertEquals(between, GitHistoryView.sourceFolders(root, "app/src/main/java/com/x/App.java"));
+            // Of a file that is deleted, by the folder that is left of it; none outside the sources.
+            assertEquals(between, GitHistoryView.sourceFolders(root, "app/src/main/java/com/x/Gone.java"));
+            assertEquals(java.util.Set.of(), GitHistoryView.sourceFolders(root, "app/pom.xml"));
+
+            // Opened through a link to its folder, the project knows its files by the link, and
+            // the repository has them where the disk does: the same folders.
+            JavaFxTestSupport.onFx(OpenProjectsStub::reset);
+            java.nio.file.Path link = temp.getRoot().toPath().toRealPath().resolve("linked-app");
+            try {
+                java.nio.file.Files.createSymbolicLink(link, root.resolve("app"));
+            } catch (java.io.IOException | UnsupportedOperationException ex) {
+                org.junit.Assume.assumeNoException("no links here", ex);
+            }
+            JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(link));
+            assertEquals(between, GitHistoryView.sourceFolders(root, "app/src/main/java/com/x/App.java"));
+        } finally {
+            JavaFxTestSupport.onFx(OpenProjectsStub::reset);
+            MockServices.setServices(Content.class);
+        }
+    }
+
     @Test
     public void theFoldersBetweenAProjectAndItsSourcesAreTheOnesLeftOutOfAWay() {
         assertEquals(java.util.Set.of("app/src", "app/src/main", "app/src/main/java"),

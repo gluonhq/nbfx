@@ -439,7 +439,9 @@ public interface EditorDocument extends Lookup.Provider {
     /**
      * Whether the matches of the search are highlighted in the text (Edit ▸ Toggle Highlight
      * Search): set, it turns the highlight on or off, for this editor and those that share the
-     * setting. The default implementation is a property of its own that highlights nothing.
+     * setting. An editor that has a search gives the same property each time. The default
+     * implementation highlights nothing, and gives a new property each time it is asked: keep
+     * the one that is bound to.
      *
      * @since 1.9
      */

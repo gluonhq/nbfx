@@ -119,11 +119,21 @@ public final class ProjectEditorScope {
      * @param projectPath the project path, or {@code null} for documents that belong to no project
      */
     public static void closeFiles(String projectPath) {
+        closeFiles(projectPath, Platform::runLater);
+    }
+
+    /**
+     * As {@link #closeFiles(String)}.
+     *
+     * @param later runs a step later, on the FX thread; other than that in tests, which have no
+     *        such thread
+     */
+    static void closeFiles(String projectPath, Consumer<Runnable> later) {
         ContentManager contentManager = Lookup.getDefault().lookup(ContentManager.class);
         if (contentManager == null) {
             return;
         }
-        closeArriving(projectPath);
+        closeArriving(projectPath, later);
         Set<FileObject> files = new LinkedHashSet<>();
         List<EditorDocument> ofNoFile = new ArrayList<>();
         for (EditorDocument document : documentsOf(projectPath)) {
@@ -141,14 +151,11 @@ public final class ProjectEditorScope {
         }
     }
 
-    /** Runs a step later, on the FX thread; other than that in tests, which have no such thread. */
-    static Consumer<Runnable> later = Platform::runLater;
-
     /**
      * Has what is of the project at {@code projectPath} closed, among the documents that are open
      * a step from now and are not yet: those on their way to a tab as their project closes.
      */
-    private static void closeArriving(String projectPath) {
+    private static void closeArriving(String projectPath, Consumer<Runnable> later) {
         EditorContext context = Lookup.getDefault().lookup(EditorContext.class);
         ProjectRegistry registry = Lookup.getDefault().lookup(ProjectRegistry.class);
         OpenProject project = registry == null || projectPath == null ? null : registry.find(projectPath);
@@ -161,6 +168,11 @@ public final class ProjectEditorScope {
         later.accept(() -> {
             ContentManager contentManager = Lookup.getDefault().lookup(ContentManager.class);
             if (contentManager == null) {
+                return;
+            }
+            if (registry.find(projectPath) != null) {
+                // Open by now: not closed after all, or opened again since. What got there
+                // meanwhile is of a project that is open, and is its own to keep.
                 return;
             }
             for (EditorDocument document : List.copyOf(context.getDocuments())) {

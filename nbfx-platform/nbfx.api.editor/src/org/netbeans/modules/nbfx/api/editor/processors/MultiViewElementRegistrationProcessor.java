@@ -18,6 +18,8 @@
  */
 package org.netbeans.modules.nbfx.api.editor.processors;
 
+import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import javax.annotation.processing.Processor;
@@ -55,6 +57,13 @@ public class MultiViewElementRegistrationProcessor extends LayerGeneratingProces
         return Set.of(MultiViewElementRegistration.class.getCanonicalName());
     }
 
+    /**
+     * A type and a subtype, each of letters, digits and {@code _ . + -} that starts and ends
+     * with a letter or a digit: {@code text/x-java}, {@code application/xhtml+xml}, and not
+     * {@code text/x+} or {@code text/.xml}.
+     */
+    private static final String MIME_TYPE = "[A-Za-z0-9]([\\w.+-]*[A-Za-z0-9])?/[A-Za-z0-9]([\\w.+-]*[A-Za-z0-9])?";
+
     @Override
     protected boolean handleProcess(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv)
             throws LayerGenerationException {
@@ -79,8 +88,9 @@ public class MultiViewElementRegistrationProcessor extends LayerGeneratingProces
                         element, processingEnv, registration, "mimeType");
             }
             LayerBuilder builder = layer(element);
-            for (String mimeType : registration.mimeType()) {
-                if (!mimeType.isEmpty() && !mimeType.matches("[A-Za-z0-9][\\w.+-]*/[A-Za-z0-9][\\w.+-]*")) {
+            // Each type once: named twice, it is the same entry of the layer, written twice.
+            for (String mimeType : new LinkedHashSet<>(Arrays.asList(registration.mimeType()))) {
+                if (!mimeType.isEmpty() && !mimeType.matches(MIME_TYPE)) {
                     throw new LayerGenerationException("Not a MIME type: " + mimeType,
                             element, processingEnv, registration, "mimeType");
                 }

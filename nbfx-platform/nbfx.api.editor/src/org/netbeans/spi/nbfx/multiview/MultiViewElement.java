@@ -62,6 +62,13 @@ public interface MultiViewElement extends Lookup.Provider {
     /**
      * The controls of this element, shown beside the buttons that pick the element while this one
      * is selected: the same node each time. {@code null}, the default, for an element with none.
+     * Asked again when the element is shown, for one that has its controls only then.
+     * <p>
+     * The buttons that pick the element keep their room in a narrow tab, and this is what gives
+     * way. Give a {@link javafx.scene.control.ToolBar}, with a least width of zero: it sends
+     * the controls that do not fit to the menu at its end, where they are still reached, and
+     * are no stop of the keyboard out of sight. Of any other node what does not fit is not
+     * drawn, and is still a stop.
      *
      * @return the tool bar content of the element, or {@code null}
      */

@@ -112,9 +112,13 @@ public final class GitHistoryElement implements MultiViewElement {
         }
     }
 
+    /**
+     * What tells the file on disk from what it was: when it was last changed, and its size, for
+     * a change made in the same instant - by a program that writes as it is asked.
+     */
     private long stamp() {
         File onDisk = file == null ? null : FileUtil.toFile(file);
-        return onDisk == null ? 0 : onDisk.lastModified();
+        return onDisk == null ? 0 : onDisk.lastModified() * 31 + onDisk.length();
     }
 
     @Override

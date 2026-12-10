@@ -40,6 +40,9 @@ final class GitHistorySettings {
     private static final String KEY_SHARE = "history.diff.share";
     private static final String KEY_COLUMNS = "history.columns";
     private static final String KEY_COMPARE = "history.file.compare";
+    /** Of the history of a file, in its editor tab: its own, as it has less room and other columns in use. */
+    private static final String KEY_FILE_SHARE = "history.file.share";
+    private static final String KEY_FILE_COLUMNS = "history.file.columns";
 
     private GitHistorySettings() {
     }
@@ -62,9 +65,13 @@ final class GitHistorySettings {
 
     /** As {@link #attach(GitHistoryPane)}, kept in {@code preferences}. */
     static void attach(GitHistoryPane pane, Preferences preferences) {
-        pane.table().restoreColumns(parse(preferences.get(KEY_COLUMNS, "")));
+        // Nothing of the history of a file is what a History in a tab of its own opens with
+        // next, nor the other way: each has its columns and its share of the room.
+        String share = pane.isOfFile() ? KEY_FILE_SHARE : KEY_SHARE;
+        String columns = pane.isOfFile() ? KEY_FILE_COLUMNS : KEY_COLUMNS;
+        pane.table().restoreColumns(parse(preferences.get(columns, "")));
         pane.setBeside(preferences.getBoolean(KEY_BESIDE, false));
-        pane.setShare(preferences.getDouble(KEY_SHARE, -1));
+        pane.setShare(preferences.getDouble(share, -1));
         pane.setDiffMode(preferences.getBoolean(KEY_DIFF, false));
         if (pane.isOfFile()) {
             pane.setCompare(compareOf(preferences.get(KEY_COMPARE, "")));
@@ -80,8 +87,8 @@ final class GitHistorySettings {
             }
             if (pane.isDiffMode()) {
                 // Of the table and the diff as they are shown: not of a view that shows neither.
-                preferences.putDouble(KEY_SHARE, pane.shareToKeep());
-                preferences.put(KEY_COLUMNS, format(pane.table().columns()));
+                preferences.putDouble(share, pane.shareToKeep());
+                preferences.put(columns, format(pane.table().columns()));
             }
         });
     }
