@@ -27,7 +27,6 @@ import org.netbeans.api.nbfx.editor.FileIconProvider;
 import org.netbeans.api.nbfx.multiview.MultiViews;
 import org.netbeans.spi.nbfx.multiview.MultiViewDescription;
 import java.io.IOException;
-import java.util.function.Supplier;
 import java.util.Map;
 import java.util.HashMap;
 import java.util.ArrayList;
@@ -65,11 +64,14 @@ public class ContentManagerService implements ContentManager {
 
     private final TabPane mainPane;
     /**
-     * The files whose tab is on its way since {@link #openElement} was asked for one, with the
-     * id of the element that tab is to show: from when it is asked for to the step that
-     * attaches the tab. On the FX thread.
+     * The files whose tab is on its way since one was asked for, by {@link #openFile} or by
+     * {@link #openElement}, with the id of the element that tab is to show - {@code null} for
+     * the first it has: from when it is asked for to the step that attaches the tab. Of the
+     * whole application, as the tabs a file is looked for in are: whichever editor area is
+     * asked, a file has one tab. On the FX thread.
      */
-    private final Map<FileObject, String> arrivingElements = new HashMap<>();
+    private static final Map<FileObject, String> ARRIVING_FILES = new HashMap<>();
+
     public ContentManagerService() {
         LOG.info("Creating main pane");
         mainPane = new NbfxTabPane(PaneRole.MAIN);
@@ -85,16 +87,42 @@ public class ContentManagerService implements ContentManager {
             return;
         }
         // Search across all TabPanes (main + detached windows) for an existing tab.
-        NbfxTabPane.findTab(file).ifPresentOrElse(
-            NbfxTabPane::selectTabAndMoveToFront,
-            () -> {
-                EditorService editorService = Lookup.getDefault().lookup(EditorService.class);
-                if (editorService == null) {
-                    LOG.warning("No EditorService found; cannot open " + file);
-                    return;
-                }
-                attachNewTab(editorService.createDocument(file), graphic);
-            });
+        Tab existing = NbfxTabPane.findTab(file).orElse(null);
+        if (existing != null) {
+            NbfxTabPane.selectTabAndMoveToFront(existing);
+            return;
+        }
+        // Its tab is attached in a later step: asked for again before that, the file is on its
+        // way already, and a second tab would be of the same file.
+        if (ARRIVING_FILES.containsKey(file)) {
+            return;
+        }
+        EditorService editorService = Lookup.getDefault().lookup(EditorService.class);
+        if (editorService == null) {
+            LOG.warning("No EditorService found; cannot open " + file);
+            return;
+        }
+        attachTabOf(file, null, editorService, graphic);
+    }
+
+    /**
+     * Has a tab made for {@code file}, which has none and is not on its way, in a later step:
+     * on its way from here until that step, whatever happens in it.
+     *
+     * @param elementId the element the tab shows first; {@code null} for the first it has
+     * @return the document of the tab
+     */
+    private EditorDocument attachTabOf(FileObject file, String elementId, EditorService editorService, Node graphic) {
+        ARRIVING_FILES.put(file, elementId);
+        try {
+            EditorDocument document = editorService.createDocument(file);
+            attachNewTab(document, graphic, false, file);
+            return document;
+        } catch (RuntimeException | Error ex) {
+            // No document for it, or not even asked to be attached: not on its way after all.
+            ARRIVING_FILES.remove(file);
+            throw ex;
+        }
     }
 
     @Override
@@ -111,13 +139,18 @@ public class ContentManagerService implements ContentManager {
             }
             return;
         }
+        if (ARRIVING_FILES.containsKey(file)) {
+            // On its way already: selected in the tab it gets, once that is there.
+            Platform.runLater(() -> NbfxTabPane.findTab(file).map(NbfxTabPane::documentOf)
+                    .ifPresent(arrived -> arrived.selectRange(start, end)));
+            return;
+        }
         EditorService editorService = Lookup.getDefault().lookup(EditorService.class);
         if (editorService == null) {
             LOG.warning("No EditorService found; cannot open " + file);
             return;
         }
-        EditorDocument document = editorService.createDocument(file);
-        attachNewTab(document, null);
+        EditorDocument document = attachTabOf(file, null, editorService, null);
         // After the tab is attached (same deferred step), so the selection scrolls into view
         Platform.runLater(() -> document.selectRange(start, end));
     }
@@ -148,18 +181,11 @@ public class ContentManagerService implements ContentManager {
         // Its tab is attached in a later step: asked for again before that, the file is on its
         // way already, and a second tab would be of the same file. The one on its way shows
         // the element asked for last.
-        if (arrivingElements.containsKey(file)) {
-            arrivingElements.put(file, elementId);
+        if (ARRIVING_FILES.containsKey(file)) {
+            ARRIVING_FILES.put(file, elementId);
             return true;
         }
-        arrivingElements.put(file, elementId);
-        try {
-            attachNewTab(editorService.createDocument(file), null, false, () -> arrivingElements.remove(file));
-        } catch (RuntimeException | Error ex) {
-            // No document for it, or not even asked to be attached: not on its way after all.
-            arrivingElements.remove(file);
-            throw ex;
-        }
+        attachTabOf(file, elementId, editorService, null);
         return true;
     }
 
@@ -235,38 +261,33 @@ public class ContentManagerService implements ContentManager {
         }
     }
 
-    /** Builds a tab for a freshly created {@code document} and adds it to the pane editors open in. */
-    private void attachNewTab(EditorDocument document, Node graphic) {
-        attachNewTab(document, graphic, false);
-    }
-
     /**
-     * As {@link #attachNewTab(EditorDocument, Node)}.
+     * Builds a tab for a freshly created {@code document} and adds it to the pane editors open in.
      *
      * @param arriving whether the document was told to the panes as on its way, by who calls
      *        this: taken back here once it is there, and not for one that was never told
      */
     private void attachNewTab(EditorDocument document, Node graphic, boolean arriving) {
-        attachNewTab(document, graphic, arriving, () -> null);
+        attachNewTab(document, graphic, arriving, null);
     }
 
     /**
      * As {@link #attachNewTab(EditorDocument, Node, boolean)}.
      *
-     * @param first asked, in the step that makes the tab and whatever happens in it, for the id
-     *        of the element the tab shows first; {@code null} from it for the first of those
-     *        the tab has
+     * @param onItsWay the file of the document when it is {@linkplain #ARRIVING_FILES on its
+     *        way}, with the element its tab shows first: read in the step that makes the tab,
+     *        and on its way no longer after it, whatever happens there; {@code null} for a
+     *        document that is not, whose tab shows the first of its elements
      */
-    private void attachNewTab(EditorDocument document, Node graphic, boolean arriving, Supplier<String> first) {
+    private void attachNewTab(EditorDocument document, Node graphic, boolean arriving, FileObject onItsWay) {
         // Nothing is asked of the document here: what it throws would leave it told as on its
         // way for good, with every later request for it refused and its dispose skipped. All
         // of it is in the step below, which takes that back whatever happens.
         Platform.runLater(() -> {
             EditorContext editorContext = Lookup.getDefault().lookup(EditorContext.class);
             Tab[] made = new Tab[1];
-            // Asked before anything that may fail: who waits for this step is told it has come.
-            String element = first.get();
             try {
+                String element = onItsWay == null ? null : ARRIVING_FILES.get(onItsWay);
                 LOG.info("Open tab named " + document.getTitle() + " with content " + document.getNode());
                 made[0] = createTab(document, graphic, editorContext, element);
                 NbfxTabPane.attachTab(NbfxTabPane.editorHome(mainPane, editorContext), made[0]);
@@ -276,6 +297,9 @@ public class ContentManagerService implements ContentManager {
                 letGoOf(document, made[0], editorContext);
                 throw ex;
             } finally {
+                if (onItsWay != null) {
+                    ARRIVING_FILES.remove(onItsWay);
+                }
                 if (arriving) {
                     NbfxTabPane.arriving(document, false);
                 }

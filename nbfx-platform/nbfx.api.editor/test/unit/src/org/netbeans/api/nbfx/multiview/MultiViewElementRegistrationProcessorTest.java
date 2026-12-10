@@ -32,6 +32,7 @@ import javax.tools.ToolProvider;
 import org.junit.Test;
 import org.netbeans.api.nbfx.layer.LayerPaths;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertThrows;
@@ -72,6 +73,19 @@ public class MultiViewElementRegistrationProcessorTest {
         assertTrue(xml, xml.contains("name=\"displayName\" stringvalue=\"History\""));
         assertTrue(xml, xml.contains("intvalue=\"1000\" name=\"position\""));
         assertFalse("no icon, no attribute", xml.contains("iconBase"));
+    }
+
+    @Test
+    public void aTypeNamedTwiceIsRegisteredOnce() throws Exception {
+        String xml = compile(Map.of("demo/Twice.java", HEAD
+                + "@MultiViewElementRegistration(mimeType = {\"text/x-java\", \"application/xhtml+xml\","
+                + " \"text/x-java\"}, id = \"demo.twice\", displayName = \"Twice\")\n"
+                + "public class Twice implements MultiViewElement {\n"
+                + "    public Node getNode() { return null; }\n"
+                + "}\n"));
+
+        assertEquals(xml, 2, count(xml, "name=\"demo.twice.instance\""));
+        assertTrue(xml, xml.contains("<folder name=\"xhtml+xml\">"));
     }
 
     @Test
@@ -128,6 +142,14 @@ public class MultiViewElementRegistrationProcessorTest {
                 + "public class Bad implements MultiViewElement {\n"
                 + "    public Node getNode() { return null; }\n"
                 + "}\n");
+        // As strict as the contract: a type and a subtype that end in a letter or a digit.
+        for (String loose : new String[] {"text/x+", "text/x.", "text/x-", "text+/x", "text/.x", "text"}) {
+            assertRejected("Not a MIME type", HEAD
+                    + "@MultiViewElementRegistration(mimeType = \"" + loose + "\", displayName = \"Bad\")\n"
+                    + "public class Bad implements MultiViewElement {\n"
+                    + "    public Node getNode() { return null; }\n"
+                    + "}\n");
+        }
         assertRejected("id", HEAD
                 + "@MultiViewElementRegistration(mimeType = \"\", id = \"a/b\", displayName = \"Bad\")\n"
                 + "public class Bad implements MultiViewElement {\n"
