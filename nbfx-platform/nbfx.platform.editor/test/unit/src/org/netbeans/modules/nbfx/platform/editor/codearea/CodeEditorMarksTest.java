@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 import javafx.beans.InvalidationListener;
+import javafx.scene.control.Tooltip;
 import jfx.incubator.scene.control.richtext.TextPos;
 import jfx.incubator.scene.control.richtext.model.CodeTextModel;
 import org.junit.Test;
@@ -38,6 +39,7 @@ import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -80,6 +82,27 @@ public class CodeEditorMarksTest {
                 clone.dispose();
                 editor.dispose();
             }
+        });
+    }
+
+    @Test
+    public void aTooltipWrapsOnlyATextWithALongLine() throws Exception {
+        String longLine = "x".repeat(DiagnosticsSupport.WRAP_AFTER + 1);
+        assertFalse(DiagnosticsSupport.wraps("selectProjectOf is never used"));
+        assertFalse(DiagnosticsSupport.wraps("one\ntwo"));
+        assertFalse(DiagnosticsSupport.wraps(null));
+        assertTrue(DiagnosticsSupport.wraps(longLine));
+        assertTrue(DiagnosticsSupport.wraps("short\n" + longLine));
+        JavaFxTestSupport.onFx(() -> {
+            Tooltip tooltip = new Tooltip();
+            DiagnosticsSupport.say(tooltip, longLine);
+            assertTrue(tooltip.isWrapText());
+            assertEquals(500, tooltip.getMaxWidth(), 0);
+            // The same tooltip says one thing after another: what it was for the last is not kept.
+            DiagnosticsSupport.say(tooltip, "selectProjectOf is never used");
+            assertFalse(tooltip.isWrapText());
+            assertEquals("selectProjectOf is never used", tooltip.getText());
+            assertTrue(tooltip.getMaxWidth() > 500);
         });
     }
 
