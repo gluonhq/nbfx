@@ -246,6 +246,51 @@ public class ErrorStripeTest {
     // --- The strip -------------------------------------------------------------------------------
 
     @Test
+    public void theSquareOfATextBeingAnalysedDoesNotSayItIsClean() throws Exception {
+        CodeTextModel model = model(100);
+        Marks marks = new Marks();
+        ErrorStripe[] made = new ErrorStripe[1];
+        JavaFxTestSupport.onFx(() -> {
+            // A file just opened: its analysis has started and found nothing yet.
+            marks.analyzing(true);
+            ErrorStripe stripe = new ErrorStripe(marks, model::size, _ -> { });
+            made[0] = stripe;
+            show(stripe);
+            assertTrue(stripe.status().getStyleClass().contains("analyzing"));
+            assertFalse(stripe.status().getStyleClass().contains("clean"));
+            assertEquals("Looking for errors and warnings\u2026", stripe.status().getAccessibleText());
+            // The analysis ends with nothing found.
+            marks.analyzing(false);
+        });
+        JavaFxTestSupport.onFx(() -> {
+            ErrorStripe stripe = made[0];
+            assertTrue(stripe.status().getStyleClass().contains("clean"));
+            assertFalse(stripe.status().getStyleClass().contains("analyzing"));
+            assertEquals("No errors or warnings", stripe.status().getAccessibleText());
+            // The text is edited: analysed again, and not known to be clean until that ends.
+            marks.analyzing(true);
+        });
+        JavaFxTestSupport.onFx(() -> {
+            ErrorStripe stripe = made[0];
+            assertTrue(stripe.status().getStyleClass().contains("analyzing"));
+            // What was found before is still told while the text is analysed again.
+            marks.set(mark(model, 10, 10, Kind.ERROR, "e"));
+        });
+        JavaFxTestSupport.onFx(() -> {
+            ErrorStripe stripe = made[0];
+            assertTrue(stripe.status().getStyleClass().contains("error"));
+            assertFalse(stripe.status().getStyleClass().contains("analyzing"));
+            assertEquals("1 error", stripe.status().getAccessibleText());
+            // Search matches and occurrences are not what the analysis is for.
+            marks.set(mark(model, 40, 40, Kind.SEARCH_MATCH, null));
+        });
+        JavaFxTestSupport.onFx(() -> {
+            assertTrue(made[0].status().getStyleClass().contains("analyzing"));
+            made[0].dispose();
+        });
+    }
+
+    @Test
     public void theStripShowsTheMarksAndTheSquareAgreesWithThem() throws Exception {
         CodeTextModel model = model(100);
         Marks marks = new Marks();
@@ -663,6 +708,17 @@ public class ErrorStripeTest {
 
         private final List<InvalidationListener> listeners = new ArrayList<>();
         private List<EditorMark> all = List.of();
+        private boolean analyzing;
+
+        void analyzing(boolean analyzing) {
+            this.analyzing = analyzing;
+            List.copyOf(listeners).forEach(listener -> listener.invalidated(this));
+        }
+
+        @Override
+        public boolean isAnalyzing() {
+            return analyzing;
+        }
 
         void set(EditorMark... marks) {
             all = List.of(marks);

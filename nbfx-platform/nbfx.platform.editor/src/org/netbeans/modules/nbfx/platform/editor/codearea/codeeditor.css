@@ -375,6 +375,13 @@
     -fx-background-color: -nbfx-output-success;
 }
 
+/* Not known yet: neither the green of a text without errors nor a colour of any. */
+.code-editor > .error-stripe > .error-stripe-status.analyzing > .error-stripe-status-mark {
+    -fx-background-color: transparent;
+    -fx-border-color: -nbfx-text-faint;
+    -fx-border-width: 1;
+}
+
 .code-editor > .error-stripe > .error-stripe-status.warning > .error-stripe-status-mark {
     -fx-background-color: -nbfx-editor-squiggle-warning;
 }

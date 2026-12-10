@@ -226,6 +226,34 @@ public class DecoratorMarksTest {
     }
 
     @Test
+    public void theMarksSayWhenTheTextIsBeingAnalysedAndTellWhenThatChanges() {
+        assertFalse(marks.isAnalyzing());
+        assertFalse(EditorMarks.none().isAnalyzing());
+
+        decorator.analyzing(true);
+        assertTrue(marks.isAnalyzing());
+        assertEquals(1, told);
+        // Asked for again while it is: no news.
+        decorator.analyzing(true);
+        assertEquals(1, told);
+
+        // The diagnostics come, and then it ends: each is told.
+        decorator.diagnostics(List.of(decoration(1, 0, 3, TokenCategory.WARNING, "unused")));
+        assertTrue(marks.isAnalyzing());
+        assertEquals(2, told);
+        decorator.analyzing(false);
+        assertFalse(marks.isAnalyzing());
+        assertEquals(3, told);
+
+        // An analysis that finds the same: the marks are not others, but that it ended is told.
+        decorator.analyzing(true);
+        decorator.diagnostics(List.of(decoration(1, 0, 3, TokenCategory.WARNING, "unused")));
+        decorator.analyzing(false);
+        assertEquals(5, told);
+        assertEquals(List.of(Kind.WARNING), kinds(marks.all()));
+    }
+
+    @Test
     public void theListenersAreToldWhenTheMarksBecomeOthersAndOnlyThen() {
         decorator.diagnostics(List.of(decoration(1, 0, 3, TokenCategory.WARNING, "unused")));
         assertEquals(1, told);
@@ -325,6 +353,10 @@ public class DecoratorMarksTest {
 
         void diagnostics(List<MarkedDecoration> diagnostics) {
             applyDiagnostics(diagnostics);
+        }
+
+        void analyzing(boolean analyzing) {
+            setAnalyzing(analyzing);
         }
 
         void occurrences(CodeTextModel model, List<MarkedDecoration> occurrences) {

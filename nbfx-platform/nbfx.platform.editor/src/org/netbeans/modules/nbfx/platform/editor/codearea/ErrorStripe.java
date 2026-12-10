@@ -46,7 +46,8 @@ import org.openide.util.NbBundle;
  * The narrow strip at the right edge of an editor, as the error stripe of NetBeans: a mark for
  * each error, warning, search match and occurrence of the document, placed by where its lines are
  * in the whole of the text, so that all are seen at once however long the text is; and on top a
- * square that says how the document is - with errors, with warnings, or with neither. A text
+ * square that says how the document is - with errors, with warnings, with neither, or not known
+ * yet to have neither, while it is being analysed and nothing has been found. A text
  * short enough to be seen whole has its marks beside their lines instead, as in NetBeans.
  * <p>
  * The strip is cut in places of the {@linkplain #MIN_MARK_HEIGHT least height} a mark can be seen
@@ -74,7 +75,7 @@ final class ErrorStripe extends VBox {
 
     private static final double CURRENT_LINE_HEIGHT = 2;
 
-    private static final String[] STATES = {"error", "warning", "clean"};
+    private static final String[] STATES = {"error", "warning", "clean", "analyzing"};
 
     /**
      * What is shown at a place of the strip: the marks that fall there, as one.
@@ -290,8 +291,11 @@ final class ErrorStripe extends VBox {
         int errors = count(all, Kind.ERROR);
         int warnings = count(all, Kind.WARNING);
         status.getStyleClass().removeAll(STATES);
-        status.getStyleClass().add(errors > 0 ? STATES[0] : warnings > 0 ? STATES[1] : STATES[2]);
-        String told = describeStatus(errors, warnings);
+        // With nothing found, the text is clean only once it has been looked at: not while it is.
+        boolean analyzing = errors == 0 && warnings == 0 && marks.isAnalyzing();
+        status.getStyleClass().add(errors > 0 ? STATES[0] : warnings > 0 ? STATES[1] : analyzing ? STATES[3] : STATES[2]);
+        String told = analyzing ? NbBundle.getMessage(ErrorStripe.class, "ErrorStripe.analyzing")
+                : describeStatus(errors, warnings);
         statusTooltip.setText(told);
         status.setAccessibleText(told);
     }

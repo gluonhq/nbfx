@@ -58,6 +58,7 @@ final class DecoratorMarks implements EditorMarks {
 
     private final Map<Source, List<EditorMark>> marks = new EnumMap<>(Source.class);
     private final List<InvalidationListener> listeners = new CopyOnWriteArrayList<>();
+    private boolean analyzing;
 
     /**
      * Replaces the marks of {@code source} with those of {@code decorations}, each of the kind
@@ -84,6 +85,22 @@ final class DecoratorMarks implements EditorMarks {
         for (InvalidationListener listener : listeners) {
             listener.invalidated(this);
         }
+    }
+
+    /** Says whether the diagnostics are being found, and tells the listeners when that is news. */
+    void setAnalyzing(boolean analyzing) {
+        if (this.analyzing == analyzing) {
+            return;
+        }
+        this.analyzing = analyzing;
+        for (InvalidationListener listener : listeners) {
+            listener.invalidated(this);
+        }
+    }
+
+    @Override
+    public boolean isAnalyzing() {
+        return analyzing;
     }
 
     private static boolean same(List<EditorMark> a, List<EditorMark> b) {

@@ -64,6 +64,20 @@ public interface EditorMarks extends Observable {
     Optional<EditorMark.Kind> mostSevere();
 
     /**
+     * Whether the errors and warnings are being found: the text is being analysed, and what
+     * {@link #all()} gives of them is of the text as it was, or nothing yet. A document with no
+     * error is known to have none only when this is {@code false}. The listeners are told when it
+     * changes, as when the marks do. The default implementation returns {@code false}, for marks
+     * that come from no analysis.
+     *
+     * @return {@code true} from when an analysis of the text starts until its marks are here
+     * @since 1.12
+     */
+    default boolean isAnalyzing() {
+        return false;
+    }
+
+    /**
      * The marks of a document that has none, and never will.
      *
      * @return marks that are always empty and never invalidated

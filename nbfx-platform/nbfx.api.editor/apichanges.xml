@@ -26,6 +26,27 @@
         <apidef name="netbeansfx_editor">NetBeansFX Editor API</apidef>
     </apidefs>
     <changes>
+        <change id="editor.marks.analyzing">
+            <api name="netbeansfx_editor"/>
+            <summary>The marks of a document say whether its errors and warnings are still being found.</summary>
+            <version major="1" minor="12"/>
+            <date day="10" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>EditorMarks.isAnalyzing()</code>, <code>true</code> while the text is
+                being analysed and its diagnostics are those of the text as it was, or none yet:
+                a document with no errors is known to have none only when it is
+                <code>false</code>. The listeners of the marks are told when it changes. It is
+                <code>false</code> by default, so marks that come from no analysis need no
+                change. A language says so with the new
+                <code>BaseSyntaxDecorator.setAnalyzing(boolean)</code>, when it asks for an
+                analysis and when the last one it asked for ends. The square of the error stripe
+                no longer says that a text has no errors while it is being analysed.
+            </description>
+            <class package="org.netbeans.api.nbfx.editor" name="EditorMarks"/>
+            <class package="org.netbeans.spi.nbfx.editor" name="BaseSyntaxDecorator"/>
+        </change>
         <change id="editor.error.stripe">
             <api name="netbeansfx_editor"/>
             <summary>A view of an editor document says whether it shows the strip of marks at its right edge.</summary>

@@ -295,6 +295,21 @@ public abstract class BaseSyntaxDecorator implements SyntaxDecorator {
     }
 
     /**
+     * Says whether the errors and warnings of the text are being found, which the
+     * {@link #marks() marks} tell with {@link EditorMarks#isAnalyzing()}: {@code true} when an
+     * analysis of the text is asked for, {@code false} when the last one asked for has ended,
+     * whatever it found and also if it failed or was given up - after
+     * {@link #applyDiagnostics}, when it has diagnostics to hand. On the JavaFX application
+     * thread, as the marks are changed. A language without diagnostics never calls it.
+     *
+     * @param analyzing whether an analysis of the text is under way
+     * @since 1.12
+     */
+    protected final void setAnalyzing(boolean analyzing) {
+        marks.setAnalyzing(analyzing);
+    }
+
+    /**
      * Replaces the brace-match decorations, firing a targeted style change for the
      * affected paragraphs when they differ from the current ones.
      */
