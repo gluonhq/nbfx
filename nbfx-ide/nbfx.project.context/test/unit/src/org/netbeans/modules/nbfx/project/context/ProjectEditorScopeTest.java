@@ -76,12 +76,10 @@ public class ProjectEditorScopeTest {
         registry = new Registry();
         MockLookup.setInstances(registry, new Context(), closed);
         steps.clear();
-        ProjectEditorScope.later = steps::add;
     }
 
     @After
     public void tearDown() {
-        ProjectEditorScope.later = javafx.application.Platform::runLater;
         MockLookup.setInstances();
     }
 
@@ -126,7 +124,7 @@ public class ProjectEditorScopeTest {
         Document ofElsewhere = new Document(null, elsewhere);
         documents.setAll(editor, history, diff, ofElsewhere);
 
-        ProjectEditorScope.closeFiles(project.getPath());
+        ProjectEditorScope.closeFiles(project.getPath(), steps::add);
 
         assertEquals(List.of(source), closed.files);
         assertEquals(List.of(history, diff), closed.documents);
@@ -137,7 +135,7 @@ public class ProjectEditorScopeTest {
         Document editor = new Document(source, null);
         documents.setAll(editor);
 
-        ProjectEditorScope.closeFiles(project.getPath());
+        ProjectEditorScope.closeFiles(project.getPath(), steps::add);
         assertEquals(1, steps.size());
         // As closeProject goes on: the project is open no more, and owns nothing.
         registry.projects.clear();
@@ -156,12 +154,29 @@ public class ProjectEditorScopeTest {
     }
 
     @Test
+    public void whatIsOnItsWayToAProjectOpenedAgainBeforeTheStepIsLeftOpen() {
+        ProjectEditorScope.closeFiles(project.getPath(), steps::add);
+        // Closed, and opened again before the step that closes what got there late.
+        registry.projects.clear();
+        registry.projects.add(new OpenProject(projectRoot));
+        Document history = new Document(null, projectRoot);
+        Document late = new Document(source, null);
+        documents.addAll(history, late);
+        closed.files.clear();
+        closed.documents.clear();
+        steps.remove(0).run();
+
+        assertEquals("of the project that is open again", List.of(), closed.documents);
+        assertEquals(List.of(), closed.files);
+    }
+
+    @Test
     public void whatIsOnItsWayAndOfAProjectStillOpenInsideTheOneClosedIsLeftOpen() throws IOException {
         FileObject inner = projectRoot.createFolder("inner");
         OpenProject nested = new OpenProject(inner);
         registry.projects.add(nested);
 
-        ProjectEditorScope.closeFiles(project.getPath());
+        ProjectEditorScope.closeFiles(project.getPath(), steps::add);
         registry.projects.remove(project);
         Document ofNested = new Document(null, inner);
         Document ofClosed = new Document(null, projectRoot);

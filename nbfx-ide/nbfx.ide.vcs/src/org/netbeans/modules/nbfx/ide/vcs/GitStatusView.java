@@ -50,6 +50,7 @@ import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import org.openide.filesystems.FileObject;
+import org.openide.filesystems.FileUtil;
 import org.openide.util.LookupListener;
 import org.openide.util.NbBundle;
 import org.openide.util.NbPreferences;
@@ -268,6 +269,12 @@ final class GitStatusView extends BorderPane {
         }
         java.io.File kept = target == null ? storedFolder() : null;
         String keptName = kept == null ? null : preferences.get(KEY_FOLDER_NAME, null);
+        if (keptName != null && storedProject() != null) {
+            // A project has that folder since: it is the folder of a project, shown as one, and
+            // its name as a folder of none has outlived what it meant.
+            preferences.remove(KEY_FOLDER_NAME);
+            keptName = null;
+        }
         if (keptName != null) {
             // The folder of no project shown in the last session: there is no project to wait
             // for, and the one selected does not stand in for it.
@@ -382,8 +389,18 @@ final class GitStatusView extends BorderPane {
         if (folder == null) {
             return null;
         }
-        List<OpenProject> open = projects != null ? projects : List.of();
         Path real = realPath(folder);
+        if (projects == null) {
+            // No list of the projects that are open to go through: the one that has the folder,
+            // if it is its own folder.
+            FileObject asFile = FileUtil.toFileObject(FileUtil.normalizeFile(folder));
+            OpenProject owner = asFile == null ? null : ProjectContext.projectOf(asFile);
+            String path = owner == null ? null : owner.getPath();
+            boolean itsFolder = path != null && (folder.getPath().equals(path)
+                    || real != null && real.equals(realPath(new java.io.File(path))));
+            return itsFolder ? owner : null;
+        }
+        List<OpenProject> open = projects;
         OpenProject sameFolder = null;
         for (OpenProject project : open) {
             String path = project.getPath();
