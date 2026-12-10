@@ -696,6 +696,19 @@ final class DiffPane extends BorderPane implements DiffContent {
         return modified.getReadOnlyProperty();
     }
 
+    /**
+     * The file this diff edits, on the right before the left: with its tab active the project of
+     * that file is the one selected, and the diff is closed with it. Two texts that are only
+     * shown are of no file the file system knows, and of no project.
+     */
+    @Override
+    public FileObject subject() {
+        if (rightSource != null && rightSource.file() != null) {
+            return rightSource.file();
+        }
+        return leftSource == null ? null : leftSource.file();
+    }
+
     @Override
     public void save() throws IOException {
         IOException failed = null;
