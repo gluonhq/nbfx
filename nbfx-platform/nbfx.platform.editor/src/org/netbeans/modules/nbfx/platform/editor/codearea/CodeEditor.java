@@ -51,12 +51,15 @@ import javafx.scene.control.TextInputControl;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.text.Font;
+import javafx.scene.text.Text;
 import javafx.util.Subscription;
 import jfx.incubator.scene.control.richtext.CodeArea;
 import jfx.incubator.scene.control.richtext.SelectionSegment;
 import jfx.incubator.scene.control.richtext.TextPos;
 import jfx.incubator.scene.control.richtext.model.CodeTextModel;
 import jfx.incubator.scene.control.richtext.model.StyledTextModel;
+import org.netbeans.api.nbfx.editor.EditorMark;
 import org.netbeans.api.nbfx.editor.EditorMarks;
 import org.netbeans.spi.nbfx.editor.BaseSyntaxDecorator;
 import org.openide.filesystems.FileObject;
@@ -84,6 +87,8 @@ public class CodeEditor implements EditorDocument {
     // Package-private aliases for testing
     final CodeArea codeArea;
     final BreadcrumbsBar breadcrumbsBar;
+    /** The strip of the marks of the text, at the right edge; {@code null} for a preview. */
+    final ErrorStripe errorStripe;
 
     private final EditorBuffer buffer;
     private final ReadOnlyBooleanWrapper hasSelection = new ReadOnlyBooleanWrapper(this, "hasSelection", false);
@@ -92,6 +97,8 @@ public class CodeEditor implements EditorDocument {
     private final ObjectProperty<HPos> gutterPosition = new SimpleObjectProperty<>(this, "gutterPosition", HPos.LEFT);
     /** Whether this view shows the breadcrumbs bar when the shared setting has it shown. */
     private final BooleanProperty showBreadcrumbs = new SimpleBooleanProperty(this, "showBreadcrumbs", true);
+    /** Whether this view shows the strip of marks at its right edge. */
+    private final BooleanProperty showErrorStripe = new SimpleBooleanProperty(this, "showErrorStripe", true);
 
     private final MarkLineNumberDecorator lineDecorator;
     private final LineHighlightSupport lineHighlight;
@@ -263,6 +270,27 @@ public class CodeEditor implements EditorDocument {
         }
         subscription = subscription.and(gutterPosition.subscribe((_, _) -> refreshLineDecorator()));
 
+        // The marks of the whole text along the right edge, beside the text alone, as in NetBeans.
+        // A preview is looked at, not worked on: it has none.
+        if (preview) {
+            errorStripe = null;
+        } else {
+            errorStripe = new ErrorStripe(decorator.marks(), model::size, this::lineHeight,
+                    () -> codeArea.getContentPadding() == null ? 0 : codeArea.getContentPadding().getTop(), this::goTo);
+            rootPane.setRight(errorStripe);
+            subscription = subscription
+                    .and(showErrorStripe.subscribe(show -> {
+                        errorStripe.setVisible(show);
+                        errorStripe.setManaged(show);
+                    }))
+                    .and(codeArea.caretPositionProperty().subscribe(caret ->
+                            errorStripe.setCurrentLine(caret == null ? 0 : caret.index())))
+                    // Another font is another height of the lines the marks are beside.
+                    .and(codeArea.fontProperty().subscribe(_ -> errorStripe.scheduleRefresh()))
+                    // An edit moves the marks without making them others: placed again all the same.
+                    .and(buffer.textVersionProperty().subscribe(_ -> errorStripe.scheduleRefresh()));
+        }
+
         // Debounced caret-driven breadcrumbs queries plus crumb-click navigation, while the bar is shown
         breadcrumbs = new BreadcrumbsSupport(fo, codeArea, breadcrumbsBar);
         subscription = subscription.and(breadcrumbs.install());
@@ -304,6 +332,39 @@ public class CodeEditor implements EditorDocument {
     @Override
     public boolean sharesContentWith(EditorDocument other) {
         return other instanceof CodeEditor editor && editor.buffer == buffer;
+    }
+
+    /** The font the height of a line was last measured for, and that height. */
+    private Font measuredFont;
+    private double measuredLineHeight;
+
+    /** How high a line of the text is: that of a line of its font, and the space between lines. */
+    private double lineHeight() {
+        Font font = codeArea.getFont();
+        if (font == null) {
+            return 0;
+        }
+        if (!font.equals(measuredFont)) {
+            Text sample = new Text("X");
+            sample.setFont(font);
+            measuredFont = font;
+            measuredLineHeight = sample.getLayoutBounds().getHeight();
+        }
+        return measuredLineHeight + codeArea.getLineSpacing();
+    }
+
+    /** Puts the caret where {@code mark} starts, in view, and the focus in the text. */
+    private void goTo(EditorMark mark) {
+        int line = Math.clamp(mark.startLine(), 0, codeArea.getParagraphCount() - 1);
+        TextPos end = codeArea.getParagraphEnd(line);
+        int column = Math.clamp(mark.start().getOffset(), 0, end == null ? 0 : end.offset());
+        codeArea.select(TextPos.ofLeading(line, column));
+        EditorFocusSupport.requestWhenReady(codeArea);
+    }
+
+    @Override
+    public BooleanProperty showErrorStripeProperty() {
+        return showErrorStripe;
     }
 
     @Override
@@ -363,6 +424,9 @@ public class CodeEditor implements EditorDocument {
         }
         lineHighlight.dispose();
         lineBands.dispose();
+        if (errorStripe != null) {
+            errorStripe.dispose();
+        }
         buffer.model.removeListener(styleListener);
         Scene scene = rootPane.getScene();
         if (scene != null) {

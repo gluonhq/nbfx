@@ -246,6 +246,22 @@ public interface EditorDocument extends Lookup.Provider {
     }
 
     /**
+     * Whether this view shows the strip of marks at its right edge - a mark for each error,
+     * warning, search match and occurrence among the {@linkplain #getMarks() marks} of the text,
+     * placed by where it is in the whole of it: {@code true}, as it starts, or {@code false} for
+     * a view that is part of something that shows the whole text its own way, as the two of a
+     * diff. A preview has no strip whatever this is. It is of this view alone: a
+     * {@linkplain #cloneDocument() clone} starts with {@code true}. The default implementation
+     * returns a property that nothing follows.
+     *
+     * @return the writable show-error-stripe property
+     * @since 1.10
+     */
+    default BooleanProperty showErrorStripeProperty() {
+        return new SimpleBooleanProperty(this, "showErrorStripe", true);
+    }
+
+    /**
      * The observable line separator of this document's file ({@code "\n"}, {@code "\r"} or
      * {@code "\r\n"}), so the UI (typically the status bar) can name it and follow it when the
      * user {@linkplain #setLineSeparator(String) changes} it. The value is {@code null} when
