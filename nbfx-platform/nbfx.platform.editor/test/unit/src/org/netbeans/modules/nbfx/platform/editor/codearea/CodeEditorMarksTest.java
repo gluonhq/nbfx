@@ -24,10 +24,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 import javafx.beans.InvalidationListener;
-import javafx.scene.Node;
-import javafx.scene.layout.Pane;
-import javafx.scene.paint.Color;
-import javafx.scene.shape.Circle;
 import jfx.incubator.scene.control.richtext.TextPos;
 import jfx.incubator.scene.control.richtext.model.CodeTextModel;
 import org.junit.Test;
@@ -42,15 +38,14 @@ import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /**
  * Verifies, on the headless JavaFX toolkit, what the editor does with the marks of its document:
- * that its views give the same ones, and that the gutter and the tooltip of the diagnostics read
- * the errors and warnings from them.
+ * that its views give the same ones, and that the tooltip of the diagnostics reads the errors and
+ * warnings from them. What the gutter does with them is in {@link GutterGlyphsTest}.
  */
 public class CodeEditorMarksTest {
 
@@ -106,37 +101,6 @@ public class CodeEditorMarksTest {
         // Neither a mark that is no diagnostic nor a diagnostic that says nothing.
         assertNull(DiagnosticsSupport.messageAt(marks, 1, 1));
         assertNull(DiagnosticsSupport.messageAt(marks, 2, 0));
-    }
-
-    @Test
-    public void theGutterShowsALineAsTheMostSevereOfItsDiagnostics() throws Exception {
-        CodeTextModel model = model("warning\nboth\nnone\nmatch\n");
-        EditorMarks marks = marks(
-                mark(model, 0, 0, 7, Kind.WARNING, "w"),
-                mark(model, 1, 0, 2, Kind.WARNING, "w"),
-                mark(model, 1, 2, 4, Kind.ERROR, "e"),
-                mark(model, 3, 0, 5, Kind.SEARCH_MATCH, null));
-        JavaFxTestSupport.onFx(() -> {
-            MarkLineNumberDecorator gutter = new MarkLineNumberDecorator(marks, null);
-
-            Circle warning = indicator(gutter.getNode(0));
-            assertTrue(warning.isVisible());
-            assertEquals(Color.ORANGE, warning.getFill());
-
-            // An error, though the warning comes first in the line.
-            Circle both = indicator(gutter.getNode(1));
-            assertTrue(both.isVisible());
-            assertEquals(Color.RED, both.getFill());
-
-            assertFalse(indicator(gutter.getNode(2)).isVisible());
-            // A search match is a mark, not something the gutter tells of.
-            assertFalse(indicator(gutter.getNode(3)).isVisible());
-        });
-    }
-
-    private static Circle indicator(Node cell) {
-        return (Circle) ((Pane) cell).getChildren().stream()
-                .filter(Circle.class::isInstance).findFirst().orElseThrow();
     }
 
     private static CodeTextModel model(String text) {
