@@ -19,6 +19,8 @@
 package org.netbeans.modules.nbfx.platform.shell;
 
 import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import javafx.geometry.Orientation;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
@@ -47,7 +49,9 @@ import org.openide.util.Lookup;
  * Its tool bar, beside the buttons that pick the element, is the start of NetBeans' editor tool
  * bar: what finds the selection, its previous and next occurrence, and toggles the highlight of
  * the search; what shifts the lines selected to the left and to the right; and what comments
- * and uncomments them. The buttons do not take the keyboard from the editor they act on.
+ * and uncomments them. The buttons do not take the keyboard from the editor they act on: with
+ * the keyboard each is reached from the Edit menu, by its shortcut where it has one. In a tab
+ * that is split they act on the half that has the keyboard, as the menu does.
  */
 @MultiViewElementRegistration(mimeType = "", id = SourceElement.ID,
         displayName = "#MultiView.source", position = SourceElement.POSITION)
@@ -61,6 +65,8 @@ public final class SourceElement implements MultiViewElement {
 
     private final EditorDocument document;
     private final StackPane holder;
+    /** The editor the tool bar acts on: of a tab that is split, the half with the keyboard. */
+    private Supplier<EditorDocument> target = () -> null;
     private HBox toolBar;
 
     /**
@@ -87,16 +93,16 @@ public final class SourceElement implements MultiViewElement {
     }
 
     private HBox createToolBar() {
-        Button findSelection = button(ToolIcons.FIND_SELECTION, "findSelection", document::findSelection);
-        Button findPrevious = button(ToolIcons.FIND_PREVIOUS, "findPrevious", document::findPrevious);
-        Button findNext = button(ToolIcons.FIND_NEXT, "findNext", document::findNext);
+        Button findSelection = button(ToolIcons.FIND_SELECTION, "findSelection", EditorDocument::findSelection);
+        Button findPrevious = button(ToolIcons.FIND_PREVIOUS, "findPrevious", EditorDocument::findPrevious);
+        Button findNext = button(ToolIcons.FIND_NEXT, "findNext", EditorDocument::findNext);
         ToggleButton highlight = new ToggleButton();
         describe(highlight, ToolIcons.TOGGLE_HIGHLIGHT, "highlight");
         highlight.selectedProperty().bindBidirectional(document.searchHighlightProperty());
-        Button shiftLeft = button(ToolIcons.SHIFT_LINE_LEFT, "shiftLeft", document::shiftLeft);
-        Button shiftRight = button(ToolIcons.SHIFT_LINE_RIGHT, "shiftRight", document::shiftRight);
-        Button comment = button(ToolIcons.COMMENT, "comment", document::comment);
-        Button uncomment = button(ToolIcons.UNCOMMENT, "uncomment", document::uncomment);
+        Button shiftLeft = button(ToolIcons.SHIFT_LINE_LEFT, "shiftLeft", EditorDocument::shiftLeft);
+        Button shiftRight = button(ToolIcons.SHIFT_LINE_RIGHT, "shiftRight", EditorDocument::shiftRight);
+        Button comment = button(ToolIcons.COMMENT, "comment", EditorDocument::comment);
+        Button uncomment = button(ToolIcons.UNCOMMENT, "uncomment", EditorDocument::uncomment);
         // Of a text that takes edits; and, to comment it, of a language that has a comment.
         for (Button edits : new Button[] {shiftLeft, shiftRight}) {
             edits.disableProperty().bind(document.editableProperty().not());
@@ -116,11 +122,26 @@ public final class SourceElement implements MultiViewElement {
         return bar;
     }
 
-    private static Button button(String icon, String key, Runnable action) {
+    private Button button(String icon, String key, Consumer<EditorDocument> action) {
         Button button = new Button();
         describe(button, icon, key);
-        button.setOnAction(event -> action.run());
+        button.setOnAction(event -> action.accept(acted()));
         return button;
+    }
+
+    /** The editor to act on: the one told by the tab, or the document when it tells none. */
+    private EditorDocument acted() {
+        EditorDocument told = target.get();
+        return told == null ? document : told;
+    }
+
+    /**
+     * Has the tool bar act on the editor {@code target} gives when a button is pressed - the
+     * clone, while the second half of a split has the keyboard - and on the document of the tab
+     * when it gives none.
+     */
+    void actOn(Supplier<EditorDocument> target) {
+        this.target = Objects.requireNonNull(target);
     }
 
     private static void describe(ButtonBase button, String icon, String key) {
@@ -129,7 +150,8 @@ public final class SourceElement implements MultiViewElement {
         button.setTooltip(new Tooltip(text));
         button.setAccessibleText(text);
         button.getStyleClass().add("multiview-tool-button");
-        // The keyboard stays in the editor, with the selection the button acts on.
+        // The keyboard stays in the editor, with the selection the button acts on: pressed with
+        // the mouse only, and reached with the keyboard from the Edit menu.
         button.setFocusTraversable(false);
     }
 

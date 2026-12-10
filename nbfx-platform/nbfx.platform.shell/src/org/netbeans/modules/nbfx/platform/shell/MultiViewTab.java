@@ -353,6 +353,10 @@ final class MultiViewTab {
             return false;
         }
         entry.element = element;
+        if (element instanceof SourceElement source) {
+            // Its tool bar acts where the keyboard is: on the clone, in the second half of a split.
+            source.actOn(() -> EditorSplit.focusedDocumentOf(tab));
+        }
         try {
             if (!(element instanceof SourceElement)) {
                 // Asks the element for its lookup, which it may fail to give.

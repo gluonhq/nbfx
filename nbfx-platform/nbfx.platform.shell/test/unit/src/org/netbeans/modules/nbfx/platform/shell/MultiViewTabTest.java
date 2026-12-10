@@ -161,7 +161,7 @@ public class MultiViewTabTest {
             // In three groups, each after a separator, as NetBeans' editor tool bar.
             assertEquals(List.of(0, 5, 8), java.util.stream.IntStream.range(0, bar.getChildren().size())
                     .filter(i -> bar.getChildren().get(i) instanceof javafx.scene.control.Separator).boxed().toList());
-            // None takes the keyboard from the editor it acts on.
+            // None takes the keyboard from the editor it acts on: with the keyboard, from the menu.
             assertTrue(buttons.stream().noneMatch(Node::isFocusTraversable));
 
             // A document with no comment for its lines: neither commented nor uncommented.
@@ -358,6 +358,43 @@ public class MultiViewTabTest {
             } finally {
                 Demo.failing = false;
             }
+        });
+    }
+
+    @Test
+    public void theToolBarOfASplitActsOnTheHalfThatHasTheKeyboard() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            Document document = new Document(file("A.txt"));
+            Tab tab = new Tab();
+            NbfxTabPane.setDocument(tab, document);
+            MultiViewTab.install(tab, document, List.of(source(), demo("history")), null);
+            javafx.scene.Parent host = (javafx.scene.Parent) tab.getContent();
+            javafx.stage.Stage stage = new javafx.stage.Stage();
+            stage.setScene(new javafx.scene.Scene(host, 800, 400));
+            stage.show();
+            EditorSplit.split(tab, Orientation.VERTICAL);
+            // The two halves are in the scene once the split is laid out.
+            host.applyCss();
+            host.layout();
+            Document clone = document.clones.get(0);
+            document.getNode().setFocusTraversable(true);
+            clone.getNode().setFocusTraversable(true);
+            javafx.scene.control.ButtonBase shiftRight = host.lookupAll(".multiview-tool-button").stream()
+                    .map(javafx.scene.control.ButtonBase.class::cast)
+                    .filter(button -> "Shift Line Right".equals(button.getTooltip().getText())).findFirst().orElseThrow();
+
+            // The clone has the keyboard: it is the one acted on, as by the menu.
+            clone.getNode().requestFocus();
+            assertTrue(clone.getNode().isFocusWithin());
+            shiftRight.fire();
+            assertEquals(List.of("shiftRight"), clone.did);
+            assertEquals(List.of(), document.did);
+
+            // Back in the first half: the document of the tab.
+            document.getNode().requestFocus();
+            shiftRight.fire();
+            assertEquals(List.of("shiftRight"), document.did);
+            assertEquals(List.of("shiftRight"), clone.did);
         });
     }
 
