@@ -419,7 +419,9 @@ final class ErrorStripe extends VBox {
         for (EditorMark mark : marks) {
             // A mark past the end is of a text that has just been cut: at the end until it is replaced.
             int from = Math.clamp(mark.startLine(), 0, lines - 1);
-            int to = Math.clamp(mark.endLine(), from, lines - 1);
+            // Up to the last line it has something on: not the one it ends at the start of.
+            int end = mark.touchesLine(mark.endLine()) ? mark.endLine() : mark.endLine() - 1;
+            int to = Math.clamp(end, from, lines - 1);
             int first = placeOf(from, lines, height, places, lineHeight, textTop);
             int last = Math.max(first, placeOf(to, lines, height, places, lineHeight, textTop));
             for (int place = first; place <= last && place < places; place++) {

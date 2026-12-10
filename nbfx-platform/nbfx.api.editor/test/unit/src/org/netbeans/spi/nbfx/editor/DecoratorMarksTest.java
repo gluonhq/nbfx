@@ -175,6 +175,57 @@ public class DecoratorMarksTest {
     }
 
     @Test
+    public void aMarkThatEndsWhereALineStartsIsNotOnThatLine() {
+        MarkedDecoration toLineStart = new MarkedDecoration(
+                model.getMarker(TextPos.ofLeading(1, 4)), model.getMarker(TextPos.ofLeading(2, 0)),
+                TokenCategory.ERROR.style(), "to the end of its line");
+        decorator.diagnostics(List.of(toLineStart));
+
+        EditorMark error = marks.all().getFirst();
+        assertEquals(2, error.endLine());
+        assertTrue(error.touchesLine(1));
+        assertFalse(error.touchesLine(2));
+        assertFalse(error.covers(2, 0));
+        assertTrue(error.covers(1, 100));
+        // What is asked of a line agrees with what is asked of all.
+        assertEquals(List.of(Kind.ERROR), kinds(marks.ofLine(1)));
+        assertTrue(marks.ofLine(2).isEmpty());
+        for (int line = 0; line < 4; line++) {
+            int at = line;
+            assertEquals(marks.all().stream().filter(mark -> mark.touchesLine(at)).toList(), marks.ofLine(line));
+        }
+    }
+
+    @Test
+    public void anEmptyMarkIsOnTheLineItIsAt() {
+        decorator.diagnostics(List.of(decoration(2, 0, 0, TokenCategory.ERROR, "nothing here")));
+
+        EditorMark error = marks.all().getFirst();
+        assertTrue(error.touchesLine(2));
+        assertFalse(error.touchesLine(1));
+        assertFalse(error.covers(2, 0));
+        assertEquals(List.of(Kind.ERROR), kinds(marks.ofLine(2)));
+    }
+
+    @Test
+    public void theMarksThatStartTogetherAreInOneOrderHoweverTheyCome() {
+        MarkedDecoration shorter = decoration(1, 0, 3, TokenCategory.WARNING, "b");
+        MarkedDecoration longer = decoration(1, 0, 7, TokenCategory.WARNING, "a");
+        MarkedDecoration other = decoration(1, 0, 3, TokenCategory.WARNING, "a");
+        MarkedDecoration silent = decoration(1, 0, 3, TokenCategory.WARNING, null);
+
+        decorator.diagnostics(List.of(shorter, longer, other, silent));
+        List<String> messages = marks.all().stream().map(EditorMark::message).toList();
+        assertEquals(java.util.Arrays.asList(null, "a", "b", "a"), messages);
+        assertEquals(1, told);
+
+        // The same marks from an analysis that gives them in another order: nothing to tell.
+        decorator.diagnostics(List.of(longer, silent, other, shorter));
+        assertEquals(1, told);
+        assertEquals(messages, marks.all().stream().map(EditorMark::message).toList());
+    }
+
+    @Test
     public void theListenersAreToldWhenTheMarksBecomeOthersAndOnlyThen() {
         decorator.diagnostics(List.of(decoration(1, 0, 3, TokenCategory.WARNING, "unused")));
         assertEquals(1, told);

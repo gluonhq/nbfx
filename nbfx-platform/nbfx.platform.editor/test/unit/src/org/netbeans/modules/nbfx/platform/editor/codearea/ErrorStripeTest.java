@@ -114,6 +114,22 @@ public class ErrorStripeTest {
     }
 
     @Test
+    public void aMarkThatEndsWhereALineStartsIsNotPlacedOnThatLine() {
+        // 100 lines in 400px: a line for each place.
+        CodeTextModel model = model(100);
+        EditorMark toLineStart = new EditorMark(model.getMarker(TextPos.ofLeading(10, 0)),
+                model.getMarker(TextPos.ofLeading(11, 0)), Kind.ERROR, "the whole of a line");
+        EditorMark intoTheLine = new EditorMark(model.getMarker(TextPos.ofLeading(50, 0)),
+                model.getMarker(TextPos.ofLeading(51, 1)), Kind.ERROR, "and some of the next");
+
+        List<Slot> slots = ErrorStripe.place(List.of(toLineStart, intoTheLine), 100, 400);
+
+        assertEquals(2, slots.size());
+        assertEquals(ErrorStripe.MIN_MARK_HEIGHT, slots.get(0).height(), 0);
+        assertEquals(2 * ErrorStripe.MIN_MARK_HEIGHT, slots.get(1).height(), 0);
+    }
+
+    @Test
     public void theMarksThatFallInTheSamePlaceShowAsOneOfTheMostSevereKind() {
         CodeTextModel model = model(1000);
         // A thousand lines in four hundred pixels: a place of four pixels is ten lines.
