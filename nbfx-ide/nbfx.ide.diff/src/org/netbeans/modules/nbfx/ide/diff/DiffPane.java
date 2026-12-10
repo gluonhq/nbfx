@@ -462,6 +462,8 @@ final class DiffPane extends BorderPane implements DiffContent {
             if (editor != null) {
                 // A diff shows two texts, not where the caret is in one: no breadcrumbs under them.
                 editor.showBreadcrumbsProperty().set(false);
+                // And it has its own strip for the whole of them, with the blocks that differ.
+                editor.showErrorStripeProperty().set(false);
             }
         }
         // The unified diff was of the texts that were: none until these are compared.

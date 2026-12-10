@@ -26,6 +26,24 @@
         <apidef name="netbeansfx_editor">NetBeansFX Editor API</apidef>
     </apidefs>
     <changes>
+        <change id="editor.error.stripe">
+            <api name="netbeansfx_editor"/>
+            <summary>A view of an editor document says whether it shows the strip of marks at its right edge.</summary>
+            <version major="1" minor="11"/>
+            <date day="10" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>EditorDocument.showErrorStripeProperty()</code>, with which a view
+                hides the strip a code editor now has at its right edge: a mark for each of the
+                <code>EditorMarks</code> of the text, placed by where it is in the whole of it,
+                and a square on top that says whether the text has errors or warnings. It is of
+                one view, for editors that are part of something that shows the whole text its
+                own way, as the two of a diff; it has a default implementation, so documents that
+                are not code editors need no change.
+            </description>
+            <class package="org.netbeans.api.nbfx.editor" name="EditorDocument"/>
+        </change>
         <change id="editor.marks">
             <api name="netbeansfx_editor"/>
             <summary>The marks of a document - errors, warnings, search matches, occurrences - as a model that can be listened to.</summary>
