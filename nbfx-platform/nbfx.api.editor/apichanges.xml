@@ -47,7 +47,7 @@
         <change id="editor.marks">
             <api name="netbeansfx_editor"/>
             <summary>The marks of a document - errors, warnings, search matches, occurrences - as a model that can be listened to.</summary>
-            <version major="1" minor="9"/>
+            <version major="1" minor="10"/>
             <date day="10" month="12" year="2026"/>
             <author login="jpereda"/>
             <compatibility addition="yes" deletion="yes" semantic="incompatible"/>
@@ -74,6 +74,44 @@
             <class package="org.netbeans.api.nbfx.editor" name="EditorMarks"/>
             <class package="org.netbeans.api.nbfx.editor" name="EditorDocument"/>
             <class package="org.netbeans.spi.nbfx.editor" name="BaseSyntaxDecorator"/>
+        </change>
+        <change id="editor.document.line.actions">
+            <api name="netbeansfx_editor"/>
+            <summary>A document shifts and comments its lines, and toggles the search highlight.</summary>
+            <version major="1" minor="9"/>
+            <date day="8" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds to <code>EditorDocument</code> what the tool bar of the Source of an editor
+                tab does: <code>shiftLeft()</code>, <code>shiftRight()</code>,
+                <code>canComment()</code>, <code>comment()</code>, <code>uncomment()</code> and
+                <code>searchHighlightProperty()</code>; all do nothing by default. A language
+                says what its lines are commented with through
+                <code>BaseSyntaxDecorator.getLineCommentPrefix()</code> and
+                <code>getLineCommentSuffix()</code>; with none, the default, its lines are not
+                commented.
+            </description>
+            <class package="org.netbeans.api.nbfx.editor" name="EditorDocument"/>
+            <class package="org.netbeans.spi.nbfx.editor" name="BaseSyntaxDecorator"/>
+        </change>
+        <change id="content.manager.open.element">
+            <api name="netbeansfx_editor"/>
+            <summary>A file is opened on one of the elements of its tab.</summary>
+            <version major="1" minor="8"/>
+            <date day="8" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ContentManager.openElement(FileObject, String)</code>, which opens a
+                file in its editor tab with the element of that id shown - its History - or
+                brings the tab that is open to the front with it, and answers whether the tab
+                has such an element. <code>false</code> by default, and nothing is opened then.
+                The editor area of the shell now hosts the elements registered with
+                <code>@MultiViewElementRegistration</code>: a tab whose file has more than one
+                shows the bar that picks among them.
+            </description>
+            <class package="org.netbeans.api.nbfx.editor" name="ContentManager"/>
         </change>
         <change id="multiview.elements">
             <api name="netbeansfx_editor"/>

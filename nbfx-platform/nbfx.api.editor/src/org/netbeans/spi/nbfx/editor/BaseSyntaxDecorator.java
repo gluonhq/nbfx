@@ -246,12 +246,34 @@ public abstract class BaseSyntaxDecorator implements SyntaxDecorator {
     }
 
     /**
+     * What starts the comment a line of this language is put in - {@code //} for Java,
+     * {@code <!--} for XML - or {@code null}, the default, for a language with none: its lines
+     * are then neither commented nor uncommented.
+     *
+     * @since 1.9
+     */
+    public String getLineCommentPrefix() {
+        return null;
+    }
+
+    /**
+     * What ends the comment a line is put in, for a language whose comments are closed -
+     * {@code -->} for XML, {@code *}{@code /} for CSS; empty, the default, for one whose
+     * comments end with the line.
+     *
+     * @since 1.9
+     */
+    public String getLineCommentSuffix() {
+        return "";
+    }
+
+    /**
      * The marks of the document: its errors and warnings, the occurrences of the identifier at
      * the caret and the matches of the search, all at once and with a listener for when they
      * become others.
      *
      * @return the marks, the same for the life of the decorator
-     * @since 1.9
+     * @since 1.10
      */
     public final EditorMarks marks() {
         return marks;
@@ -265,7 +287,7 @@ public abstract class BaseSyntaxDecorator implements SyntaxDecorator {
      * decorations, and fires the style change. A language without diagnostics never calls it.
      *
      * @param diagnostics the decorations of the errors and warnings, each with its message
-     * @since 1.9
+     * @since 1.10
      */
     protected final void applyDiagnostics(List<MarkedDecoration> diagnostics) {
         marks.set(DecoratorMarks.Source.DIAGNOSTICS, diagnostics, decoration ->
