@@ -630,12 +630,21 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
     public static Optional<Tab> findTab(EditorDocument document) {
         for (TabPane tabPane : TAB_PANES) {
             for (Tab tab : tabPane.getTabs()) {
-                if (documentOf(tab) == document) {
+                if (documentOf(tab) == document || standsIn(tab, document)) {
                     return Optional.of(tab);
                 }
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * Whether {@code document} is what stands for the document of {@code tab} while one of its
+     * elements other than the Source is shown ({@link MultiViewTab}): the active document then.
+     */
+    private static boolean standsIn(Tab tab, EditorDocument document) {
+        MultiViewTab elements = MultiViewTab.of(tab);
+        return elements != null && elements.standsFor(document);
     }
 
     /**
@@ -725,9 +734,25 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
     /**
      * The document of {@code tab} that is (or last was) focused: the second half of a split editor
      * while that half is focused, else the tab's own document; {@code null} for a tab without one.
+     * For a tab that shows an element other than its Source, what stands for its document then:
+     * the editor is out of sight, and is not what is acted on.
      */
     public static EditorDocument focusedDocumentOf(Tab tab) {
-        return EditorSplit.focusedDocumentOf(tab);
+        MultiViewTab elements = MultiViewTab.of(tab);
+        EditorDocument standIn = elements == null ? null : elements.elementDocument();
+        return standIn != null ? standIn : EditorSplit.focusedDocumentOf(tab);
+    }
+
+    /**
+     * The element {@code tab} shows has changed: when the tab is the active component, it is
+     * published again, as the tab with that element.
+     */
+    static void elementSelected(Tab tab) {
+        TabPane pane = tab.getTabPane();
+        if (pane != null && pane == componentPane && pane.getSelectionModel().getSelectedItem() == tab) {
+            notifyActiveTabChanged();
+            notifyActivePaneChanged(pane);
+        }
     }
 
     /** Associates a stable view provider id with {@code tab} (for order/selection persistence). */
@@ -1103,7 +1128,7 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         if (tab == null) {
             return;
         }
-        EditorDocument document = EditorSplit.focusedDocumentOf(tab);
+        EditorDocument document = focusedDocumentOf(tab);
         if (document != null) {
             Platform.runLater(document::requestFocus);
             return;
@@ -1152,6 +1177,8 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             dynamic.viewClosed();
         }
         EditorSplit.dispose(tab);
+        // The elements of the tab are closed before its document is let go of: they are views of it.
+        MultiViewTab.dispose(tab);
         EditorDocument document = documentOf(tab);
         EditorContext context = editorContext();
         // Not one that is shown again by now, or about to be: a document that keeps one tab for

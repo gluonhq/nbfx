@@ -210,7 +210,7 @@ public interface EditorDocument extends Lookup.Provider {
      * {@link EditorMarks#none()}, for documents that are not code editors.
      *
      * @return the marks of the document, the same for its life
-     * @since 1.9
+     * @since 1.10
      */
     default EditorMarks getMarks() {
         return EditorMarks.none();
@@ -255,7 +255,7 @@ public interface EditorDocument extends Lookup.Provider {
      * returns a property that nothing follows.
      *
      * @return the writable show-error-stripe property
-     * @since 1.10
+     * @since 1.11
      */
     default BooleanProperty showErrorStripeProperty() {
         return new SimpleBooleanProperty(this, "showErrorStripe", true);
@@ -434,6 +434,64 @@ public interface EditorDocument extends Lookup.Provider {
      * does nothing.
      */
     default void findSelection() {
+    }
+
+    /**
+     * Whether the matches of the search are highlighted in the text (Edit ▸ Toggle Highlight
+     * Search): set, it turns the highlight on or off, for this editor and those that share the
+     * setting. The default implementation is a property of its own that highlights nothing.
+     *
+     * @since 1.9
+     */
+    default BooleanProperty searchHighlightProperty() {
+        return new SimpleBooleanProperty(this, "searchHighlight", false);
+    }
+
+    /**
+     * Moves the lines of the selection - or the line of the caret - one indentation step to the
+     * left (Source ▸ Shift Left), as one edit. The default implementation does nothing.
+     *
+     * @since 1.9
+     */
+    default void shiftLeft() {
+    }
+
+    /**
+     * Moves the lines of the selection - or the line of the caret - one indentation step to the
+     * right (Source ▸ Shift Right), as one edit. The default implementation does nothing.
+     *
+     * @since 1.9
+     */
+    default void shiftRight() {
+    }
+
+    /**
+     * Whether the language of the document has a comment to put its lines in: what
+     * {@link #comment()} and {@link #uncomment()} need. {@code false} by default.
+     *
+     * @since 1.9
+     */
+    default boolean canComment() {
+        return false;
+    }
+
+    /**
+     * Makes comments of the lines of the selection - or of the line of the caret - as one edit
+     * (Source ▸ Comment). Nothing for a document that {@linkplain #canComment() has no comment}.
+     * The default implementation does nothing.
+     *
+     * @since 1.9
+     */
+    default void comment() {
+    }
+
+    /**
+     * Takes the comment off the lines of the selection - or the line of the caret - that are
+     * one, as one edit (Source ▸ Uncomment). The default implementation does nothing.
+     *
+     * @since 1.9
+     */
+    default void uncomment() {
     }
 
     /**

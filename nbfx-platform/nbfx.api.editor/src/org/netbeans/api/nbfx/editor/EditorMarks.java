@@ -36,7 +36,7 @@ import javafx.beans.Observable;
  * <p>
  * To be used on the JavaFX Application Thread, where the listeners are told.
  *
- * @since 1.9
+ * @since 1.10
  */
 public interface EditorMarks extends Observable {
 
