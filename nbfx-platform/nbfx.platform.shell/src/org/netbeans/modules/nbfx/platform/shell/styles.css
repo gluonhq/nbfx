@@ -409,7 +409,8 @@
     -fx-text-fill: -nbfx-text-strong;
 }
 
-.multiview-button:focused {
+/* Only when reached with the keyboard: a click leaves no border, as on the toggles of the History. */
+.multiview-button:focus-visible {
     -fx-border-color: -nbfx-accent;
 }
 
