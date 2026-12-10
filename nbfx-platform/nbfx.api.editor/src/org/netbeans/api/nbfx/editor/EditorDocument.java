@@ -255,7 +255,7 @@ public interface EditorDocument extends Lookup.Provider {
      * returns a property that nothing follows.
      *
      * @return the writable show-error-stripe property
-     * @since 1.10
+     * @since 1.11
      */
     default BooleanProperty showErrorStripeProperty() {
         return new SimpleBooleanProperty(this, "showErrorStripe", true);

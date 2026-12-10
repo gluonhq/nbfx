@@ -29,7 +29,7 @@
         <change id="editor.error.stripe">
             <api name="netbeansfx_editor"/>
             <summary>A view of an editor document says whether it shows the strip of marks at its right edge.</summary>
-            <version major="1" minor="10"/>
+            <version major="1" minor="11"/>
             <date day="10" month="12" year="2026"/>
             <author login="jpereda"/>
             <compatibility addition="yes" semantic="compatible"/>
