@@ -77,19 +77,39 @@ public final class ActionIds {
     /** Edit &#9656; Replace...: shows the editor's Find and Replace bars. */
     public static final String REPLACE = "replace";
 
-    /** Turns the highlight of the active editor's search on or off (Edit menu). */
+    /**
+     * Turns the highlight of the active editor's search on or off (Edit menu).
+     *
+     * @since 1.1
+     */
     public static final String TOGGLE_SEARCH_HIGHLIGHT = "toggleSearchHighlight";
 
-    /** Moves the lines selected in the active editor one indentation step to the left (Edit menu). */
+    /**
+     * Moves the lines selected in the active editor one indentation step to the left (Edit menu).
+     *
+     * @since 1.1
+     */
     public static final String SHIFT_LINE_LEFT = "shiftLineLeft";
 
-    /** Moves the lines selected in the active editor one indentation step to the right (Edit menu). */
+    /**
+     * Moves the lines selected in the active editor one indentation step to the right (Edit menu).
+     *
+     * @since 1.1
+     */
     public static final String SHIFT_LINE_RIGHT = "shiftLineRight";
 
-    /** Makes comments of the lines selected in the active editor (Edit menu). */
+    /**
+     * Makes comments of the lines selected in the active editor (Edit menu).
+     *
+     * @since 1.1
+     */
     public static final String COMMENT_LINES = "commentLines";
 
-    /** Takes the comment off the lines selected in the active editor (Edit menu). */
+    /**
+     * Takes the comment off the lines selected in the active editor (Edit menu).
+     *
+     * @since 1.1
+     */
     public static final String UNCOMMENT_LINES = "uncommentLines";
 
     /** Opens the Options dialog (Window menu). */

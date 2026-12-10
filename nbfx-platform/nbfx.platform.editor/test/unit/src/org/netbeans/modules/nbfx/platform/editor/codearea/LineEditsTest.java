@@ -48,4 +48,19 @@ public class LineEditsTest {
                 LineEdits.uncomment(List.of("<!--<a/>-->", "  <!--<b/>-->  ", "<!-- open", "<c/>"), "<!--", "-->"));
         assertEquals(List.of("a { }"), LineEdits.uncomment(LineEdits.comment(List.of("a { }"), "/*", "*/"), "/*", "*/"));
     }
+
+    @Test
+    public void linesIndentedWithTabsAreShiftedByATab() {
+        assertEquals(List.of("\t\ta", "\tb", ""), LineEdits.shiftRight(List.of("\ta", "b", "")));
+        assertEquals(List.of("\ta", "b", ""), LineEdits.shiftLeft(List.of("\t\ta", "\tb", "")));
+        // With spaces alone, a step of spaces as ever.
+        assertEquals(List.of("     a"), LineEdits.shiftRight(List.of(" a")));
+    }
+
+    @Test
+    public void theSpaceAfterTheCommentIsOfTheLine() {
+        // What follows the prefix is the line as it was: a space written there stays.
+        assertEquals(List.of(" x", "  y"), LineEdits.uncomment(List.of("// x", "  //y"), "//", ""));
+        assertEquals(List.of("// x"), LineEdits.comment(List.of(" x"), "//", ""));
+    }
 }

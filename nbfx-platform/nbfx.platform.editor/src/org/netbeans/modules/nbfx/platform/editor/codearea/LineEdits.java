@@ -27,15 +27,22 @@ import java.util.List;
  */
 final class LineEdits {
 
-    /** A step of indentation, in spaces. */
+    /**
+     * A step of indentation, in spaces: of lines that are not indented with tabs, until the
+     * editor has a setting for it.
+     */
     static final int STEP = 4;
 
     private LineEdits() {
     }
 
-    /** Each line a step to the right; a line with nothing on it is left as it is. */
+    /**
+     * Each line a step to the right; a line with nothing on it is left as it is. The step is
+     * what the lines are indented with: a tab when one of them starts with one, so that a file
+     * indented with tabs is not given spaces, and {@link #STEP} spaces otherwise.
+     */
     static List<String> shiftRight(List<String> lines) {
-        String step = " ".repeat(STEP);
+        String step = lines.stream().anyMatch(line -> line.startsWith("\t")) ? "\t" : " ".repeat(STEP);
         return lines.stream().map(line -> line.isBlank() ? line : step + line).toList();
     }
 
