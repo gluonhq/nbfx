@@ -76,9 +76,20 @@ import org.openide.util.NbBundle;
  * Apart from NetBeans, nothing is said of:
  * <ul>
  * <li>what is under a {@code @SuppressWarnings("unused")}, its own or of what it is declared in;</li>
- * <li>a member annotated with {@code @FXML}, which is used from the FXML file it is the controller of;</li>
+ * <li>a member that has an annotation, other than {@code @SuppressWarnings} and
+ * {@code @Deprecated}: an annotation is how a member is given to what uses it from outside the
+ * code - {@code @FXML} for the FXML file of a controller, {@code @Inject}, {@code @Autowired} or
+ * {@code @Resource} for what injects it, {@code @PostConstruct} for what calls it, those of an
+ * entity for what stores it - and which ones do is not for this to list; nor of the parameters
+ * of a method or constructor that has one;</li>
+ * <li>a member looked up by its name with {@code Class.getDeclaredField}, {@code getField},
+ * {@code getDeclaredMethod}, {@code getMethod}, {@code getDeclaredConstructor} or
+ * {@code getConstructor}, as one looked up with {@code MethodHandles.Lookup} is in NetBeans: in
+ * the class named, or in any when it is not named as {@code X.class};</li>
  * <li>a variable without a name ({@code _}).</li>
  * </ul>
+ * As in NetBeans, a member that only a Javadoc names, with a {@code {@link}}, is not used by
+ * it; {@code x++} reads {@code x}, and {@code x += 1} by itself does not.
  */
 final class JavaUnusedAnalyzer {
 
@@ -109,7 +120,14 @@ final class JavaUnusedAnalyzer {
     private static final Map<String, Integer> SERIALIZATION_METHODS = Map.of(
             "writeObject", 1, "readObject", 1, "readResolve", 0, "writeReplace", 0, "readObjectNoData", 0);
 
-    private static final String FXML = "javafx.fxml.FXML";
+    /** The annotations that say nothing of who uses what they are on. */
+    private static final Set<String> SILENT_ANNOTATIONS = Set.of(
+            SuppressWarnings.class.getName(), Deprecated.class.getName());
+
+    private static final Set<ElementKind> MEMBERS = EnumSet.of(
+            ElementKind.FIELD, ElementKind.ENUM_CONSTANT, ElementKind.METHOD, ElementKind.CONSTRUCTOR,
+            ElementKind.CLASS, ElementKind.INTERFACE, ElementKind.ENUM, ElementKind.RECORD,
+            ElementKind.ANNOTATION_TYPE);
 
     private JavaUnusedAnalyzer() {
     }
@@ -328,9 +346,14 @@ final class JavaUnusedAnalyzer {
         if (element.getKind() != ElementKind.CONSTRUCTOR && (name.isEmpty() || name.equals("_"))) {
             return true;
         }
-        for (AnnotationMirror annotation : element.getAnnotationMirrors()) {
-            if (isAnnotation(annotation, FXML)) {
-                return true;
+        // An annotation of its own gives a member to something outside the code that uses it; and
+        // the parameters of a method so given are what that something calls it with.
+        Element member = element.getKind() == ElementKind.PARAMETER ? element.getEnclosingElement() : element;
+        if (member != null && MEMBERS.contains(member.getKind())) {
+            for (AnnotationMirror annotation : member.getAnnotationMirrors()) {
+                if (SILENT_ANNOTATIONS.stream().noneMatch(silent -> isAnnotation(annotation, silent))) {
+                    return true;
+                }
             }
         }
         for (Element at = element; at != null; at = at.getEnclosingElement()) {
@@ -419,6 +442,7 @@ final class JavaUnusedAnalyzer {
         private final Map<Element, Set<String>> lookedUpFields = new HashMap<>();
         private final Set<String> stringLiterals = new HashSet<>();
         private final TypeElement methodHandlesLookup;
+        private final TypeElement javaLangClass;
         private final Trees trees;
         private final Elements elements;
         private final Types types;
@@ -430,6 +454,7 @@ final class JavaUnusedAnalyzer {
             this.elements = elements;
             this.types = types;
             this.methodHandlesLookup = elements.getTypeElement(MethodHandles.Lookup.class.getCanonicalName());
+            this.javaLangClass = elements.getTypeElement(Class.class.getCanonicalName());
         }
 
         boolean isLookedUp(Element element, Map<Element, Set<String>> lookedUp) {
@@ -624,6 +649,49 @@ final class JavaUnusedAnalyzer {
             return super.visitLiteral(node, p);
         }
 
+        /**
+         * A member asked of a {@code Class} by its name: looked up in the class that is named as
+         * {@code X.class}, and in any class when it is another expression - {@code getClass()},
+         * a variable - that this cannot tell the class of.
+         */
+        private void handleReflection(MethodInvocationTree node, String method) {
+            Map<Element, Set<String>> lookedUp;
+            boolean named;
+            switch (method) {
+                case "getDeclaredField", "getField" -> {
+                    lookedUp = lookedUpFields;
+                    named = true;
+                }
+                case "getDeclaredMethod", "getMethod" -> {
+                    lookedUp = lookedUpMethods;
+                    named = true;
+                }
+                case "getDeclaredConstructor", "getConstructor" -> {
+                    lookedUp = lookedUpMethods;
+                    named = false;
+                }
+                default -> {
+                    return;
+                }
+            }
+            Element lookedUpIn = null;
+            if (node.getMethodSelect() instanceof MemberSelectTree select
+                    && select.getExpression() instanceof MemberSelectTree type
+                    && type.getIdentifier().contentEquals("class")) {
+                TreePath selectPath = new TreePath(getCurrentPath(), select);
+                lookedUpIn = trees.getElement(new TreePath(new TreePath(selectPath, type), type.getExpression()));
+            }
+            String name = "<init>";
+            if (named) {
+                if (node.getArguments().isEmpty()) {
+                    return;
+                }
+                name = node.getArguments().get(0) instanceof LiteralTree literal && literal.getKind() == Kind.STRING_LITERAL
+                        ? (String) literal.getValue() : null;
+            }
+            lookedUp.computeIfAbsent(lookedUpIn, _ -> new HashSet<>()).add(name);
+        }
+
         @Override
         public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
             Element invoked = trees.getElement(new TreePath(getCurrentPath(), node.getMethodSelect()));
@@ -650,6 +718,8 @@ final class JavaUnusedAnalyzer {
                         lookedUpFields.computeIfAbsent(lookedUpIn, _ -> new HashSet<>()).add(name);
                     default -> { }
                 }
+            } else if (invoked != null && javaLangClass != null && invoked.getEnclosingElement() == javaLangClass) {
+                handleReflection(node, invoked.getSimpleName().toString());
             }
             return super.visitMethodInvocation(node, p);
         }

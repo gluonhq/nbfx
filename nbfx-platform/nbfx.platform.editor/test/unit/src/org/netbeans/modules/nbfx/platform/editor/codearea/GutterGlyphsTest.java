@@ -24,6 +24,8 @@ import java.util.Optional;
 import javafx.beans.InvalidationListener;
 import javafx.event.Event;
 import javafx.geometry.Point2D;
+import javafx.scene.AccessibleAction;
+import javafx.scene.AccessibleRole;
 import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.image.Image;
@@ -43,6 +45,7 @@ import org.netbeans.api.nbfx.editor.EditorMarks;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
@@ -106,18 +109,79 @@ public class GutterGlyphsTest {
             EditorAnnotation overrides = new EditorAnnotation(0, new WritableImage(16, 16), "Overrides m()", null);
             EditorAnnotation plain = new EditorAnnotation(0, new WritableImage(16, 16), null, null);
 
-            assertEquals("unused variable\n\ncannot find symbol",
+            assertEquals("unused variable\n\nError\n\ncannot find symbol",
                     MarkLineNumberDecorator.tooltipText(List.of(warning, silent, error), null));
             assertEquals("unused variable\n\nOverrides m()",
                     MarkLineNumberDecorator.tooltipText(List.of(warning), overrides));
             assertEquals("Overrides m()", MarkLineNumberDecorator.tooltipText(List.of(), overrides));
             assertEquals("unused variable", MarkLineNumberDecorator.tooltipText(List.of(warning), plain));
-            assertNull(MarkLineNumberDecorator.tooltipText(List.of(silent), plain));
+            assertNull(MarkLineNumberDecorator.tooltipText(List.of(), plain));
             assertNull(MarkLineNumberDecorator.tooltipText(List.of(), null));
 
-            // And it is what the glyph is named by.
+            // And, with its line, it is what the glyph is named by.
             MarkLineNumberDecorator gutter = new MarkLineNumberDecorator(marks(warning, error), null);
-            assertEquals("unused variable\n\ncannot find symbol", badge(gutter.getNode(0)).getAccessibleText());
+            assertEquals("Line 1: unused variable\n\ncannot find symbol", badge(gutter.getNode(0)).getAccessibleText());
+        });
+    }
+
+    @Test
+    public void aDiagnosticWithoutAMessageIsToldAsWhatItIs() throws Exception {
+        CodeTextModel model = model("error\nwarnings\nboth\nplain\n");
+        EditorMark error = mark(model, 0, 0, 5, Kind.ERROR, null);
+        EditorMark warning = mark(model, 1, 0, 4, Kind.WARNING, null);
+        EditorMark another = mark(model, 1, 4, 8, Kind.WARNING, null);
+        EditorMark said = mark(model, 2, 0, 2, Kind.WARNING, "unused");
+        EditorMark unsaid = mark(model, 2, 2, 4, Kind.ERROR, null);
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals("Error", MarkLineNumberDecorator.tooltipText(List.of(error), null));
+            // Once for its kind, however many there are.
+            assertEquals("Warning", MarkLineNumberDecorator.tooltipText(List.of(warning, another), null));
+            assertEquals("unused\n\nError", MarkLineNumberDecorator.tooltipText(List.of(said, unsaid), null));
+
+            MarkLineNumberDecorator gutter = new MarkLineNumberDecorator(marks(error, warning, another, said, unsaid), null);
+            assertEquals("Line 1: Error", badge(gutter.getNode(0)).getAccessibleText());
+            assertEquals("Line 2: Warning", badge(gutter.getNode(1)).getAccessibleText());
+            assertEquals("Line 3: unused\n\nError", badge(gutter.getNode(2)).getAccessibleText());
+
+            // An annotation that says nothing, alone on its line: named by the line.
+            gutter.setAnnotations(model, List.of(new EditorAnnotation(3, new WritableImage(16, 16), null, null)));
+            assertEquals("Line 4", badge(gutter.getNode(3)).getAccessibleText());
+        });
+    }
+
+    @Test
+    public void aGlyphIsAnImageToAScreenReaderAndAButtonWhenItDoesSomething() throws Exception {
+        CodeTextModel model = model("class A {\n    void m() {\n    }\n    void n() {\n    }\n}\n");
+        EditorMarks marks = marks(mark(model, 0, 0, 5, Kind.ERROR, "e"), mark(model, 1, 9, 10, Kind.WARNING, "w"));
+        JavaFxTestSupport.onFx(() -> {
+            MarkLineNumberDecorator gutter = new MarkLineNumberDecorator(marks, null);
+            Image icon = new WritableImage(16, 16);
+            List<String> done = new ArrayList<>();
+            gutter.setAnnotations(model, List.of(
+                    new EditorAnnotation(1, icon, "Overrides m()", (Point2D at) -> done.add("m")),
+                    new EditorAnnotation(3, icon, "Overrides n()", (Point2D at) -> done.add("n")),
+                    new EditorAnnotation(4, icon, "Only said", null)));
+
+            // A diagnostic alone, and an annotation without an action: read, not pressed.
+            Region diagnostic = badge(gutter.getNode(0));
+            assertEquals(AccessibleRole.IMAGE_VIEW, diagnostic.getAccessibleRole());
+            diagnostic.executeAccessibleAction(AccessibleAction.FIRE);
+            assertEquals(AccessibleRole.IMAGE_VIEW, badge(gutter.getNode(4)).getAccessibleRole());
+            assertTrue(done.isEmpty());
+
+            // With an action, under a diagnostic or alone: a button, pressed as it is clicked.
+            Region both = badge(gutter.getNode(1));
+            assertEquals(AccessibleRole.BUTTON, both.getAccessibleRole());
+            both.executeAccessibleAction(AccessibleAction.FIRE);
+            assertEquals(List.of("m"), done);
+            Region alone = badge(gutter.getNode(3));
+            assertEquals(AccessibleRole.BUTTON, alone.getAccessibleRole());
+            alone.executeAccessibleAction(AccessibleAction.FIRE);
+            assertEquals(List.of("m", "n"), done);
+
+            // None is a stop of the keyboard.
+            assertFalse(diagnostic.isFocusTraversable());
+            assertFalse(both.isFocusTraversable());
         });
     }
 
@@ -136,7 +200,7 @@ public class GutterGlyphsTest {
             // The line with both: the glyph of the error, the tooltip of both, the action of the annotation.
             Node both = gutter.getNode(1);
             assertSame(MarkLineNumberDecorator.glyph(Kind.ERROR), glyph(both));
-            assertEquals("missing return\n\nOverrides m()", badge(both).getAccessibleText());
+            assertEquals("Line 2: missing return\n\nOverrides m()", badge(both).getAccessibleText());
             click(badge(both), MouseButton.SECONDARY);
             assertTrue(done.isEmpty());
             click(badge(both), MouseButton.PRIMARY);
@@ -145,7 +209,7 @@ public class GutterGlyphsTest {
             // The line with the annotation alone: as it was.
             Node alone = gutter.getNode(3);
             assertSame(icon, glyph(alone));
-            assertEquals("Overrides n()", badge(alone).getAccessibleText());
+            assertEquals("Line 4: Overrides n()", badge(alone).getAccessibleText());
             assertTrue(!badge(alone).getStyleClass().contains("diagnostic-glyph"));
             click(badge(alone), MouseButton.PRIMARY);
             assertEquals(List.of("m", "n"), done);
