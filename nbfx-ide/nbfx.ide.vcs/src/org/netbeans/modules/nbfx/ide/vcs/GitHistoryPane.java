@@ -191,8 +191,6 @@ final class GitHistoryPane extends BorderPane {
     private final Label placeholder = new Label();
     /** The paths the commits are those of only, in the bar; not shown for a whole repository. */
     private final Label pathsNote = new Label();
-    /** The row of buttons over the commits. */
-    private HBox bar;
     /** What says the paths in the bar: the note, or the way to the one path with its links. */
     private Node pathsShown = pathsNote;
     /** The same, in the table: a node is in one place. */
@@ -215,6 +213,8 @@ final class GitHistoryPane extends BorderPane {
     private final GitHistoryTable table;
     private final DiffPanel diff = new DiffPanel();
     private final SplitPane split = new SplitPane();
+    /** The bar above the commits, until it is {@linkplain #takeToolBar() taken} elsewhere. */
+    private final HBox bar;
     /** The rows - the list or the table - over what is said of a failure. */
     private final VBox rowsBox = new VBox();
     /** What the repository is in the middle of, above the commits, with what can be done about it. */
@@ -286,6 +286,9 @@ final class GitHistoryPane extends BorderPane {
     /** How wide the list of what the filter is looked for in is, and how narrow it and the text get. */
     private static final double FIELD_WIDTH = 120;
     private static final double FIELD_MIN_WIDTH = 70;
+    /** How wide the lists of the bar of the history of a file are: what is filtered by, and compared with. */
+    private static final double FILE_FIELD_WIDTH = 90;
+    private static final double FILE_COMPARE_WIDTH = 130;
     private static final double CONTAINS_MIN_WIDTH = 60;
     /** How much of the room the commits have beside the diff until the user says. */
     private static final double DEFAULT_SHARE = 1.0 / 3;
@@ -377,7 +380,8 @@ final class GitHistoryPane extends BorderPane {
                 return GitHistoryPane.this.actionsOf(commit);
             }
         }, tablePlaceholder);
-        setTop(createBar());
+        bar = createBar();
+        setTop(bar);
         problem.getStyleClass().add("git-history-problem");
         problem.setWrapText(true);
         problem.setMnemonicParsing(false);
@@ -408,6 +412,21 @@ final class GitHistoryPane extends BorderPane {
             setDiffMode(true);
         }
         search();
+    }
+
+    /**
+     * Takes the bar out of the pane, for who shows the pane to put elsewhere - beside the
+     * buttons of the editor tab the history is a view of: the pane is then the commits and the
+     * diff alone. The bar keeps its look where it is put. The same node each time.
+     */
+    Node takeToolBar() {
+        if (getTop() == bar) {
+            setTop(null);
+            bar.getStylesheets().add(
+                    Objects.requireNonNull(GitHistoryPane.class.getResource("history.css")).toExternalForm());
+            bar.getStyleClass().add("git-history-bar-embedded");
+        }
+        return bar;
     }
 
     /** Whether this is the history of one file, as its editor tab shows it. */
@@ -965,6 +984,12 @@ final class GitHistoryPane extends BorderPane {
         revertAll.setMinWidth(Region.USE_PREF_SIZE);
         revertAll.setOnAction(event -> diff.revertAll());
         revertAll.disableProperty().bind(diff.canRevertAllProperty().not());
+        if (ofFile) {
+            // Beside the buttons of an editor tab there is little room: narrow, as in NetBeans.
+            field.setPrefWidth(FILE_FIELD_WIDTH);
+            contains.setPrefColumnCount(8);
+            compare.setPrefWidth(FILE_COMPARE_WIDTH);
+        }
         refresh.setMinWidth(Region.USE_PREF_SIZE);
         refresh.setOnAction(event -> refresh());
         searchHistory.setMinWidth(Region.USE_PREF_SIZE);
@@ -989,7 +1014,7 @@ final class GitHistoryPane extends BorderPane {
         // As NetBeans lays it out: what steps through the diff and reads again, the filter, what
         // is compared with, and at the far end the way to the whole Show History.
         // The history of a file is in the tab of the file: no path to say there.
-        bar = ofFile
+        HBox bar = ofFile
                 ? new HBox(nextDifference, previousDifference, new Separator(Orientation.VERTICAL), revertAll,
                         refresh, new Separator(Orientation.VERTICAL), filter, field, containsLabel, contains,
                         compareLabel, compare, gap, searchHistory)

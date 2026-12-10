@@ -21,6 +21,7 @@ package org.netbeans.modules.nbfx.platform.menus;
 import static org.netbeans.api.nbfx.actions.ActionIds.CLOSE_ALL_DOCUMENTS;
 import static org.netbeans.api.nbfx.actions.ActionIds.CLOSE_DOCUMENT;
 import static org.netbeans.api.nbfx.actions.ActionIds.CLOSE_OTHER_DOCUMENTS;
+import static org.netbeans.api.nbfx.actions.ActionIds.COMMENT_LINES;
 import static org.netbeans.api.nbfx.actions.ActionIds.COPY;
 import static org.netbeans.api.nbfx.actions.ActionIds.CUT;
 import static org.netbeans.api.nbfx.actions.ActionIds.FIND;
@@ -34,6 +35,10 @@ import static org.netbeans.api.nbfx.actions.ActionIds.RESET_WINDOWS;
 import static org.netbeans.api.nbfx.actions.ActionIds.SAVE;
 import static org.netbeans.api.nbfx.actions.ActionIds.SAVE_ALL;
 import static org.netbeans.api.nbfx.actions.ActionIds.SELECT_EDITOR;
+import static org.netbeans.api.nbfx.actions.ActionIds.SHIFT_LINE_LEFT;
+import static org.netbeans.api.nbfx.actions.ActionIds.SHIFT_LINE_RIGHT;
+import static org.netbeans.api.nbfx.actions.ActionIds.TOGGLE_SEARCH_HIGHLIGHT;
+import static org.netbeans.api.nbfx.actions.ActionIds.UNCOMMENT_LINES;
 import static org.netbeans.api.nbfx.actions.ActionIds.UNDO;
 
 import org.netbeans.api.nbfx.actions.ActionReference;
@@ -71,8 +76,13 @@ import org.netbeans.api.nbfx.views.MenuRegistration;
 @ActionReference(id = FIND_SELECTION, path = "Menus/Edit", position = 60, separatorBefore = true)
 @ActionReference(id = FIND_NEXT, path = "Menus/Edit", position = 70)
 @ActionReference(id = FIND_PREVIOUS, path = "Menus/Edit", position = 80)
+@ActionReference(id = TOGGLE_SEARCH_HIGHLIGHT, path = "Menus/Edit", position = 85)
 @ActionReference(id = FIND, path = "Menus/Edit", position = 90, separatorBefore = true)
 @ActionReference(id = REPLACE, path = "Menus/Edit", position = 100)
+@ActionReference(id = SHIFT_LINE_LEFT, path = "Menus/Edit", position = 200, separatorBefore = true)
+@ActionReference(id = SHIFT_LINE_RIGHT, path = "Menus/Edit", position = 210)
+@ActionReference(id = COMMENT_LINES, path = "Menus/Edit", position = 220)
+@ActionReference(id = UNCOMMENT_LINES, path = "Menus/Edit", position = 230)
 public final class Menus {
 
     /** Placeholder id for the Recent Projects submenu, which the window builds dynamically. */

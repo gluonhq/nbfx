@@ -135,6 +135,71 @@ public class MultiViewTabTest {
     }
 
     @Test
+    public void theSourceHasAToolBarThatActsOnItsDocumentBesideTheButtons() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            Document document = new Document(file("A.txt"));
+            Tab tab = new Tab();
+            MultiViewTab elements = MultiViewTab.install(tab, document, List.of(source(), demo("history")), null);
+            javafx.scene.Parent host = (javafx.scene.Parent) tab.getContent();
+            new javafx.scene.Scene(host, 800, 400);
+            host.applyCss();
+
+            // Beside the buttons while the Source is shown, and gone with it.
+            javafx.scene.layout.HBox bar = (javafx.scene.layout.HBox) host.lookup(".multiview-source-tool-bar");
+            assertNotNull(bar);
+            assertTrue(elements.select("history"));
+            assertNull(host.lookup(".multiview-source-tool-bar"));
+            assertTrue(elements.select("source"));
+            assertSame("the same tool bar each time", bar, host.lookup(".multiview-source-tool-bar"));
+
+            List<javafx.scene.control.ButtonBase> buttons = bar.getChildren().stream()
+                    .filter(javafx.scene.control.ButtonBase.class::isInstance)
+                    .map(javafx.scene.control.ButtonBase.class::cast).toList();
+            assertEquals(List.of("Find Selection", "Find Previous Occurrence", "Find Next Occurrence",
+                    "Toggle Highlight Search", "Shift Line Left", "Shift Line Right", "Comment", "Uncomment"),
+                    buttons.stream().map(button -> button.getTooltip().getText()).toList());
+            // In three groups, each after a separator, as NetBeans' editor tool bar.
+            assertEquals(List.of(0, 5, 8), java.util.stream.IntStream.range(0, bar.getChildren().size())
+                    .filter(i -> bar.getChildren().get(i) instanceof javafx.scene.control.Separator).boxed().toList());
+            // None takes the keyboard from the editor it acts on: with the keyboard, from the menu.
+            assertTrue(buttons.stream().noneMatch(Node::isFocusTraversable));
+
+            // A document with no comment for its lines: neither commented nor uncommented.
+            assertTrue(buttons.get(6).isDisabled() && buttons.get(7).isDisabled());
+            assertFalse(buttons.get(4).isDisabled());
+            for (int i : new int[] {0, 1, 2, 4, 5}) {
+                buttons.get(i).fire();
+            }
+            assertEquals(List.of("findSelection", "findPrevious", "findNext", "shiftLeft", "shiftRight"), document.did);
+
+            // The highlight is that of the document, both ways.
+            javafx.scene.control.ToggleButton highlight = (javafx.scene.control.ToggleButton) buttons.get(3);
+            assertTrue(highlight.isSelected());
+            highlight.fire();
+            assertFalse(document.highlight.get());
+            document.highlight.set(true);
+            assertTrue(highlight.isSelected());
+            MultiViewTab.dispose(tab);
+        });
+    }
+
+    @Test
+    public void theSourceOfALanguageWithACommentCommentsItsLines() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            Document document = new Document(file("A.txt"));
+            document.comments = true;
+            SourceElement source = new SourceElement(org.openide.util.lookup.Lookups.fixed(document));
+            javafx.scene.layout.HBox bar = (javafx.scene.layout.HBox) source.getToolBar();
+            List<javafx.scene.control.ButtonBase> buttons = bar.getChildren().stream()
+                    .filter(javafx.scene.control.ButtonBase.class::isInstance)
+                    .map(javafx.scene.control.ButtonBase.class::cast).toList();
+            buttons.get(6).fire();
+            buttons.get(7).fire();
+            assertEquals(List.of("comment", "uncomment"), document.did);
+        });
+    }
+
+    @Test
     public void anElementIsToldWhenItIsShownActiveAndClosed() throws Exception {
         ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
         JavaFxTestSupport.onFx(() -> {
@@ -293,6 +358,43 @@ public class MultiViewTabTest {
             } finally {
                 Demo.failing = false;
             }
+        });
+    }
+
+    @Test
+    public void theToolBarOfASplitActsOnTheHalfThatHasTheKeyboard() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            Document document = new Document(file("A.txt"));
+            Tab tab = new Tab();
+            NbfxTabPane.setDocument(tab, document);
+            MultiViewTab.install(tab, document, List.of(source(), demo("history")), null);
+            javafx.scene.Parent host = (javafx.scene.Parent) tab.getContent();
+            javafx.stage.Stage stage = new javafx.stage.Stage();
+            stage.setScene(new javafx.scene.Scene(host, 800, 400));
+            stage.show();
+            EditorSplit.split(tab, Orientation.VERTICAL);
+            // The two halves are in the scene once the split is laid out.
+            host.applyCss();
+            host.layout();
+            Document clone = document.clones.get(0);
+            document.getNode().setFocusTraversable(true);
+            clone.getNode().setFocusTraversable(true);
+            javafx.scene.control.ButtonBase shiftRight = host.lookupAll(".multiview-tool-button").stream()
+                    .map(javafx.scene.control.ButtonBase.class::cast)
+                    .filter(button -> "Shift Line Right".equals(button.getTooltip().getText())).findFirst().orElseThrow();
+
+            // The clone has the keyboard: it is the one acted on, as by the menu.
+            clone.getNode().requestFocus();
+            assertTrue(clone.getNode().isFocusWithin());
+            shiftRight.fire();
+            assertEquals(List.of("shiftRight"), clone.did);
+            assertEquals(List.of(), document.did);
+
+            // Back in the first half: the document of the tab.
+            document.getNode().requestFocus();
+            shiftRight.fire();
+            assertEquals(List.of("shiftRight"), document.did);
+            assertEquals(List.of("shiftRight"), clone.did);
         });
     }
 
@@ -744,6 +846,55 @@ public class MultiViewTabTest {
         @Override
         public void undo() {
             undos++;
+        }
+
+        final List<String> did = new ArrayList<>();
+        boolean comments;
+        final javafx.beans.property.BooleanProperty highlight = new javafx.beans.property.SimpleBooleanProperty(true);
+
+        @Override
+        public void findSelection() {
+            did.add("findSelection");
+        }
+
+        @Override
+        public void findPrevious() {
+            did.add("findPrevious");
+        }
+
+        @Override
+        public void findNext() {
+            did.add("findNext");
+        }
+
+        @Override
+        public javafx.beans.property.BooleanProperty searchHighlightProperty() {
+            return highlight;
+        }
+
+        @Override
+        public void shiftLeft() {
+            did.add("shiftLeft");
+        }
+
+        @Override
+        public void shiftRight() {
+            did.add("shiftRight");
+        }
+
+        @Override
+        public boolean canComment() {
+            return comments;
+        }
+
+        @Override
+        public void comment() {
+            did.add("comment");
+        }
+
+        @Override
+        public void uncomment() {
+            did.add("uncomment");
         }
 
         @Override

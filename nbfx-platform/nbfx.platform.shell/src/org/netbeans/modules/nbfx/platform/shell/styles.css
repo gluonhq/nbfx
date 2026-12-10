@@ -422,3 +422,38 @@
 .multiview-tool-bar {
     -fx-alignment: center-left;
 }
+
+/* One height, whichever element is shown: with a tool bar or with none. */
+.multiview-bar {
+    -fx-min-height: 30;
+}
+
+.multiview-source-tool-bar {
+    -fx-spacing: 2;
+    -fx-alignment: center-left;
+}
+
+.multiview-source-tool-bar > .separator:vertical {
+    -fx-padding: 0 3 0 3;
+}
+
+.multiview-tool-button {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 3;
+    -fx-border-width: 0;
+    -fx-padding: 3;
+}
+
+.multiview-tool-button:hover {
+    -fx-background-color: -nbfx-hover;
+}
+
+.multiview-tool-button:armed,
+.multiview-tool-button:selected {
+    -fx-background-color: -nbfx-pressed;
+}
+
+.multiview-tool-button:disabled {
+    -fx-opacity: 0.4;
+}

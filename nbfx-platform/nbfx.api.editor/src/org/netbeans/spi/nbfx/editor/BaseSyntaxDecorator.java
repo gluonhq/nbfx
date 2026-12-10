@@ -239,6 +239,28 @@ public abstract class BaseSyntaxDecorator implements SyntaxDecorator {
     }
 
     /**
+     * What starts the comment a line of this language is put in - {@code //} for Java,
+     * {@code <!--} for XML - or {@code null}, the default, for a language with none: its lines
+     * are then neither commented nor uncommented.
+     *
+     * @since 1.9
+     */
+    public String getLineCommentPrefix() {
+        return null;
+    }
+
+    /**
+     * What ends the comment a line is put in, for a language whose comments are closed -
+     * {@code -->} for XML, {@code *}{@code /} for CSS; empty, the default, for one whose
+     * comments end with the line.
+     *
+     * @since 1.9
+     */
+    public String getLineCommentSuffix() {
+        return "";
+    }
+
+    /**
      * Returns the error/warning message at the given paragraph index and character
      * offset, or {@code null} when no diagnostic covers that position (always, for
      * languages without diagnostics).

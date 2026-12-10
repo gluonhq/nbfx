@@ -89,6 +89,8 @@ final class MultiViewTab {
             this.description = description;
             this.button = new ToggleButton(description.getDisplayName());
             button.setMnemonicParsing(false);
+            // Read whole, however little room the tool bar beside it is left with.
+            button.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
             button.getStyleClass().add("multiview-button");
             button.setOnAction(event -> {
                 if (select(this)) {
@@ -146,6 +148,14 @@ final class MultiViewTab {
             entries.add(entry);
             buttons.getChildren().add(entry.button);
         }
+        // The buttons that pick the element are always there, whole: it is the tool bar of the
+        // element that gives way in a narrow tab, and what does not fit of it is not drawn.
+        buttons.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
+        toolBar.setMinWidth(0);
+        javafx.scene.shape.Rectangle clip = new javafx.scene.shape.Rectangle();
+        clip.widthProperty().bind(toolBar.widthProperty());
+        clip.heightProperty().bind(toolBar.heightProperty());
+        toolBar.setClip(clip);
         toolBar.getStyleClass().add("multiview-tool-bar");
         HBox.setHgrow(toolBar, Priority.ALWAYS);
         HBox bar = new HBox(buttons, toolBar);
@@ -343,6 +353,10 @@ final class MultiViewTab {
             return false;
         }
         entry.element = element;
+        if (element instanceof SourceElement source) {
+            // Its tool bar acts where the keyboard is: on the clone, in the second half of a split.
+            source.actOn(() -> EditorSplit.focusedDocumentOf(tab));
+        }
         try {
             if (!(element instanceof SourceElement)) {
                 // Asks the element for its lookup, which it may fail to give.

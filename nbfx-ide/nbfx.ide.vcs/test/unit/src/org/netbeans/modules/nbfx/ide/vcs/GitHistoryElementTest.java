@@ -120,6 +120,12 @@ public class GitHistoryElementTest {
 
             GitHistoryPane pane = element.pane();
             assertNotNull(pane);
+            // Its bar is beside the buttons of the tab, not above its commits: the same each time.
+            assertNull(pane.getTop());
+            assertNotNull(element.getToolBar());
+            assertSame(element.getToolBar(), element.getToolBar());
+            assertSame(element.getToolBar(), pane.compareBox().getParent());
+            assertTrue(element.getToolBar().getStyleClass().contains("git-history-bar-embedded"));
             // Of the file alone: its commits over the diff, as the History of an editor is.
             assertTrue(pane.isOfFile() && pane.isDiffMode());
             // Search Git History opens Show History on the file, in a tab of its own.
@@ -136,6 +142,7 @@ public class GitHistoryElementTest {
 
             element.componentClosed();
             assertNull(element.pane());
+            assertNull(element.getToolBar());
             assertFalse(holder.getChildren().contains(pane));
 
             // Closed is closed: not read again.
@@ -156,6 +163,7 @@ public class GitHistoryElementTest {
             element.componentOpened();
             element.componentShowing();
             assertNull(element.pane());
+            assertNull("no history, no bar", element.getToolBar());
             StackPane holder = (StackPane) element.getNode();
             assertEquals(1, holder.getChildren().size());
             assertEquals("This file is not in a Git repository", ((Label) holder.getChildren().get(0)).getText());
