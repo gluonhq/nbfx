@@ -25,7 +25,8 @@ import javafx.util.Duration;
 import jfx.incubator.scene.control.richtext.CodeArea;
 import jfx.incubator.scene.control.richtext.TextPos;
 import jfx.incubator.scene.control.richtext.model.CodeTextModel;
-import org.netbeans.spi.nbfx.editor.BaseSyntaxDecorator;
+import org.netbeans.api.nbfx.editor.EditorMark;
+import org.netbeans.api.nbfx.editor.EditorMarks;
 
 /**
  * Installs a tooltip on a {@link CodeArea} that shows the diagnostic message of the squiggly
@@ -36,7 +37,7 @@ final class DiagnosticsSupport {
     private DiagnosticsSupport() {
     }
 
-    static void install(CodeArea codeArea, BaseSyntaxDecorator decorator, CodeTextModel model) {
+    static void install(CodeArea codeArea, EditorMarks marks, CodeTextModel model) {
         Tooltip errorTooltip = new Tooltip();
         errorTooltip.setShowDelay(Duration.millis(300));
         errorTooltip.setHideDelay(Duration.millis(200));
@@ -46,7 +47,7 @@ final class DiagnosticsSupport {
         codeArea.addEventHandler(MouseEvent.MOUSE_MOVED, e -> {
             TextPos pos = codeArea.getTextPosition(e.getScreenX(), e.getScreenY());
             if (pos != null) {
-                String message = decorator.getErrorMessageAt(pos.index(), pos.charIndex());
+                String message = messageAt(marks, pos.index(), pos.charIndex());
                 if (message != null) {
                     if (!message.equals(errorTooltip.getText()) || !errorTooltip.isShowing()) {
                         errorTooltip.setText(message);
@@ -69,5 +70,15 @@ final class DiagnosticsSupport {
                 errorTooltip.hide();
             }
         });
+    }
+
+    /** What the first error or warning over the character says; {@code null} when none is, or none says anything. */
+    static String messageAt(EditorMarks marks, int line, int column) {
+        for (EditorMark mark : marks.ofLine(line)) {
+            if (mark.kind().isDiagnostic() && mark.message() != null && mark.covers(line, column)) {
+                return mark.message();
+            }
+        }
+        return null;
     }
 }

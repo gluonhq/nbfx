@@ -57,6 +57,7 @@ import jfx.incubator.scene.control.richtext.SelectionSegment;
 import jfx.incubator.scene.control.richtext.TextPos;
 import jfx.incubator.scene.control.richtext.model.CodeTextModel;
 import jfx.incubator.scene.control.richtext.model.StyledTextModel;
+import org.netbeans.api.nbfx.editor.EditorMarks;
 import org.netbeans.spi.nbfx.editor.BaseSyntaxDecorator;
 import org.openide.filesystems.FileObject;
 import org.openide.util.Lookup;
@@ -185,7 +186,7 @@ public class CodeEditor implements EditorDocument {
         });
 
         // Custom left decorator that shows line numbers + error indicators with tooltips.
-        lineDecorator = new MarkLineNumberDecorator(decorator, codeArea.fontProperty());
+        lineDecorator = new MarkLineNumberDecorator(decorator.marks(), codeArea.fontProperty());
         bindLineNumbers();
 
         // caret info support
@@ -280,7 +281,7 @@ public class CodeEditor implements EditorDocument {
         subscription = subscription.and(breadcrumbs.install());
 
         // Tooltip for squiggly error/warning diagnostics on mouse hover
-        DiagnosticsSupport.install(codeArea, decorator, model);
+        DiagnosticsSupport.install(codeArea, decorator.marks(), model);
 
         if (!preview) {
             // Install completion controller (manual trigger: Ctrl + Space)
@@ -316,6 +317,11 @@ public class CodeEditor implements EditorDocument {
     @Override
     public boolean sharesContentWith(EditorDocument other) {
         return other instanceof CodeEditor editor && editor.buffer == buffer;
+    }
+
+    @Override
+    public EditorMarks getMarks() {
+        return buffer.decorator.marks();
     }
 
     /** The shared buffer's decorator - the brace / occurrence / search highlights live there. Package-private for tests. */

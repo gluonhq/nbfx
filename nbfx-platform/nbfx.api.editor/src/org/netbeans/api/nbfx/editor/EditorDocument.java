@@ -204,6 +204,19 @@ public interface EditorDocument extends Lookup.Provider {
     }
 
     /**
+     * The marks of the text - its errors and warnings, the matches of its search, the occurrences
+     * of the identifier at the caret - all at once, and observable. They are of the text, not of
+     * the view: the views of the same file give the same. The default implementation returns
+     * {@link EditorMarks#none()}, for documents that are not code editors.
+     *
+     * @return the marks of the document, the same for its life
+     * @since 1.10
+     */
+    default EditorMarks getMarks() {
+        return EditorMarks.none();
+    }
+
+    /**
      * The side of the text this view has its gutter on - the line numbers, the marks of errors and
      * the annotations: {@link HPos#LEFT}, as editors have it, or {@link HPos#RIGHT}, as the left
      * one of two texts side by side may, to have it next to the other. Any other value is as

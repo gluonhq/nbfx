@@ -26,6 +26,37 @@
         <apidef name="netbeansfx_editor">NetBeansFX Editor API</apidef>
     </apidefs>
     <changes>
+        <change id="editor.marks">
+            <api name="netbeansfx_editor"/>
+            <summary>The marks of a document - errors, warnings, search matches, occurrences - as a model that can be listened to.</summary>
+            <version major="1" minor="10"/>
+            <date day="10" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" deletion="yes" semantic="incompatible"/>
+            <description>
+                Adds <code>EditorMark</code>, a range of the text kept on markers with its kind
+                and its message, and <code>EditorMarks</code>, the marks of a document: all of
+                them, those of a line, the most severe kind there is, and an
+                <code>Observable</code> that is invalidated when they become others. A document
+                gives its own with <code>EditorDocument.getMarks()</code>, which has a default
+                implementation with no marks, so documents that are not code editors need no
+                change. The marks are kept by <code>BaseSyntaxDecorator</code>, which gives them
+                with <code>marks()</code>: it fills in the occurrences and the search matches it
+                is given, and a language hands it its errors and warnings with the new
+                <code>applyDiagnostics</code>.
+                <p>
+                Removes <code>getErrorMessageAt</code>, <code>getErrorMessagesForLine</code> and
+                <code>getErrorSeverityOnLine</code> from <code>BaseSyntaxDecorator</code>, which
+                told of the diagnostics a line at a time and as strings: the marks of a line say
+                the same, and the Java decorator, the only one that overrode them, now calls
+                <code>applyDiagnostics</code>. The SPI is still devel.
+                </p>
+            </description>
+            <class package="org.netbeans.api.nbfx.editor" name="EditorMark"/>
+            <class package="org.netbeans.api.nbfx.editor" name="EditorMarks"/>
+            <class package="org.netbeans.api.nbfx.editor" name="EditorDocument"/>
+            <class package="org.netbeans.spi.nbfx.editor" name="BaseSyntaxDecorator"/>
+        </change>
         <change id="editor.document.line.actions">
             <api name="netbeansfx_editor"/>
             <summary>A document shifts and comments its lines, and toggles the search highlight.</summary>
