@@ -26,6 +26,24 @@
         <apidef name="netbeansfx_editor">NetBeansFX Editor API</apidef>
     </apidefs>
     <changes>
+        <change id="content.manager.open.element">
+            <api name="netbeansfx_editor"/>
+            <summary>A file is opened on one of the elements of its tab.</summary>
+            <version major="1" minor="8"/>
+            <date day="8" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ContentManager.openElement(FileObject, String)</code>, which opens a
+                file in its editor tab with the element of that id shown - its History - or
+                brings the tab that is open to the front with it, and answers whether the tab
+                has such an element. <code>false</code> by default, and nothing is opened then.
+                The editor area of the shell now hosts the elements registered with
+                <code>@MultiViewElementRegistration</code>: a tab whose file has more than one
+                shows the bar that picks among them.
+            </description>
+            <class package="org.netbeans.api.nbfx.editor" name="ContentManager"/>
+        </change>
         <change id="multiview.elements">
             <api name="netbeansfx_editor"/>
             <summary>The views of an editor tab are elements registered for the MIME type of its file.</summary>
