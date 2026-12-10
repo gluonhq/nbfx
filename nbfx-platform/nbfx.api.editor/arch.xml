@@ -45,9 +45,11 @@
             <code>org.netbeans.spi.nbfx.multiview.MultiViewElement</code> and declares it with
             <code>@MultiViewElementRegistration</code> for the MIME types whose tabs have it; the
             editor area reads the registrations through
-            <code>org.netbeans.api.nbfx.multiview.MultiViews</code>. The contract is <b>devel</b>
-            until an editor area hosts the elements and a second element - the History - is
-            registered.
+            <code>org.netbeans.api.nbfx.multiview.MultiViews</code>. The editor area of
+            the shell hosts the elements and registers the Source;
+            <code>ContentManager.openElement</code> opens a file on one of them. The Git History
+            of a file is the second element, registered by <code>nbfx.ide.vcs</code>. The contract
+            stays <b>devel</b> with the rest of the document API.
         </p>
     </answer>
     

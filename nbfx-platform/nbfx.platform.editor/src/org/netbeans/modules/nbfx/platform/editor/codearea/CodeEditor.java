@@ -63,6 +63,7 @@ import org.openide.filesystems.FileObject;
 import org.openide.util.Lookup;
 
 import java.io.IOException;
+import org.netbeans.modules.nbfx.platform.editor.codearea.search.SearchHistory;
 import java.util.Objects;
 
 /**
@@ -100,6 +101,11 @@ public class CodeEditor implements EditorDocument {
     /** Find in this view; {@code null} for a preview. Package-private for tests. */
     final SearchSupport search;
     private EditorSettings editorSettings;
+    /** Whether the matches of the search are highlighted: the setting the editors share. */
+    private final BooleanProperty searchHighlight = new SimpleBooleanProperty(this, "searchHighlight",
+            SearchHistory.getDefault().getOptions().highlight());
+    private final ChangeListener<org.netbeans.api.nbfx.search.SearchOptions> searchOptionsListener =
+            (observable, was, now) -> searchHighlight.set(now != null && now.highlight());
     private ChangeListener<Boolean> lineNumbersListener;
 
     /** Refreshes the gutter after style changes (analysis results); removed on {@link #dispose()}. */
@@ -250,6 +256,13 @@ public class CodeEditor implements EditorDocument {
         bottom.getStyleClass().add("editor-side-bars");
         rootPane.setBottom(bottom);
         search = preview ? null : new SearchSupport(codeArea, model, decorator, bottom);
+        SearchHistory.getDefault().optionsProperty().addListener(searchOptionsListener);
+        searchHighlight.addListener((observable, was, now) -> {
+            SearchHistory history = SearchHistory.getDefault();
+            if (history.getOptions().highlight() != now) {
+                history.setOptions(history.getOptions().withHighlight(now));
+            }
+        });
         // Shown when the shared setting and this view both have it shown.
         Runnable showBar = () -> {
             boolean show = showBreadcrumbs.get()
@@ -361,6 +374,7 @@ public class CodeEditor implements EditorDocument {
         if (search != null) {
             search.dispose();
         }
+        SearchHistory.getDefault().optionsProperty().removeListener(searchOptionsListener);
         lineHighlight.dispose();
         lineBands.dispose();
         buffer.model.removeListener(styleListener);
@@ -590,6 +604,89 @@ public class CodeEditor implements EditorDocument {
     public void findSelection() {
         if (search != null) {
             search.findSelection();
+        }
+    }
+
+    @Override
+    public BooleanProperty searchHighlightProperty() {
+        return searchHighlight;
+    }
+
+    @Override
+    public void shiftLeft() {
+        editLines(LineEdits::shiftLeft);
+    }
+
+    @Override
+    public void shiftRight() {
+        editLines(LineEdits::shiftRight);
+    }
+
+    @Override
+    public boolean canComment() {
+        return buffer.decorator.getLineCommentPrefix() != null;
+    }
+
+    @Override
+    public void comment() {
+        String prefix = buffer.decorator.getLineCommentPrefix();
+        if (prefix != null) {
+            String suffix = buffer.decorator.getLineCommentSuffix();
+            editLines(lines -> LineEdits.comment(lines, prefix, suffix == null ? "" : suffix));
+        }
+    }
+
+    @Override
+    public void uncomment() {
+        String prefix = buffer.decorator.getLineCommentPrefix();
+        if (prefix != null) {
+            String suffix = buffer.decorator.getLineCommentSuffix();
+            editLines(lines -> LineEdits.uncomment(lines, prefix, suffix == null ? "" : suffix));
+        }
+    }
+
+    /**
+     * Replaces the lines of the selection - those it reaches into, or the line of the caret -
+     * with what {@code edit} makes of them, as one edit to undo. The lines stay selected when
+     * more than a caret was; a caret stays in its text, as far from the end of its line.
+     */
+    private void editLines(java.util.function.UnaryOperator<List<String>> edit) {
+        if (!codeArea.isEditable()) {
+            return;
+        }
+        SelectionSegment selection = codeArea.getSelection();
+        TextPos caret = codeArea.getCaretPosition();
+        if (selection == null && caret == null) {
+            return;
+        }
+        TextPos min = selection == null ? caret : selection.getMin();
+        TextPos max = selection == null ? caret : selection.getMax();
+        boolean collapsed = selection == null || selection.isCollapsed();
+        int first = min.index();
+        int last = max.index();
+        if (!collapsed && last > first && max.offset() == 0) {
+            // Down to the start of a line: that line is not one of those selected.
+            last--;
+        }
+        List<String> lines = new java.util.ArrayList<>();
+        for (int i = first; i <= last; i++) {
+            String line = buffer.model.getPlainText(i);
+            lines.add(line == null ? "" : line);
+        }
+        List<String> edited = edit.apply(lines);
+        if (edited.equals(lines)) {
+            return;
+        }
+        String lastLine = lines.get(lines.size() - 1);
+        String lastEdited = edited.get(edited.size() - 1);
+        codeArea.replaceText(TextPos.ofLeading(first, 0), TextPos.ofLeading(last, lastLine.length()),
+                String.join("\n", edited));
+        if (collapsed) {
+            // As far from the end of its line as it was: what was put in or taken out is before it.
+            int fromEnd = Math.max(0, lastLine.length() - max.offset());
+            codeArea.select(TextPos.ofLeading(last, Math.max(0, lastEdited.length() - fromEnd)));
+        } else {
+            codeArea.select(TextPos.ofLeading(first, 0), TextPos.ofLeading(last, lastEdited.length()));
         }
     }
 

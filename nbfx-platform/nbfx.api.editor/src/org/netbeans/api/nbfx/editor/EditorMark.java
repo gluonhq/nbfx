@@ -33,7 +33,7 @@ import jfx.incubator.scene.control.richtext.Marker;
  * @param end where the mark ends, exclusive
  * @param kind what the mark is of
  * @param message what the mark tells, as the message of an error; {@code null} when it tells nothing
- * @since 1.9
+ * @since 1.10
  */
 public record EditorMark(Marker start, Marker end, Kind kind, String message) {
 

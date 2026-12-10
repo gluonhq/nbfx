@@ -2255,6 +2255,102 @@ public class GitHistoryPaneTest {
         assertEquals("T", GitHistoryPane.letter(VcsChangeKind.TYPE_CHANGED));
     }
 
+    /** Whether the pane shown is the history of one file, as its editor tab shows it. */
+    private boolean ofFile;
+
+    @Test
+    public void theHistoryOfAFileIsItsCommitsOverTheDiffWithTheFileAsItIsNow() throws Exception {
+        ofFile = true;
+        GitHistoryPane pane = show(List.of("src/app/App.java"));
+        await(() -> pane.diffNote() == null);
+
+        JavaFxTestSupport.onFx(() -> {
+            // The table over the diff, with nothing to choose it by and no other files to show.
+            assertTrue(pane.isOfFile() && pane.isDiffMode());
+            assertNull(pane.summaryModeButton().getScene());
+            assertNull(pane.diffModeButton().getScene());
+            assertNull(pane.showAll().getScene());
+            assertNotNull(pane.compareBox().getScene());
+            // Nor options to search with: its commits are all there is to find.
+            assertNull(pane.options());
+            // All of the file is put back from the bar, where the diff edits it: not here, where
+            // the sides are texts of the test.
+            assertNotNull(pane.revertAllButton().getScene());
+            assertTrue(pane.revertAllButton().isDisabled());
+            assertEquals("Revert All Blocks in This File", pane.revertAllButton().getTooltip().getText());
+            // The diff below the commits, always: nothing to put it beside them with.
+            assertNull(pane.besideButton().getScene());
+            pane.setBeside(true);
+            assertFalse(pane.isBeside());
+            assertEquals("Refresh", pane.refreshButton().getTooltip().getText());
+            assertEquals("Search Git History >", pane.searchHistoryLink().getText());
+            pane.setOnSearchHistory(() -> asked.add("search history"));
+            pane.searchHistoryLink().fire();
+            // The commits alone: none has files under it to open.
+            assertEquals(List.of("3333333", "2222222", "Show more..."), pane.table().texts());
+            assertTrue(pane.table().view().getRoot().getChildren().stream().allMatch(item -> item.isLeaf()));
+            // The newest, compared with the file as it is now.
+            assertEquals(new CommitRow(NEWEST, false), pane.table().selected());
+            assertEquals(GitHistoryPane.Compare.CURRENT, pane.compare());
+            assertEquals("Diff to Current", pane.compareBox().getConverter().toString(pane.compare()));
+            // It stays on the diff: there is no summary of one file.
+            pane.setDiffMode(false);
+            assertTrue(pane.isDiffMode());
+        });
+        assertTrue(asked.toString(), asked.contains("current 3333333 src/app/App.java src/app/App.java"));
+        assertFalse(asked.toString(), asked.stream().anyMatch(what -> what.startsWith("diff ")));
+        assertTrue(asked.contains("search history"));
+
+        // Refreshed: the commits are searched for again, and the diff of the one selected read again.
+        asked.clear();
+        JavaFxTestSupport.onFx(() -> pane.refreshButton().fire());
+        await(() -> asked.stream().anyMatch(what -> what.contains(" skip 0"))
+                && asked.contains("current 3333333 src/app/App.java src/app/App.java") && pane.diffNote() == null);
+
+        // Told that the file changed: read again, as it is by now.
+        asked.clear();
+        JavaFxTestSupport.onFx(pane::currentChanged);
+        await(() -> asked.contains("current 3333333 src/app/App.java src/app/App.java") && pane.diffNote() == null);
+
+        // With what the commit changed of it, when that is asked for; a change of the file says
+        // nothing then.
+        asked.clear();
+        JavaFxTestSupport.onFx(() -> pane.compareBox().setValue(GitHistoryPane.Compare.PREVIOUS));
+        await(() -> asked.contains("diff 3333333 src/app/App.java") && pane.diffNote() == null);
+        asked.clear();
+        JavaFxTestSupport.onFx(() -> {
+            pane.currentChanged();
+            pane.table().select(new CommitRow(MIDDLE, false));
+        });
+        await(() -> asked.contains("diff 2222222 src/app/App.java"));
+        assertFalse(asked.toString(), asked.stream().anyMatch(what -> what.startsWith("current ")));
+    }
+
+    @Test
+    public void theHistoryOfAFileKeepsWhatItComparesWithAndLeavesTheSummaryOfTheOthers() throws Exception {
+        java.util.prefs.Preferences preferences = java.util.prefs.Preferences.userRoot()
+                .node("nbfx-test-history-file-" + System.nanoTime());
+        try {
+            ofFile = true;
+            GitHistoryPane pane = show(List.of("src/app/App.java"));
+            await(() -> pane.diffNote() == null);
+            JavaFxTestSupport.onFx(() -> {
+                GitHistorySettings.attach(pane, preferences);
+                assertTrue(pane.isDiffMode());
+                pane.compareBox().setValue(GitHistoryPane.Compare.PREVIOUS);
+            });
+            assertEquals("PREVIOUS", preferences.get("history.file.compare", ""));
+            // Not what a History in a tab of its own opens on.
+            assertFalse(preferences.getBoolean("history.diff", false));
+
+            GitHistoryPane next = show(List.of("src/app/App.java"));
+            JavaFxTestSupport.onFx(() -> GitHistorySettings.attach(next, preferences));
+            assertEquals(GitHistoryPane.Compare.PREVIOUS, JavaFxTestSupport.onFx(next::compare));
+        } finally {
+            preferences.removeNode();
+        }
+    }
+
     /** A pane over a history of three commits, found two at a time. */
     private GitHistoryPane show(List<String> paths) throws InterruptedException {
         return show(paths, new GitHistory(List.of(NEWEST, MIDDLE), true));
@@ -2332,9 +2428,16 @@ public class GitHistoryPaneTest {
                 return new DiffPair(DiffSource.of(name, name, "one\ntwo\n"),
                         DiffSource.of(name + " (" + commit.shortId() + ")", name, "one\n2\n"));
             }
+
+            @Override
+            public DiffPair diffToCurrent(Commit commit, Change change, String current, BooleanSupplier cancelled) {
+                asked.add("current " + commit.shortId() + " " + change.path() + " " + current);
+                return new DiffPair(DiffSource.of(commit.shortId(), "App.java", "one\ntwo\n"),
+                        DiffSource.of("Current File", "App.java", "one\nnow\n"));
+            }
         };
         return JavaFxTestSupport.onFx(() -> {
-            GitHistoryPane pane = new GitHistoryPane(reader, paths);
+            GitHistoryPane pane = new GitHistoryPane(reader, paths, ofFile);
             Stage stage = new Stage();
             stage.setScene(new Scene(pane, 900, 600));
             stage.show();
