@@ -254,9 +254,8 @@ final class ErrorStripe extends VBox {
         String told = describe(slot);
         node.setAccessibleRole(AccessibleRole.BUTTON);
         node.setAccessibleText(NbBundle.getMessage(ErrorStripe.class, "ErrorStripe.mark", slot.target().startLine() + 1, told));
-        Tooltip tooltip = new Tooltip(told);
-        tooltip.setWrapText(true);
-        tooltip.setMaxWidth(500);
+        Tooltip tooltip = new Tooltip();
+        DiagnosticsSupport.say(tooltip, told);
         Tooltip.install(node, tooltip);
         return node;
     }

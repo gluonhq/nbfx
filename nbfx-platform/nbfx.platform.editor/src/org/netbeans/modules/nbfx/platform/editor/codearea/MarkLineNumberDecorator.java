@@ -190,9 +190,8 @@ public class MarkLineNumberDecorator implements SideDecorator {
             badge.getChildren().add(glyph);
             String told = tooltipText(diagnostics, annotation);
             if (told != null) {
-                Tooltip tooltip = new Tooltip(told);
-                tooltip.setWrapText(true);
-                tooltip.setMaxWidth(500);
+                Tooltip tooltip = new Tooltip();
+                DiagnosticsSupport.say(tooltip, told);
                 Tooltip.install(badge, tooltip);
                 badge.setAccessibleText(told);
             }
