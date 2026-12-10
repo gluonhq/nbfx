@@ -190,6 +190,15 @@ final class GitHistoryView {
      * file in no working tree. Must run on the JavaFX Application Thread.
      */
     static void show(FileObject file) {
+        // The history of a file is one of the views of its editor tab, where the editor area
+        // has them: the tab is opened on it, or brought to the front with it. A folder or a
+        // project has no editor, and a history in a tab of its own, as a file has where its
+        // tab has no such view.
+        ContentManager content = Lookup.getDefault().lookup(ContentManager.class);
+        if (file != null && file.isData() && content != null
+                && content.openElement(file, GitHistoryElement.ID)) {
+            return;
+        }
         File onDisk = file == null ? null : FileUtil.toFile(file);
         OpenProject project = file == null ? null : ProjectContext.projectOf(file);
         // A project is called as the IDE calls it, not as its folder.
@@ -388,11 +397,65 @@ final class GitHistoryView {
 
     /** As {@link #document(Scope)}, with what to run when its tab is closed. */
     private static GitHistoryDocument document(Scope scope, File asked, Runnable onClose) {
-        GitHistoryPane pane = new GitHistoryPane(scope.root(), scope.paths());
+        History history = history(scope);
+        return new GitHistoryDocument(scope, title(scope), history.pane(), asked, () -> {
+            // Closed with its tab, which closed the pane: the patch being written is given up,
+            // and nothing more is told.
+            history.actions().dispose();
+            onClose.run();
+        });
+    }
+
+    /**
+     * The history of a scope as it is shown, in a tab of its own or as a view of the tab of a
+     * file: its pane, and what goes on with its commits.
+     *
+     * @param pane the pane, which searches the history at once
+     * @param actions what is done with a commit, and with what one left half way
+     */
+    record History(GitHistoryPane pane, GitCommitActions actions) {
+
+        /** Shown again after it was out of sight: what was left half way may be over by now. */
+        void shownAgain() {
+            actions.refreshUnfinished();
+        }
+
+        /**
+         * Closed with what shows it: the patch being written is given up, and what is being
+         * read for the pane with it.
+         */
+        void close() {
+            try {
+                pane.dispose();
+            } finally {
+                actions.dispose();
+            }
+        }
+    }
+
+    /** The pane of the history of {@code scope}, with its actions, which searches it at once. */
+    static History history(Scope scope) {
+        return history(scope, false);
+    }
+
+    /**
+     * As {@link #history(Scope)}.
+     *
+     * @param ofFile whether {@code scope} is a file whose history is shown in its editor tab:
+     *        its commits over the diff of the one selected, see {@link GitHistoryPane#ofFile}
+     */
+    static History history(Scope scope, boolean ofFile) {
+        GitHistoryPane pane = ofFile && !scope.path().isEmpty() ? GitHistoryPane.ofFile(scope.root(), scope.path())
+                : new GitHistoryPane(scope.root(), scope.paths());
         // What an action did is shown: the history is searched again, and the Projects and Files
         // trees mark their files anew - a checkout or a cherry-pick leaves other files changed.
         GitCommitActions actions = new GitCommitActions(scope.root(),
                 () -> GitStatusCache.getDefault().refresh(scope.root()), pane::search);
+        if (pane.isOfFile()) {
+            // All there is to search by - the options, the summary, the other files of a commit -
+            // is in Show History, in a tab of its own.
+            pane.setOnSearchHistory(() -> open(scope, scope.root().resolve(scope.path()).toFile()));
+        }
         pane.setCommitActions(actions::actions);
         // A cherry-pick or a revert left half way is said above the commits, with what goes on
         // with it or gives it up: as the view opens, after each action, and when the view is
@@ -412,11 +475,7 @@ final class GitHistoryView {
                 folderOf(scope.root(), path)), sourceFolders(scope.root(), scope.path()));
         // As the last history was left: the summary or the diff, and how the diff is laid out.
         GitHistorySettings.attach(pane);
-        return new GitHistoryDocument(scope, title(scope), pane, asked, () -> {
-            // Closed with its tab: the patch being written is given up, and nothing more is told.
-            actions.dispose();
-            onClose.run();
-        });
+        return new History(pane, actions);
     }
 
     /**

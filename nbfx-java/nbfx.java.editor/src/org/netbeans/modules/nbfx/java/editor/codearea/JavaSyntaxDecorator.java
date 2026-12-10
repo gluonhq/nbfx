@@ -168,6 +168,11 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
     }
 
     @Override
+    public String getLineCommentPrefix() {
+        return "//";
+    }
+
+    @Override
     protected List<LineDecoration> lineDecorations(int index, String text) {
         List<LineDecoration> lexDecorations = lexProcessor.getLineDecorations(index);
 
