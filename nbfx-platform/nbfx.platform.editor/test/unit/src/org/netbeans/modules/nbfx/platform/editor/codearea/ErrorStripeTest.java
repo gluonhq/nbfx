@@ -28,6 +28,7 @@ import javafx.beans.InvalidationListener;
 import javafx.event.Event;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.control.SplitPane;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
@@ -54,6 +55,7 @@ import org.openide.filesystems.FileUtil;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -363,6 +365,8 @@ public class ErrorStripeTest {
             // The strip is one stop: the square, not each of its marks.
             assertTrue(stripe.status().isFocusTraversable());
             assertFalse(nodes.get(0).isFocusTraversable());
+            // And the square says how the marks are reached from it.
+            assertTrue(stripe.status().getAccessibleHelp().contains("arrow keys"));
 
             stripe.status().requestFocus();
             assertSame(stripe.status(), scene.getFocusOwner());
@@ -541,6 +545,71 @@ public class ErrorStripeTest {
         JavaFxTestSupport.onFx(() -> {
             assertTrue(made[0].errorStripe.markNodes().isEmpty());
             made[0].dispose();
+        });
+    }
+
+    @Test
+    public void theTwoEditorsOfASplitHaveEachItsStripOfTheSameMarks() throws Exception {
+        FileObject file = file("Split.txt", 60);
+        CodeEditor[] made = new CodeEditor[2];
+        Scene[] scene = new Scene[1];
+        JavaFxTestSupport.onFx(() -> {
+            made[0] = new CodeEditor(file);
+            made[1] = (CodeEditor) made[0].cloneDocument();
+            Stage stage = new Stage();
+            scene[0] = new Scene(new SplitPane(made[0].getNode(), made[1].getNode()), 800, 300);
+            stage.setScene(scene[0]);
+            stage.show();
+        });
+        JavaFxTestSupport.onFx(() -> {
+            CodeTextModel model = (CodeTextModel) made[0].codeArea.getModel();
+            made[0].decorator().applySearchDecorations(model, List.of(
+                    new MarkedDecoration(model.getMarker(TextPos.ofLeading(20, 5)),
+                            model.getMarker(TextPos.ofLeading(20, 7)), TokenCategory.SEARCH_MATCH.style(), null),
+                    new MarkedDecoration(model.getMarker(TextPos.ofLeading(45, 0)),
+                            model.getMarker(TextPos.ofLeading(45, 4)), TokenCategory.SEARCH_MATCH.style(), null)));
+        });
+        JavaFxTestSupport.onFx(() -> {
+            ErrorStripe first = made[0].errorStripe;
+            ErrorStripe second = made[1].errorStripe;
+            try {
+                assertNotSame(first, second);
+                assertSame(made[0].getMarks(), made[1].getMarks());
+                // The marks of the text in both, and a square of its own on each that says the same.
+                assertEquals(2, first.markNodes().size());
+                assertEquals(2, second.markNodes().size());
+                assertNotSame(first.status(), second.status());
+                assertEquals("No errors or warnings", first.status().getAccessibleText());
+                assertEquals(first.status().getAccessibleText(), second.status().getAccessibleText());
+
+                // A stop for each, and the arrows of one stay in it.
+                assertTrue(first.status().isFocusTraversable());
+                assertTrue(second.status().isFocusTraversable());
+                second.status().requestFocus();
+                assertSame(second.status(), scene[0].getFocusOwner());
+                press(second.status(), KeyCode.DOWN);
+                assertSame(second.markNodes().get(0), scene[0].getFocusOwner());
+                press(second.markNodes().get(0), KeyCode.DOWN);
+                assertSame(second.markNodes().get(1), scene[0].getFocusOwner());
+                press(second.markNodes().get(1), KeyCode.DOWN);
+                assertSame(second.markNodes().get(1), scene[0].getFocusOwner());
+
+                // A mark of one puts the caret of its editor there, and not that of the other.
+                click(second.markNodes().get(1), MouseButton.PRIMARY);
+                assertEquals(45, made[1].getCaretParagraph());
+                assertEquals(0, made[0].getCaretParagraph());
+                click(first.markNodes().get(0), MouseButton.PRIMARY);
+                assertEquals(20, made[0].getCaretParagraph());
+                assertEquals(45, made[1].getCaretParagraph());
+
+                // One hidden, the other stays.
+                made[0].showErrorStripeProperty().set(false);
+                assertFalse(first.isVisible());
+                assertTrue(second.isVisible());
+            } finally {
+                made[1].dispose();
+                made[0].dispose();
+            }
         });
     }
 

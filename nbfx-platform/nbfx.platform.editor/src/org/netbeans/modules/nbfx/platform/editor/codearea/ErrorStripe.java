@@ -51,7 +51,9 @@ import org.openide.util.NbBundle;
  * <p>
  * The strip is cut in places of the {@linkplain #MIN_MARK_HEIGHT least height} a mark can be seen
  * and hit at: the marks that fall in the same place show as one, of the most severe kind among
- * them. Clicking a mark goes to it in the text. A short line over the marks is where the caret is.
+ * them. Clicking a mark goes to it in the text. A short line over the marks is where the caret is:
+ * it is for the eye and the mouse, a click on it being for the mark under it, and not a stop of
+ * the keyboard, which reaches that mark as any other.
  * <p>
  * With the keyboard the strip is one stop, at the square: from there the arrow keys go down and
  * up through the marks, and Enter or Space goes to the one that has the focus - at the square, to
@@ -161,6 +163,8 @@ final class ErrorStripe extends VBox {
         statusMark.setMaxSize(SIZE - 4, SIZE - 4);
         status.setFocusTraversable(true);
         status.setAccessibleRole(AccessibleRole.BUTTON);
+        // The marks are not stops of their own: how they are reached is said where the stop is.
+        status.setAccessibleHelp(NbBundle.getMessage(ErrorStripe.class, "ErrorStripe.help"));
         status.setOnMouseClicked(event -> {
             if (event.getButton() == MouseButton.PRIMARY) {
                 goToFirstDiagnostic();
