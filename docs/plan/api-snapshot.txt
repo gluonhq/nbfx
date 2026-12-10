@@ -53,6 +53,8 @@ org.netbeans.api.nbfx.editor.EditorAnnotation
 org.netbeans.api.nbfx.editor.EditorAnnotationProvider
 org.netbeans.api.nbfx.editor.EditorContext
 org.netbeans.api.nbfx.editor.EditorDocument
+org.netbeans.api.nbfx.editor.EditorMark
+org.netbeans.api.nbfx.editor.EditorMarks
 org.netbeans.api.nbfx.editor.EditorPreview
 org.netbeans.api.nbfx.editor.EditorService
 org.netbeans.api.nbfx.editor.EditorSettings

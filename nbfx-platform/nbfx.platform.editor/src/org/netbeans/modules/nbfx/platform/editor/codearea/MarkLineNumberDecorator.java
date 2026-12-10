@@ -19,9 +19,12 @@
 package org.netbeans.modules.nbfx.platform.editor.codearea;
 
 import org.netbeans.api.nbfx.editor.EditorAnnotation;
-import org.netbeans.spi.nbfx.editor.BaseSyntaxDecorator;
+import org.netbeans.api.nbfx.editor.EditorMark;
+import org.netbeans.api.nbfx.editor.EditorMarks;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import javafx.geometry.Bounds;
 import javafx.geometry.Point2D;
 import javafx.scene.Cursor;
@@ -63,7 +66,7 @@ public class MarkLineNumberDecorator implements SideDecorator {
     /** The side of the annotation glyphs. */
     private static final double BADGE_SIZE = 16;
 
-    private final BaseSyntaxDecorator syntaxDecorator;
+    private final EditorMarks marks;
     private final ObjectProperty<Font> fontProperty;
 
     private boolean showLineNumbers = true;
@@ -74,11 +77,11 @@ public class MarkLineNumberDecorator implements SideDecorator {
     }
 
     /**
-     * @param syntaxDecorator the decorator that tracks error/warning diagnostics
+     * @param marks           the marks of the document, with its errors and warnings
      * @param fontProperty    the CodeArea font property to bind label fonts to
      */
-    public MarkLineNumberDecorator(BaseSyntaxDecorator syntaxDecorator, ObjectProperty<Font> fontProperty) {
-        this.syntaxDecorator = syntaxDecorator;
+    public MarkLineNumberDecorator(EditorMarks marks, ObjectProperty<Font> fontProperty) {
+        this.marks = marks;
         this.fontProperty = fontProperty;
     }
 
@@ -128,11 +131,18 @@ public class MarkLineNumberDecorator implements SideDecorator {
 
     @Override
     public Node getNode(int index) {
-        String severity = syntaxDecorator.getErrorSeverityOnLine(index);
-        return createNode(FORMAT.format(index + 1), index, severity);
+        return createNode(FORMAT.format(index + 1), index, diagnosticsOn(index));
     }
 
-    private Node createNode(String text, int index, String severity) {
+    /** The errors and warnings on a line, in the order of the text. */
+    private List<EditorMark> diagnosticsOn(int index) {
+        return marks.ofLine(index).stream().filter(mark -> mark.kind().isDiagnostic()).toList();
+    }
+
+    private Node createNode(String text, int index, List<EditorMark> diagnostics) {
+        // The line is shown as the most severe of what it has: an error, else a warning.
+        EditorMark.Kind severity = diagnostics == null ? null : diagnostics.stream()
+                .map(EditorMark::kind).max(Comparator.naturalOrder()).orElse(null);
         EditorAnnotation annotation = index < 0 ? null : annotationAt(index);
         if (severity == null && !showLineNumbers && annotation == null) {
             Region spacer = new Region();
@@ -143,7 +153,7 @@ public class MarkLineNumberDecorator implements SideDecorator {
         }
 
         // Error/warning indicator: a small colored dot
-        Color color = "error".equals(severity) ? Color.RED : Color.ORANGE;
+        Color color = severity == EditorMark.Kind.ERROR ? Color.RED : Color.ORANGE;
         Circle indicator = new Circle(4, color);
         indicator.setManaged(false);
         indicator.setVisible(severity != null);
@@ -207,9 +217,10 @@ public class MarkLineNumberDecorator implements SideDecorator {
         }
 
         // Tooltip with the diagnostic message(s)
-        String messages = syntaxDecorator.getErrorMessagesForLine(index);
-        if (messages != null) {
-            Tooltip tooltip = new Tooltip(messages);
+        List<String> messages = diagnostics == null ? List.of() : diagnostics.stream()
+                .map(EditorMark::message).filter(Objects::nonNull).toList();
+        if (!messages.isEmpty()) {
+            Tooltip tooltip = new Tooltip(String.join("\n\n", messages));
             tooltip.setWrapText(true);
             tooltip.setMaxWidth(500);
             Tooltip.install(container, tooltip);
