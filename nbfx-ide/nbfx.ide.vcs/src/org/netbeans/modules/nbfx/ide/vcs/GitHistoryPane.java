@@ -191,8 +191,6 @@ final class GitHistoryPane extends BorderPane {
     private final Label placeholder = new Label();
     /** The paths the commits are those of only, in the bar; not shown for a whole repository. */
     private final Label pathsNote = new Label();
-    /** The row of buttons over the commits. */
-    private HBox bar;
     /** What says the paths in the bar: the note, or the way to the one path with its links. */
     private Node pathsShown = pathsNote;
     /** The same, in the table: a node is in one place. */
@@ -1016,7 +1014,7 @@ final class GitHistoryPane extends BorderPane {
         // As NetBeans lays it out: what steps through the diff and reads again, the filter, what
         // is compared with, and at the far end the way to the whole Show History.
         // The history of a file is in the tab of the file: no path to say there.
-        bar = ofFile
+        HBox bar = ofFile
                 ? new HBox(nextDifference, previousDifference, new Separator(Orientation.VERTICAL), revertAll,
                         refresh, new Separator(Orientation.VERTICAL), filter, field, containsLabel, contains,
                         compareLabel, compare, gap, searchHistory)
