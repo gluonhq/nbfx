@@ -107,7 +107,7 @@ public final class ShellRegionRegistry {
 
     private static ShellRegionSpec readRegion(FileObject folder) {
         try {
-            ShellRegionId id = ShellRegionId.of(folder.getName());
+            ShellRegionId id = ShellRegionId.of(folder.getNameExt());
             ShellRegionKind kind = ShellRegionKind.of(stringAttribute(folder, "kind", ""));
             int position = intAttribute(folder, "position", Integer.MAX_VALUE);
             Set<String> profiles = new LinkedHashSet<>();

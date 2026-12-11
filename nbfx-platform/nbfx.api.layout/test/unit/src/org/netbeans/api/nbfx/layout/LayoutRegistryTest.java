@@ -48,9 +48,9 @@ public class LayoutRegistryTest {
         folder.createData("notes.txt");
 
         List<LayoutSpec> layouts = LayoutRegistry.read(folder);
-        assertEquals(List.of(LayoutProcessorTestSupport.sampleLayout("product.default")), layouts);
+        assertEquals(List.of(LayoutProcessorTestSupport.sampleRawLayout("product.default")), layouts);
         assertThrows(UnsupportedOperationException.class,
-                () -> layouts.add(LayoutProcessorTestSupport.sampleLayout("another")));
+                () -> layouts.add(LayoutProcessorTestSupport.sampleRawLayout("another")));
         assertTrue(LayoutRegistry.read(null).isEmpty());
         assertTrue(LayoutRegistry.readFile(folder.getFileObject("product.mismatch.xml")).isEmpty());
     }
@@ -77,6 +77,19 @@ public class LayoutRegistryTest {
         assertEquals(Set.of(ViewAreaCapability.MOVABLE, ViewAreaCapability.MINIMIZABLE),
                 areas.get(0).capabilities());
         assertThrows(UnsupportedOperationException.class, () -> areas.add(areas.get(0)));
+    }
+
+    @Test
+    public void readsAreaIdsContainingDots() throws Exception {
+        FileSystem fileSystem = FileUtil.createMemoryFileSystem();
+        FileObject folder = fileSystem.getRoot().createFolder("LayoutAreas");
+        FileObject dotted = folder.createFolder("product:side.left");
+        dotted.setAttribute("displayName", "Left side");
+        dotted.setAttribute("kind", "nbfx:side");
+
+        List<ViewArea> areas = LayoutRegistry.readAreas(folder);
+        assertEquals(1, areas.size());
+        assertEquals(PaneRole.of("product:side.left"), areas.get(0).id());
     }
 
     @Test

@@ -74,6 +74,18 @@ public class ShellRegionRegistryTest {
     }
 
     @Test
+    public void readsRegionIdsContainingDots() throws Exception {
+        FileSystem fileSystem = FileUtil.createMemoryFileSystem();
+        FileObject root = fileSystem.getRoot().createFolder("ShellRegions");
+        FileObject sidebar = root.createFolder("com.acme:sidebar.pane");
+        sidebar.setAttribute("kind", "nbfx:brand");
+
+        List<ShellRegionSpec> regions = ShellRegionRegistry.read(root);
+        assertEquals(1, regions.size());
+        assertEquals(ShellRegionId.of("com.acme:sidebar.pane"), regions.get(0).id());
+    }
+
+    @Test
     public void rejectsDuplicateCanonicalIdsDeterministically() throws Exception {
         FileSystem fileSystem = FileUtil.createMemoryFileSystem();
         FileObject root = fileSystem.getRoot().createFolder("ShellRegions");

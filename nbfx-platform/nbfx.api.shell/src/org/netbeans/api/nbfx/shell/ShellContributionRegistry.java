@@ -105,21 +105,27 @@ public final class ShellContributionRegistry {
             }
             ShellRegionId region;
             try {
-                region = ShellRegionId.of(child.getName());
+                region = ShellRegionId.of(child.getNameExt());
             } catch (IllegalArgumentException ex) {
                 LOG.warning("Cannot read shell region contributions " + child.getPath()
                         + ": " + ex.getMessage());
+                continue;
+            }
+            if (region.equals(ShellRegionId.DOCK)) {
+                continue;
+            }
+            List<LayerRegistration<ShellContribution>> registrations =
+                    LayerInstances.registrations(child, ShellContribution.class);
+            // A folder that only carries action references is not a contribution declaration.
+            // Do not let its canonical id shadow the real region folder that follows it.
+            if (registrations.isEmpty()) {
                 continue;
             }
             if (!seenRegions.add(region)) {
                 LOG.warning("Duplicate shell region id " + region + " at " + child.getPath());
                 continue;
             }
-            if (region.equals(ShellRegionId.DOCK)) {
-                continue;
-            }
-            for (LayerRegistration<ShellContribution> registration
-                    : LayerInstances.registrations(child, ShellContribution.class)) {
+            for (LayerRegistration<ShellContribution> registration : registrations) {
                 ShellContributionSpec spec = readSpec(region, registration);
                 if (spec != null) {
                     result.add(new Declaration(spec, registration));
