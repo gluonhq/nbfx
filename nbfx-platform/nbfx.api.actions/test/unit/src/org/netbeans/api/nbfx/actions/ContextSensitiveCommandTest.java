@@ -92,6 +92,21 @@ public class ContextSensitiveCommandTest {
     }
 
     @Test
+    public void scopedRunBindsTheExplicitContextForRunOverrides() {
+        InstanceContent scopedContent = new InstanceContent();
+        scopedContent.add("scoped");
+        RecordingCommand base = new RecordingCommand();
+        Command scoped = base.forContext(new AbstractLookup(scopedContent));
+        scoped.run();
+        assertEquals("scoped", base.seen);
+        base.seen = null;
+        base.run();
+        assertEquals(null, base.seen);
+        scoped.dispose();
+        base.dispose();
+    }
+
+    @Test
     public void scopedConstructorRollsBackListenersOnFailure() {
         TrackingLookup refreshFailure = new TrackingLookup(false);
         FailingCommand first = new FailingCommand();
@@ -158,6 +173,24 @@ public class ContextSensitiveCommandTest {
                     return List.of();
                 }
             };
+        }
+    }
+
+    private static final class RecordingCommand extends ContextSensitiveCommand {
+        private String seen;
+
+        RecordingCommand() {
+            super("recording", "Recording", String.class);
+        }
+
+        @Override
+        protected boolean isEnabled(ActionContext context) {
+            return context.lookup(String.class) != null;
+        }
+
+        @Override
+        public void run() {
+            seen = context() == null ? null : context().lookup(String.class);
         }
     }
 
