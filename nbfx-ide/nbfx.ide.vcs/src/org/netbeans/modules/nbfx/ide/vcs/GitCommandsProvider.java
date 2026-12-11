@@ -22,11 +22,13 @@ import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.actions.CommandsProvider;
 import java.util.Collection;
 import java.util.List;
+import javafx.beans.value.ObservableValue;
 import org.openide.util.lookup.ServiceProvider;
 
 /**
- * Contributes the Show Changes command, for the key bindings and whatever runs a command by its id;
- * the Team menu has its own entry ({@link GitTeamMenuFactory}), which comes and goes with the repository.
+ * Contributes the Show Changes command, for the key bindings and whatever runs a command by its id,
+ * and the commands of the Git tool bar ({@link GitCommand}, {@link GitToolbarRegistrations});
+ * the Team menu has its own entries ({@link GitTeamMenuFactory}), which come and go with the repository.
  *
  * @since 1.0
  */
@@ -35,6 +37,26 @@ public final class GitCommandsProvider implements CommandsProvider {
 
     @Override
     public Collection<Command> createCommands() {
-        return List.of(new SelectGitCommand());
+        GitActions actions = GitActions.ofTheSelectedProject();
+        GitSelection selection = GitSelection.getDefault();
+        ObservableValue<Boolean> unversioned = selection.unversionedProperty();
+        return List.of(new SelectGitCommand(),
+                // TODO(#231): Show Annotations, Revert Modifications and Switch To Branch are not
+                // done yet: on the bar with their icon, and never enabled.
+                new GitCommand(GitCommand.ANNOTATIONS, "Git.menu.annotations", GitIcons.ANNOTATE, null, null),
+                new GitCommand(GitCommand.SHOW_HISTORY, "Git.history.menu", GitIcons.SHOW_HISTORY,
+                        actions::showHistory, unversioned),
+                new GitCommand(GitCommand.REVERT, "Git.menu.revert", GitIcons.REVERT, null, null),
+                new GitCommand(GitCommand.COMMIT, "Git.commit.menu", GitIcons.COMMIT, actions::commitAll, unversioned),
+                new GitCommand(GitCommand.SHOW_CHANGES, "CTL_SelectGitCommand", GitIcons.SHOW_CHANGES,
+                        actions::showChanges, unversioned),
+                new GitCommand(GitCommand.DIFF, "Git.diff", GitIcons.DIFF, actions::diff,
+                        selection.nothingToDiffProperty()),
+                new GitCommand(GitCommand.CREATE_BRANCH, "Git.branch.create", GitIcons.CREATE_BRANCH,
+                        actions::createBranch, unversioned),
+                new GitCommand(GitCommand.SWITCH_BRANCH, "Git.toolbar.switch", GitIcons.SWITCH_BRANCH, null, null),
+                new GitCommand(GitCommand.FETCH, "Git.remote.fetch", GitIcons.FETCH, actions::fetch, unversioned),
+                new GitCommand(GitCommand.PULL, "Git.remote.pull", GitIcons.PULL, actions::pull, unversioned),
+                new GitCommand(GitCommand.PUSH, "Git.remote.push", GitIcons.PUSH, actions::push, unversioned));
     }
 }

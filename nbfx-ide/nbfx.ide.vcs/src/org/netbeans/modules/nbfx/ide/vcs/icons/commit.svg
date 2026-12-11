@@ -23,7 +23,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="16" height="16" version="1.1" viewBox="0 0 16 16">
   <defs>
     <linearGradient id="bin" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#0062AC"/><stop offset="0.75" stop-color="#004280"/><stop offset="1" stop-color="#003468"/>
+      <stop offset="0" stop-color="#3D8BCB"/><stop offset="0.75" stop-color="#2A6FB0"/><stop offset="1" stop-color="#1F5A96"/>
     </linearGradient>
     <linearGradient id="back" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#408BC3"/><stop offset="1" stop-color="#73ABD8"/>
@@ -44,17 +44,19 @@
     </linearGradient>
     <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#2E78B7" stop-opacity="0"/><stop offset="0.6" stop-color="#2E78B7" stop-opacity="0.25"/>
-      <stop offset="1" stop-color="#2E78B7" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#2E78B7" stop-opacity="0.45"/>
     </linearGradient>
   </defs>
-  <rect x="3" y="14.6" width="10" height="1.2" rx="0.6" fill="#000" opacity="0.2"/>
-  <rect x="2" y="1.5" width="12" height="13.5" rx="1.5" fill="url(#bin)"/>
-  <path d="M3.6 2.4 H12.4 Q13 2.4 13 3 V6 H3 V3 Q3 2.4 3.6 2.4 Z" fill="url(#back)"/>
-  <rect x="4" y="0" width="9" height="6" fill="url(#sheetEdge)"/>
-  <rect x="5" y="1" width="7" height="5" fill="url(#sheet)"/>
-  <rect x="6" y="2" width="5" height="1" fill="#81A859"/>
-  <rect x="6" y="4" width="3" height="1" fill="#81A859"/>
-  <path id="glass" d="M3 5 H13 V13 Q13 14 12 14 H4 Q3 14 3 13 Z" fill="url(#front)"/>
-  <path d="M3 5 H13 V13 Q13 14 12 14 H4 Q3 14 3 13 Z" fill="url(#shade)"/>
-  <rect x="3" y="5" width="10" height="1" fill="url(#rim)"/>
+  <rect x="3.5" y="13.9" width="9" height="1" rx="0.5" fill="#000" opacity="0.15"/>
+  <path d="M2.5 5.5 V4.5 Q2.5 2.5 4.5 2.5 H11.5 Q13.5 2.5 13.5 4.5 V5.5 Z" fill="url(#back)"/>
+  <!-- The far edge of the bin, behind the sheet that goes into it. -->
+  <rect x="2.5" y="2.5" width="11" height="11.5" rx="2.0" fill="none" stroke="url(#bin)" stroke-width="0.8"/>
+  <rect x="4.2" y="0.3" width="7.6" height="6" fill="url(#sheetEdge)"/>
+  <rect x="5" y="1.1" width="6" height="5.2" fill="url(#sheet)"/>
+  <rect x="6" y="2.2" width="4" height="0.9" fill="#81A859"/>
+  <rect x="6" y="3.9" width="2.5" height="0.9" fill="#81A859"/>
+  <path d="M2.5 5.5 H13.5 V12.0 Q13.5 14.0 11.5 14.0 H4.5 Q2.5 14.0 2.5 12.0 Z" fill="url(#front)"/>
+  <path d="M2.5 5.5 H13.5 V12.0 Q13.5 14.0 11.5 14.0 H4.5 Q2.5 14.0 2.5 12.0 Z" fill="url(#shade)"/>
+  <rect x="2.5" y="5.5" width="11" height="0.9" fill="url(#rim)"/>
+  <path d="M2.5 5.5 V12 Q2.5 14 4.5 14 H11.5 Q13.5 14 13.5 12 V5.5" fill="none" stroke="url(#bin)" stroke-width="0.8"/>
 </svg>

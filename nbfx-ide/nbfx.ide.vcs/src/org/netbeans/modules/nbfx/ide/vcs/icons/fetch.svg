@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements.  See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership.  The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License.  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied.  See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<!-- Fetch: redrawn from NetBeans' fetch.png -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="16" height="16" version="1.1" viewBox="0 0 16 16">
+  <defs>
+    <linearGradient id="bin" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3D8BCB"/><stop offset="0.75" stop-color="#2A6FB0"/><stop offset="1" stop-color="#1F5A96"/>
+    </linearGradient>
+    <linearGradient id="inside" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F0F8FE"/><stop offset="0.5" stop-color="#D5EBFC"/><stop offset="1" stop-color="#C3E1F7"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#97CEF2"/><stop offset="0.3" stop-color="#72ABD4"/><stop offset="0.55" stop-color="#6299C8"/>
+      <stop offset="0.8" stop-color="#7BB1DC"/><stop offset="1" stop-color="#88BDE8"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8FC6F0"/><stop offset="0.15" stop-color="#B4DCF9"/><stop offset="0.35" stop-color="#E8F5FF"/>
+      <stop offset="0.5" stop-color="#C4E4FA"/><stop offset="0.75" stop-color="#A8D4F6"/><stop offset="1" stop-color="#7BB5DF"/>
+    </linearGradient>
+    <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2E78B7" stop-opacity="0"/><stop offset="0.6" stop-color="#2E78B7" stop-opacity="0.25"/>
+      <stop offset="1" stop-color="#2E78B7" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="arrow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FDE8A9"/><stop offset="1" stop-color="#FDCA61"/>
+    </linearGradient>
+    <linearGradient id="arrowEdge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#956F39"/><stop offset="1" stop-color="#765528"/>
+    </linearGradient>
+  </defs>
+  <rect x="3.5" y="13.9" width="9" height="1" rx="0.5" fill="#000" opacity="0.15"/>
+  <path d="M2.5 4.5 V3.5 Q2.5 1.5 4.5 1.5 H11.5 Q13.5 1.5 13.5 3.5 V4.5 Z" fill="url(#inside)"/>
+  <path d="M2.5 4.5 H13.5 V12.0 Q13.5 14.0 11.5 14.0 H4.5 Q2.5 14.0 2.5 12.0 Z" fill="url(#front)"/>
+  <path d="M2.5 4.5 H13.5 V12.0 Q13.5 14.0 11.5 14.0 H4.5 Q2.5 14.0 2.5 12.0 Z" fill="url(#shade)"/>
+  <rect x="2.5" y="4.5" width="11" height="0.9" fill="url(#rim)"/>
+  <rect x="2.5" y="1.5" width="11" height="12.5" rx="2.0" fill="none" stroke="url(#bin)" stroke-width="0.8"/>
+  <path d="M7.7 12 L12 8.3 V10.4 H15.5 V13.6 H12 V15.7 Z" fill="url(#arrow)" stroke="url(#arrowEdge)" stroke-width="0.9" stroke-linejoin="round"/>
+</svg>

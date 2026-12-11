@@ -1,0 +1,240 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+package org.netbeans.modules.nbfx.ide.vcs;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.function.BiConsumer;
+import java.util.function.Supplier;
+import javafx.application.Platform;
+import org.netbeans.api.nbfx.actions.ActionContext;
+import org.netbeans.api.nbfx.dialogs.ErrorReporter;
+import org.netbeans.api.nbfx.editor.EditorDocument;
+import org.netbeans.api.nbfx.project.OpenProject;
+import org.netbeans.modules.nbfx.ide.vcs.GitRepositoryInfo.Branch;
+import org.netbeans.modules.nbfx.project.context.ProjectContext;
+import org.openide.filesystems.FileObject;
+import org.openide.util.NbBundle;
+import org.openide.util.RequestProcessor;
+
+/**
+ * What the Git commands do, for what they are of: a file, a folder or a project of a menu, or
+ * the selected project of the Team menu and of the Git tool bar. Show Changes, Diff and Show
+ * History act on that; the others on the repository it is in, read when one is chosen and done as
+ * the Repository Browser does them ({@link GitBrowserActions}). With no branch checked out, no
+ * branch tracked or no remote, they say so. All on the JavaFX Application Thread.
+ *
+ * @since 1.2
+ */
+final class GitActions {
+
+    private static final RequestProcessor RP = new RequestProcessor("nbfx-git-actions", 1);
+
+    private final Supplier<Path> root;
+    private final Runnable showChanges;
+    private final Supplier<FileObject> diffed;
+    private final Runnable showHistory;
+    private final Runnable showBrowser;
+
+    /**
+     * @param root gives the working tree the actions of the repository are done in, when one is chosen
+     * @param showChanges what Show Changes does
+     * @param diffed gives what Diff compares, when it is chosen
+     * @param showHistory what Show History does
+     * @param showBrowser what Repository Browser does
+     */
+    GitActions(Supplier<Path> root, Runnable showChanges, Supplier<FileObject> diffed, Runnable showHistory,
+            Runnable showBrowser) {
+        this.root = root;
+        this.showChanges = showChanges;
+        this.diffed = diffed;
+        this.showHistory = showHistory;
+        this.showBrowser = showBrowser;
+    }
+
+    /** Of the selected project, as it is when an action is chosen: the Team menu and the tool bar. */
+    static GitActions ofTheSelectedProject() {
+        return new GitActions(
+                () -> {
+                    Path folder = GitMenus.folderOf(ProjectContext.selectedProject());
+                    return folder == null ? null : GitMenus.workingTreeOf(folder.toFile());
+                },
+                () -> {
+                    GitStatusViewProvider view = GitStatusViewProvider.instance();
+                    if (view != null) {
+                        view.show(ProjectContext.selectedProject());
+                    }
+                },
+                GitActions::diffTarget,
+                () -> GitHistoryView.show(ProjectContext.selectedProject()),
+                () -> {
+                    GitRepositoryBrowserProvider view = GitRepositoryBrowserProvider.instance();
+                    if (view != null) {
+                        view.show(ProjectContext.selectedProject());
+                    }
+                });
+    }
+
+    /** Whether the selected project is in a working tree. */
+    static boolean selectedIsVersioned() {
+        Path folder = GitMenus.folderOf(ProjectContext.selectedProject());
+        return folder != null && GitMenus.inWorkingTree(folder.toFile());
+    }
+
+    /**
+     * What Diff is of, for the selected project: the file or the folder selected - the file of the
+     * editor, when it has the focus - when it is in a working tree, else the selected project.
+     * {@code null} with nothing to compare.
+     */
+    static FileObject diffTarget() {
+        ActionContext context = ActionContext.getDefault();
+        FileObject selected = context == null ? null : context.lookup(FileObject.class);
+        if (selected == null && context != null) {
+            EditorDocument document = context.lookup(EditorDocument.class);
+            selected = document == null ? null : document.getFileObject();
+        }
+        if (GitDiff.canDiff(selected)) {
+            return selected;
+        }
+        OpenProject project = ProjectContext.selectedProject();
+        FileObject folder = project == null ? null : project.getRoot();
+        return GitDiff.canDiff(folder) ? folder : null;
+    }
+
+    void showChanges() {
+        showChanges.run();
+    }
+
+    void diff() {
+        GitDiff.open(diffed.get());
+    }
+
+    void showHistory() {
+        showHistory.run();
+    }
+
+    void showBrowser() {
+        showBrowser.run();
+    }
+
+    /** Commit All: every change of the repository, with the message asked for. */
+    void commitAll() {
+        of((actions, read) -> actions.commitAll(read));
+    }
+
+    void createBranch() {
+        of((actions, read) -> {
+            if (onABranch(read)) {
+                actions.create(read, GitBrowserActions.current(read));
+            }
+        });
+    }
+
+    void createTag() {
+        of((actions, read) -> {
+            if (onABranch(read)) {
+                actions.tag(read, GitBrowserActions.current(read));
+            }
+        });
+    }
+
+    /** Fetch: from every remote of the repository. */
+    void fetch() {
+        of((actions, read) -> {
+            if (read.remotes().isEmpty()) {
+                GitBrowserActions.inform("Git.remote.fetch", message("Git.menu.noRemote"));
+            } else {
+                actions.fetch(read);
+            }
+        });
+    }
+
+    /** Pull: from the branch that the one checked out tracks. */
+    void pull() {
+        of((actions, read) -> {
+            if (tracking(read, "Git.remote.pull.title")) {
+                actions.pull(read);
+            }
+        });
+    }
+
+    /** Push: to the branch that the one checked out tracks. */
+    void push() {
+        of((actions, read) -> {
+            if (tracking(read, "Git.remote.push.title")) {
+                actions.push(read);
+            }
+        });
+    }
+
+    void openConfiguration() {
+        of((actions, read) -> actions.openConfiguration(read));
+    }
+
+    void stash() {
+        of((actions, read) -> actions.stash(read));
+    }
+
+    /**
+     * Reads the repository of the working tree, off the FX thread, and does {@code action} with it
+     * on that thread: what the Repository Browser does with a repository it has read. What the
+     * action changed is looked at again by whoever shows the state of the files.
+     */
+    private void of(BiConsumer<GitBrowserActions, GitRepositoryInfo> action) {
+        Path tree = root.get();
+        if (tree == null) {
+            return;
+        }
+        RP.post(() -> {
+            GitRepositoryInfo read;
+            try {
+                read = GitRefs.read(tree);
+            } catch (IOException | RuntimeException ex) {
+                String said = ex.getMessage() == null ? ex.toString() : ex.getMessage();
+                Platform.runLater(() -> ErrorReporter.report(message("Git.menu"), message("Git.error"), said, null));
+                return;
+            }
+            Platform.runLater(() -> action.accept(
+                    new GitBrowserActions(() -> GitStatusCache.getDefault().refresh(tree)), read));
+        });
+    }
+
+    /** Whether a branch is checked out, to start a branch or a tag from by its name: said when not. */
+    private static boolean onABranch(GitRepositoryInfo read) {
+        if (GitBrowserActions.current(read) == null) {
+            GitBrowserActions.inform("Git.menu.branches", message("Git.menu.noBranch"));
+            return false;
+        }
+        return true;
+    }
+
+    /** Whether the branch checked out tracks one, to pull from or to push to: said when not. */
+    private static boolean tracking(GitRepositoryInfo read, String titleKey) {
+        Branch branch = GitBrowserActions.current(read);
+        if (branch == null || branch.upstream() == null) {
+            GitBrowserActions.inform(titleKey, message("Git.menu.noUpstream"));
+            return false;
+        }
+        return true;
+    }
+
+    private static String message(String key) {
+        return NbBundle.getMessage(GitActions.class, key);
+    }
+}

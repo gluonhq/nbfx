@@ -186,19 +186,26 @@ final class GitHistoryView {
     }
 
     /**
-     * Opens the history of {@code file}: of the file, or of all in the folder. Does nothing for a
-     * file in no working tree. Must run on the JavaFX Application Thread.
+     * History &#9656; Show History, as in NetBeans: the history of {@code file} as one of the views
+     * of its editor tab, which is opened on it or brought to the front with it. A folder or a
+     * project has no editor, and a history in a tab of its own ({@link #show(FileObject)}), as a
+     * file has where its tab has no such view. Must run on the JavaFX Application Thread.
      */
-    static void show(FileObject file) {
-        // The history of a file is one of the views of its editor tab, where the editor area
-        // has them: the tab is opened on it, or brought to the front with it. A folder or a
-        // project has no editor, and a history in a tab of its own, as a file has where its
-        // tab has no such view.
+    static void showInEditor(FileObject file) {
         ContentManager content = Lookup.getDefault().lookup(ContentManager.class);
         if (file != null && file.isData() && content != null
                 && content.openElement(file, GitHistoryElement.ID)) {
             return;
         }
+        show(file);
+    }
+
+    /**
+     * Git &#9656; Show History, as in NetBeans: opens the history of {@code file} in a tab of its
+     * own, with all there is to search by - of the file, or of all in the folder. Does nothing
+     * for a file in no working tree. Must run on the JavaFX Application Thread.
+     */
+    static void show(FileObject file) {
         File onDisk = file == null ? null : FileUtil.toFile(file);
         OpenProject project = file == null ? null : ProjectContext.projectOf(file);
         // A project is called as the IDE calls it, not as its folder.
@@ -371,7 +378,7 @@ final class GitHistoryView {
         }
         GitHistoryDocument open = OPEN.get(key(scope));
         if (open != null) {
-            content.openDocument(open, null);
+            content.openDocument(open, GitIcons.view(GitIcons.SHOW_HISTORY));
             return true;
         }
         List<Object> key = key(scope);
@@ -381,7 +388,7 @@ final class GitHistoryView {
         // again while the session opens it, it is still opened once.
         OPEN.put(key, made[0]);
         try {
-            content.openDocument(made[0], null);
+            content.openDocument(made[0], GitIcons.view(GitIcons.SHOW_HISTORY));
         } catch (RuntimeException ex) {
             // No tab for it: not the one to bring to the front when asked for again.
             made[0].dispose();

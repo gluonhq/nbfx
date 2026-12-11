@@ -195,21 +195,21 @@ public class GitHistoryElementTest {
         FileObject file = FileUtil.toFileObject(source);
         FileObject folder = FileUtil.toFileObject(source.getParentFile());
 
-        JavaFxTestSupport.onFx(() -> GitHistoryView.show(file));
+        JavaFxTestSupport.onFx(() -> GitHistoryView.showInEditor(file));
 
         assertEquals(List.of(file.getPath() + " " + GitHistoryElement.ID), Elements.ASKED);
         assertTrue("no tab of its own", GitHistoryViewTest.Content.OPENED.isEmpty());
 
         // A folder has no editor tab: its history is in a tab of its own, as it was.
         Elements.ASKED.clear();
-        JavaFxTestSupport.onFx(() -> GitHistoryView.show(folder));
+        JavaFxTestSupport.onFx(() -> GitHistoryView.showInEditor(folder));
 
         assertTrue(Elements.ASKED.isEmpty());
         assertEquals(1, GitHistoryViewTest.Content.OPENED.size());
 
         // And so has a file whose tab has no History to show.
         Elements.has = false;
-        JavaFxTestSupport.onFx(() -> GitHistoryView.show(file));
+        JavaFxTestSupport.onFx(() -> GitHistoryView.showInEditor(file));
 
         assertEquals(1, Elements.ASKED.size());
         assertEquals(2, GitHistoryViewTest.Content.OPENED.size());

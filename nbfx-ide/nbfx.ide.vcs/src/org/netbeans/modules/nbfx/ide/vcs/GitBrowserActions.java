@@ -445,7 +445,7 @@ final class GitBrowserActions {
     }
 
     /** The branch that is checked out in {@code repository}, or {@code null} on none. */
-    private static Branch current(GitRepositoryInfo repository) {
+    static Branch current(GitRepositoryInfo repository) {
         return repository.localBranches().stream().filter(Branch::active).findFirst().orElse(null);
     }
 
@@ -708,7 +708,7 @@ final class GitBrowserActions {
     }
 
     /** Says {@code text}, which is no failure, and waits for it to be read. */
-    private static void inform(String titleKey, String text) {
+    static void inform(String titleKey, String text) {
         Alert alert = new Alert(Alert.AlertType.INFORMATION, text, ButtonType.OK);
         alert.setTitle(message(titleKey));
         alert.setHeaderText(null);
