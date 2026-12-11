@@ -47,6 +47,21 @@ public final class LayerPaths {
     /** Registered view areas, by id. */
     public static final String VIEW_AREAS = "NbFx/ViewAreas";
 
+    /** Registered CJAP product layouts, by id. */
+    public static final String LAYOUTS = "NbFx/Layouts";
+
+    /** Registered CJAP logical layout areas, by canonical role id. */
+    public static final String LAYOUT_AREAS = "NbFx/LayoutAreas";
+
+    /** Registered CJAP physical dock groups, by canonical group id. */
+    public static final String DOCK_GROUPS = "NbFx/DockGroups";
+
+    /** Declarative shell chrome regions and their contribution/action children. */
+    public static final String SHELL_REGIONS = "NbFx/ShellRegions";
+
+    /** Declarative per-window shell chrome profiles. */
+    public static final String SHELL_PROFILES = "NbFx/ShellProfiles";
+
     /** Registered first-run window layouts, by id. */
     public static final String WINDOW_LAYOUTS = "NbFx/WindowLayouts";
 
