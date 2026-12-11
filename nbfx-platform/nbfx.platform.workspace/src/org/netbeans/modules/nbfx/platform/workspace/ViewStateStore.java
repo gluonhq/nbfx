@@ -144,7 +144,14 @@ public final class ViewStateStore {
         if (profileId != null && profileId.isBlank()) {
             profileId = null;
         }
-        return Optional.of(new WindowState(areas, x, y, width, height, maximized, viewState, profileId));
+        try {
+            return Optional.of(new WindowState(areas, x, y, width, height, maximized, viewState,
+                    profileId));
+        } catch (IllegalArgumentException ex) {
+            // A corrupt profile id must not prevent the rest of the layout from loading.
+            return Optional.of(new WindowState(areas, x, y, width, height, maximized, viewState,
+                    null));
+        }
     }
 
     /** Overwrites the persisted snapshot with the given one. */
