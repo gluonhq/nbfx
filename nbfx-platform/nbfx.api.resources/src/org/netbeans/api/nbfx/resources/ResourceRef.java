@@ -36,8 +36,16 @@ public record ResourceRef(String module, String path) {
         if (module.isBlank()) {
             throw new IllegalArgumentException("module must not be blank");
         }
-        if (path.isBlank() || path.startsWith("/")) {
-            throw new IllegalArgumentException("path must be non-blank and module-relative");
+        if (path.isBlank() || !path.equals(path.trim()) || path.startsWith("/")
+                || path.indexOf('\\') >= 0 || path.indexOf('\0') >= 0) {
+            throw new IllegalArgumentException(
+                    "path must be a non-blank, trimmed, slash-separated module-relative path");
+        }
+        for (String segment : path.split("/", -1)) {
+            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)) {
+                throw new IllegalArgumentException(
+                        "path must not contain empty, '.' or '..' segments");
+            }
         }
     }
 
