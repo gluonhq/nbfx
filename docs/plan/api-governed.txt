@@ -16,7 +16,9 @@
 # under the License.
 
 # Modules whose exported packages and public top-level types are part of the API gate.
+nbfx-ide/nbfx.api.diff
 nbfx-ide/nbfx.api.project
+nbfx-ide/nbfx.api.vcs
 nbfx-platform/nbfx.api.actions
 nbfx-platform/nbfx.api.editor
 nbfx-platform/nbfx.api.layer
