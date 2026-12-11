@@ -41,32 +41,47 @@ import org.netbeans.api.nbfx.content.ContentManager;
  */
 public final class DefaultContentManager implements ContentManager {
 
+    private final Object lock = new Object();
     private final Map<ContentId, Content> open = new LinkedHashMap<>();
     private final ReadOnlyObjectWrapper<Content> active = new ReadOnlyObjectWrapper<>();
 
     @Override
-    public synchronized void open(Content content) {
+    public void open(Content content) {
         Objects.requireNonNull(content, "content");
-        if (open.containsKey(content.id())) {
-            return;
+        Content activate = null;
+        synchronized (lock) {
+            if (open.containsKey(content.id())) {
+                return;
+            }
+            open.put(content.id(), content);
+            if (active.get() == null) {
+                activate = content;
+            }
         }
-        open.put(content.id(), content);
-        if (active.get() == null) {
-            active.set(content);
+        if (activate != null) {
+            active.set(activate);
         }
     }
 
     @Override
-    public synchronized void close(Content content) {
-        if (content == null || open.get(content.id()) != content) {
+    public void close(Content content) {
+        if (content == null || !content.canClose()) {
             return;
         }
-        if (!content.canClose()) {
-            return;
+        Content nextActive = null;
+        boolean removed;
+        synchronized (lock) {
+            removed = open.get(content.id()) == content;
+            if (!removed) {
+                return;
+            }
+            open.remove(content.id());
+            if (active.get() == content) {
+                nextActive = open.isEmpty() ? null : open.values().iterator().next();
+            }
         }
-        open.remove(content.id());
-        if (active.get() == content) {
-            active.set(open.isEmpty() ? null : open.values().iterator().next());
+        if (nextActive != null || active.get() == content) {
+            active.set(nextActive);
         }
         try {
             content.close();
@@ -76,13 +91,35 @@ public final class DefaultContentManager implements ContentManager {
     }
 
     @Override
-    public synchronized Optional<Content> find(ContentId id) {
-        return Optional.ofNullable(open.get(id));
+    public void activate(ContentId id) {
+        if (id == null) {
+            if (active.get() != null) {
+                active.set(null);
+            }
+            return;
+        }
+        Content selected;
+        synchronized (lock) {
+            selected = open.get(id);
+            if (selected == null || selected == active.get()) {
+                return;
+            }
+        }
+        active.set(selected);
     }
 
     @Override
-    public synchronized List<Content> openContent() {
-        return List.copyOf(open.values());
+    public Optional<Content> find(ContentId id) {
+        synchronized (lock) {
+            return Optional.ofNullable(open.get(id));
+        }
+    }
+
+    @Override
+    public List<Content> openContent() {
+        synchronized (lock) {
+            return List.copyOf(open.values());
+        }
     }
 
     @Override

@@ -66,6 +66,15 @@ public interface ContentManager {
     List<Content> openContent();
 
     /**
+     * Makes the open content with {@code id} the active content. Unknown content is ignored.
+     * Implementations that do not track selection may ignore this call.
+     *
+     * @param id the content identity, or {@code null} for no active content
+     */
+    default void activate(ContentId id) {
+    }
+
+    /**
      * The active content, or {@code null} when nothing is open. The value changes as content is
      * opened, closed or selected.
      *

@@ -94,7 +94,8 @@ final class EditorContent implements Content {
 
     @Override
     public ContentRequirements requirements() {
-        return ContentRequirements.DEFAULT;
+        // The document owns its state; the adapter's empty payload is not restored.
+        return ContentRequirements.SESSION_ONLY;
     }
 
     @Override

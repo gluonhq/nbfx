@@ -604,6 +604,15 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
 
             @Override
             public void viewClosed(ViewProvider view) {
+                closeViewContent(view);
+            }
+
+            @Override
+            public void viewWindowClosed(ViewProvider view) {
+                closeViewContent(view);
+            }
+
+            private void closeViewContent(ViewProvider view) {
                 Content content = new ViewContent(view);
                 Content open = contentManager.find(content.id()).orElse(null);
                 if (open != null) {
@@ -629,6 +638,20 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
 
             @Override
             public void editorClosed(EditorDocument document) {
+                // A tab that was just closed may already be on its way back: the document must
+                // keep its content until the new tab is attached.
+                if (NbfxTabPane.isShownOrArriving(document)) {
+                    return;
+                }
+                closeEditorContent(document);
+            }
+
+            @Override
+            public void editorWindowClosed(EditorDocument document) {
+                closeEditorContent(document);
+            }
+
+            private void closeEditorContent(EditorDocument document) {
                 Content content = new EditorContent(document);
                 Content open = contentManager.find(content.id()).orElse(null);
                 if (open != null) {
@@ -913,7 +936,10 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         if (components == null) {
             return;
         }
-        activeComponentListener = pane -> publishActiveComponent(components, pane);
+        activeComponentListener = pane -> {
+            publishActiveComponent(components, pane);
+            activateContent(pane);
+        };
         NbfxTabPane.addActivePaneListener(activeComponentListener);
         activeComponentFocusSubscription = scene.focusOwnerProperty().subscribe(owner -> {
             // Only a focus owner inside the dock area changes the active component. A toolbar or
@@ -932,6 +958,15 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             }
         }
         return false;
+    }
+
+    private void activateContent(TabPane pane) {
+        Tab tab = pane == null ? null : pane.getSelectionModel().getSelectedItem();
+        if (tab == null) {
+            contentManager.activate(null);
+            return;
+        }
+        NbfxTabPane.contentIdForTab(tab).ifPresent(contentManager::activate);
     }
 
     private static void publishActiveComponent(ActiveComponentContext components, TabPane pane) {
