@@ -53,6 +53,22 @@ public class DefaultContentManagerTest {
     }
 
     @Test
+    public void activateFollowsSelection() {
+        ContentManager manager = new DefaultContentManager();
+        FakeContent first = content("nbfx:editor", "buffer-1");
+        FakeContent second = content("nbfx:output", "console-1");
+        manager.open(first);
+        manager.open(second);
+
+        manager.activate(second.id());
+        assertSame(second, manager.activeContent().getValue());
+        manager.activate(null);
+        assertNull(manager.activeContent().getValue());
+        manager.activate(first.id());
+        assertSame(first, manager.activeContent().getValue());
+    }
+
+    @Test
     public void duplicateIdentityIsNotAddedTwice() {
         ContentManager manager = new DefaultContentManager();
         FakeContent first = content("nbfx:editor", "buffer-1");

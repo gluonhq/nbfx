@@ -91,7 +91,7 @@ public final class ViewContent implements Content {
 
     @Override
     public ContentRequirements requirements() {
-        return ContentRequirements.DEFAULT;
+        return ContentRequirements.SESSION_ONLY;
     }
 
     @Override
@@ -126,8 +126,18 @@ public final class ViewContent implements Content {
      * @param viewId the view id
      * @return the content identity
      */
-    static ContentId contentId(String viewId) {
-        String name = "view." + viewId.replaceAll("[^A-Za-z0-9._-]", "-");
+    public static ContentId contentId(String viewId) {
+        StringBuilder name = new StringBuilder("view.");
+        viewId.codePoints().forEach(codePoint -> {
+            if ((codePoint >= 'A' && codePoint <= 'Z')
+                    || (codePoint >= 'a' && codePoint <= 'z')
+                    || (codePoint >= '0' && codePoint <= '9')
+                    || codePoint == '.' || codePoint == '_' || codePoint == '-') {
+                name.appendCodePoint(codePoint);
+            } else {
+                name.append('_').append(Integer.toHexString(codePoint));
+            }
+        });
         return ContentId.of("nbfx:" + name);
     }
 }

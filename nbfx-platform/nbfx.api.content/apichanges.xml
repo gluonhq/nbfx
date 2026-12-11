@@ -129,6 +129,22 @@
             <class package="org.netbeans.api.nbfx.content" name="DropRegistration"/>
             <class package="org.netbeans.api.nbfx.content" name="DropRegistrations"/>
         </change>
+        <change id="cjap.content.activation">
+            <api name="netbeansfx_content"/>
+            <summary>Content selection and manager-only close.</summary>
+            <version major="1" minor="6"/>
+            <date day="11" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" deletion="yes" modification="yes" binary="incompatible" source="incompatible" semantic="incompatible"/>
+            <description>
+                Adds <code>ContentManager.activate</code> so a host can publish the selected content.
+                <code>Content</code> no longer extends <code>AutoCloseable</code>: close stays a
+                manager-driven operation, and a try-with-resources block can no longer bypass the
+                manager.
+            </description>
+            <class package="org.netbeans.api.nbfx.content" name="Content"/>
+            <class package="org.netbeans.api.nbfx.content" name="ContentManager"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

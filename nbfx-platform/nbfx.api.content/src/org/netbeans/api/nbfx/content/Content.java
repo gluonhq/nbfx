@@ -32,7 +32,7 @@ import org.openide.util.Lookup;
  *
  * @since 1.1
  */
-public interface Content extends Lookup.Provider, AutoCloseable {
+public interface Content extends Lookup.Provider {
 
     /** The stable identity of this content. */
     ContentId id();
@@ -66,7 +66,6 @@ public interface Content extends Lookup.Provider, AutoCloseable {
      * {@code true}; it releases the content's editing resources but not the state needed by
      * {@link #saveState()}.
      */
-    @Override
     void close();
 
     /** Captures the state needed to recreate this content; never {@code null}. */

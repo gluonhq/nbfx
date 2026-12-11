@@ -27,6 +27,7 @@ import org.netbeans.api.nbfx.view.ViewProvider;
 import org.openide.util.Lookup;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -45,7 +46,7 @@ public class ViewContentTest {
         assertEquals("Navigator", content.title());
         assertNull(content.node());
         assertSame(Lookup.EMPTY, content.getLookup());
-        assertEquals(ContentRequirements.DEFAULT, content.requirements());
+        assertEquals(ContentRequirements.SESSION_ONLY, content.requirements());
         assertTrue(content.canClose());
         assertSame(view, content.view());
 
@@ -63,8 +64,9 @@ public class ViewContentTest {
         ViewContent content = new ViewContent(new FakeView("a/b:c d", "Title"));
 
         assertEquals("a/b:c d", content.instanceKey());
-        assertEquals(ContentId.of("nbfx:view.a-b-c-d"), content.id());
-        assertEquals(ContentId.of("nbfx:view.a-b-c-d"), content.saveState().id());
+        assertEquals(ContentId.of("nbfx:view.a_2fb_3ac_20d"), content.id());
+        assertEquals(ContentId.of("nbfx:view.a_2fb_3ac_20d"), content.saveState().id());
+        assertNotEquals(new ViewContent(new FakeView("a-b", "Title")).id(), content.id());
     }
 
     @Test
