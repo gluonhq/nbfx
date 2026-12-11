@@ -35,6 +35,7 @@ import javafx.scene.paint.Color;
 import javafx.scene.transform.Transform;
 
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Drop-target highlight + placeholder-tab management for {@link NbfxTabPane}.
@@ -50,11 +51,14 @@ public final class TabDropIndicator {
 
     private static final PseudoClass DROP_TARGET_PC = PseudoClass.getPseudoClass("drop-target");
     private static final PseudoClass HAS_PLACEHOLDER_PC = PseudoClass.getPseudoClass("has-placeholder");
+    private static final String CONTENT_TARGET_CLASS = "nbfx-drop-content-target";
 
     private static Tab placeholderTab;
     private static TabPane targetTabPane;
     /** The area currently drawing a drop line, if any. */
     private static DockArea<TabPane> splitArea;
+    /** The tab header node currently highlighted as a content drop target, if any. */
+    private static Node contentTargetNode;
 
     private TabDropIndicator() {}
 
@@ -62,6 +66,7 @@ public final class TabDropIndicator {
     static void show(TabPane tabPane, double localX, Tab dragged) {
         Objects.requireNonNull(tabPane).pseudoClassStateChanged(DROP_TARGET_PC, true);
         clearSplit();
+        clearContentTarget();
         insertOrMovePlaceholder(tabPane, localX, dragged);
     }
 
@@ -72,6 +77,7 @@ public final class TabDropIndicator {
      */
     static void showSplit(TabPane tabPane, DropTarget<TabPane> target) {
         Objects.requireNonNull(tabPane).pseudoClassStateChanged(DROP_TARGET_PC, false);
+        clearContentTarget();
         if (targetTabPane == tabPane) {
             removePlaceholder();
         }
@@ -98,13 +104,104 @@ public final class TabDropIndicator {
      * does not land at a given tab position (files being dropped to be opened).
      */
     static void showHighlight(TabPane tabPane) {
+        clearContentTarget();
         Objects.requireNonNull(tabPane).pseudoClassStateChanged(DROP_TARGET_PC, true);
+    }
+
+    /** Highlights {@code tab} as the content drop target within {@code tabPane}. */
+    static void showContentTarget(TabPane tabPane, Tab tab) {
+        Objects.requireNonNull(tabPane).pseudoClassStateChanged(DROP_TARGET_PC, true);
+        clearSplit();
+        if (targetTabPane == tabPane) {
+            removePlaceholder();
+        }
+        Node header = headerNodeFor(tabPane, tab);
+        if (header == contentTargetNode) {
+            return;
+        }
+        clearContentTarget();
+        if (header != null) {
+            header.getStyleClass().add(CONTENT_TARGET_CLASS);
+            contentTargetNode = header;
+        }
+    }
+
+    private static void clearContentTarget() {
+        if (contentTargetNode != null) {
+            contentTargetNode.getStyleClass().remove(CONTENT_TARGET_CLASS);
+            contentTargetNode = null;
+        }
+    }
+
+    static Optional<Tab> tabAt(TabPane tabPane, Node picked) {
+        if (tabPane == null || picked == null) {
+            return Optional.empty();
+        }
+        Node tabNode = picked;
+        while (tabNode != null) {
+            if (isTabHeaderNode(tabNode) && belongsToTabPane(tabNode, tabPane)) {
+                break;
+            }
+            tabNode = tabNode.getParent();
+        }
+        if (tabNode == null || !isTabHeaderNode(tabNode) || !belongsToTabPane(tabNode, tabPane)) {
+            return Optional.empty();
+        }
+        java.util.List<Node> tabNodes = headerNodes(tabPane);
+        int index = tabNodes.indexOf(tabNode);
+        if (index < 0 || index >= tabPane.getTabs().size()) {
+            return Optional.empty();
+        }
+        Tab tab = tabPane.getTabs().get(index);
+        return tab.getStyleClass().contains(PLACEHOLDER_TAB_CLASS) ? Optional.empty() : Optional.of(tab);
+    }
+
+    private static Node headerNodeFor(TabPane tabPane, Tab tab) {
+        if (tabPane == null || tab == null) {
+            return null;
+        }
+        int index = tabPane.getTabs().indexOf(tab);
+        if (index < 0) {
+            return null;
+        }
+        java.util.List<Node> tabNodes = headerNodes(tabPane);
+        return index < tabNodes.size() ? tabNodes.get(index) : null;
+    }
+
+    private static java.util.List<Node> headerNodes(TabPane tabPane) {
+        return tabPane.lookupAll(".tab").stream()
+                .filter(TabDropIndicator::isTabHeaderNode)
+                .filter(n -> belongsToTabPane(n, tabPane))
+                .sorted(java.util.Comparator.comparingDouble(n -> n.localToScene(n.getBoundsInLocal()).getMinX()))
+                .toList();
+    }
+
+    private static boolean isTabHeaderNode(Node node) {
+        if (node == null || !node.getStyleClass().contains("tab")) {
+            return false;
+        }
+        Node parent = node.getParent();
+        return parent != null && (parent.getStyleClass().contains("tab-container")
+                || parent.getStyleClass().contains("headers-region"));
+    }
+
+    private static boolean belongsToTabPane(Node node, TabPane tabPane) {
+        for (Node n = node; n != null; n = n.getParent()) {
+            if (n == tabPane) {
+                return true;
+            }
+            if (n instanceof TabPane) {
+                return false;
+            }
+        }
+        return false;
     }
 
     /** Deactivates the pseudo-classes and removes the placeholder if present in the {@code tabPane}. */
     static void hide(TabPane tabPane) {
         Objects.requireNonNull(tabPane).pseudoClassStateChanged(DROP_TARGET_PC, false);
         clearSplit();
+        clearContentTarget();
         if (targetTabPane == tabPane) {
             removePlaceholder();
         }
@@ -116,6 +213,7 @@ public final class TabDropIndicator {
             tp.pseudoClassStateChanged(DROP_TARGET_PC, false);
         }
         clearSplit();
+        clearContentTarget();
         removePlaceholder();
     }
 
