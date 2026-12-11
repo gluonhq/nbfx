@@ -76,7 +76,10 @@ public class GitMenusTest {
         Menu menu = contextMenu(source);
         assertEquals("Git", menu.getText());
         // Of a folder too: the diff of the files changed in it.
-        assertEquals(List.of("Show Changes", "Diff", "Show History"), texts(menu));
+        assertEquals(java.util.Arrays.asList("Show Changes", "Diff", "Add", "Commit All...", "Checkout",
+                "Revert Modifications...", "Show Annotations", "Show History", "Resolve Conflicts", null,
+                "Branch/Tag", "Remote", null, "Repository", null, "Shelve Changes"), texts(menu));
+        assertTrue(menu.getItems().get(1).isVisible());
     }
 
     @Test
@@ -100,15 +103,17 @@ public class GitMenusTest {
             return created;
         });
 
-        assertEquals(List.of("Show Changes", "Diff", "Show History", "Repository", "Git"),
+        assertEquals(java.util.Arrays.asList("Show Changes", "Diff", "Add", "Commit All...", "Checkout",
+                "Revert Modifications...", "Show Annotations", "Show History", "Resolve Conflicts", null,
+                "Branch/Tag", "Remote", null, "Repository", null, "Shelve Changes", "Git"),
                 items.stream().map(MenuItem::getText).toList());
-        assertFalse(items.get(0).isVisible());
-        assertFalse(items.get(1).isVisible());
-        assertFalse(items.get(2).isVisible());
-        assertFalse(items.get(3).isVisible());
-        assertEquals(List.of("Repository Browser"), texts((Menu) items.get(3)));
-        assertTrue(items.get(4).isVisible());
-        assertEquals(List.of("Initialize Repository..."), texts((Menu) items.get(4)));
+        // Neither the entries of a repository nor what parts them.
+        for (MenuItem ofARepository : items.subList(0, 16)) {
+            assertFalse(String.valueOf(ofARepository.getText()), ofARepository.isVisible());
+        }
+        assertEquals(List.of("Repository Browser", "Open Configuration"), texts((Menu) items.get(13)));
+        assertTrue(items.get(16).isVisible());
+        assertEquals(List.of("Initialize Repository..."), texts((Menu) items.get(16)));
     }
 
     @Test
