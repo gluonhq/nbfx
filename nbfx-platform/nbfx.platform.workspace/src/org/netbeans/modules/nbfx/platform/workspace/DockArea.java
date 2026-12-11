@@ -890,7 +890,8 @@ public final class DockArea<N extends Node> extends StackPane {
         Anchor<N> anchor = anchorFor(pane);
         detachNode(pane);
         anchors.remove(pane);
-        emptiness.remove(pane);
+        // Keep the emptiness binding alive while the pane is floating: it still drives
+        // hide-when-empty after the pane is redocked, and the pane may be opened into.
         return anchor;
     }
 
