@@ -42,6 +42,11 @@ public interface ShellChromeProfile {
         public boolean includeToolBar(String toolBarId) {
             return true;
         }
+
+        @Override
+        public String id() {
+            return "all";
+        }
     };
 
     /** Whether the menu folder {@code menuId} is part of this chrome. */

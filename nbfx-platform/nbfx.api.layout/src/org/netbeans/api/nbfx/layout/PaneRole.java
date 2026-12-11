@@ -58,6 +58,16 @@ public final class PaneRole {
         return value;
     }
 
+    /** The namespace part of the canonical id. */
+    public String namespace() {
+        return Ids.parse(value).namespace();
+    }
+
+    /** The name part of the canonical id. */
+    public String name() {
+        return Ids.parse(value).name();
+    }
+
     @Override
     public boolean equals(Object other) {
         return other instanceof PaneRole role && value.equals(role.value);

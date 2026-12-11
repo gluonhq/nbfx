@@ -51,7 +51,19 @@ public class ShellProfileApiTest {
                 Set.of(), null, true);
         assertTrue(unrestricted.includeRegion(ShellRegionId.BRAND));
         assertTrue(ShellChromeProfile.all().includeRegion(ShellRegionId.DOCK));
-        assertEquals("main", ShellChromeProfile.all().id());
+        assertEquals("all", ShellChromeProfile.all().id());
+    }
+
+    @Test
+    public void windowOptionsBuilderMatchesTheRecord() {
+        WindowOptions built = WindowOptions.builder(WindowKind.FLOATING)
+                .title("Detached")
+                .size(800.0d, 600.0d)
+                .resizable(false)
+                .rememberBounds(true)
+                .build();
+        assertEquals(new WindowOptions(WindowKind.FLOATING, null, "Detached", null, null,
+                false, 800.0d, 600.0d, false, true, null), built);
     }
 
     @Test

@@ -56,4 +56,61 @@ public record DockGroupSpec(
             throw new IllegalArgumentException("policyId must not be blank");
         }
     }
+
+    /** Creates a builder for the required identity and owning area. */
+    public static Builder builder(DockGroupId id, PaneRole area) {
+        return new Builder(id, area);
+    }
+
+    /** Fluent builder that keeps the positional record constructor for existing callers. */
+    public static final class Builder {
+        private final DockGroupId id;
+        private final PaneRole area;
+        private PaneKind kind = PaneKind.VIEW;
+        private PresentationId presentation = PresentationId.TABBED;
+        private ContentCapacity capacity = ContentCapacity.MANY;
+        private String policyId = "default";
+        private GroupLifetime lifetime = GroupLifetime.PERSISTENT;
+        private AreaStyle style = AreaStyle.EMPTY;
+
+        private Builder(DockGroupId id, PaneRole area) {
+            this.id = Objects.requireNonNull(id, "id");
+            this.area = Objects.requireNonNull(area, "area");
+        }
+
+        public Builder kind(PaneKind kind) {
+            this.kind = Objects.requireNonNull(kind, "kind");
+            return this;
+        }
+
+        public Builder presentation(PresentationId presentation) {
+            this.presentation = Objects.requireNonNull(presentation, "presentation");
+            return this;
+        }
+
+        public Builder capacity(ContentCapacity capacity) {
+            this.capacity = Objects.requireNonNull(capacity, "capacity");
+            return this;
+        }
+
+        public Builder policyId(String policyId) {
+            this.policyId = Objects.requireNonNull(policyId, "policyId");
+            return this;
+        }
+
+        public Builder lifetime(GroupLifetime lifetime) {
+            this.lifetime = Objects.requireNonNull(lifetime, "lifetime");
+            return this;
+        }
+
+        public Builder style(AreaStyle style) {
+            this.style = Objects.requireNonNull(style, "style");
+            return this;
+        }
+
+        public DockGroupSpec build() {
+            return new DockGroupSpec(id, area, kind, presentation, capacity, policyId, lifetime,
+                    style);
+        }
+    }
 }

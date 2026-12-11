@@ -126,8 +126,10 @@
                 Adds <code>ShellProvider</code>, <code>ShellFrame</code>,
                 <code>ShellRegionHost</code>, <code>ShellRegionContext</code> and
                 <code>ShellRegionRenderer</code>, plus <code>ShellChromeProfile.id()</code> for
-                declarative filtering. <code>ShellFrame.overlays()</code> is intentionally deferred to
-                CJAP-6 with <code>OverlayHost</code> in <code>api.content</code>.
+                declarative filtering. The all-inclusive profile has the stable id <code>all</code>,
+                so registrations filtered for <code>main</code> do not leak into raw or detached
+                windows. <code>ShellFrame.overlays()</code> is intentionally deferred to CJAP-6 with
+                <code>OverlayHost</code> in <code>api.content</code>.
             </description>
             <class package="org.netbeans.api.nbfx.shell" name="ShellProvider"/>
             <class package="org.netbeans.api.nbfx.shell" name="ShellFrame"/>
