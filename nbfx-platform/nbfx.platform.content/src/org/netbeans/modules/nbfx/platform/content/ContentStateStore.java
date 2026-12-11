@@ -168,7 +168,12 @@ public final class ContentStateStore {
         } catch (IllegalArgumentException ex) {
             return Optional.empty();
         }
-        return Optional.of(new ContentState(id, instanceKey, decode(node.get(KEY_PAYLOAD, ""))));
+        try {
+            return Optional.of(new ContentState(id, instanceKey, decode(node.get(KEY_PAYLOAD, ""))));
+        } catch (IllegalArgumentException ex) {
+            // A partially written or corrupt payload is skipped, not fatal.
+            return Optional.empty();
+        }
     }
 
     /** The stable child-node name: SHA-256 of id and instance key, lowercase hex. */
