@@ -112,7 +112,7 @@
         <change id="cjap.layouts.path">
             <api name="netbeansfx_layer"/>
             <summary>Layer path for CJAP product layouts.</summary>
-            <version major="1" minor="6"/>
+            <version major="1" minor="7"/>
             <date day="25" month="11" year="2026"/>
             <author login="svenreimers"/>
             <compatibility addition="yes" semantic="compatible"/>
@@ -124,7 +124,7 @@
         <change id="cjap.layout.areas.path">
             <api name="netbeansfx_layer"/>
             <summary>Layer path for CJAP logical layout areas.</summary>
-            <version major="1" minor="7"/>
+            <version major="1" minor="8"/>
             <date day="25" month="11" year="2026"/>
             <author login="svenreimers"/>
             <compatibility addition="yes" semantic="compatible"/>
@@ -136,7 +136,7 @@
         <change id="cjap.dock.groups.path">
             <api name="netbeansfx_layer"/>
             <summary>Layer path for CJAP physical dock groups.</summary>
-            <version major="1" minor="8"/>
+            <version major="1" minor="9"/>
             <date day="25" month="11" year="2026"/>
             <author login="svenreimers"/>
             <compatibility addition="yes" semantic="compatible"/>
@@ -148,7 +148,7 @@
         <change id="cjap.shell.regions.path">
             <api name="netbeansfx_layer"/>
             <summary>Layer path for declarative shell regions.</summary>
-            <version major="1" minor="9"/>
+            <version major="1" minor="10"/>
             <date day="25" month="11" year="2026"/>
             <author login="svenreimers"/>
             <compatibility addition="yes" semantic="compatible"/>
@@ -161,7 +161,7 @@
         <change id="cjap.shell.profiles.path">
             <api name="netbeansfx_layer"/>
             <summary>Layer path for declarative shell chrome profiles.</summary>
-            <version major="1" minor="10"/>
+            <version major="1" minor="11"/>
             <date day="25" month="11" year="2026"/>
             <author login="svenreimers"/>
             <compatibility addition="yes" semantic="compatible"/>
