@@ -76,6 +76,23 @@ public class ShellContributionRegistryTest {
     }
 
     @Test
+    public void actionOnlyShortIdFolderDoesNotShadowRealRegion() throws Exception {
+        TestContribution.constructed = 0;
+        FileSystem fileSystem = FileUtil.createMemoryFileSystem();
+        FileObject root = fileSystem.getRoot().createFolder("ShellRegions");
+        FileObject shortId = root.createFolder("BRAND");
+        shortId.createData("action.ref").setAttribute("actionId", "save");
+        FileObject canonical = root.createFolder("nbfx:brand");
+        contribution(canonical, "real", TestContribution.class, 10, null);
+
+        List<ShellContributionSpec> specs = ShellContributionRegistry.read(root);
+        assertEquals(1, specs.size());
+        assertEquals("real", specs.get(0).id());
+        assertEquals(ShellRegionId.BRAND, specs.get(0).region());
+        assertEquals(0, TestContribution.constructed);
+    }
+
+    @Test
     public void skipsMalformedNestedAndWrongTypeEntries() throws Exception {
         FileSystem fileSystem = FileUtil.createMemoryFileSystem();
         FileObject root = fileSystem.getRoot().createFolder("ShellRegions");

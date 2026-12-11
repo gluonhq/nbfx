@@ -34,6 +34,18 @@ import static org.junit.Assert.assertTrue;
 public class ShellProfileRegistryTest {
 
     @Test
+    public void readsProfileIdsContainingDots() throws Exception {
+        FileSystem fileSystem = FileUtil.createMemoryFileSystem();
+        FileObject root = FileUtil.createFolder(fileSystem.getRoot(), "ShellProfiles");
+        root.createFolder("acme.a").setAttribute("windowKind", "MAIN");
+        root.createFolder("acme.b").setAttribute("windowKind", "FLOATING");
+
+        List<ShellProfileSpec> profiles = ShellProfileRegistry.read(root);
+        assertEquals(List.of("acme.a", "acme.b"),
+                profiles.stream().map(ShellProfileSpec::id).toList());
+    }
+
+    @Test
     public void readsProfilesAndSkipsMalformedFolders() throws IOException {
         FileSystem fileSystem = FileUtil.createMemoryFileSystem();
         FileObject root = FileUtil.createFolder(fileSystem.getRoot(), "ShellProfiles");

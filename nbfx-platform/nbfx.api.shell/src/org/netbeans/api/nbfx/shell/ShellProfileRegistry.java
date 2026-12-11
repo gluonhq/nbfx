@@ -77,7 +77,7 @@ public final class ShellProfileRegistry {
 
     private static ShellProfileSpec readProfile(FileObject folder) {
         try {
-            String id = ShellTokens.require(folder.getName(), "profile id");
+            String id = ShellTokens.require(folder.getNameExt(), "profile id");
             WindowKind windowKind = enumAttribute(folder, "windowKind", WindowKind.class);
             Set<ShellRegionId> regions = new LinkedHashSet<>();
             String regionText = stringAttribute(folder, "regions", "").trim();

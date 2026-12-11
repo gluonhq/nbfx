@@ -138,7 +138,7 @@ public final class LayoutRegistry {
 
     private static ViewArea readArea(FileObject folder) {
         try {
-            PaneRole id = PaneRole.of(folder.getName());
+            PaneRole id = PaneRole.of(folder.getNameExt());
             Object displayName = folder.getAttribute("displayName");
             if (!(displayName instanceof String name) || name.isBlank()) {
                 throw new IllegalArgumentException("missing displayName");
