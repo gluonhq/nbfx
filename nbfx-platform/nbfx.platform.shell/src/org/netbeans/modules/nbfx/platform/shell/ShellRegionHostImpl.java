@@ -130,7 +130,7 @@ public final class ShellRegionHostImpl implements ShellRegionHost, AutoCloseable
             if (mounts.containsKey(dockRoot)) {
                 throw new IllegalStateException("Runtime dock root is already mounted");
             }
-            Mount mount = new Mount(region, dockRoot, null);
+            Mount mount = new Mount(region, dockRoot, null, regionContext);
             captureDockState(mount);
             applyStyle(dockRoot, region);
             applyAccessibility(dockRoot, region);
@@ -147,7 +147,7 @@ public final class ShellRegionHostImpl implements ShellRegionHost, AutoCloseable
         wrapper.setId(region.id().value());
         applyStyle(wrapper, region);
         applyAccessibility(wrapper, region);
-        Mount mount = new Mount(region, wrapper, renderers.get(region.kind()));
+        Mount mount = new Mount(region, wrapper, renderers.get(region.kind()), regionContext);
         try {
             fill(mount, regionContext);
         } catch (RuntimeException | Error ex) {
@@ -182,8 +182,7 @@ public final class ShellRegionHostImpl implements ShellRegionHost, AutoCloseable
         mount.spec = region;
         mount.renderer = renderers.get(region.kind());
         applyStyle(mounted, region);
-        ShellRegionContext regionContext = new ShellRegionContext(context);
-        fill(mount, regionContext);
+        fill(mount, mount.regionContext);
     }
 
     @Override
@@ -253,7 +252,7 @@ public final class ShellRegionHostImpl implements ShellRegionHost, AutoCloseable
                 disposeQuietly(entry.contribution());
             }
         }
-        ordered.addAll(actionNodes(mount, regionContext));
+        ordered.addAll(actionNodes(mount, regionContext, ordered.size()));
         ordered.sort(Comparator.comparingInt(OrderedNode::position)
                 .thenComparingInt(OrderedNode::sequence));
         if (mount.wrapper instanceof VBox box) {
@@ -263,21 +262,24 @@ public final class ShellRegionHostImpl implements ShellRegionHost, AutoCloseable
         }
     }
 
-    private List<OrderedNode> actionNodes(Mount mount, ShellRegionContext regionContext) {
+    private List<OrderedNode> actionNodes(Mount mount, ShellRegionContext regionContext,
+            int sequenceStart) {
         FileObject folder = folderSupplier.apply(mount.spec.id());
         if (folder == null) {
             return List.of();
         }
         Lookup shellLookup = regionContext.shell().lookup();
-        ActionContextMetadata existing = shellLookup.lookup(ActionContextMetadata.class);
+        Lookup selectionLookup = regionContext.shell().actionContext();
+        Lookup actionContext = selectionLookup == null ? shellLookup : selectionLookup;
+        ActionContextMetadata existing = actionContext.lookup(ActionContextMetadata.class);
         ActionContextMetadata merged = new ActionContextMetadata(
                 existing == null ? null : existing.contextType(),
                 existing == null ? null : existing.mimeType(),
                 existing == null ? null : existing.languageId(),
                 regionContext.profile().id());
-        ProxyLookup actionLookup = new ProxyLookup(Lookups.singleton(merged), shellLookup);
+        ProxyLookup actionLookup = new ProxyLookup(Lookups.singleton(merged), actionContext);
         List<OrderedNode> result = new ArrayList<>();
-        int sequence = 0;
+        int sequence = sequenceStart;
         for (ActionRef ref : ActionLayerReader.readForContext(folder, actionLookup)) {
             Command owned = null;
             try {
@@ -422,6 +424,7 @@ public final class ShellRegionHostImpl implements ShellRegionHost, AutoCloseable
     private static final class Mount {
         private ShellRegionSpec spec;
         private final Node wrapper;
+        private final ShellRegionContext regionContext;
         private ShellRegionRenderer renderer;
         private Node rendererNode;
         private final List<ShellContributionEntry> contributions = new ArrayList<>();
@@ -433,10 +436,12 @@ public final class ShellRegionHostImpl implements ShellRegionHost, AutoCloseable
         private String dockAccessibleText;
         private AccessibleRole dockAccessibleRole;
 
-        private Mount(ShellRegionSpec spec, Node wrapper, ShellRegionRenderer renderer) {
+        private Mount(ShellRegionSpec spec, Node wrapper, ShellRegionRenderer renderer,
+                ShellRegionContext regionContext) {
             this.spec = spec;
             this.wrapper = wrapper;
             this.renderer = renderer;
+            this.regionContext = regionContext;
         }
     }
 

@@ -225,6 +225,9 @@ final class DefaultShellFrame implements ShellFrame {
                         if (mounted == active && mounted.getParent() instanceof javafx.scene.layout.Pane parent) {
                             parent.getChildren().remove(mounted);
                         }
+                        if (region.id().equals(owner)) {
+                            owner = null;
+                        }
                     }
                 },
                 new ShellRegionRenderer() {
