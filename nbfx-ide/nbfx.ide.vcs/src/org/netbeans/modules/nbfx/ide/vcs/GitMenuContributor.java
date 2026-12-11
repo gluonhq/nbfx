@@ -69,7 +69,7 @@ public final class GitMenuContributor implements FileContextMenuContributor {
 
     /** The entries of the Git submenu of {@code file}; for tests. */
     static GitMenuEntries entries(FileObject file) {
-        GitMenuEntries entries = new GitMenuEntries(false,
+        GitMenuEntries entries = new GitMenuEntries(false, new GitActions(
                 () -> {
                     File onDisk = FileUtil.toFile(file);
                     return onDisk == null ? null : GitMenus.workingTreeOf(onDisk);
@@ -90,7 +90,7 @@ public final class GitMenuContributor implements FileContextMenuContributor {
                     if (view != null) {
                         view.show(ProjectContext.projectOf(file));
                     }
-                });
+                }));
         entries.diff.setVisible(GitDiff.canDiff(file));
         return entries;
     }

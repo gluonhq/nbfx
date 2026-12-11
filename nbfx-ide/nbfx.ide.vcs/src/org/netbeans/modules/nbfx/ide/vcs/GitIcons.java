@@ -57,6 +57,14 @@ final class GitIcons {
     static final String REVERT = "get_clean";
     static final String ANNOTATE = "annotate";
     static final String RESOLVE_CONFLICTS = "conflict_resolve";
+    /** The icons of the tool bar only: Create Branch and Switch To Branch have those of the browser. */
+    static final String FETCH = "fetch";
+    static final String PULL = "pull";
+    static final String PUSH = "push";
+    static final String CREATE_BRANCH = "branch";
+    static final String SWITCH_BRANCH = "active_branch";
+    /** The size of an icon on a tool bar, as the shell has it. */
+    static final double TOOL_BAR_SIZE = 24;
     /** The icons of the commands of a menu: each has a small drawing for the menu bar. */
     static final List<String> COMMANDS = List.of(SHOW_CHANGES, SHOW_HISTORY, DIFF, ADD, COMMIT, CHECKOUT, REVERT,
             ANNOTATE, RESOLVE_CONFLICTS);
@@ -74,6 +82,14 @@ final class GitIcons {
         view.setFitWidth(ToolIcons.SIZE);
         view.setFitHeight(ToolIcons.SIZE);
         view.setPreserveRatio(true);
+        return view;
+    }
+
+    /** A fresh view of this module's icon {@code icons/<name>.png}, at the size of a tool bar. */
+    static ImageView toolBarView(String name) {
+        ImageView view = view(name);
+        view.setFitWidth(TOOL_BAR_SIZE);
+        view.setFitHeight(TOOL_BAR_SIZE);
         return view;
     }
 

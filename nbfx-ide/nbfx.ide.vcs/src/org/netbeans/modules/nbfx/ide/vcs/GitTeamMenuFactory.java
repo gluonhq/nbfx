@@ -18,7 +18,6 @@
  */
 package org.netbeans.modules.nbfx.ide.vcs;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import javafx.application.Platform;
@@ -30,7 +29,6 @@ import javafx.scene.control.Menu;
 import javafx.scene.control.MenuItem;
 import org.netbeans.api.nbfx.actions.ActionContext;
 import org.netbeans.api.nbfx.editor.EditorDocument;
-import org.netbeans.api.nbfx.project.OpenProject;
 import org.netbeans.api.nbfx.views.DynamicMenu;
 import org.netbeans.api.nbfx.views.DynamicMenuRegistration;
 import org.netbeans.modules.nbfx.project.context.ProjectContext;
@@ -64,25 +62,7 @@ public final class GitTeamMenuFactory implements DynamicMenu.Factory {
     static final class TeamMenu implements DynamicMenu {
 
         /** Of the selected project, and of the repository it is in. */
-        private final GitMenuEntries entries = new GitMenuEntries(true,
-                () -> {
-                    Path folder = GitMenus.folderOf(ProjectContext.selectedProject());
-                    return folder == null ? null : GitMenus.workingTreeOf(folder.toFile());
-                },
-                () -> {
-                    GitStatusViewProvider view = GitStatusViewProvider.instance();
-                    if (view != null) {
-                        view.show(ProjectContext.selectedProject());
-                    }
-                },
-                TeamMenu::diffTarget,
-                () -> GitHistoryView.show(ProjectContext.selectedProject()),
-                () -> {
-                    GitRepositoryBrowserProvider view = GitRepositoryBrowserProvider.instance();
-                    if (view != null) {
-                        view.show(ProjectContext.selectedProject());
-                    }
-                });
+        private final GitMenuEntries entries = new GitMenuEntries(true, GitActions.ofTheSelectedProject());
         private final MenuItem initialize = new MenuItem(message("Git.init.menu"));
         private final Menu git = new Menu(message("Git.menu"), null, initialize);
         private final ObservableList<MenuItem> items = FXCollections.observableArrayList();
@@ -130,32 +110,11 @@ public final class GitTeamMenuFactory implements DynamicMenu.Factory {
 
         /** Shows the entries that fit the selected project. */
         void refresh() {
-            OpenProject project = ProjectContext.selectedProject();
-            Path folder = GitMenus.folderOf(project);
-            boolean versioned = folder != null && GitMenus.inWorkingTree(folder.toFile());
+            boolean versioned = GitActions.selectedIsVersioned();
             entries.setVisible(versioned);
             // Shown for what choosing it would compare: the file in the context, or the project.
-            entries.diff.setVisible(diffTarget() != null);
+            entries.diff.setVisible(GitActions.diffTarget() != null);
             git.setVisible(!versioned);
-        }
-
-        /**
-         * What Diff is of: the file or the folder selected - the file of the editor, when it has
-         * the focus - when it is in a working tree, else the selected project.
-         */
-        private static FileObject diffTarget() {
-            ActionContext context = ActionContext.getDefault();
-            FileObject selected = context == null ? null : context.lookup(FileObject.class);
-            if (selected == null && context != null) {
-                EditorDocument document = context.lookup(EditorDocument.class);
-                selected = document == null ? null : document.getFileObject();
-            }
-            if (GitDiff.canDiff(selected)) {
-                return selected;
-            }
-            OpenProject project = ProjectContext.selectedProject();
-            FileObject root = project == null ? null : project.getRoot();
-            return GitDiff.canDiff(root) ? root : null;
         }
 
         private void follow(Menu menu) {
