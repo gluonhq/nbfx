@@ -465,7 +465,7 @@ final class GitStatusPane extends BorderPane {
             StatusRow.File row = selectedFile();
             if (row != null && repository != null) {
                 // In the mode of the table, so that the diff shows the change the row tells of.
-                GitDiff.open(repository, row.path(), row.name(), icon(row), mode.get());
+                GitDiff.open(repository, row.path(), row.name(), mode.get());
             }
         });
         MenuItem commitItem = new MenuItem(message("Git.commit.menu"));
@@ -521,7 +521,7 @@ final class GitStatusPane extends BorderPane {
         if (repository != null) {
             // In the mode of the table, so that the diff shows the change the row tells of; a
             // deleted file too, whose diff shows what is gone.
-            GitDiff.open(repository, row.path(), row.name(), icon(row), mode.get());
+            GitDiff.open(repository, row.path(), row.name(), mode.get());
         } else {
             open(row);
         }
