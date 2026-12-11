@@ -195,6 +195,9 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
     /** Listeners notified with the pane whose selection changed, for the shell's active-component bridge. */
     private static final List<Consumer<TabPane>> ACTIVE_PANE_LISTENERS = new ArrayList<>();
 
+    /** The shell content manager used for tab identity lookups; null until a shell starts. */
+    private static volatile org.netbeans.api.nbfx.content.ContentManager contentManager;
+
     /** Listeners notified when a view tab is attached, moved or closed. */
     private static final List<Runnable> VIEW_TABS_LISTENERS = new ArrayList<>();
 
@@ -206,6 +209,11 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
 
         /** The tab for {@code view} was closed for good. */
         void viewClosed(ViewProvider view);
+
+        /** The window holding the tab for {@code view} was closed with the tab still in it. */
+        default void viewWindowClosed(ViewProvider view) {
+            viewClosed(view);
+        }
     }
 
     /** Receives editor tab open/close so a shell can drive its content lifecycle. */
@@ -216,6 +224,11 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
 
         /** The tab for {@code document} was closed for good. */
         void editorClosed(EditorDocument document);
+
+        /** The window holding the tab for {@code document} was closed with the tab still in it. */
+        default void editorWindowClosed(EditorDocument document) {
+            editorClosed(document);
+        }
     }
 
     /** The registered view lifecycles; empty until a shell binds its content manager. */
@@ -572,8 +585,9 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         if (id.isBlank()) {
             id = "group";
         }
-        if (PaneRole.DETACHED.equals(role)) {
-            return DockGroupId.of("nbfx:detached." + GROUP_SEQ.incrementAndGet());
+        if (PaneRole.DETACHED.equals(role) || PaneRole.DOCKED.equals(role)) {
+            String prefix = PaneRole.DETACHED.equals(role) ? "detached" : "docked";
+            return DockGroupId.of("nbfx:" + prefix + "." + GROUP_SEQ.incrementAndGet());
         }
         return DockGroupId.of("nbfx:" + id);
     }
@@ -1206,6 +1220,16 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         return true;
     }
 
+    private static void notifyViewWindowClosed(ViewProvider view) {
+        if (VIEW_LIFECYCLES.isEmpty()) {
+            view.viewClosed();
+            return;
+        }
+        for (ViewLifecycle lifecycle : VIEW_LIFECYCLES) {
+            lifecycle.viewWindowClosed(view);
+        }
+    }
+
     /** Registers an editor open/close lifecycle; the shell binds its content manager here. */
     static void addEditorLifecycle(EditorLifecycle lifecycle) {
         if (lifecycle != null) {
@@ -1239,6 +1263,20 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             lifecycle.editorClosed(document);
         }
         return true;
+    }
+
+    /** Releases the content of a document whose window is gone; no reuse is possible. */
+    static void releaseEditorContent(EditorDocument document) {
+        if (EDITOR_LIFECYCLES.isEmpty()) {
+            EditorContext context = editorContext();
+            if (context != null) {
+                context.unregister(document);
+            }
+            return;
+        }
+        for (EditorLifecycle lifecycle : EDITOR_LIFECYCLES) {
+            lifecycle.editorWindowClosed(document);
+        }
     }
 
     /** Notifies the view-tab listeners; called after a tab is attached, moved or closed. */
@@ -1338,6 +1376,11 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
      */
     static boolean arriving(EditorDocument document, boolean onItsWay) {
         return onItsWay ? ARRIVING.add(document) : ARRIVING.remove(document);
+    }
+
+    /** Whether the document still has a tab, or is about to get one back. */
+    static boolean isShownOrArriving(EditorDocument document) {
+        return isShown(document) || ARRIVING.contains(document);
     }
 
     /**
@@ -1526,7 +1569,8 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
     }
 
     private static Optional<DropRouter.ResolvedDrop> tryRouteExternalDrop(TabPane tabPane, DragEvent event) {
-        if (FileDragAndDrop.isWithinDropTarget(event.getTarget())) {
+        if (FileDragAndDrop.isWithinDropTarget(event.getTarget())
+                || draggedTab(event.getDragboard()).isPresent()) {
             return Optional.empty();
         }
         List<org.netbeans.api.nbfx.content.DropTarget> targets = dropTargetsFor(tabPane, event);
@@ -1650,24 +1694,26 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         return TabDropIndicator.tabAt(tabPane, picked);
     }
 
-    private static Optional<org.netbeans.api.nbfx.content.ContentId> contentIdForTab(Tab tab) {
+    static Optional<org.netbeans.api.nbfx.content.ContentId> contentIdForTab(Tab tab) {
         String viewId = viewId(tab);
         if (viewId != null && !viewId.isBlank()) {
-            return Optional.of(org.netbeans.api.nbfx.content.ContentId.of("nbfx:view." + viewId));
+            return Optional.of(org.netbeans.api.nbfx.views.ViewContent.contentId(viewId));
         }
         EditorDocument doc = documentOf(tab);
-        if (doc != null) {
-            org.netbeans.api.nbfx.content.ContentManager cm =
-                    Lookup.getDefault().lookup(org.netbeans.api.nbfx.content.ContentManager.class);
-            if (cm != null) {
-                for (org.netbeans.api.nbfx.content.Content content : cm.openContent()) {
-                    if (content instanceof EditorContent ec && doc.equals(ec.document())) {
-                        return Optional.of(content.id());
-                    }
+        org.netbeans.api.nbfx.content.ContentManager cm = contentManager;
+        if (doc != null && cm != null) {
+            for (org.netbeans.api.nbfx.content.Content content : cm.openContent()) {
+                if (content instanceof EditorContent ec && doc.equals(ec.document())) {
+                    return Optional.of(content.id());
                 }
             }
         }
         return Optional.empty();
+    }
+
+    /** Publishes the shell content manager for tab identity lookups. */
+    static void setContentManager(org.netbeans.api.nbfx.content.ContentManager manager) {
+        contentManager = manager;
     }
 
     private static TransferMode[] toFxTransferMode(org.netbeans.api.nbfx.content.TransferMode mode) {
@@ -2258,11 +2304,18 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
                 chrome.dispose();
             }
             // The window closed with tabs still in it (Save/Discard on close): those tabs are
-            // gone now, so unregister their documents. Redock flows set preserveContent after
-            // moving the pane or its tabs back into the main window.
-            EditorContext context = editorContext();
-            if (!preserveContent && context != null) {
-                documentsOf(newPane).forEach(context::unregister);
+            // gone now, so release their content and documents. Redock flows set preserveContent
+            // after moving the pane or its tabs back into the main window.
+            if (!preserveContent) {
+                for (Tab tab : List.copyOf(newPane.getTabs())) {
+                    EditorDocument document = documentOf(tab);
+                    if (document != null) {
+                        releaseEditorContent(document);
+                    } else if (tab.getProperties().get(VIEW_PROVIDER_KEY)
+                            instanceof ViewProvider view) {
+                        notifyViewWindowClosed(view);
+                    }
+                }
             }
         });
     }

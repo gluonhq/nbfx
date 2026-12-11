@@ -228,8 +228,8 @@ public class ContentManagerService implements ContentManager {
             return;
         }
         if (context != null && context.getDocuments().contains(document)) {
-            // Registered as its tab was made: unregistered, which disposes of it.
-            context.unregister(document);
+            // Registered as its tab was made: release its content, which unregisters and disposes.
+            NbfxTabPane.releaseEditorContent(document);
         } else {
             document.dispose();
         }
