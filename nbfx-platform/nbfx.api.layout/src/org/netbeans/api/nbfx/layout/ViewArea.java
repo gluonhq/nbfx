@@ -74,4 +74,86 @@ public record ViewArea(
             throw new IllegalArgumentException("policyId must not be blank");
         }
     }
+
+    /** Creates a builder for the required identity and display name. */
+    public static Builder builder(PaneRole id, String displayName) {
+        return new Builder(id, displayName);
+    }
+
+    /** Fluent builder that keeps the positional record constructor for existing callers. */
+    public static final class Builder {
+        private final PaneRole id;
+        private final String displayName;
+        private ViewAreaKind kind = ViewAreaKind.MAIN;
+        private DockLocation defaultLocation = DockLocation.CENTER;
+        private double weight = 1.0d;
+        private PresentationId defaultPresentation = PresentationId.TABBED;
+        private Set<ViewAreaCapability> capabilities = Set.of();
+        private String policyId = "default";
+        private AreaStyle style = AreaStyle.EMPTY;
+        private ViewAreaVisibility visibility = ViewAreaVisibility.STARTUP;
+        private EmptyAreaPolicy emptyPolicy = EmptyAreaPolicy.KEEP;
+        private int order;
+
+        private Builder(PaneRole id, String displayName) {
+            this.id = Objects.requireNonNull(id, "id");
+            this.displayName = Objects.requireNonNull(displayName, "displayName");
+        }
+
+        public Builder kind(ViewAreaKind kind) {
+            this.kind = Objects.requireNonNull(kind, "kind");
+            return this;
+        }
+
+        public Builder defaultLocation(DockLocation defaultLocation) {
+            this.defaultLocation = Objects.requireNonNull(defaultLocation, "defaultLocation");
+            return this;
+        }
+
+        public Builder weight(double weight) {
+            this.weight = weight;
+            return this;
+        }
+
+        public Builder defaultPresentation(PresentationId defaultPresentation) {
+            this.defaultPresentation = Objects.requireNonNull(defaultPresentation, "defaultPresentation");
+            return this;
+        }
+
+        public Builder capabilities(Set<ViewAreaCapability> capabilities) {
+            this.capabilities = Set.copyOf(Objects.requireNonNull(capabilities, "capabilities"));
+            return this;
+        }
+
+        public Builder policyId(String policyId) {
+            this.policyId = Objects.requireNonNull(policyId, "policyId");
+            return this;
+        }
+
+        public Builder style(AreaStyle style) {
+            this.style = Objects.requireNonNull(style, "style");
+            return this;
+        }
+
+        public Builder visibility(ViewAreaVisibility visibility) {
+            this.visibility = Objects.requireNonNull(visibility, "visibility");
+            return this;
+        }
+
+        public Builder emptyPolicy(EmptyAreaPolicy emptyPolicy) {
+            this.emptyPolicy = Objects.requireNonNull(emptyPolicy, "emptyPolicy");
+            return this;
+        }
+
+        public Builder order(int order) {
+            this.order = order;
+            return this;
+        }
+
+        public ViewArea build() {
+            return new ViewArea(id, kind, displayName, defaultLocation, weight,
+                    defaultPresentation, capabilities, policyId, style, visibility, emptyPolicy,
+                    order);
+        }
+    }
 }

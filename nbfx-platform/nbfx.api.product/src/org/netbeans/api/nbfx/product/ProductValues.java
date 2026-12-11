@@ -41,6 +41,10 @@ final class ProductValues {
         if (!text.equals(text.trim())) {
             throw new IllegalArgumentException(field + " must not have surrounding whitespace");
         }
+        if (text.chars().anyMatch(character -> Character.isWhitespace(character)
+                || Character.isISOControl(character) || character == ',')) {
+            throw new IllegalArgumentException(field + " must be an atomic id token");
+        }
         return text;
     }
 

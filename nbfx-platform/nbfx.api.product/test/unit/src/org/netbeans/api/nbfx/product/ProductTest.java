@@ -104,6 +104,9 @@ public class ProductTest {
                 () -> new Product(identity, icons, style, " ", "example.default", "shell.default",
                         "chrome.default", List.of(), about));
         assertThrows(IllegalArgumentException.class,
+                () -> new Product(identity, icons, style, "theme.default", "example.default",
+                        "shell.default", "chrome default", List.of(), about));
+        assertThrows(IllegalArgumentException.class,
                 () -> new DesktopAssociation(null, null, null, "open"));
         assertThrows(IllegalArgumentException.class,
                 () -> new DesktopAssociation("example", null, null, " "));

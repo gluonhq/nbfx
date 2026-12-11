@@ -35,6 +35,29 @@ import static org.junit.Assert.assertThrows;
 public class LayoutSpecTest {
 
     @Test
+    public void buildersMatchThePositionalRecords() {
+        PaneRole area = PaneRole.of("product:editor");
+        ViewArea builtArea = ViewArea.builder(area, "Editor")
+                .kind(ViewAreaKind.MAIN)
+                .weight(0.75d)
+                .capabilities(Set.of(ViewAreaCapability.MOVABLE))
+                .order(2)
+                .build();
+        assertEquals(new ViewArea(area, ViewAreaKind.MAIN, "Editor", DockLocation.CENTER,
+                0.75d, PresentationId.TABBED, Set.of(ViewAreaCapability.MOVABLE), "default",
+                AreaStyle.EMPTY, ViewAreaVisibility.STARTUP, EmptyAreaPolicy.KEEP, 2), builtArea);
+
+        DockGroupId group = DockGroupId.of("product:editor.main");
+        DockGroupSpec builtGroup = DockGroupSpec.builder(group, area)
+                .kind(PaneKind.EDITOR)
+                .capacity(ContentCapacity.ONE)
+                .build();
+        assertEquals(new DockGroupSpec(group, area, PaneKind.EDITOR, PresentationId.TABBED,
+                ContentCapacity.ONE, "default", GroupLifetime.PERSISTENT, AreaStyle.EMPTY),
+                builtGroup);
+    }
+
+    @Test
     public void zeroContentLayoutWithOneGroupIsValid() {
         PaneRole area = PaneRole.of("product:editor");
         DockGroupId group = DockGroupId.of("product:editor.main");

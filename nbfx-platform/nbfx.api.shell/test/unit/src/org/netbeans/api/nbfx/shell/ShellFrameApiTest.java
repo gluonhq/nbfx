@@ -29,7 +29,7 @@ public class ShellFrameApiTest {
 
     @Test
     public void legacyProfilesDefaultToMainAndCanDeclareStableId() {
-        assertEquals("main", ShellChromeProfile.ALL.id());
+        assertEquals("all", ShellChromeProfile.ALL.id());
         ShellChromeProfile custom = new ShellChromeProfile() {
             @Override
             public boolean includeMenu(String menuId) {

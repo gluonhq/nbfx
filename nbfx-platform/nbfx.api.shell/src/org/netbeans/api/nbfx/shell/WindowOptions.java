@@ -57,4 +57,79 @@ public record WindowOptions(
             throw new IllegalArgumentException("window dimensions must be finite and positive");
         }
     }
+
+    /** Creates a builder for the required window kind. */
+    public static Builder builder(WindowKind kind) {
+        return new Builder(kind);
+    }
+
+    /** Fluent builder that keeps the positional record constructor for existing callers. */
+    public static final class Builder {
+        private final WindowKind kind;
+        private ShellChromeProfile profile;
+        private String title;
+        private ResourceRef icon;
+        private Window owner;
+        private boolean modal;
+        private double width = 900.0d;
+        private double height = 650.0d;
+        private boolean resizable = true;
+        private boolean rememberBounds;
+        private WindowDecoration decoration;
+
+        private Builder(WindowKind kind) {
+            this.kind = Objects.requireNonNull(kind, "kind");
+        }
+
+        public Builder profile(ShellChromeProfile profile) {
+            this.profile = profile;
+            return this;
+        }
+
+        public Builder title(String title) {
+            this.title = title;
+            return this;
+        }
+
+        public Builder icon(ResourceRef icon) {
+            this.icon = icon;
+            return this;
+        }
+
+        public Builder owner(Window owner) {
+            this.owner = owner;
+            return this;
+        }
+
+        public Builder modal(boolean modal) {
+            this.modal = modal;
+            return this;
+        }
+
+        public Builder size(double width, double height) {
+            this.width = width;
+            this.height = height;
+            return this;
+        }
+
+        public Builder resizable(boolean resizable) {
+            this.resizable = resizable;
+            return this;
+        }
+
+        public Builder rememberBounds(boolean rememberBounds) {
+            this.rememberBounds = rememberBounds;
+            return this;
+        }
+
+        public Builder decoration(WindowDecoration decoration) {
+            this.decoration = decoration;
+            return this;
+        }
+
+        public WindowOptions build() {
+            return new WindowOptions(kind, profile, title, icon, owner, modal, width, height,
+                    resizable, rememberBounds, decoration);
+        }
+    }
 }
