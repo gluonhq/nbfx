@@ -207,8 +207,7 @@ public final class LayoutXml {
                 continue;
             }
             checkAttributes(element, elementPath, "id", "kind", "displayName", "location", "weight",
-                    "presentation", "capabilities", "policyId", "visibility", "emptyPolicy", "order",
-                    "style");
+                    "presentation", "capabilities", "policyId", "visibility", "emptyPolicy", "order");
             checkChildren(element, elementPath, "style");
             PaneRole id = parse(elementPath, () -> PaneRole.of(required(element, "id", elementPath)));
             if (areas.containsKey(id)) {
@@ -254,7 +253,7 @@ public final class LayoutXml {
                 continue;
             }
             checkAttributes(element, groupPath, "id", "area", "kind", "presentation", "capacity",
-                    "policyId", "lifetime", "style");
+                    "policyId", "lifetime");
             checkChildren(element, groupPath, "style");
             DockGroupId id = parse(groupPath, () -> DockGroupId.of(required(element, "id", groupPath)));
             if (groups.containsKey(id)) {
@@ -681,7 +680,7 @@ public final class LayoutXml {
 
     private static String required(Element element, String name, String path) {
         if (!element.hasAttribute(name)) {
-            throw error(path, "missing @" + name);
+            throw error(path + "/@" + name, "missing value");
         }
         return element.getAttribute(name);
     }
@@ -718,16 +717,24 @@ public final class LayoutXml {
     }
 
     private static int parseInt(String value, String path) {
+        String text = value.trim();
+        if (!text.matches("-?\\d+")) {
+            throw error(path, "expected an integer: " + value);
+        }
         try {
-            return Integer.parseInt(value.trim());
+            return Integer.parseInt(text);
         } catch (NumberFormatException ex) {
             throw error(path, "expected an integer: " + value);
         }
     }
 
     private static double parseDouble(String value, String path) {
+        String text = value.trim();
+        if (!text.matches("-?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?")) {
+            throw error(path, "expected a number: " + value);
+        }
         try {
-            return Double.parseDouble(value.trim());
+            return Double.parseDouble(text);
         } catch (NumberFormatException ex) {
             throw error(path, "expected a number: " + value);
         }
@@ -753,12 +760,18 @@ public final class LayoutXml {
         try {
             return parser.get();
         } catch (IllegalArgumentException ex) {
-            throw error(path, ex.getMessage());
+            String message = ex.getMessage();
+            if (message != null && message.startsWith(path + ":")) {
+                throw ex;
+            }
+            throw error(path, message);
         }
     }
 
     private static IllegalArgumentException error(String path, String message) {
-        return new IllegalArgumentException(path + ": " + message);
+        String prefix = path + ": ";
+        return new IllegalArgumentException(
+                message != null && message.startsWith(prefix) ? message : prefix + message);
     }
 
     @FunctionalInterface

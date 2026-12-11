@@ -21,19 +21,26 @@ package org.netbeans.modules.nbfx.api.layout.processors;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.annotation.processing.Processor;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.Element;
+import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
+import javax.tools.StandardLocation;
 import org.netbeans.api.nbfx.layout.LayoutRegistration;
 import org.netbeans.api.nbfx.layout.LayoutRegistrations;
 import org.netbeans.api.nbfx.layout.LayoutSpec;
 import org.netbeans.api.nbfx.layout.LayoutXml;
+import org.netbeans.api.nbfx.layout.PaneRole;
 import org.netbeans.api.nbfx.layout.ViewArea;
 import org.netbeans.api.nbfx.layer.LayerPaths;
 import org.openide.filesystems.annotations.LayerBuilder;
@@ -113,7 +120,7 @@ public class LayoutRegistrationProcessor extends LayerGeneratingProcessor {
         if (!emittedIds.add(id)) {
             throw new LayerGenerationException("Duplicate @LayoutRegistration id: " + id, element);
         }
-        validateBundleKeys(element, layout);
+        layout = resolveBundleNames(element, layout);
         String canonicalXml;
         try {
             ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -135,17 +142,63 @@ public class LayoutRegistrationProcessor extends LayerGeneratingProcessor {
         }
     }
 
-    private void validateBundleKeys(Element element, LayoutSpec layout) throws LayerGenerationException {
-        // This validation-only builder is never written. bundlevalue performs source-bundle checks.
-        LayerBuilder.File validator = layer(element).file("dummy/layout-bundle-validation");
+    /**
+     * Resolves {@code #key} display names against the annotated package's source
+     * {@code Bundle.properties}. The generated layer resource is self-contained, so the resolved
+     * text is what {@link LayoutRegistry} returns; runtime locale switching is not re-resolved.
+     */
+    private LayoutSpec resolveBundleNames(Element element, LayoutSpec layout)
+            throws LayerGenerationException {
+        Map<PaneRole, ViewArea> resolved = new LinkedHashMap<>();
+        Properties bundle = bundle(element);
+        boolean changed = false;
         for (ViewArea area : layout.areas().values()) {
             String name = area.displayName();
             if (name.startsWith("#")) {
                 if (name.length() == 1) {
                     throw new LayerGenerationException("Empty displayName bundle key", element);
                 }
-                validator.bundlevalue("displayName", name);
+                String key = name.substring(1);
+                String value = bundle.getProperty(key);
+                if (value == null) {
+                    throw new LayerGenerationException("No key '" + key
+                            + "' in the annotated package Bundle.properties", element);
+                }
+                area = new ViewArea(area.id(), area.kind(), value, area.defaultLocation(),
+                        area.weight(), area.defaultPresentation(), area.capabilities(),
+                        area.policyId(), area.style(), area.visibility(), area.emptyPolicy(),
+                        area.order());
+                changed = true;
             }
+            resolved.put(area.id(), area);
         }
+        return changed ? new LayoutSpec(layout.id(), layout.formatVersion(), resolved,
+                layout.groups(), layout.root(), layout.metadata()) : layout;
+    }
+
+    private Properties bundle(Element element) {
+        Properties properties = new Properties();
+        String packageName = packageName(element);
+        if (packageName.isEmpty()) {
+            return properties;
+        }
+        try {
+            javax.tools.FileObject file = processingEnv.getFiler().getResource(
+                    StandardLocation.SOURCE_PATH, packageName, "Bundle.properties");
+            try (InputStream input = file.openInputStream()) {
+                properties.load(input);
+            }
+        } catch (IOException ex) {
+            // No source bundle: a #key then fails with the missing-key diagnostic.
+        }
+        return properties;
+    }
+
+    private static String packageName(Element element) {
+        Element current = element;
+        while (current != null && !(current instanceof PackageElement)) {
+            current = current.getEnclosingElement();
+        }
+        return current instanceof PackageElement pkg ? pkg.getQualifiedName().toString() : "";
     }
 }

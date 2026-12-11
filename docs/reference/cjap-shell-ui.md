@@ -441,6 +441,7 @@ public record PresentationId(String namespace, String name) {
     public static final PresentationId SINGLE = ...;
     public static final PresentationId CANVAS = ...;
     public static final PresentationId OVERLAY = ...;
+    public static final PresentationId HEADERLESS = ...;
     public static PresentationId of(String value);
 }
 ```

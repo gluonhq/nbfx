@@ -351,7 +351,7 @@ public class LayoutXmlTest {
                   <areas><area id="product:side"/></areas>
                   <tree><group ref="product:g"/></tree>
                 </layout>
-                """, "/layout/areas/area[1]");
+                """, "/layout/areas/area[1]/@displayName");
         assertFailure("""
                 <layout id="bad" version="1">
                   <tree><slot id="product:s" area="product:side"/></tree>
@@ -435,6 +435,50 @@ public class LayoutXmlTest {
                   </metadata>
                 </layout>
                 """, "/layout/metadata/entry[2]");
+    }
+
+    @Test
+    public void rejectsDiscardedStyleAttributeAndJavaLiteralNumbers() {
+        assertFailure("""
+                <layout id="bad" version="1">
+                  <areas><area id="product:side" displayName="Side" style="explorer"/></areas>
+                  <tree><group ref="product:g"/></tree>
+                </layout>
+                """, "/layout/areas/area[1]/@style");
+        assertFailure("""
+                <layout id="bad" version="1">
+                  <areas><area id="product:side" displayName="Side" weight="0.5f"/></areas>
+                  <tree><group ref="product:g"/></tree>
+                </layout>
+                """, "/layout/areas/area[1]/@weight");
+        assertFailure("""
+                <layout id="bad" version="1">
+                  <areas><area id="product:side" displayName="Side"/></areas>
+                  <groups><group id="product:g" area="product:side"/></groups>
+                  <tree>
+                    <split orientation="horizontal" dividers="0x1p-1">
+                      <group ref="product:g"/>
+                      <slot id="product:s" area="product:side"/>
+                    </split>
+                  </tree>
+                </layout>
+                """, "/layout/tree/split[1]/@dividers");
+    }
+
+    @Test
+    public void rejectsMetadataEntriesWithNullKeysOrValues() {
+        PaneRole area = PaneRole.of("product:editor");
+        DockGroupId group = DockGroupId.of("product:editor.main");
+        Map<String, String> nullKey = new java.util.HashMap<>();
+        nullKey.put(null, "value");
+        assertThrows(NullPointerException.class, () -> new LayoutSpec("bad", 1,
+                Map.of(area, area(area, ViewAreaKind.MAIN, "Editor", 0)),
+                Map.of(group, group(group, area)), new LayoutNode.Group(group), nullKey));
+        Map<String, String> nullValue = new java.util.HashMap<>();
+        nullValue.put("key", null);
+        assertThrows(NullPointerException.class, () -> new LayoutSpec("bad", 1,
+                Map.of(area, area(area, ViewAreaKind.MAIN, "Editor", 0)),
+                Map.of(group, group(group, area)), new LayoutNode.Group(group), nullValue));
     }
 
     @Test

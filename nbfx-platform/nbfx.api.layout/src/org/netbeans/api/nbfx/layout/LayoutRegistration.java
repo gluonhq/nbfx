@@ -31,9 +31,10 @@ import java.lang.annotation.Target;
  * <p>
  * The XML layout id must equal {@link #id()}. Includes are not supported in annotation XML because
  * the generated layer resource is self-contained. XML is canonicalized to UTF-8, and {@code #key}
- * display names are validated against the annotated package's {@code Bundle.properties}. Ids must be
- * unique within a compilation; across modules the standard layer merge precedence applies, so
- * products should use globally unique ids.
+ * display names are resolved against the annotated package's source {@code Bundle.properties} at
+ * compile time so the generated resource is self-contained; runtime locale changes are not
+ * re-resolved. Ids must be unique within a compilation; across modules the standard layer merge
+ * precedence applies, so products should use globally unique ids.
  *
  * @since 1.0
  */

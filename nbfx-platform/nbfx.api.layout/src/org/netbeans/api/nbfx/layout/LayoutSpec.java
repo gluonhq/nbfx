@@ -53,6 +53,10 @@ public record LayoutSpec(
         groups = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNull(groups, "groups")));
         root = Objects.requireNonNull(root, "root");
         metadata = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNull(metadata, "metadata")));
+        for (Map.Entry<String, String> entry : metadata.entrySet()) {
+            Objects.requireNonNull(entry.getKey(), "metadata key");
+            Objects.requireNonNull(entry.getValue(), "metadata value");
+        }
         if (id.isBlank()) {
             throw new IllegalArgumentException("id must not be blank");
         }

@@ -67,12 +67,20 @@ final class LayoutProcessorTestSupport {
     }
 
     static LayoutSpec sampleLayout(String id) {
+        return sampleLayout(id, "Editor");
+    }
+
+    static LayoutSpec sampleRawLayout(String id) {
+        return sampleLayout(id, "#editor");
+    }
+
+    private static LayoutSpec sampleLayout(String id, String displayName) {
         PaneRole editor = PaneRole.of("product:editor");
         DockGroupId group = DockGroupId.of("product:editor.main");
         AreaStyle style = new AreaStyle(Set.of("editor"),
                 List.of(ResourceRef.of("org.example.app", "editor.css")), List.of());
         return LayoutBuilder.builder(id, 1)
-                .area(new ViewArea(editor, ViewAreaKind.MAIN, "#editor", DockLocation.CENTER, 1.0d,
+                .area(new ViewArea(editor, ViewAreaKind.MAIN, displayName, DockLocation.CENTER, 1.0d,
                         PresentationId.TABBED, Set.of(), "default", style,
                         ViewAreaVisibility.STARTUP, EmptyAreaPolicy.KEEP, 0))
                 .group(new DockGroupSpec(group, editor, PaneKind.VIEW, PresentationId.TABBED,

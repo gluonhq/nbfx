@@ -38,5 +38,13 @@ public class ResourceRefTest {
         assertThrows(IllegalArgumentException.class, () -> new ResourceRef("", "icon.png"));
         assertThrows(IllegalArgumentException.class, () -> new ResourceRef("org.example", " "));
         assertThrows(IllegalArgumentException.class, () -> new ResourceRef("org.example", "/icon.png"));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ResourceRef("org.example", "../../secret"));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ResourceRef("org.example", "icons\\app.png"));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ResourceRef("org.example", " icon.png"));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ResourceRef("org.example", "icons//app.png"));
     }
 }
