@@ -92,6 +92,25 @@ public class EditorContentLifecycleTest {
         }
     }
 
+    @Test
+    public void arrivingDocumentIsNotLetGoWhenItsOldTabCloses() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+        });
+        EditorDocument document = new FakeEditorDocument("Reopened");
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane.arriving(document, true);
+            try {
+                assertTrue("an arriving document keeps its content",
+                        NbfxTabPane.isShownOrArriving(document));
+            } finally {
+                NbfxTabPane.arriving(document, false);
+            }
+            assertTrue("a document with no tab is released",
+                    !NbfxTabPane.isShownOrArriving(document));
+            return null;
+        });
+    }
+
     private static final class FakeEditorDocument implements EditorDocument {
 
         private final String title;
