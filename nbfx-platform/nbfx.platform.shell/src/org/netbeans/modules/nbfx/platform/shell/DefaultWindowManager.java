@@ -201,7 +201,8 @@ final class DefaultWindowManager implements WindowManager {
             }
             TabPane targetPane = isSplitPlacement(placement)
                     ? paneForGroup(resolveTargetGroup(request)) : null;
-            if (isSplitPlacement(placement) && (targetPane == null || !area.contains(targetPane))) {
+            if (isSplitPlacement(placement)
+                    && (targetPane == null || !area.contains(targetPane))) {
                 return DockResult.rejected(DockDecision.reject("dock.target.missing"));
             }
             TabPane source = tab.getTabPane();
@@ -313,6 +314,9 @@ final class DefaultWindowManager implements WindowManager {
             if (pane == null) {
                 return DockResult.rejected(DockDecision.reject("dock.target.missing"));
             }
+            if (pane == window.pane()) {
+                return DockResult.rejected(DockDecision.reject("dock.target.same"));
+            }
             List<Tab> tabs = List.copyOf(window.pane().getTabs());
             int base = pane.getTabs().size();
             if (isRelativePlacement(placement)) {
@@ -341,7 +345,8 @@ final class DefaultWindowManager implements WindowManager {
             }
             TabPane targetPane = isSplitPlacement(placement)
                     ? paneForGroup(resolveTargetGroup(request)) : null;
-            if (isSplitPlacement(placement) && (targetPane == null || !area.contains(targetPane))) {
+            if (isSplitPlacement(placement)
+                    && (targetPane == null || !area.contains(targetPane) || targetPane == window.pane())) {
                 return DockResult.rejected(DockDecision.reject("dock.target.missing"));
             }
             NbfxTabPane.closeFloatingPane(window.pane(), true);

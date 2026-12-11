@@ -24,8 +24,10 @@ import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import javafx.scene.control.Tab;
 import org.junit.Test;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
@@ -57,6 +59,24 @@ public class DockRuntimeIsolationTest {
             assertNotNull("second layout", second.area().tree());
             assertSame(first.primary(PaneRole.MAIN), first.area().mainPane());
             assertSame(second.primary(PaneRole.MAIN), second.area().mainPane());
+            return null;
+        });
+    }
+
+    @Test
+    public void runtimeOperationsStayWithinTheirOwnPanes() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            DockRuntime first = runtime();
+            DockRuntime second = runtime();
+
+            Tab tab = new Tab("first only");
+            NbfxTabPane.attachTab(first.primary(PaneRole.MAIN), tab);
+            assertEquals(1, first.primary(PaneRole.MAIN).getTabs().size());
+            assertEquals(0, second.primary(PaneRole.MAIN).getTabs().size());
+
+            first.resetLayout();
+            assertNotNull("first layout after reset", first.area().tree());
+            assertNotNull("second layout untouched", second.area().tree());
             return null;
         });
     }
