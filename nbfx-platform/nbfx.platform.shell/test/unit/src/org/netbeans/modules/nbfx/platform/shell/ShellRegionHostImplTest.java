@@ -35,6 +35,7 @@ import javafx.scene.control.Button;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import org.junit.Test;
+import org.netbeans.api.nbfx.actions.ActionContext;
 import org.netbeans.api.nbfx.actions.ActionContextMetadata;
 import org.netbeans.api.nbfx.actions.ActionRegistry;
 import org.netbeans.api.nbfx.actions.RunnableCommand;
@@ -106,6 +107,36 @@ public class ShellRegionHostImplTest {
             assertEquals(2, disposed[0]);
             host.dispose(updated, wrapper);
             assertEquals(2, disposed[0]);
+            return null;
+        });
+    }
+
+    @Test
+    public void updateKeepsTheShellContextUsedAtMount() throws Exception {
+        onFxThread(() -> {
+            AtomicReference<ShellContext> seen = new AtomicReference<>();
+            ShellRegionSpec region = spec(ShellRegionId.BRAND, ShellRegionKind.BRAND,
+                    Set.of(), true);
+            ShellRegionHostImpl host = new ShellRegionHostImpl(CONTEXT, null, List.of(),
+                    profile -> List.of(region),
+                    (id, profile) -> List.of(new ShellContributionEntry(
+                            new ShellContributionSpec("brand", ShellRegionId.BRAND, 10,
+                                    Set.of("main"), ShellContribution.class),
+                            new ShellContribution() {
+                                @Override
+                                public Node create(ShellContext context) {
+                                    seen.set(context);
+                                    return new StackPane();
+                                }
+                            })),
+                    id -> null);
+            ShellContext mountContext = new ShellContext(Lookups.fixed("mount-marker"));
+            Node wrapper = host.mount(region, new ShellRegionContext(mountContext));
+            assertSame(mountContext, seen.get());
+            seen.set(null);
+            host.update(region, wrapper);
+            assertSame(mountContext, seen.get());
+            host.dispose(region, wrapper);
             return null;
         });
     }
@@ -269,7 +300,6 @@ public class ShellRegionHostImplTest {
             attribute(save, "contextType", "editor");
             attribute(save, "mimeType", "text/x-java");
             attribute(save, "languageId", "java");
-            attribute(save, "profiles", "main");
             FileObject bad = data(folder, "bad.ref");
             attribute(bad, "actionId", "bad");
 
@@ -307,6 +337,35 @@ public class ShellRegionHostImplTest {
             assertEquals("Resolver", ((Button) ((VBox) wrapper).getChildren().get(0)).getText());
             host.dispose(region, wrapper);
             assertEquals(1, scopedDisposed[0]);
+            return null;
+        });
+    }
+
+    @Test
+    public void regionActionsUseTheShellSelectionContext() throws Exception {
+        onFxThread(() -> {
+            FileSystem fileSystem = FileUtil.createMemoryFileSystem();
+            FileObject folder = folder(fileSystem, "ShellRegions/nbfx:brand");
+            FileObject save = data(folder, "save.ref");
+            attribute(save, "actionId", "save");
+
+            MapRegistry registry = new MapRegistry();
+            registry.register(new RunnableCommand("save", "Base", null, () -> {}) {
+                @Override
+                public org.netbeans.api.nbfx.actions.Command forContext(Lookup context) {
+                    String text = context.lookup(Integer.class) == null ? "Missing" : "Selected";
+                    return new RunnableCommand("save", text, null, () -> {});
+                }
+            });
+            ActionContext selection = new SelectionContext(Lookups.fixed(42));
+            ShellContext context = new ShellContext(Lookups.fixed(registry, selection));
+            ShellRegionSpec region = spec(ShellRegionId.BRAND, ShellRegionKind.BRAND,
+                    Set.of(), true);
+            ShellRegionHostImpl host = new ShellRegionHostImpl(context, null, List.of(),
+                    profile -> List.of(region), (id, profile) -> List.of(), id -> folder);
+            Node wrapper = host.mount(region, new ShellRegionContext(context));
+            assertEquals("Selected", ((Button) ((VBox) wrapper).getChildren().get(0)).getText());
+            host.dispose(region, wrapper);
             return null;
         });
     }
@@ -500,6 +559,24 @@ public class ShellRegionHostImplTest {
             java.util.function.Supplier<ShellContribution> factory) {
         return new ShellContributionEntry(new ShellContributionSpec(id, ShellRegionId.BRAND,
                 10, Set.of("main"), ShellContribution.class), factory.get());
+    }
+
+    private static final class SelectionContext extends ActionContext {
+        private final Lookup delegate;
+
+        private SelectionContext(Lookup delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public <T> T lookup(Class<T> clazz) {
+            return delegate.lookup(clazz);
+        }
+
+        @Override
+        public <T> Result<T> lookup(Template<T> template) {
+            return delegate.lookup(template);
+        }
     }
 
     private static final class MapRegistry implements ActionRegistry {
