@@ -391,7 +391,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         if (!stateCaptured) {
             captureSession();
         }
-        if (windowSystemShown) {
+        if (windowSystemShown && !stateCaptured) {
             windowSystem.save();
         }
         appState.save();
@@ -975,13 +975,41 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     }
 
     protected void restoreSession() {
+        restoreProductSession();
+    }
+
+    /**
+     * Hook for a product that must prepare state before the windows are restored. The default
+     * restores immediately. A product that loads projects asynchronously overrides this and calls
+     * {@link #restoreWindowSession(Consumer)} once its state is ready; that path still reads the
+     * versioned session and captures the post-restore baseline.
+     */
+    protected void restoreProductSession() {
+        restoreWindowSession();
+    }
+
+    /** Restores the versioned window session and completes the startup layout. */
+    protected final void restoreWindowSession() {
+        restoreWindowSession(null);
+    }
+
+    /**
+     * Restores the versioned window session, runs the baseline capture and then {@code done} with
+     * the focused document. The callback is part of the restore, not of focus settling.
+     */
+    protected final void restoreWindowSession(Consumer<EditorDocument> done) {
         SessionState session = null;
         try {
             session = stateStore.loadSession().orElse(null);
         } catch (RuntimeException ex) {
             LOG.log(Level.WARNING, "Cannot read the versioned window session", ex);
         }
-        sessionRestorer.restoreSession(document -> captureSessionBaseline(), session);
+        sessionRestorer.restoreSession(document -> {
+            captureSessionBaseline();
+            if (done != null) {
+                done.accept(document);
+            }
+        }, session);
         if (dockRuntime != null) {
             dockRuntime.completeStartupLayout();
         } else {
