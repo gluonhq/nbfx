@@ -231,7 +231,7 @@ public class JavaFXLaunchApp extends ShellApplication {
     }
 
     @Override
-    protected void restoreSession() {
+    protected void restoreProductSession() {
         restoreSessionProjects();
     }
 
@@ -1262,7 +1262,7 @@ public class JavaFXLaunchApp extends ShellApplication {
         restoringSession = false;
         String selected = sessionSelected;
         sessionSelected = null;
-        getSessionRestorer().restoreSession(focused -> {
+        restoreWindowSession(focused -> {
             // The tab the session comes back focused on decides the project, exactly as moving to a
             // tab does while the app runs. The project that was selected at exit only applies when
             // the focus does not land on an editor of an open project (an empty or navigator pane).
@@ -1276,7 +1276,6 @@ public class JavaFXLaunchApp extends ShellApplication {
             }
             introduceDefaultViews();
             persistSession();
-            Docking.completeStartupLayout();
         });
     }
 
