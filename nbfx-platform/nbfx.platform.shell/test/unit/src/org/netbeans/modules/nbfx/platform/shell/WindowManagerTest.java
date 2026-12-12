@@ -56,6 +56,8 @@ import org.netbeans.modules.nbfx.platform.content.DefaultContentManager;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -190,6 +192,16 @@ public class WindowManagerTest {
                 DockResult result = manager.dock(request);
                 assertTrue(!result.decision().allowed());
                 assertSame(main.groupId(), manager.groupOf(content.id()).orElseThrow());
+
+                manager.move(content.id(), other.groupId(), 0);
+                assertSame("policy rejects a keyboard move", main.groupId(),
+                        manager.groupOf(content.id()).orElseThrow());
+                manager.attach(content.id(), other.groupId(), 0);
+                assertSame("policy rejects a tab-strip attach", main.groupId(),
+                        manager.groupOf(content.id()).orElseThrow());
+                assertNull("policy rejects a float gesture",
+                        ((DefaultWindowManager) manager).floatContentAtForGesture(
+                                content.id(), 10, 10));
             } finally {
                 NbfxTabPane.unregister(main);
                 NbfxTabPane.unregister(other);
@@ -679,6 +691,44 @@ public class WindowManagerTest {
                 assertEquals(group, manager.groupOf(content.id()).orElseThrow());
                 assertFalse(window.window().isShowing());
                 assertTrue(manager.windows().isEmpty());
+            } finally {
+                for (javafx.scene.control.TabPane pane : new java.util.ArrayList<>(NbfxTabPane.panesByRole())) {
+                    if (pane instanceof NbfxTabPane nbfx && nbfx.role() == PaneRole.DOCKED) {
+                        NbfxTabPane.unregister(pane);
+                    }
+                }
+                NbfxTabPane.unregister(main);
+                NbfxTabPane.unregister(other);
+                disposeDocking();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void floatsMainGroupAsTabsInANewWindow() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+            NbfxTabPane other = new NbfxTabPane(PaneRole.NAVIGATOR);
+            DefaultContentManager contentManager = new DefaultContentManager();
+            try {
+                java.util.Map<String, NbfxTabPane> panes = new java.util.LinkedHashMap<>();
+                panes.put(PaneRole.MAIN.name(), main);
+                panes.put(PaneRole.NAVIGATOR.name(), other);
+                Docking.create(new WindowComposition(List.of(), null), panes);
+                DefaultWindowManager manager = new DefaultWindowManager(contentManager);
+                ViewContent content = new ViewContent(new FakeView("float.main", "Main group"));
+                contentManager.open(content);
+                Tab tab = new Tab("Main group");
+                NbfxTabPane.setViewId(tab, "float.main");
+                NbfxTabPane.attachTab(main, tab);
+
+                DockWindow window = manager.floatGroup(main.groupId(), floatingOptions());
+                assertTrue("main group floats", window.window().isShowing());
+                assertTrue("main pane is empty after the float", main.getTabs().isEmpty());
+                assertNotSame("the main pane itself is not moved", main, window.content().root());
+                assertEquals(window.content().root(), tab.getTabPane());
+                window.dispose();
             } finally {
                 for (javafx.scene.control.TabPane pane : new java.util.ArrayList<>(NbfxTabPane.panesByRole())) {
                     if (pane instanceof NbfxTabPane nbfx && nbfx.role() == PaneRole.DOCKED) {

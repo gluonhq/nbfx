@@ -2003,6 +2003,32 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         return newPane;
     }
 
+    /** Moves {@code tabs} into a new detached pane and configures its window before showing it. */
+    static NbfxTabPane floatTabs(List<Tab> tabs, Tab activeTab,
+            double x, double y, double width, double height,
+            java.util.function.Consumer<Stage> configure) {
+        Objects.requireNonNull(tabs, "tabs");
+        Objects.requireNonNull(configure, "configure");
+        if (tabs.isEmpty()) {
+            throw new IllegalArgumentException("No tabs to float");
+        }
+        PaneKind kind = tabs.stream().anyMatch(tab -> documentOf(tab) != null)
+                ? PaneKind.EDITOR : kindOf(tabs.getFirst().getTabPane());
+        NbfxTabPane newPane = new NbfxTabPane(PaneRole.DETACHED, kind);
+        for (Tab tab : tabs) {
+            TabPane source = tab.getTabPane();
+            if (source != null) {
+                source.getTabs().remove(tab);
+            }
+            attachTab(newPane, tab);
+        }
+        if (activeTab != null) {
+            newPane.getSelectionModel().select(activeTab);
+        }
+        showDetachedPane(newPane, x, y, width, height, configure);
+        return newPane;
+    }
+
     /**
      * Shows an already-drained or newly created detached {@code pane} in a window. Callers floating
      * an existing docked pane must detach it from its {@code DockArea} first.

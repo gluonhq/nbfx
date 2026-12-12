@@ -129,10 +129,12 @@ final class TabMover {
             DockGroupId target = targetPane.groupId();
             manager.move(contentId, target, candidate.pane().getTabs().size());
         } else {
-            DockPlacement placement = splitPlacement(candidate.side());
-            DockGroupId target = candidate.pane() instanceof NbfxTabPane nbfx ? nbfx.groupId() : null;
-            PaneRole area = candidate.pane() == null ? PaneRole.MAIN : null;
-            manager.dock(new DockRequest(contentId, source.groupId(), area, target,
+            boolean areaEdge = candidate.pane() == null;
+            DockPlacement placement = areaEdge
+                    ? edgePlacement(candidate.side()) : splitPlacement(candidate.side());
+            DockGroupId target = areaEdge ? null
+                    : candidate.pane() instanceof NbfxTabPane nbfx ? nbfx.groupId() : null;
+            manager.dock(new DockRequest(contentId, source.groupId(), null, target,
                     placement, TransferMode.MOVE, Set.of()));
         }
         manager.select(contentId);
@@ -145,6 +147,15 @@ final class TabMover {
             case RIGHT -> DockPlacement.SPLIT_RIGHT;
             case TOP -> DockPlacement.SPLIT_TOP;
             case BOTTOM -> DockPlacement.SPLIT_BOTTOM;
+        };
+    }
+
+    private static DockPlacement edgePlacement(Side side) {
+        return switch (side) {
+            case LEFT -> DockPlacement.EDGE_LEFT;
+            case RIGHT -> DockPlacement.EDGE_RIGHT;
+            case TOP -> DockPlacement.EDGE_TOP;
+            case BOTTOM -> DockPlacement.EDGE_BOTTOM;
         };
     }
 
