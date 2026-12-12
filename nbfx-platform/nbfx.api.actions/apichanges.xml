@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements.  See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership.  The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License.  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied.  See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<?xml-stylesheet type="text/xsl" href="../../nbbuild/javadoctools/apichanges.xsl"?>
+<!DOCTYPE apichanges PUBLIC "-//NetBeans//DTD API changes list 1.0//EN" "../../nbbuild/javadoctools/apichanges.dtd">
+<apichanges>
+    <apidefs>
+        <apidef name="netbeansfx_actions">NetBeansFX Actions API</apidef>
+    </apidefs>
+    <changes>
+        <change id="action.command.registration">
+            <api name="netbeansfx_actions"/>
+            <summary>Require Command registrations and add context resolution.</summary>
+            <version major="2" minor="0"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="incompatible"/>
+            <description>
+                <code>@ActionRegistration</code> now targets classes only and requires a public,
+                concrete, no-argument <code>Command</code> implementation. Method and Runnable-only
+                registrations are rejected. Adds <code>Command.forContext(Lookup)</code> and
+                <code>ActionRegistry.resolve(id, Lookup)</code>. The platform registry loads canonical
+                command instances from <code>NbFx/Actions</code> through <code>api.layer</code>, with
+                provider fallback retained during migration. Layer-owned ids also take precedence in
+                the legacy window-scoped resolution path and follow its observable active document.
+                Action references now retain presentation hints and context/profile filters, with
+                neutral <code>ActionContextMetadata</code> and <code>readForContext</code> queries.
+                <code>ContextSensitiveCommand</code> and <code>ContextAction</code> support explicit
+                context snapshots. <code>LayerMenuBuilder.Build</code> owns and disposes scoped menu
+                command views; legacy menu builds retain canonical/global-context behavior.
+            </description>
+            <class package="org.netbeans.api.nbfx.actions" name="ActionRegistration"/>
+            <class package="org.netbeans.api.nbfx.actions" name="ActionReference"/>
+            <class package="org.netbeans.api.nbfx.actions" name="ActionRef"/>
+            <class package="org.netbeans.api.nbfx.actions" name="ActionLayerReader"/>
+            <class package="org.netbeans.api.nbfx.actions" name="ActionContextMetadata"/>
+            <class package="org.netbeans.api.nbfx.actions" name="LayerMenuBuilder"/>
+            <class package="org.netbeans.api.nbfx.actions" name="ContextSensitiveCommand"/>
+            <class package="org.netbeans.api.nbfx.actions" name="ContextAction"/>
+            <class package="org.netbeans.api.nbfx.actions" name="Command"/>
+            <class package="org.netbeans.api.nbfx.actions" name="ActionRegistry"/>
+        </change>
+        <change id="action.profile.reader">
+            <api name="netbeansfx_actions"/>
+            <summary>Profile-only action-reference reads and all-profile query semantics.</summary>
+            <version major="2" minor="1"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ActionLayerReader.readForProfile</code> for menu/toolbar consumers that
+                need profile filtering without imposing MIME, language or surface-context metadata.
+                Corrects <code>readForContext</code> so a missing/null/blank profile includes
+                restricted references, matching the documented all-profile query semantics; other
+                missing context dimensions still exclude restricted references.
+            </description>
+            <class package="org.netbeans.api.nbfx.actions" name="ActionLayerReader"/>
+        </change>
+        <change id="cjap.actions.pane-window-commands">
+            <api name="netbeansfx_actions"/>
+            <summary>Maximize and minimize pane command ids.</summary>
+            <version major="2" minor="2"/>
+            <date day="1" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ActionIds.MAXIMIZE_PANE</code> and <code>ActionIds.MINIMIZE_PANE</code>
+                for the platform shell's keyboard and Window-menu equivalents of the existing pane
+                maximize/minimize actions.
+            </description>
+            <class package="org.netbeans.api.nbfx.actions" name="ActionIds"/>
+        </change>
+        <change id="cjap.actions.restore-minimized">
+            <api name="netbeansfx_actions"/>
+            <summary>Restore-minimized command id.</summary>
+            <version major="2" minor="3"/>
+            <date day="2" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ActionIds.RESTORE_MINIMIZED</code> for the platform shell's Window-menu
+                and keyboard restore of groups minimized to the sliding sides.
+            </description>
+            <class package="org.netbeans.api.nbfx.actions" name="ActionIds"/>
+        </change>
+        <change id="cjap.actions.close-window">
+            <api name="netbeansfx_actions"/>
+            <summary>Close detached/custom window command id.</summary>
+            <version major="2" minor="4"/>
+            <date day="3" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ActionIds.CLOSE_WINDOW</code> for the Window-menu action that closes the
+                active detached or custom window according to its configured close policy.
+            </description>
+            <class package="org.netbeans.api.nbfx.actions" name="ActionIds"/>
+        </change>
+        <change id="cjap.actions.hide-window">
+            <api name="netbeansfx_actions"/>
+            <summary>Hide detached/custom window command id.</summary>
+            <version major="2" minor="5"/>
+            <date day="3" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ActionIds.HIDE_WINDOW</code> for the Window-menu action that hides the
+                active detached or custom window without closing its content.
+            </description>
+            <class package="org.netbeans.api.nbfx.actions" name="ActionIds"/>
+        </change>
+        <change id="cjap.actions.window-cycling">
+            <api name="netbeansfx_actions"/>
+            <summary>Next/previous window command ids.</summary>
+            <version major="2" minor="6"/>
+            <date day="6" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ActionIds.NEXT_WINDOW</code>/<code>PREVIOUS_WINDOW</code> for cycling
+                through the open shell windows.
+            </description>
+            <class package="org.netbeans.api.nbfx.actions" name="ActionIds"/>
+        </change>
+        <change id="cjap.actions.close-other-windows">
+            <api name="netbeansfx_actions"/>
+            <summary>Close-other-windows command id.</summary>
+            <version major="2" minor="7"/>
+            <date day="6" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ActionIds.CLOSE_OTHER_WINDOWS</code> for closing every detached/custom
+                window except the active one.
+            </description>
+            <class package="org.netbeans.api.nbfx.actions" name="ActionIds"/>
+        </change>
+    </changes>
+    <htmlcontents>
+        <head><title>Change History for the NetBeansFX Actions API</title></head>
+        <body>
+            <p class="overviewlink"><a href="overview-summary.html">Overview</a></p>
+            <h1>Introduction</h1>
+            <p>This document lists changes made to the <a href="@TOP@">NetBeansFX Actions API</a>.</p>
+            <hr/><standard-changelists module-code-name="org.netbeans.modules.nbfx.api.actions"/>
+            <hr/><p>@FOOTER@</p>
+        </body>
+    </htmlcontents>
+</apichanges>

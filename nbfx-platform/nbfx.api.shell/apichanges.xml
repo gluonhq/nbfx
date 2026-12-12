@@ -75,6 +75,474 @@
             <class package="org.netbeans.spi.nbfx.shell" name="WindowPaneFactory"/>
             <class package="org.netbeans.spi.nbfx.shell" name="WindowPaneProvider"/>
         </change>
+        <change id="cjap.shell.regions">
+            <api name="netbeansfx_shell"/>
+            <summary>Declarative shell-region metadata, registration and discovery.</summary>
+            <version major="1" minor="1"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds Node-free <code>ShellRegionId</code>, <code>ShellRegionKind</code>,
+                <code>ShellRegionSpec</code>, <code>ShellRegionRegistry</code> and source-retained
+                <code>@ShellRegionRegistration</code> declarations for <code>NbFx/ShellRegions</code>.
+                Built-ins include <code>DOCK</code>; contribution/renderer lifecycle remains separate.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellRegionId"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellRegionKind"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellRegionSpec"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellRegionRegistry"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellRegionRegistration"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellRegionRegistrations"/>
+        </change>
+        <change id="cjap.shell.contributions">
+            <api name="netbeansfx_shell"/>
+            <summary>Per-shell Node contribution registration, discovery and instantiation.</summary>
+            <version major="1" minor="2"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ShellContribution</code>, immutable metadata/entry records, a loader-free
+                registry with profile filtering and fresh per-shell instantiation, and
+                <code>@ShellContributionRegistration</code>. <code>DOCK</code> remains runtime-owned;
+                Node mounting and host lifecycle belong to the shell-frame slice.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellContribution"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellContributionSpec"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellContributionEntry"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellContributionRegistry"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellContributionRegistration"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellContributionRegistrations"/>
+        </change>
+        <change id="cjap.shell.frame">
+            <api name="netbeansfx_shell"/>
+            <summary>Shell provider, frame and region-host contracts.</summary>
+            <version major="1" minor="3"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ShellProvider</code>, <code>ShellFrame</code>,
+                <code>ShellRegionHost</code>, <code>ShellRegionContext</code> and
+                <code>ShellRegionRenderer</code>, plus <code>ShellChromeProfile.id()</code> for
+                declarative filtering. The all-inclusive profile has the stable id <code>all</code>,
+                so registrations filtered for <code>main</code> do not leak into raw or detached
+                windows. <code>ShellFrame.overlays()</code> is intentionally deferred to CJAP-6 with
+                <code>OverlayHost</code> in <code>api.content</code>.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellProvider"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellFrame"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellRegionHost"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellRegionContext"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellRegionRenderer"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellChromeProfile"/>
+        </change>
+        <change id="cjap.shell.profiles">
+            <api name="netbeansfx_shell"/>
+            <summary>Declarative per-window chrome profile contracts and discovery.</summary>
+            <version major="1" minor="4"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ShellProfileSpec</code>, <code>ShellProfileRegistry</code>,
+                <code>@ShellProfileRegistration</code>, <code>ShellProfileHint</code>,
+                <code>ChromeProfilePolicy</code>, <code>WindowKind</code>, <code>WindowDecoration</code>
+                and <code>WindowOptions</code>. <code>ShellChromeProfile.includeRegion</code> lets a
+                profile narrow the regions declared for its id. Neutral profiles and region
+                allow-lists land in <code>nbfx.platform.shell</code>; selection and persisted restore
+                follow in subsequent C2-6 slices.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="ChromeProfilePolicy"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellProfileHint"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellProfileSpec"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellProfileRegistry"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellProfileRegistration"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellProfileRegistrations"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellChromeProfile"/>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowKind"/>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowDecoration"/>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowOptions"/>
+        </change>
+        <change id="cjap.shell.profile.selection">
+            <api name="netbeansfx_shell"/>
+            <summary>Deterministic chrome-profile selection and product policy services.</summary>
+            <version major="1" minor="5"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ShellProfileResolver</code>, <code>ShellProfileSelection</code> and
+                <code>ChromeProfilePolicyProvider</code>. Selection precedence is explicit profile,
+                content/group hint, product default, policy fallback and neutral fallback. Explicit
+                profile objects remain authoritative; unknown hint/policy ids fall through and
+                duplicate declared ids fail. The provider SPI resolves at most one policy matching
+                the id named by <code>Product</code>; a present product with no matching provider
+                fails rather than silently discarding its declared policy.
+                <code>nbfx.platform.shell</code> publishes the
+                selected main-window profile before frame creation and applies the effective
+                native/undecorated style; ambiguous profile/hint lookups fail and legacy subclass
+                chrome keeps its existing path. Persisted profile restore remains
+                C2-6c/C3-3 work.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellProfileResolver"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellProfileSelection"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ChromeProfilePolicyProvider"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ChromeProfilePolicy"/>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellProfileHint"/>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowOptions"/>
+        </change>
+        <change id="cjap.shell.profile.persistence">
+            <api name="netbeansfx_shell"/>
+            <summary>Optional chrome profile id in the persisted window state.</summary>
+            <version major="1" minor="6"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds the optional <code>profileId</code> component to <code>WindowState</code> and keeps
+                the previous constructor source-compatible by delegating with a {@code null} profile.
+                The window state store writes the profile only when one is recorded and treats a
+                missing or blank key as the pre-profile format. Restore-time profile selection before
+                frame creation remains the multi-window slice's work.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowState"/>
+        </change>
+        <change id="cjap.shell.window-manager.content-ids">
+            <api name="netbeansfx_shell"/>
+            <summary>WindowManager operates on content and dock-group identities.</summary>
+            <version major="1" minor="7"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" deletion="yes" modification="yes" binary="incompatible" source="incompatible" semantic="incompatible"/>
+            <description>
+                Evolves <code>WindowManager</code> from tab/pane operations to stable
+                <code>ContentId</code>/<code>DockGroupId</code> operations: groups, primary group,
+                groupOf, select, move and attach. Tab- and <code>WindowPaneHost</code>-based methods
+                are removed from the public operation surface, matching the CJAP target that public
+                docking operations use content/group handles. Dock request/decision/result, float,
+                redock and window enumeration follow in later C3 slices.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
+        </change>
+        <change id="cjap.shell.dock-request">
+            <api name="netbeansfx_shell"/>
+            <summary>Dock request, decision and result contracts on WindowManager.</summary>
+            <version major="1" minor="8"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>DockRequest</code>, <code>DockDecision</code>, <code>DockResult</code> and
+                <code>DockModifier</code>, and exposes <code>canDock</code>/<code>dock</code> on
+                <code>WindowManager</code>. The initial implementation accepts group/tab-strip
+                placements into existing groups and rejects unsupported placements with a reason key;
+                split, float, redock and window enumeration follow in later C3 slices.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="DockModifier"/>
+            <class package="org.netbeans.api.nbfx.shell" name="DockRequest"/>
+            <class package="org.netbeans.api.nbfx.shell" name="DockDecision"/>
+            <class package="org.netbeans.api.nbfx.shell" name="DockResult"/>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
+        </change>
+        <change id="cjap.shell.dock-policy">
+            <api name="netbeansfx_shell"/>
+            <summary>DockPolicy SPI consulted by WindowManager docking decisions.</summary>
+            <version major="1" minor="9"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>DockPolicy</code>. <code>WindowManager.canDock</code> consults registered
+                policies after basic structural validation; the first rejection wins and an allowing
+                policy may refine the effective decision.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="DockPolicy"/>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
+        </change>
+        <change id="cjap.shell.dock-policy-composition">
+            <api name="netbeansfx_shell"/>
+            <summary>Composable DockPolicy all-of and any-of policies.</summary>
+            <version major="1" minor="10"/>
+            <date day="26" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>DockPolicy.allOf</code> and <code>DockPolicy.anyOf</code>. All-of keeps
+                the first rejection and lets allowing policies refine the placement; any-of returns
+                the first allowance or, when every policy rejects, the first rejection.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="DockPolicy"/>
+        </change>
+        <change id="cjap.shell.dock-request-relative-target">
+            <api name="netbeansfx_shell"/>
+            <summary>DockRequest carries an optional BEFORE/AFTER target content.</summary>
+            <version major="1" minor="11"/>
+            <date day="26" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" modification="yes" binary="incompatible" source="compatible" semantic="incompatible"/>
+            <description>
+                Adds <code>targetContent</code> to <code>DockRequest</code> for relative tab
+                placements. A compatibility constructor preserves existing seven-argument source
+                call sites. Record equality/string representation and the canonical constructor
+                change, so binary compatibility is intentionally not retained.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="DockRequest"/>
+        </change>
+        <change id="cjap.shell.dock-window">
+            <api name="netbeansfx_shell"/>
+            <summary>Public DockWindow contracts and float/redock window operations.</summary>
+            <version major="1" minor="12"/>
+            <date day="26" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" modification="yes" binary="incompatible" source="incompatible" semantic="incompatible"/>
+            <description>
+                Adds <code>WindowId</code>, <code>WindowContentState</code>,
+                <code>WindowContent</code> and <code>DockWindow</code>, plus
+                <code>WindowManager.floatContent</code>, <code>floatGroup</code>,
+                <code>redock</code> and <code>windows</code>. Floating windows preserve pane/content
+                identity and expose layout, lookup, opaque content state and geometry snapshots.
+                Main/custom window enumeration remains for the multi-window slice.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowId"/>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowContentState"/>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowContent"/>
+            <class package="org.netbeans.api.nbfx.shell" name="DockWindow"/>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
+        </change>
+        <change id="cjap.shell.custom-window">
+            <api name="netbeansfx_shell"/>
+            <summary>Product-owned custom windows through WindowManager.</summary>
+            <version major="1" minor="13"/>
+            <date day="26" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" modification="yes" binary="incompatible" source="incompatible" semantic="incompatible"/>
+            <description>
+                Adds <code>WindowManager.createCustomWindow</code>. Custom windows host a product
+                <code>WindowContent</code>, have no <code>LayoutNode</code>, participate in
+                <code>windows()</code>, and release content host resources on close. The interface
+                expansion is intentionally incompatible for external <code>WindowManager</code>
+                implementers.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
+        </change>
+        <change id="cjap.shell.close-group">
+            <api name="netbeansfx_shell"/>
+            <summary>WindowManager close-group operation.</summary>
+            <version major="1" minor="14"/>
+            <date day="26" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" modification="yes" binary="incompatible" source="incompatible" semantic="incompatible"/>
+            <description>
+                Adds <code>WindowManager.closeGroup(DockGroupId)</code>, reusing the shell's normal
+                editor/view close lifecycle and unsaved-editor confirmation. Unknown groups are
+                ignored. The interface expansion is intentionally incompatible for external
+                <code>WindowManager</code> implementers.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
+        </change>
+        <change id="cjap.shell.window-close-policy">
+            <api name="netbeansfx_shell"/>
+            <summary>Configurable window close policy.</summary>
+            <version major="1" minor="15"/>
+            <date day="26" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" modification="yes" binary="incompatible" source="compatible" semantic="incompatible"/>
+            <description>
+                Adds <code>WindowClosePolicy</code> and <code>WindowOptions.closePolicy</code> with
+                HIDE, REDOCK and CLOSE_CONTENT behavior. A compatibility constructor preserves
+                eleven-argument source call sites with CLOSE_CONTENT. The record component addition
+                is binary incompatible; REDOCK is valid only for floating shell windows.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowClosePolicy"/>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowOptions"/>
+            <class package="org.netbeans.api.nbfx.shell" name="DockWindow"/>
+        </change>
+        <change id="cjap.shell.dock-policy-spec">
+            <api name="netbeansfx_shell"/>
+            <summary>Declarative DockPolicySpec and executable policy factory.</summary>
+            <version major="1" minor="16"/>
+            <date day="27" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds immutable <code>DockPolicySpec</code> and
+                <code>DockPolicy.fromSpec</code>. The factory evaluates content kind, target area,
+                placement, transfer mode, cross-area movement and floating permission with stable
+                rejection reason keys. Empty sets are unrestricted; identity resolution remains
+                injectable so the API does not depend on a concrete content or layout manager.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="DockPolicySpec"/>
+            <class package="org.netbeans.api.nbfx.shell" name="DockPolicy"/>
+        </change>
+        <change id="cjap.shell.dock-undo">
+            <api name="netbeansfx_shell"/>
+            <summary>Programmatic docking undo and redo.</summary>
+            <version major="1" minor="17"/>
+            <date day="27" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" modification="yes" binary="incompatible" source="incompatible" semantic="incompatible"/>
+            <description>
+                Adds <code>WindowManager.canUndo</code>, <code>undo</code>,
+                <code>canRedo</code> and <code>redo</code>. One successful programmatic
+                move/attach/dock operation is one edit; redo re-executes split/edge requests so
+                removed target groups are recreated. Non-main single-pane relocations and
+                float/redock/custom/close operations currently invalidate history instead of
+                recording partial edits. The interface expansion is intentionally incompatible for
+                external <code>WindowManager</code> implementers.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
+        </change>
+        <change id="cjap.shell.move-group">
+            <api name="netbeansfx_shell"/>
+            <summary>Single-gesture group move operation.</summary>
+            <version major="1" minor="18"/>
+            <date day="27" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" modification="yes" binary="incompatible" source="incompatible" semantic="incompatible"/>
+            <description>
+                Adds <code>WindowManager.moveGroup</code>, moving all tabs from one physical group
+                into another while preserving order and recording one undo edit. Keyboard pane-join
+                moves use this operation; split/relocation remains on the direct layout path. The
+                interface expansion is intentionally incompatible for external
+                <code>WindowManager</code> implementers.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
+        </change>
+        <change id="cjap.shell.window-dispose">
+            <api name="netbeansfx_shell"/>
+            <summary>Dispose a window regardless of its close policy.</summary>
+            <version major="1" minor="19"/>
+            <date day="12" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>DockWindow.dispose()</code>. A HIDE-policy window can now be released for
+                good, so its identity becomes reusable, without changing what its close button does.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="DockWindow"/>
+        </change>
+        <change id="cjap.shell.custom-window-restoration">
+            <api name="netbeansfx_shell"/>
+            <summary>Product provider contract for restoring custom-window content.</summary>
+            <version major="1" minor="20"/>
+            <date day="30" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>CustomWindowProvider</code> and <code>CustomWindowRestoration</code>.
+                A product provider recreates fresh content from the stable <code>WindowId</code> and
+                opaque <code>WindowContentState</code>, and supplies current default options. The
+                shell merges persisted safe options and visibility; missing or ambiguous providers
+                skip the affected window without failing startup.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="CustomWindowProvider"/>
+            <class package="org.netbeans.api.nbfx.shell" name="CustomWindowRestoration"/>
+        </change>
+        <change id="cjap.shell.versioned-session-state">
+            <api name="netbeansfx_shell"/>
+            <summary>Versioned all-window session snapshot model.</summary>
+            <version major="1" minor="21"/>
+            <date day="30" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>SessionState</code> and <code>SessionWindowState</code>. A session
+                snapshot holds every window's stable id, kind and <code>WindowState</code> plus the
+                active window, without JavaFX types. The window-state store writes this as schema 2,
+                migrates the legacy single-window snapshot once and retains it as a backup.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="SessionState"/>
+            <class package="org.netbeans.api.nbfx.shell" name="SessionWindowState"/>
+        </change>
+        <change id="cjap.shell.window-sink-session-snapshot">
+            <api name="netbeansfx_shell"/>
+            <summary>Session snapshot seam on WindowSink.</summary>
+            <version major="1" minor="22"/>
+            <date day="1" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>WindowSink.snapshotSession()</code>. The default wraps the existing main
+                <code>WindowState</code> snapshot as the canonical MAIN entry, so existing shells stay
+                compatible; a shell owning detached/custom windows overrides it to report every live
+                window. The window system persists the session, keeps not-yet-reported loaded
+                non-MAIN windows, and treats a reported window's later absence as closed. It does not
+                drop loaded non-MAIN entries merely because the shell does not report them yet.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowSink"/>
+        </change>
+        <change id="cjap.shell.session-window-options">
+            <api name="netbeansfx_shell"/>
+            <summary>Persisted safe window options in the session snapshot.</summary>
+            <version major="1" minor="23"/>
+            <date day="1" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Extends <code>SessionWindowState</code> with visibility, title, decoration, close
+                policy, resizability and remembered bounds. The three-argument constructor remains
+                source- and binary-compatible and keeps product defaults; record equality now includes
+                the options. Icons, owners and modality stay product-owned and are not persisted.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="SessionWindowState"/>
+        </change>
+        <change id="cjap.shell.window-pane-capabilities">
+            <api name="netbeansfx_shell"/>
+            <summary>Declared window-pane capabilities.</summary>
+            <version major="1" minor="24"/>
+            <date day="2" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Extends the <code>WindowPane</code> SPI with an optional capability set. The
+                six-argument constructor remains source-compatible and keeps neutral role/kind
+                defaults. The shell uses the declared set to enable or hide pane operations such as
+                maximize and minimize.
+            </description>
+            <class package="org.netbeans.spi.nbfx.shell" name="WindowPane"/>
+        </change>
+        <change id="cjap.shell.active-window-context">
+            <api name="netbeansfx_shell"/>
+            <summary>Observable active window and group context.</summary>
+            <version major="1" minor="25"/>
+            <date day="3" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ActiveWindowContext</code>, published as a service, exposing the active
+                <code>WindowId</code> and <code>DockGroupId</code> as observables for window-scoped
+                actions. The active content remains on <code>ActiveComponentContext</code>.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="ActiveWindowContext"/>
+        </change>
+        <change id="cjap.shell.active-window-open-list">
+            <api name="netbeansfx_shell"/>
+            <summary>Observable open-window list.</summary>
+            <version major="1" minor="26"/>
+            <date day="6" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ActiveWindowContext.openWindows()</code>, a read-only observable list with
+                MAIN first, for window cycling and window-list UI.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="ActiveWindowContext"/>
+        </change>
+        <change id="cjap.shell.dock-window-title">
+            <api name="netbeansfx_shell"/>
+            <summary>Display title on DockWindow.</summary>
+            <version major="1" minor="27"/>
+            <date day="6" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>DockWindow.title()</code>, a default method returning the current display
+                title and falling back to the stable id, for window lists and switchers.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="DockWindow"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

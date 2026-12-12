@@ -167,6 +167,37 @@
             <class package="org.netbeans.api.nbfx.views" name="ViewRegistry"/>
             <class package="org.netbeans.api.nbfx.views" name="ViewAreaRegistry"/>
         </change>
+        <change id="view.content.adapter">
+            <api name="netbeansfx_views"/>
+            <summary>A view provider adapts to the generic content lifecycle.</summary>
+            <version major="1" minor="10"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ViewContent</code>, which wraps a <code>ViewProvider</code> as
+                <code>org.netbeans.api.nbfx.content.Content</code>. The view stays the owner of its
+                node, title and lookup; the adapter supplies the neutral identity, instance key,
+                close and empty state so a view can share the content manager with editors. The
+                module now depends on <code>nbfx.api.content</code>.
+            </description>
+            <class package="org.netbeans.api.nbfx.views" name="ViewContent"/>
+        </change>
+        <change id="cjap.view.active-lookup-component">
+            <api name="netbeansfx_views"/>
+            <summary>Active component for arbitrary content lookups.</summary>
+            <version major="1" minor="11"/>
+            <date day="1" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ActiveComponent.LookupComponent</code> so custom-window content that is
+                not a view or editor tab can publish its lookup as the global action context. View
+                and editor components are unchanged. As with any new permitted subtype of a sealed
+                interface, clients with an exhaustive switch should add a default branch.
+            </description>
+            <class package="org.netbeans.api.nbfx.view" name="ActiveComponent"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

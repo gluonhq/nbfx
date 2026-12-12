@@ -1,0 +1,700 @@
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements.  See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership.  The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License.  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied.  See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+# ADR 0001 — CJAP shell and UI architecture
+
+Status: accepted for implementation, 2026-11-24.  
+Scope: nbfx platform delivery (CJAP).  
+References: [gluonhq/nbfx#104](https://github.com/gluonhq/nbfx/issues/104),
+[`../plan/cjap-shell-ui-implementation.md`](../plan/cjap-shell-ui-implementation.md),
+[`../reference/cjap-shell-ui.md`](../reference/cjap-shell-ui.md).
+
+## Context
+
+The current shell/layout API is implementation-led: fixed pane roles, view areas, a static docking
+singleton, shell branding/chrome providers and text-editor-centric content. It cannot express a
+product-owned layout, custom shell, generic content, HUD overlays or reusable chrome declarations
+without exposing T0 implementation types.
+
+Issue #104 proposes a region/group/content/policy model. CJAP adopts that model with nbfx naming and
+adds a declarative shell-chrome layer above it.
+
+## Decision
+
+### 1. CJAP is the nbfx platform delivery
+
+CJAP is not a separate specification, runtime or product. Its APIs are nbfx APIs shipped in nbfx
+modules and releases.
+
+### 2. Product owns layout and shell
+
+The product supplies:
+
+- `Product` metadata;
+- a default `LayoutSpec`;
+- a `ShellProvider`/`ShellFrame` or the neutral default shell;
+- theme/brand/style;
+- window chrome profiles.
+
+The framework supplies neutral defaults only.
+
+### 3. #104 model with nbfx names
+
+- `PaneRole` is the stable logical area identity.
+- `ViewArea` is the logical region containing zero or more physical groups.
+- `DockGroupSpec` describes a physical tabbed/single/canvas/overlay group.
+- `LayoutSpec`/`LayoutNode` are pure Java and content-free.
+- `DockPolicy` decides transfers; `WindowManager` performs public operations.
+- `DockRuntime` is application-scoped; static `Docking` is removed.
+- `WindowStateStore` and `ContentStateStore` are separate persistence owners.
+
+### 4. Existing names are reused
+
+Keep `ShellApplication`, `ShellContext`, `ShellWindow`, `WindowManager`, `WindowSystem`,
+`WindowState`, `AreaState`, `ViewProvider`, `ViewManager`, `ContentManager`, `EditorDocument`,
+`EditorService`, `ActionRegistry`, `ActionContext` and `ViewKind`.
+
+Delete rather than adapt:
+
+- `ShellBranding`;
+- `ShellChromeProvider`;
+- `WindowPane*`;
+- `ViewLocation`;
+- public `Docking`/`AppState`/`SessionRestorer`;
+- public static `NbfxTheme`;
+- duplicate `view` package;
+- editor-specific context-menu contributors.
+
+### 5. Shell chrome is declarative
+
+`NbFx/ShellRegions` declares:
+
+- region slots (`BRAND`, `MENUBAR`, `TOOLBAR`, `RIBBON`, `DOCK`, `STATUS`, `OVERLAY`);
+- node contributions;
+- action references;
+- nested menu/ribbon folders;
+- profiles, order and style metadata.
+
+`NbFx/ShellProfiles` selects chrome per window.
+
+The `DOCK` region mounts `DockRuntime`. It is mandatory for the default shell and is not an ordinary
+contribution region.
+
+### 6. Actions are registered once and placed many times
+
+`@ActionRegistration` owns behaviour under `NbFx/Actions`.
+
+`@ActionReference(path = ...)` owns placement in any menu, toolbar, ribbon, shell region, context
+menu or palette. The same command is resolved through `ActionRegistry.resolve(id, Lookup)`.
+
+### 7. Windows and overlays are separate models
+
+`WindowKind` is `MAIN`, `FLOATING` or `CUSTOM`.
+
+- `FLOATING` is a redockable detached group/content window.
+- `CUSTOM` is product-defined `WindowContent`/frame.
+- `OverlayHost` models HUD/palette layers that are not split leaves.
+
+### 8. Theme, brand and design system are layered
+
+- component token defaults;
+- active theme;
+- product brand/style;
+- area/group style;
+- content style;
+- plugin scoped style.
+
+`ThemeManager`, `ThemeTokens` and `ThemeScope` replace public static theme state. `platform.design`
+is a neutral internal component kit that products may use, restyle or replace.
+
+### 9. NBM is the only composition model
+
+No feature packs, pack manifest, pack registry or pack installer. NBM modules, clusters and kit
+modules define composition and installation.
+
+### 10. No new loader dependency
+
+No nbfx UI/API imports `DataObject`, `DataNode` or `openide.loaders`. The platform retains the bridge
+for NetBeans core/NBM compatibility. A loader-free distribution is a separate project.
+
+### 11. Review resolution: acyclic module graph
+
+The target dependency direction is:
+
+```text
+api.resources (M)       → none
+api.product (M)         → api.resources
+api.layout (M)          → api.resources, api.layer (T1)
+api.theme (T2-FX)       → api.resources, api.layer (T1), JavaFX
+api.content (T2-FX)     → api.layout, api.theme, api.resources
+api.docking (T2-FX)     → api.layout, api.content
+api.views (T2-FX)       → api.layout, api.content, api.theme, api.nodes
+api.actions (T2-FX)     → api.layer, JavaFX
+api.nodes (M)           → api.resources, api.layer
+api.editor (T2-FX)      → api.content, api.layout, api.theme
+api.shell (T2-FX)       → api.product, api.layout, api.content, api.views,
+                          api.actions, api.theme, api.docking, api.resources
+api.plugins (T1)        → api.layer, api.resources
+```
+
+`ResourceRef` lives in `api.resources`. `AreaStyle` lives in `api.layout` and references
+`ResourceRef`. `ContentStyleContext`, `OverlayHost`, `ContentId`, `DockPlacement` and `TransferMode` live in
+`api.content`. `DockPolicySpec`, `DockRequest` and `DockDecision` live in `api.docking`.
+`WindowKind`, `WindowOptions`, `DockWindow`, `ShellChromeProfile` and `ChromeProfilePolicy` live in
+`api.shell`. `ThemePolicy` lives in `api.theme`; `Product` carries policy ids as neutral strings.
+`api.plugins` is T1, not a mixed tier.
+
+### 12. Review resolution: layout schema
+
+- `PaneRole` is only a stable logical-area identity. `DOCKED`, `DETACHED` and `SLIDE` are not area
+  identities; they are runtime group/window states and are removed from `PaneRole`.
+- Platform defaults are neutral: `PaneRole.MAIN/SIDE/BOTTOM/CENTER` and
+  `ViewAreaKind.MAIN/SIDE/BOTTOM/CANVAS/TOOL/CUSTOM`. `EDITOR`, `NAVIGATOR`, `OUTPUT` and
+  `PROPERTIES` are consumer registrations, not platform ontology.
+- `ViewArea` gains `ViewAreaKind`, default `PresentationId`, capabilities, policy id, `AreaStyle`,
+  visibility and order. `DockGroupSpec` may override presentation/policy and carries group lifetime.
+- `DockPolicySpec` is immutable data in `api.docking` (accepted kinds/areas/placements/modes). The
+  executable `DockPolicy` SPI evaluates a `DockRequest` against the resolved spec.
+- `LayoutSpec` contains no executable policy and no content instances.
+- `defaultLocation`/`weight` are routing defaults only; the explicit layout tree/dividers win.
+- Public records defensively copy all collections.
+- Typed ids use one namespaced string form (`namespace:name`) with built-in short forms. Plain
+  layout ids such as `product.default` are stable strings, not typed ids.
+
+### 13. Review resolution: persistence ownership
+
+- `WindowState` is one window: layout/groups/content order/active content/geometry/profile.
+- `SessionState` is all windows plus the active window.
+- `WindowStateStore` owns `SessionState`; `ContentStateStore` owns only per-content payloads keyed by
+  `ContentId`/instance key. It does not own order or window placement.
+- `DockWindow.state()` returns `WindowState`; the session-level `WindowSystem.snapshot()` contract that
+  returns `SessionState` remains the final wiring step.
+- Persistence implementation follows the neutral content-id/state contract; C1-3 is resequenced.
+- C4-1 lands the content vocabulary and lifecycle in `api.content` (`ContentId`, `ContentKind`,
+  `ContentState`, `Content`, `ContentFactory`, `ContentRequirements`, `ContentManager`) and the
+  per-application `DefaultContentManager` in `platform.content`. The per-content persistence owner
+  `ContentStateStore` stores only opaque payloads keyed by `ContentId` and instance key; ordering and
+  placement stay with the window state. Content sources, drop handling and overlays remain
+  C4-3/C6-2; the manager accepts ready-made content until then.
+- C4-3 lands the neutral transfer vocabulary in `api.content`: `TransferKind`, `TransferMode`,
+  `DockPlacement`, `TransferSource`, `DropTargetKind`, `DropTarget`, `DropRequest`, `DropDecision`
+  and `DropHandler`. Routing, registration and drag/drop UI integration follow; an accepted decision
+  is authoritative and every rejection carries a reason key.
+
+### 14. Review resolution: runtime ownership and public handles
+
+- One `ShellRuntime` per product application instance owns one `DockRuntime`, `WindowSystem`,
+  `ContentManager`, `ViewManager`, `ThemeManager` and focus controller.
+- `DockRuntime` is application-scoped and coordinates all MAIN/FLOATING/CUSTOM windows.
+- `WindowManager` public operations use `ContentId`/`DockGroupId`, not `Tab`/`WindowPaneHost`.
+- `ShellWindow` exposes `Window`, `Parent`, `WindowManager` and `WindowSystem`; it has no `mainPane()`
+  and no T0 `DockRuntime` type.
+- `DockHost.content()` is read-only. `remove` detaches without disposal; `dispose` detaches host
+  content and releases host resources. `ContentManager` owns content close/dispose.
+- C3-1 makes `DockRuntime` the per-shell owner of the dock area, slides, composition and
+  pane/location lookups, and has `ShellApplication` create, use and dispose it. The legacy static
+  `Docking` facade delegates to the most recent runtime until the T8.2 migration removes it, so
+  existing readers keep working while runtimes become instance-scoped and testable in isolation.
+- C4-2b has `ShellApplication` own one `DefaultContentManager` and publish it in the shell lookup,
+  so views, editors and products resolve the same per-shell lifecycle. C4-2c binds view tab
+  open/close to it through `ViewContent`; C4-2d does the same for editor documents through an
+  internal `EditorContent` adapter. A close without an open content falls back to the view's own
+  `viewClosed()` or to editor context unregister. Editor split-clone cleanup stays tab-owned;
+  extracting the manager into a `ShellRuntime` and programmatic tab-close via manager follow.
+- Product navigator integration uses `NbfxTabPane` view-tab helpers for view-specific tab
+  lookup/attach/select operations; it must not call removed tab/pane methods on `WindowManager`.
+  This keeps the public manager content/group-based and prevents product build/load regressions
+  such as the missing Projects view.
+- C3-2a evolves `WindowManager` to the CJAP content/group identity surface (`groups`,
+  `primary(PaneRole)`, `groupOf`, `select`, `move`, `attach` on `ContentId`/`DockGroupId`) and
+  removes tab/pane handle operations from the public API. NbfxTabPane carries a stable group id;
+  DefaultWindowManager resolves content through the per-shell ContentManager.
+- C3-2b adds `DockRequest`/`DockDecision`/`DockResult`/`DockModifier` and
+  `WindowManager.canDock`/`dock`. The initial implementation accepts INTO_GROUP/TAB_STRIP into
+  existing groups and rejects missing content/target or unsupported placements with reason keys;
+  split, float, redock, group close/undo and window enumeration remain for later C3 slices. The
+  types live in `api.shell` for now to avoid a PaneRole dependency cycle; the target module map
+  still places docking contracts in `api.docking`.
+- C3-2c adds `DockPolicy` in `api.shell`; `DefaultWindowManager.canDock` consults registered
+  policies after structural validation. The first rejection wins; an allowing policy may refine
+  the effective decision. Policy discovery currently uses `Lookup.getDefault()` through the
+  manager's default constructor. `DockPolicy.allOf`/`anyOf` provide deterministic composition
+  (first rejection for all-of, first allowance or first rejection for any-of); richer declarative
+  predicates and `api.docking` placement remain follow-ups.
+- C3-2d extends `DefaultWindowManager.canDock`/`dock` to SPLIT_LEFT/RIGHT/TOP/BOTTOM and
+  EDGE_LEFT/RIGHT/TOP/BOTTOM via `DockArea.split`/`relocate`. Single-tab sources in the area are
+  relocated for edge moves or splits beside a different pane; splitting a pane relative to itself
+  falls back to remove+split to create a new group.
+- C3-2f adds an optional `DockRequest.targetContent` and implements BEFORE/AFTER relative to that
+  content in the target group. Missing, foreign-group, or self targets reject with
+  `dock.target.missing`; same-pane index adjustment keeps before/after semantics correct when the
+  source already precedes the target. Structural validation is centralized and re-run after policy
+  placement refinement. FLOAT, NEW_WINDOW, group close/split lifecycle, redock, and undo-per-gesture
+  remain follow-ups.
+- C3-2g adds `DockArea.detach`/`dockDetached` lifecycle primitives for future float/redock:
+  detaching preserves pane identity/content and returns its former anchor; re-docking accepts a
+  requested pane/area target and re-establishes emptiness tracking. The main pane, the only pane,
+  contained/minimized/set-aside panes, and invalid targets are rejected. The private tree-removal
+  helper is renamed `detachNode` so internal collapse/relocate paths keep their original semantics.
+- C3-2h adds shell-side floating lifecycle helpers: `NbfxTabPane.floatTab` creates a detached pane
+  with the source/editor kind, `showDetachedPane` rejects double-showing, and `closeFloatingPane`
+  can preserve pane/document registration for redock while still releasing detached chrome.
+  Normal close keeps the existing unregister/close-confirmation behavior. Public `DockWindow`
+  contracts and `WindowManager` float/redock operations follow separately.
+- C3-2i proves package-private `DefaultWindowManager` float/redock runtime semantics with a
+  `FloatingWindow` handle: float content or a non-main group, enumerate live windows, redock all
+  tabs into a group (including relative placement) or reattach the whole pane at a split/edge.
+  Owner/mismatch validation, stage cleanup, primary-pane retention, and focus restoration are
+  covered. `WindowOptions` geometry, owner, modality, title and resizability are applied; icon,
+  chrome profile/decoration and bounds persistence remain for the public multi-window slice.
+- C3-2j gives every runtime `DOCKED` pane a sequenced `nbfx:docked.N` identity, matching detached
+  panes. Previously all docked panes shared `nbfx:docked`, so `paneForGroup` and content/group
+  operations selected the first match and multi-group docking was ambiguous. Permanent role-based
+  identities remain stable.
+- C3-2k exposes `WindowId`, `WindowContentState`, `WindowContent` and `DockWindow`, and adds
+  `WindowManager.floatContent/floatGroup/redock/windows` over the proven runtime. Floating handles
+  preserve pane/content identity and expose layout, selected-content lookup, opaque content state
+  and view/geometry snapshots. `windows()` currently enumerates live floating windows; main/custom
+  enumeration remains for C3-3. Plain hide is separated from close cleanup so hidden windows keep
+  their content and remain redockable.
+- C3-2l routes `DockPlacement.FLOAT` through `WindowManager.canDock/dock` using default floating
+  options and returns the resulting floating group. Structural validation requires docked content;
+  policies still run and may reject/refine. `NEW_WINDOW` remains unsupported until its distinct
+  window semantics are defined.
+- C3-2m applies `WindowOptions.decoration` and `icon` before a floating stage is shown. Icons use
+  the non-initializing rendering classloader; a module-system lookup was rejected because it can
+  start module installation on the FX thread. Missing/invalid resources log and keep the default
+  icon instead of preventing the window from opening.
+- C3-2n adds a main-window `DockWindow` adapter and makes `WindowManager.windows()` return the main
+  window first, then floating windows. The adapter converts the live `DockTree` into `LayoutNode`
+  groups using the now-unique physical group ids, exposes the active component lookup, and snapshots
+  per-pane view tabs plus main geometry. Custom product windows remain for the multi-window slice.
+- C3-2o feeds `ShellApplication.snapshot()` into the main-window adapter, so `DockWindow.state()`
+  combines live pane/view state with the shell's restored geometry, maximized flag and chrome
+  profile instead of reporting stage geometry and a false/null default.
+- C3-2p adds `WindowManager.createCustomWindow` for product-owned `WindowContent`. Custom windows
+  have no `LayoutNode`, use the requested id/options/profile, participate in `windows()`, and close
+  their content host exactly once. Plain hide keeps them live; close removes them and prevents
+  re-showing. Duplicate live ids and already-attached content roots are rejected.
+- C3-2q exposes `WindowManager.closeGroup(DockGroupId)` by delegating to the existing context-menu
+  close-group lifecycle. Editor confirmation, view close, deferred tab removal and empty-pane
+  cleanup therefore stay identical between pointer and programmatic operations.
+- C3-2r honors `WindowOptions.rememberBounds` for custom windows through the existing
+  preferences-backed `AppState`. Bounds save on hide/close, restore by stable `WindowId`, override
+  constructor defaults, and are clamped to visible screens. Floating editor/view windows continue
+  to use the existing detached-pane layout persistence.
+- C3-2s adds `WindowClosePolicy` to `WindowOptions`: HIDE keeps a window/content live, REDOCK moves
+  floating tabs to their home or main pane before closing the stage, and CLOSE_CONTENT preserves
+  the existing close lifecycle. A compatibility constructor keeps CLOSE_CONTENT as the source
+  default. Custom windows reject REDOCK and support HIDE/CLOSE_CONTENT.
+- C3-2t makes keyboard move mode cancel when its window loses focus, in addition to Escape and
+  mouse press. Focus listeners are removed on every end path so a cancelled mover cannot keep
+  intercepting input or retaining the window; cancellation never mutates layout.
+- C3-2u adds immutable `DockPolicySpec` and `DockPolicy.fromSpec` for declarative kind, area,
+  placement, mode, cross-area and float predicates. Identity resolvers are injected, keeping the
+  API independent of concrete managers; empty sets are unrestricted and rejections carry stable
+  reason keys.
+- C3-2v standardizes `DockWindow.show()` as show + to-front + focus request for main, floating and
+  custom windows through one helper, so programmatic window activation matches user expectations.
+- C3-2w adds bounded `WindowManager` undo/redo for programmatic move/attach/dock gestures. Each
+  successful operation records source/tab order and selection; split/edge redo re-executes the
+  request so removed target groups are recreated. Non-main single-pane relocations and
+  float/redock/custom/close operations invalidate history rather than recording partial edits.
+- C3-2x installs the shell `WindowManager` on `DockRuntime` and routes confirmed keyboard tab
+  moves through it, producing one undo edit per Enter gesture. Keyboard pane moves and runtimes
+  without a manager retain the direct layout path; policy rejection is authoritative and does not
+  fall back to an unrecorded move.
+- C3-2y adds `WindowManager.moveGroup` and records all tab locations as one edit. Keyboard pane
+  joins use it, so one Enter gesture and one Undo restore the whole group. Split/relocation and
+  detached-pane moves remain direct until their layout inverse is defined.
+- C3-2z routes pointer tab joins/reorders and split/edge drops through the installed
+  `WindowManager`, producing one undo edit per successful drop. Same-position drops are no-ops;
+  policy-rejected splits fail the drop instead of falling back to an unrecorded layout mutation.
+  Pointer float/detach remains on the existing path.
+- C3-2aa makes programmatic `floatContent` (including FLOAT dock requests) undoable when the
+  source group survives. Undo moves the tab back to its source index; redo floats it again with
+  the same options. Whole-group float, pointer detach and redock still invalidate history until
+  their pane/window inverse is represented explicitly.
+- C3-2ab routes pointer/context-menu tab detach through a package-private recorded float entry
+  point, preserving screen coordinates and default window options while gaining the same undo
+  edit. Unresolved content or runtimes without a manager retain direct detach; whole-group float
+  and redock remain history-invalidating.
+- C3-2ac adds `DockArea.reattach(pane, anchor)` and uses it as the inverse of whole-group float.
+  Group float now records one custom edit: undo closes the floating stage without closing content
+  and restores the exact former split position/share; redo detaches and floats the same pane
+  again. Redock remains history-invalidating.
+- C3-2ad routes context-menu/pointer whole-group float through a package-private manager entry
+  point, preserving pane screen bounds and reusing the same pane instead of rebuilding a detached
+  pane. Unresolved groups or runtimes without a manager retain the legacy direct path.
+- C3-2ae records split/edge redock as a custom edit. Undo detaches the same pane and restores its
+  floating stage geometry/options; redo finds the current floating handle and reapplies the same
+  dock request. Group-placement redock still invalidates history until tab reconstruction is
+  represented explicitly.
+- C3-2af extends that inverse to group-placement redock: the edit retains the original floating
+  pane and tab instances, re-registers the pane on undo, moves the tabs back in original order,
+  recreates its stage at the prior geometry, and reuses the same request for redo. Closed/missing
+  tabs make the edit inapplicable rather than partially restoring it.
+- C3-2ag adds `DockArea.currentAnchor` and records non-main pane split/relocation as a custom edit.
+  Keyboard pane moves use the manager when possible; undo detaches the pane from its new location
+  and reattaches it at the captured original anchor, while redo repeats the relocation. Main-pane
+  and detached-pane moves keep the direct path.
+- C3-2ah routes context-menu New/Collapse Document Tab Group through `WindowManager`: new-group
+  issues a `SPLIT_RIGHT` dock request, while collapse preflights every tab with `canDock` and then
+  performs one `moveGroup`. Policy rejection is atomic and never falls back to a direct mutation;
+  missing manager/content identity retains the legacy path. Editor tabs resolve their stable
+  `EditorContent` id directly instead of depending on a global content-manager lookup.
+- C3-2ah review resolution: `moveGroup` records reversible custom edits for docked, minimized and
+  floating source panes, including tabs on loan to the sliding panel. Identity-less or otherwise
+  non-restorable sources are ignored rather than mutated without undo. `DockArea.reattach` re-arms
+  empty-pane cleanup, so redo after a restored pane releases it normally. Applicability uses
+  floating state rather than Stage presence, allowing panes in the main window. Split/edge edits
+  retain separate undo/redo selection so redo reactivates the moved content without disturbing the
+  prior selection on undo. A second review pass classifies dock requests by their policy-resolved
+  placement: genuine single-pane relocations invalidate history, while policy-refined group joins
+  and split operations that empty a disposable source record the source inverse. Group-move gesture
+  results distinguish unavailable identity from a consumed non-restorable rejection, and minimized
+  undo restores the recorded sliding side/size plus the active lent tab. Final review resolution:
+  custom dock redo uses the same source-state checks as group redo; FLOAT from a disposable source
+  captures that inverse too; root-only layouts restore their original pane after deferred disposal;
+  redo moves only the captured tab membership; and hidden floating stages run close cleanup without
+  being re-shown.
+- C3-3a consumes the persisted MAIN-window `WindowState.profileId` through a narrow validated store
+  read before profile publication and frame/provider creation. Startup precedence is explicit profile,
+  valid startup hint, valid restored profile, product default/fallback, then neutral fallback. Unknown
+  ids fall through; malformed persisted tokens are ignored and logged. This closes the C2-6c
+  MAIN-profile startup loop without claiming complete multi-window/session restoration.
+- C3-3b adopts recreated detached session panes into `DefaultWindowManager` as floating windows.
+  Restore preserves tabs, selection, bounds and pane kind, then registers a neutral `CLOSE_CONTENT`
+  handle without policy re-evaluation or undo edits. Public handle close uses the normal unsaved-editor
+  confirmation exactly once, including hidden windows, and publishes normal view/editor close lifecycles
+  plus the surviving active-component context. Whole-pane float/redock normalizes the pane role in
+  both directions; capture classifies floating/minimized/docked panes by location, preventing tab loss
+  after redock or minimize.
+  Legacy detached editor layouts infer editor kind, and invalid/extreme bounds are clamped to finite
+  on-screen geometry. Per-window profile/decoration/option persistence and the versioned all-window
+  session schema remain follow-up work.
+- C3-3c resolves effective FLOATING/CUSTOM `WindowOptions` once at creation through the shared
+  runtime product-policy/content-hint adapter. The selected profile and decoration are applied before
+  the first stage show and retained by the window handle, so `WindowState.profileId()` reports the
+  effective profile. Restored detached windows use the same pre-show callback. This slice covers
+  stage decoration and profile metadata only; detached menu/toolbar composition and persisted
+  per-window profile/options remain follow-up work.
+- C3-3d passes the effective profile into detached-stage creation before bars are built. The window
+  environment publishes it in the per-window service lookup, and IDE detached chrome intersects it
+  with the legacy reduced menu/toolbar predicates while carrying the selected profile id for static
+  action filtering. Raw/manager-less detached paths retain the legacy fallback. Detached region
+  mounting, custom-window chrome and per-window option persistence remain separate work.
+- C3-3e persists detached `profileId`, decoration, close policy and resizability in an optional
+  marked pane field. Capture reads the manager's retained effective options; restore treats a valid
+  declarative profile id as explicit ahead of content hints/policy and falls back per field for
+  malformed or unknown values. Legacy lines remain readable; title stays content-derived, while
+  icon/owner/modality are not persisted and use runtime defaults. Undecorated floating stages receive
+  minimal drag, close and conditional resize chrome. Content activation re-shows hidden floating
+  stages, providing in-session recovery for `HIDE`. Visibility persistence, original redock anchors,
+  custom windows and the all-window schema are unchanged.
+- C3-3f appends detached visibility to the optional `WINDOW_OPTIONS` field. Missing or malformed
+  values read as visible, preserving legacy and C3-3e layouts. Capture records `Stage.isShowing()`,
+  using neutral metadata for manager-less panes. Manager-backed hidden restore configures and adopts
+  the stage without showing it or publishing its selection as active; a hidden persisted focus target
+  falls back to MAIN, and the restore callback reports that pane's actual document after focus
+  resolves. Manager-less stages have no public window handle; content/Open Views activation remains
+  their recovery path. Empty hidden windows use explicit no-show cleanup so chrome is disposed and
+  manager handles are invalidated without relying on `WINDOW_HIDDEN`. Original redock anchors, custom
+  windows/visibility, public option/state visibility and the versioned all-window schema are unchanged.
+- C3-3g appends an optional whole-group redock anchor to the marked detached options field. Capture
+  translates the live `DockArea.Anchor` into depth-first indices of the persisted pruned dock tree;
+  single-content floats and manager-less panes have no anchor. Startup pruning remaps or forgets those
+  indices. Restore resolves them only after the exact recorded tree has been rebuilt, and adopts the
+  floating pane with the resulting live anchor plus the tree shape and identity-ordered leaf snapshot;
+  later structural mutations invalidate it. `REDOCK` close reattaches that same pane at its original
+  side/share, including while hidden; without a usable anchor it retains the per-tab
+  home/main fallback. Explicit `WindowManager.redock` remains request-driven, restore creates no undo
+  edit, and redock success no longer depends on Stage visibility. Custom windows, anchors into
+  minimized panes, persisted undo history and the all-window schema remain unchanged.
+- C3-3h persists detached `DockGroupId` in a marked `GROUP_ID` field after window options. Capture
+  writes the physical pane identity; legacy/malformed values allocate a fresh id. Saved ids are
+  reserved before dock shaping, generated ids skip reserved/allocated values, and the first usable
+  occurrence wins while live-primary collisions and duplicates receive fresh ids. Allocated ids are
+  never reassigned during the process, including while a pane is unregistered for undo. Restore uses
+  the same manager-backed and manager-less pre-show path, and `WindowId` preserves the group namespace.
+  Docked/minimized identities, permanent-role float identity, custom/global window-id arbitration,
+  persisted undo and the all-window schema remain unchanged.
+- C3-3i persists live custom-window visibility and remembered bounds separately from legacy bounds.
+  Session capture writes descriptors only for live `CustomWindow` handles and prunes closed ids;
+  explicit close removes the descriptor immediately. When the product recreates the same `WindowId`
+  through `createCustomWindow`, the manager applies saved visibility before first show and uses saved
+  geometry only when both the persisted and current options remember bounds. Product content and all
+  other options remain caller-owned. Hidden stages receive explicit finite dimensions before capture.
+  Automatic content factories, opaque payload restoration and the all-window schema remain unchanged.
+- C3-3j adds `CustomWindowProvider`/`CustomWindowRestoration` for product-owned content recreation.
+  Capture extends live descriptors with opaque `WindowContentState.payload` and safe options (profile
+  id, title, decoration, close policy, resizability); icon/owner/modality remain product-owned. Restore
+  selects exactly one provider per stable id, skips missing/ambiguous providers and already-live ids,
+  merges persisted values over current product defaults, and shows visible windows without explicit
+  activation after pane focus resolution. Legacy six-field descriptors keep product option defaults.
+  Unresolved ids retain their descriptors across capture, payloads and bounds use fixed-length hashed
+  keys, persisted monotonic generations switch chunk sets only after complete writes, failed content
+  saves preserve the last good payload, strict snapshot read failure prevents pruning, and
+  post-provider failures close content/stages.
+- C3-3k adds registry-independent `LayoutXml.readNode`/`writeNode` for `LayoutNode` snapshots and
+  persists custom `WindowContentState.layout` as a generation-matched sidecar. Capture stores the
+  layout returned by `saveState()`; restore passes it unchanged to `CustomWindowProvider`. Malformed
+  or oversized layout is dropped while preserving the rest of the descriptor. The shell does not
+  interpret or apply custom layout; the versioned all-window schema remains unchanged.
+- C3-4a starts the versioned all-window schema: `SessionState`/`SessionWindowState` in `api.shell`
+  carry every window's stable id, kind and `WindowState` plus the active id without JavaFX types.
+  `ViewStateStore` writes schema 2 session entries behind a completion marker and last schema flip,
+  migrates the legacy single-window snapshot once as the canonical MAIN entry, retains the old keys
+  as backup, preserves unknown future schemas without rewriting, and falls back deterministically on
+  corruption, duplicates or a missing active id. The window system populates MAIN now; detached and
+  custom entries move into the session in a follow-up slice.
+- C3-4b adds `WindowSink.snapshotSession()` as the write-side session seam. The default wraps the
+  existing main snapshot as the canonical MAIN entry, so current shells stay compatible. The window
+  system persists the reported session, retains loaded non-MAIN entries the shell does not report yet,
+  treats a previously reported window's absence as closed, treats an empty first report as a no-op,
+  and retains a loaded non-MAIN active id for the default MAIN shape. Detached and custom restoration
+  still uses the shell sidecars.
+- C3-4c extends the shell's write side: `ShellApplication.snapshotSession()` reports every live
+  `DockWindow` from `WindowManager.windows()` as MAIN, FLOATING or CUSTOM with its own `WindowState`.
+  The focused window is active, falling back to the last active window and then MAIN (superseded by
+  C3-5a's stage-focus tracking). Reserved,
+  duplicate or non-canonical ids are filtered and a missing MAIN entry is synthesized, so product id
+  collisions cannot abort save/quit. The session is layout/geometry-level; payloads, visibility and
+  custom content stay in the sidecars, and restoring detached/custom entries from the session remains
+  the next read-side slice. At that point a window restored and then closed before the first save
+  could remain in the session copy; the C3-4g baseline supersedes that limitation.
+- C3-4d extends `SessionWindowState` with the safe per-window options: visibility, title, decoration,
+  close policy, resizability and remembered bounds. The shell fills them from the live floating and
+  custom windows; schema 2 persists them with product-default fallbacks for older entries. Icons,
+  owners and modality stay product-owned. Content payloads and custom content remain sidecar-owned
+  until the read-side migration.
+- C3-4e starts the read side for custom windows: `SessionRestorer` passes the versioned session to
+  `DefaultWindowManager.restoreCustomWindows`, which lets a CUSTOM entry override visibility, geometry,
+  profile, title, decoration, close policy, resizability and remembered bounds. The sidecar keeps the
+  content payload and layout, and a missing entry falls back to the sidecar descriptor unchanged.
+- C3-4f extends the read side to detached floating panes: `SessionRestorer` maps a FLOATING entry to
+  its `DockGroupId`, overrides pane geometry and profile/decoration/close-policy/resizability/visibility
+  before creation, and keeps the sidecar tabs, redock anchor and content. A missing entry keeps the
+  sidecar values; a pre-options entry keeps the sidecar visibility/options while finite session
+  geometry still applies.
+- C3-4g captures a post-restore session baseline through the shell, so a restored window that the user
+  closes before the first regular save is treated as closed instead of remaining in the session as a
+  not-yet-reported entry.
+- C3-5a adds the shell `FocusController`: real stage focus selects the active window, MAIN is the
+  fallback when the active window hides or closes, and the component pane selects the active group
+  (precise focus-within-window ordering for split groups remains future work). `ShellApplication` wires MAIN; `DefaultWindowManager` wires floating and custom stages.
+  Session saves read the active window from the controller instead of sampling focus at save time.
+  Keyboard focus and the global `ActiveComponentContext` behavior remain unchanged.
+- C3-5b adds `ActiveComponent.LookupComponent` and publishes it when a custom window gains focus, so
+  product-owned custom content drives the global action context like an editor or view. The global
+  context keeps the last selection-bearing component when the custom lookup is empty.
+- C3-5c adds keyboard/command equivalents for the existing pane operations: `ActionIds.MAXIMIZE_PANE`
+  toggles the focused pane and `ActionIds.MINIMIZE_PANE` minimizes the focused group to its sliding
+  side. Both reuse `SlidingArea` and no-op when the focused pane is not eligible.
+- C3-5d routes those operations through `ViewAreaCapability`: a declared `WindowPane` supplies the
+  pane's capability set, with neutral role/kind defaults when none is declared. Commands, context
+  menu and the pane header share the same policy, so a denied maximize/minimize is disabled or hidden.
+- C3-5f routes detach and group close through the same capabilities: `DETACHABLE` gates float/detach
+  in the tab and Configure Window menus and drag-out detach, and `CLOSABLE` gates closing a whole
+  group from those menus. The MAIN pane can still detach individual tabs but not float as a group.
+  Individual tab close and global document commands stay content actions, and dock/redock remains
+  allowed so a detached pane can always return home.
+- C3-5e adds `ActionIds.RESTORE_MINIMIZED` (Shortcut+Shift+U): it restores user-minimized groups
+  last-minimized first without moving keyboard focus, is enabled only while such a group exists, and
+  restores a maximized pane first. Persisted side/size/anchor data places groups correctly after a
+  restart.
+- C3-5g tightens slid-in focus: closing the slid-in tab of a minimized group returns focus to the
+  previous pane (or MAIN) instead of leaving it on the hidden panel.
+- C3-5i captures focus intent when a pane loses its last tab and uses it during unregistration: a
+  focused docked pane's removal republishes the active component/group and moves focus to the
+  component or last-focused remaining pane, then MAIN. Hidden detached teardown does not publish or
+  steal focus, preserving the hidden-window restore behavior.
+- C3-5j preserves move selection: moving content that was selected keeps it selected in the target
+  group (including redo), while moving an unselected tab leaves the target's current selection. The
+  content instance and lookup are unchanged because only the tab moves.
+- C3-5k makes undo symmetric: undoing a selected move re-selects the content back in the source group,
+  mirroring redo's target selection, and leaves unselected moves untouched. Undo/redo may reveal the
+  content's window, unlike the non-activating move itself.
+- C3-5l publishes the focus policy: `ActiveWindowContext` (api.shell 1.24) exposes the active
+  `WindowId` and `DockGroupId` as observables through a service, fed by the shell `FocusController`.
+  Products get window-scoped context without depending on shell internals.
+- C3-5m puts the active `WindowId`/`DockGroupId` into the global action context alongside the
+  selection-bearing content lookup, republishing on focus changes. Window-scoped commands can match
+  them without looking up shell services themselves.
+- C3-5n adds `ActionIds.CLOSE_WINDOW`: enabled only for a detached/custom active window, it closes
+  that window through its configured close policy and never touches MAIN.
+- C3-5o adds `ActionIds.HIDE_WINDOW` beside it, hiding the active detached/custom window without
+  closing its content; both share the same guarded window lookup. C3-5p gives them keyboard
+  equivalents: Shortcut+Shift+F4 for close and Shortcut+Shift+H for hide.
+- C3-5q adds window cycling: `ActiveWindowContext.openWindows()` publishes a read-only MAIN-first
+  list, updated as detached/custom windows appear and close; Next/Previous Window commands wrap
+  through it, show the chosen window and are disabled with fewer than two windows.
+- C3-5r adds the Window-menu window list as a dynamic section: one radio item per live window with
+  its `DockWindow.title()`, marking and activating the current window; it follows the open-window
+  list, active-window and each stage's title observables and disposes its listeners with the menu,
+  so labels follow in-place title changes as well as window/focus changes.
+- C3-5t adds `ActionIds.CLOSE_OTHER_WINDOWS`: enabled when a non-MAIN window other than the active
+  one exists, it closes those windows through their close policies and never touches MAIN.
+- C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
+  handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
+  `resolve(...)` tries caller-supplied targets in priority order, returning the first handler
+  whose target/source kind matches and whose evaluation is accepted. NbfxTabPane external-drag
+  handlers now consult DropRouter for FILES/URIS/TEXT/NODES sources and CONTENT/GROUP/AREA
+  targets (CONTENT resolved conservatively from the tab header under the cursor) before the
+  legacy file-open fallback. NODES adaptation is conservative (intra-app Node gesture source,
+  not a tab drag) and only tried after FILES/URIS/TEXT. Existing behavior is preserved when
+  no handler accepts.
+  `@DropRegistration`/`@DropRegistrations` write handler instances with target/source metadata
+  to `NbFx/DropHandlers`; richer node payload adaptation and Escape-cancel semantics remain
+  follow-up slices. CONTENT-target drags highlight the specific tab header; GROUP/AREA drags retain
+  pane highlight.
+- C4-3d adds `DropRouter.resolveDetailed`, preserving the first rejection without re-evaluating
+  handlers, and accessible drop-result announcements through JavaFX accessible-text change
+  notifications. Handler acceptance, legacy file-open success, rejection/no-handler, and missing
+  content-host outcomes are announced; internal tab drags and navigator-owned drop targets stay
+  silent.
+- C4-3e extracts a neutral `ExternalDrop` payload from JavaFX `DragEvent` before routing. FILES,
+  URIS, TEXT and NODES branches are directly unit-tested without internal `Dragboard` APIs.
+  `FileDragAndDrop.localFilesFrom` now feeds routing for both native file lists and the private
+  internal-navigator format, fixing internal file drags that previously reached only the legacy
+  fallback.
+
+### 15. Review resolution: custom-shell composition contract
+
+A custom shell is not just an arbitrary root. `ShellFrame` exposes:
+
+- `root()`;
+- `setDockRoot(Node)`;
+- `ShellRegionHost regions()`;
+- `close()`.
+
+`OverlayHost overlays()` is added in C6-2 when `api.content` exists; C2-5 does not expose a placeholder
+in the wrong module.
+
+`ShellRegionHost` lets a custom frame discover, render, update and dispose declarative regions.
+A shell presenting dockable content must mount the `DOCK` region or provide an equivalent public
+`DockHost` adapter. `ShellRuntime` supplies region/focus lifecycle now and overlay lifecycle when
+C6-2 lands, so custom shells do not reimplement default-shell behavior.
+
+### 16. Review resolution: multiwindow and focus state machines
+
+- Floating detaches a group/content without changing content ownership. An empty source group is
+  removed or retained by `ViewArea`/product policy.
+- `WindowClosePolicy` is explicit: `REDOCK`, `CLOSE_CONTENT` or `HIDE`. The compatibility/default
+  floating-window policy is `CLOSE_CONTENT`; main-window close requests close/redock for all owned
+  windows and may be vetoed by dirty content.
+- Closing an owner window applies the same policy to owned floating/custom windows.
+- Focus has three separate facts: OS-window activation, logical selection and keyboard focus.
+  `FocusController` publishes window/group/content context and restores focus after float/redock/
+  close/overlay dismissal.
+- Transient interactive UI supplies a temporary Lookup override; menus use a context snapshot.
+
+### 17. Review resolution: overlays and drag/drop
+
+- `ShellRegionKind.OVERLAY`, `PresentationId.OVERLAY` and `OverlayHost` are distinct: window overlay
+  slot, dockable overlay presentation, and anchored HUD layers.
+- Overlay input modes are normative: `PASS_THROUGH` is non-focusable/mouse-transparent; `HUD` is
+  informational/non-focusable; `INTERACTIVE` participates in focus/action context. Invalid
+  focus/input combinations are rejected.
+- Overlays follow their anchor across move/float/redock and are disposed with the owner.
+- Internal content/group drags over dock affordances use `DockPolicy`; external/domain drags use
+  `DropHandler`. `DropHandler.perform` receives the accepted `DropDecision`.
+- Drop coordinates are local to the target root. Escape cancels and restores source/focus.
+- Move/split/float/redock have keyboard/command equivalents.
+
+### 17.1 Layout validation invariants
+
+- Split children/dividers have matching arity; an N-child split has N-1 strictly increasing divider
+  positions, each a fraction in `[0,1]`.
+- A root is a `Split` or `Group`; a zero-content layout is represented by an empty `Group`, not a
+  null or `Slot` root.
+- Every group reference resolves and occurs once; unreferenced groups are invalid unless marked
+  transient. Slot ids are unique within the tree.
+- A group belongs to exactly one area; a `Slot` materializes a group in its declared area.
+- `ViewArea.defaultPresentation` is inherited by groups unless overridden.
+- Empty `DockPolicySpec` sets mean deny-all; an explicit wildcard/default policy means allow-all.
+- Group lifetime is `PERSISTENT`, `TRANSIENT` or `PINNED`; transient empty groups are normalized away.
+
+### 18. Review resolution: compatibility and sequencing
+
+This ADR deliberately supersedes #104's public-API compatibility recommendation: nbfx-owned APIs
+may break, and old public APIs are deleted after consumer migration. Persisted session formats are
+still migrated once with backup and deterministic fallback.
+
+C0-2 creates the target module skeleton only. Existing API snapshots/signatures are reset in the
+domain PR that deletes the old API, not before the replacement exists.
+
+The existing `DockArea` interaction implementation is adapted as the first runtime host; its
+split/minimize/maximize/drop behavior and tests are preserved.
+
+### 19. Review resolution: chrome-profile composition
+
+- `NbFx/ShellProfiles` contains immutable metadata only; it does not instantiate profile classes.
+- `ShellProfileSpec` carries a stable id, optional `WindowKind`/decoration, a region allow-list and
+  the system-menu-bar flag. `ShellProfileHint` is the neutral content/group lookup capability.
+- `ChromeProfilePolicy` supplies product defaults by window kind and a fallback id. `Product` carries
+  only the policy id, not executable shell state. `ChromeProfilePolicyProvider` exposes policies via
+  NBM service lookup; exactly one provider must match a present product's id, while no product uses
+  neutral defaults.
+- `ShellProfileResolver` is pure and returns the selected profile plus effective decoration. Its
+  precedence is explicit profile object, content/group hint, product default, policy fallback and
+  neutral fallback. Unknown hint/policy ids fall through; duplicate declared ids and a missing
+  neutral profile fail. Explicit legacy predicate profiles remain authoritative.
+- Region metadata and profile allow-lists are intersected. Neutral region slots have no profile
+  restriction so product-defined profiles can reuse them, including the runtime-owned `DOCK`.
+- Existing `ShellChromeProfile` predicates remain valid. Their default id is `main`, and the new
+  region predicate defaults to inclusive, so C2-6a is source-compatible.
+- C2-6b publishes the selected main profile before provider/frame creation, applies the effective
+  native/undecorated style before showing, and makes menu/toolbar/shell-region action reads
+  profile-aware. Ambiguous multiple explicit profiles/hints fail. Null/blank profile
+  queries mean all profiles; absent MIME/language/context dimensions still exclude restricted refs.
+- C2-6c adds an optional `WindowState.profileId` with a source-compatible constructor and a
+  missing/blank-key fallback in the state store, so a session round-trips the id. C3-3a now selects
+  a valid persisted MAIN profile before frame creation; complete per-window/multi-window restoration
+  remains C3-3.
+
+## Consequences
+
+- Public API breaks are accepted and coordinated by domain.
+- Old APIs are deleted after consumer migration, not deprecated indefinitely.
+- Persisted session data may be migrated once; public compatibility APIs are not retained.
+- The default shell becomes a reference implementation, not a subclassing framework.
+- Shell, layout, content, theme and extension state are per application instance.
+- Implementation starts with pure model/layer contracts before UI runtime changes.
+
+## UX invariants
+
+- product-native appearance is supported without T0 imports;
+- keyboard/focus/action behaviour is consistent across default and custom shells;
+- every drag/drop/split/float operation has a keyboard/command alternative;
+- HUD input never steals map/content gestures unless explicitly interactive;
+- empty and first-run layouts are useful;
+- all user-visible strings are bundle keys;
+- a11y, RTL, high contrast and reduced motion are designed with the interaction model.
+
+## Open questions
+
+- exact `ViewArea` type/template model;
+- whether `PaneKind` remains a closed enum;
+- final `WindowStateStore` naming;
+- `NodeView` module placement;
+- cross-window content routing ownership.
+
+These do not block the pure layout/model first slice.
