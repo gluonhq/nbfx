@@ -53,6 +53,14 @@ public interface DockWindow {
     /** Closes the window according to its configured {@link WindowClosePolicy}. */
     void close();
 
+    /**
+     * Releases the window and its content regardless of the configured close policy. A HIDE-policy
+     * window can be closed for good through this method, so its identity becomes reusable.
+     */
+    default void dispose() {
+        close();
+    }
+
     /** A snapshot of this window's layout, view tabs and geometry. */
     WindowState state();
 }
