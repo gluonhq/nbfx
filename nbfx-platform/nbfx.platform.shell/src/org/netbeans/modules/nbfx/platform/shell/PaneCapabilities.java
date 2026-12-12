@@ -46,8 +46,9 @@ final class PaneCapabilities {
             ViewAreaCapability.ACCEPTS_DROPS));
 
     private static final Set<ViewAreaCapability> DETACHED = Set.copyOf(EnumSet.of(
-            ViewAreaCapability.CLOSABLE, ViewAreaCapability.MOVABLE,
-            ViewAreaCapability.REORDERABLE, ViewAreaCapability.ACCEPTS_DROPS));
+            ViewAreaCapability.DETACHABLE, ViewAreaCapability.CLOSABLE,
+            ViewAreaCapability.MOVABLE, ViewAreaCapability.REORDERABLE,
+            ViewAreaCapability.ACCEPTS_DROPS));
 
     private static final Set<ViewAreaCapability> SLIDE = Set.copyOf(EnumSet.of(
             ViewAreaCapability.CLOSABLE));

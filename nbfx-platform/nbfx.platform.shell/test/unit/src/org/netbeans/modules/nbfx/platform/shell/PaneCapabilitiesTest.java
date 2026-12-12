@@ -87,8 +87,9 @@ public class PaneCapabilitiesTest {
                 .contains(ViewAreaCapability.MAXIMIZABLE));
         assertFalse(PaneCapabilities.defaults(PaneRole.DETACHED, PaneKind.VIEW)
                 .contains(ViewAreaCapability.MINIMIZABLE));
-        assertFalse(PaneCapabilities.defaults(PaneRole.DETACHED, PaneKind.VIEW)
-                .contains(ViewAreaCapability.DETACHABLE));
+        assertTrue("a detached window can still float a tab out",
+                PaneCapabilities.defaults(PaneRole.DETACHED, PaneKind.VIEW)
+                        .contains(ViewAreaCapability.DETACHABLE));
         assertFalse(PaneCapabilities.defaults(PaneRole.SLIDE, PaneKind.VIEW)
                 .contains(ViewAreaCapability.DETACHABLE));
         assertFalse(PaneCapabilities.defaults(PaneRole.SLIDE, PaneKind.VIEW)
