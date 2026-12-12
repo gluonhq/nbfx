@@ -26,6 +26,7 @@ import javafx.geometry.Orientation;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.stage.Stage;
+import javafx.stage.WindowEvent;
 import org.netbeans.api.nbfx.layout.LayoutNode;
 import org.netbeans.api.nbfx.layout.SplitOrientation;
 import org.netbeans.api.nbfx.shell.AreaState;
@@ -107,7 +108,27 @@ final class MainDockWindow implements DockWindow {
         }
         SplitOrientation orientation = split.orientation() == Orientation.HORIZONTAL
                 ? SplitOrientation.HORIZONTAL : SplitOrientation.VERTICAL;
-        return new LayoutNode.Split(orientation, children, split.dividers());
+        return new LayoutNode.Split(orientation, children,
+                increasingDividers(split.dividers(), children.size()));
+    }
+
+    private static List<Double> increasingDividers(List<Double> source, int children) {
+        if (children < 2) {
+            return List.of();
+        }
+        List<Double> result = new ArrayList<>(children - 1);
+        double previous = 0.0d;
+        double step = 1.0d / children;
+        for (int i = 0; i < children - 1; i++) {
+            double value = i < source.size() && Double.isFinite(source.get(i))
+                    ? source.get(i) : step * (i + 1);
+            double minimum = previous + 1.0e-6;
+            double maximum = 1.0d - (children - 1 - i) * 1.0e-6;
+            value = Math.max(minimum, Math.min(maximum, value));
+            result.add(value);
+            previous = value;
+        }
+        return result;
     }
 
     @Override
@@ -127,7 +148,11 @@ final class MainDockWindow implements DockWindow {
 
     @Override
     public void close() {
-        stage.close();
+        WindowEvent event = new WindowEvent(stage, WindowEvent.WINDOW_CLOSE_REQUEST);
+        stage.fireEvent(event);
+        if (!event.isConsumed() && stage.isShowing()) {
+            stage.hide();
+        }
     }
 
     @Override
