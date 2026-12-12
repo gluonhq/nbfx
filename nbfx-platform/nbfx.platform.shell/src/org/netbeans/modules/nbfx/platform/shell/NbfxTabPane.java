@@ -31,21 +31,35 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
 
+import org.netbeans.api.nbfx.content.DropDecision;
+import org.netbeans.api.nbfx.content.DropHandler;
+import org.netbeans.api.nbfx.content.DropRequest;
+import org.netbeans.api.nbfx.content.DropTargetKind;
+import org.netbeans.api.nbfx.content.TransferKind;
+import org.netbeans.api.nbfx.content.TransferSource;
 import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.editor.EditorContext;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.views.PaneKind;
 import org.netbeans.api.nbfx.editor.FileTypes;
 import org.netbeans.api.nbfx.view.ViewProvider;
+import org.netbeans.modules.nbfx.platform.content.DropRouter;
+import org.openide.util.lookup.Lookups;
 import org.netbeans.modules.nbfx.platform.workspace.WindowEnvironment;
+import org.netbeans.api.nbfx.layout.DockGroupId;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.shell.ShellBranding;
+import org.netbeans.api.nbfx.shell.ShellChromeProfile;
+import org.netbeans.api.nbfx.shell.WindowManager;
 import org.netbeans.api.nbfx.shell.WindowPaneHost;
 import org.netbeans.spi.nbfx.shell.WindowPane;
 import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
@@ -132,11 +146,20 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
 
     /** Key under which each tab stores its {@link EditorDocument} in {@code Tab.getProperties()}. */
     private static final String DOCUMENT_KEY = "nbfx.editorDocument";
+    private static final String PRESERVE_CONTENT_ON_HIDE = "nbfx.preserveContentOnHide";
+    private static final String FLOATING_WINDOW = "nbfx.floatingWindow";
+    private static final String CLOSING_WINDOW = "nbfx.closingWindow";
+    private static final String CLOSE_CLEANUP_KEY = "nbfx.closeCleanup";
+    private static final String CLOSING_PANE = "nbfx.closingPane";
+    /** Set while a hidden detached pane is populated, so restore does not publish it as active. */
+    private static final String ACTIVATION_SUPPRESSED = "nbfx.activationSuppressed";
 
     /** Key under which a view tab stores its stable {@code ViewProvider} identifier for persistence. */
     private static final String VIEW_ID_KEY = "nbfx.viewId";
     /** Key under which a view tab stores the provider that created it, for dynamic-view cleanup. */
     static final String VIEW_PROVIDER_KEY = "nbfx.viewProvider";
+    /** Key marking a tab whose close has already been published once. */
+    private static final String TAB_CLOSED_KEY = "nbfx.tabClosed";
 
     private static final String STYLESHEET = Objects.requireNonNull(
             NbfxTabPane.class.getResource("/org/netbeans/modules/nbfx/platform/shell/styles.css")).toExternalForm();
@@ -184,6 +207,42 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
     /** Listeners notified when a view tab is attached, moved or closed. */
     private static final List<Runnable> VIEW_TABS_LISTENERS = new ArrayList<>();
 
+    /** Receives view tab open/close so a shell can drive its content lifecycle. */
+    interface ViewLifecycle {
+
+        /** A tab for {@code view} was created. */
+        void viewOpened(ViewProvider view);
+
+        /** The tab for {@code view} was closed for good. */
+        void viewClosed(ViewProvider view);
+
+        /** The window holding the tab for {@code view} was closed with the tab still in it. */
+        default void viewWindowClosed(ViewProvider view) {
+            viewClosed(view);
+        }
+    }
+
+    /** Receives editor tab open/close so a shell can drive its content lifecycle. */
+    interface EditorLifecycle {
+
+        /** A tab for {@code document} was created. */
+        void editorOpened(EditorDocument document);
+
+        /** The tab for {@code document} was closed for good. */
+        void editorClosed(EditorDocument document);
+
+        /** The window holding the tab for {@code document} was closed with the tab still in it. */
+        default void editorWindowClosed(EditorDocument document) {
+            editorClosed(document);
+        }
+    }
+
+    /** The registered view lifecycles; empty until a shell binds its content manager. */
+    private static final List<ViewLifecycle> VIEW_LIFECYCLES = new CopyOnWriteArrayList<>();
+
+    /** The registered editor lifecycles; empty until a shell binds its content manager. */
+    private static final List<EditorLifecycle> EDITOR_LIFECYCLES = new CopyOnWriteArrayList<>();
+
     /** True while a tab-header drag gesture is in progress (between drag-detected and drag-done). */
     private static boolean tabDragInProgress;
     /**
@@ -211,7 +270,14 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         TabDragOverlays.setDropHandler(NbfxTabPane::detachTabToNewWindow);
     }
 
-    private final PaneRole role;
+    private static final AtomicLong GROUP_SEQ = new AtomicLong();
+    /** Saved identities reserved before dock shaping, plus every identity allocated in this process. */
+    private static final Set<DockGroupId> RESERVED_GROUP_IDS = ConcurrentHashMap.newKeySet();
+    /** Identities already assigned to a physical pane; never released, including undo-retained panes. */
+    private static final Set<DockGroupId> ALLOCATED_GROUP_IDS = ConcurrentHashMap.newKeySet();
+
+    private PaneRole role;
+    private final DockGroupId groupId;
     private PaneKind kind;
     /**
      * The control button at the right end of the header: Minimize Window Group on a view pane in the
@@ -405,7 +471,21 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
 
     /** Creates a new pane with cross-pane drag and drop features and focus/active-document wiring. */
     public NbfxTabPane(PaneRole role, PaneKind kind) {
+        this(role, kind, groupIdFor(role));
+    }
+
+    /** Creates a restored dynamic pane with an already-resolved physical identity. */
+    NbfxTabPane(PaneRole role, PaneKind kind, DockGroupId groupId) {
         this.role = Objects.requireNonNull(role);
+        this.groupId = Objects.requireNonNull(groupId);
+        if (role == PaneRole.DETACHED || role == PaneRole.DOCKED) {
+            if (isLiveGroupId(groupId)) {
+                throw new IllegalStateException("Dock group is already live: " + groupId);
+            }
+            RESERVED_GROUP_IDS.add(groupId);
+            advanceGroupSequence(groupId);
+        }
+        ALLOCATED_GROUP_IDS.add(groupId);
         this.kind = Objects.requireNonNull(kind);
         setTabClosingPolicy(TabPane.TabClosingPolicy.ALL_TABS);
         getStyleClass().add(TAB_PANE_CLASS);
@@ -513,9 +593,109 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         return role;
     }
 
+    /** Reclassifies a docked pane when it floats without changing its group identity. */
+    void markFloating() {
+        if (role == PaneRole.DOCKED) {
+            role = PaneRole.DETACHED;
+            updateHeaderButton();
+        }
+    }
+
+    /** Reclassifies a detached pane after whole-pane redock without changing its group identity. */
+    void markDocked() {
+        if (role == PaneRole.DETACHED) {
+            role = PaneRole.DOCKED;
+            updateHeaderButton();
+        }
+    }
+
+    /** The stable dock group identity of this pane. */
+    public DockGroupId groupId() {
+        return groupId;
+    }
+
     @Override
     public TabPane pane() {
         return this;
+    }
+
+    private static DockGroupId groupIdFor(PaneRole role) {
+        String id = role.name().toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9._-]", "-");
+        if (id.isBlank()) {
+            id = "group";
+        }
+        if (PaneRole.DETACHED.equals(role) || PaneRole.DOCKED.equals(role)) {
+            String prefix = PaneRole.DETACHED.equals(role) ? "detached" : "docked";
+            while (true) {
+                DockGroupId candidate = DockGroupId.of(
+                        "nbfx:" + prefix + "." + nextGroupSequence());
+                if (!RESERVED_GROUP_IDS.contains(candidate) && !isLiveGroupId(candidate)) {
+                    RESERVED_GROUP_IDS.add(candidate);
+                    ALLOCATED_GROUP_IDS.add(candidate);
+                    return candidate;
+                }
+            }
+        }
+        return DockGroupId.of("nbfx:" + id);
+    }
+
+    /** Reserves a persisted detached identity before replacement dock panes are created. */
+    static void reserveDetachedGroupId(DockGroupId groupId) {
+        if (groupId != null) {
+            RESERVED_GROUP_IDS.add(groupId);
+            advanceGroupSequence(groupId);
+        }
+    }
+
+    /** Adopts an unused saved identity once; legacy, duplicate or colliding ids get a fresh one. */
+    static DockGroupId resolveDetachedGroupId(DockGroupId stored) {
+        if (stored != null && !ALLOCATED_GROUP_IDS.contains(stored) && !isLiveGroupId(stored)) {
+            reserveDetachedGroupId(stored);
+            ALLOCATED_GROUP_IDS.add(stored);
+            return stored;
+        }
+        return groupIdFor(PaneRole.DETACHED);
+    }
+
+    private static boolean isLiveGroupId(DockGroupId groupId) {
+        return isLiveGroupId(groupId, null);
+    }
+
+    private static boolean isLiveGroupId(DockGroupId groupId, NbfxTabPane except) {
+        for (TabPane pane : TAB_PANES) {
+            if (pane instanceof NbfxTabPane nbfx && nbfx != except && nbfx.groupId.equals(groupId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static long nextGroupSequence() {
+        while (true) {
+            long current = GROUP_SEQ.get();
+            long next = current <= 0 || current == Long.MAX_VALUE ? 1 : current + 1;
+            if (GROUP_SEQ.compareAndSet(current, next)) {
+                return next;
+            }
+        }
+    }
+
+    private static void advanceGroupSequence(DockGroupId groupId) {
+        if (!"nbfx".equals(groupId.namespace())) {
+            return;
+        }
+        int dot = groupId.name().lastIndexOf('.');
+        if (dot < 0 || dot == groupId.name().length() - 1) {
+            return;
+        }
+        try {
+            long value = Long.parseLong(groupId.name().substring(dot + 1));
+            if (value > 0 && value != Long.MAX_VALUE) {
+                GROUP_SEQ.accumulateAndGet(value, Math::max);
+            }
+        } catch (NumberFormatException ex) {
+            // Product identities need not use the generated numeric suffix.
+        }
     }
 
     /** The kind of {@code pane}: a view pane unless it is an {@code NbfxTabPane} that says otherwise. */
@@ -714,6 +894,21 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         }
         selectTabAndMoveToFront(tab.getTabPane(), tab);
         focusDocument(tab);
+    }
+
+    /** Selects a tab after a non-activating move without publishing focus or active-component changes. */
+    static void selectTabWithoutActivation(Tab tab) {
+        TabPane pane = tab == null ? null : tab.getTabPane();
+        if (pane == null) {
+            return;
+        }
+        boolean suppressed = activationSuppressed(pane);
+        pane.getProperties().put(ACTIVATION_SUPPRESSED, Boolean.TRUE);
+        try {
+            pane.getSelectionModel().select(tab);
+        } finally {
+            restoreActivationSuppression(pane, suppressed);
+        }
     }
 
     /** The title shown in {@code tab}'s header: its label graphic's text, or its plain text. */
@@ -981,13 +1176,17 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         // The active component (and, for an editor, the active document) is published by the shell
         // from the focused pane's selected tab; a navigator tab keeps the last editor active.
         tabPane.getSelectionModel().selectedItemProperty().addListener((obs, oldTab, selectedTab) -> {
+            if (activationSuppressed(tabPane)
+                    || Boolean.TRUE.equals(tabPane.getProperties().get(CLOSING_PANE))) {
+                return;
+            }
             setComponentPane(tabPane);
             notifyActiveTabChanged();
             notifyActivePaneChanged(tabPane);
             focusDocument(selectedTab);
         });
         tabPane.focusedProperty().subscribe(focused -> {
-            if (Boolean.TRUE.equals(focused)) {
+            if (Boolean.TRUE.equals(focused) && !activationSuppressed(tabPane)) {
                 Tab selectedTab = tabPane.getSelectionModel().getSelectedItem();
                 setComponentPane(tabPane);
                 focusDocument(selectedTab);
@@ -999,7 +1198,7 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
                 .flatMap(Scene::windowProperty)
                 .flatMap(Window::focusedProperty)
                 .subscribe(focused -> {
-                    if (Boolean.TRUE.equals(focused)) {
+                    if (Boolean.TRUE.equals(focused) && !activationSuppressed(tabPane)) {
                         Tab selectedTab = tabPane.getSelectionModel().getSelectedItem();
                         setComponentPane(tabPane);
                         notifyActiveTabChanged();
@@ -1013,6 +1212,10 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
                         }
                     }
                 });
+    }
+
+    private static boolean activationSuppressed(TabPane pane) {
+        return Boolean.TRUE.equals(pane.getProperties().get(ACTIVATION_SUPPRESSED));
     }
 
     static void setActiveDocument(EditorDocument document) {
@@ -1111,6 +1314,100 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         }
     }
 
+    /** Registers a view open/close lifecycle; the shell binds its content manager here. */
+    static void addViewLifecycle(ViewLifecycle lifecycle) {
+        if (lifecycle != null) {
+            VIEW_LIFECYCLES.add(lifecycle);
+        }
+    }
+
+    /** Removes a lifecycle added with {@link #addViewLifecycle(ViewLifecycle)}. */
+    static void removeViewLifecycle(ViewLifecycle lifecycle) {
+        VIEW_LIFECYCLES.remove(lifecycle);
+    }
+
+    /** Publishes that a tab for {@code view} was created. */
+    static void notifyViewOpened(ViewProvider view) {
+        for (ViewLifecycle lifecycle : VIEW_LIFECYCLES) {
+            lifecycle.viewOpened(view);
+        }
+    }
+
+    /**
+     * Publishes that the tab for {@code view} was closed for good.
+     *
+     * @return whether a lifecycle handled the close, so the caller can fall back to
+     *         {@link ViewProvider#viewClosed()} when none did
+     */
+    private static boolean notifyViewClosed(ViewProvider view) {
+        if (VIEW_LIFECYCLES.isEmpty()) {
+            return false;
+        }
+        for (ViewLifecycle lifecycle : VIEW_LIFECYCLES) {
+            lifecycle.viewClosed(view);
+        }
+        return true;
+    }
+
+    private static void notifyViewWindowClosed(ViewProvider view) {
+        if (VIEW_LIFECYCLES.isEmpty()) {
+            view.viewClosed();
+            return;
+        }
+        for (ViewLifecycle lifecycle : VIEW_LIFECYCLES) {
+            lifecycle.viewWindowClosed(view);
+        }
+    }
+
+    /** Registers an editor open/close lifecycle; the shell binds its content manager here. */
+    static void addEditorLifecycle(EditorLifecycle lifecycle) {
+        if (lifecycle != null) {
+            EDITOR_LIFECYCLES.add(lifecycle);
+        }
+    }
+
+    /** Removes a lifecycle added with {@link #addEditorLifecycle(EditorLifecycle)}. */
+    static void removeEditorLifecycle(EditorLifecycle lifecycle) {
+        EDITOR_LIFECYCLES.remove(lifecycle);
+    }
+
+    /** Publishes that a tab for {@code document} was created. */
+    static void notifyEditorOpened(EditorDocument document) {
+        for (EditorLifecycle lifecycle : EDITOR_LIFECYCLES) {
+            lifecycle.editorOpened(document);
+        }
+    }
+
+    /**
+     * Publishes that the tab for {@code document} was closed for good.
+     *
+     * @return whether a lifecycle handled the close, so the caller can fall back to
+     *         {@link EditorContext#unregister(EditorDocument)} when none did
+     */
+    private static boolean notifyEditorClosed(EditorDocument document) {
+        if (EDITOR_LIFECYCLES.isEmpty()) {
+            return false;
+        }
+        for (EditorLifecycle lifecycle : EDITOR_LIFECYCLES) {
+            lifecycle.editorClosed(document);
+        }
+        return true;
+    }
+
+    /** Releases the content of a document whose window is gone; no reuse is possible. */
+    static void releaseEditorContent(EditorDocument document) {
+        if (EDITOR_LIFECYCLES.isEmpty()) {
+            EditorContext context = editorContext();
+            if (context != null) {
+                context.unregister(document);
+            }
+            return;
+        }
+        for (EditorLifecycle lifecycle : EDITOR_LIFECYCLES) {
+            lifecycle.editorWindowClosed(document);
+        }
+    }
+
     /** Notifies the view-tab listeners; called after a tab is attached, moved or closed. */
     private static void notifyViewTabsChanged() {
         for (Runnable listener : List.copyOf(VIEW_TABS_LISTENERS)) {
@@ -1160,32 +1457,35 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
     }
 
     private static void unregisterIfClosed(Tab tab) {
-        if (isTabAttached(tab)) {
+        if (isTabAttached(tab) || Boolean.TRUE.equals(tab.getProperties().get(TAB_CLOSED_KEY))) {
             return;
         }
+        tab.getProperties().put(TAB_CLOSED_KEY, Boolean.TRUE);
         String viewId = viewId(tab);
         boolean notified = false;
         if (viewId != null) {
             for (ViewProvider view : Lookup.getDefault().lookupAll(ViewProvider.class)) {
                 if (viewId.equals(view.getId())) {
-                    view.viewClosed();
+                    closed(view);
                     notified = true;
                 }
             }
         }
         if (!notified && tab.getProperties().get(VIEW_PROVIDER_KEY) instanceof ViewProvider dynamic) {
-            dynamic.viewClosed();
+            closed(dynamic);
         }
         EditorSplit.dispose(tab);
         // The elements of the tab are closed before its document is let go of: they are views of it.
         MultiViewTab.dispose(tab);
         EditorDocument document = documentOf(tab);
-        EditorContext context = editorContext();
-        // Not one that is shown again by now, or about to be: a document that keeps one tab for
-        // what it shows is opened again with the tab it had just closed, and letting go of it
-        // here would dispose of what that tab then shows.
-        if (document != null && context != null && !isShown(document) && !ARRIVING.contains(document)) {
-            context.unregister(document);
+        if (document != null && !notifyEditorClosed(document)) {
+            EditorContext context = editorContext();
+            // Not one that is shown again by now, or about to be: a document that keeps one tab
+            // for what it shows is opened again with the tab it had just closed, and letting go
+            // of it here would dispose of what that tab then shows.
+            if (context != null && !isShown(document) && !ARRIVING.contains(document)) {
+                context.unregister(document);
+            }
         }
     }
 
@@ -1205,6 +1505,11 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
      */
     static boolean arriving(EditorDocument document, boolean onItsWay) {
         return onItsWay ? ARRIVING.add(document) : ARRIVING.remove(document);
+    }
+
+    /** Whether the document still has a tab, or is about to get one back. */
+    static boolean isShownOrArriving(EditorDocument document) {
+        return isShown(document) || ARRIVING.contains(document);
     }
 
     /**
@@ -1228,6 +1533,13 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             }
         }
         return false;
+    }
+
+    /** Publishes a view close through the bound lifecycle, or closes the view directly if none. */
+    private static void closed(ViewProvider view) {
+        if (!notifyViewClosed(view)) {
+            view.viewClosed();
+        }
     }
 
     private static boolean isTabAttached(Tab tab) {
@@ -1268,16 +1580,12 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         tabPane.addEventFilter(DragEvent.DRAG_DROPPED, e -> {
             boolean success = draggedTab(e.getDragboard()).map(dragged -> {
                 DropTarget<TabPane> target = dropTargetOf(tabPane, dragged, e);
-                if (target == null) {
-                    int dropIndex = TabDropIndicator.getDropIndex(tabPane, e.getX());
-                    applyDrop(tabPane, dragged, dropIndex);
-                    Docking.logLayout("dropping a tab on a pane");
-                } else {
-                    TabDropIndicator.hide(tabPane);
-                    selectTabAndMoveToFront(dock(dragged, target), dragged);
-                    Docking.logLayout("dropping a tab on a dock edge");
+                int dropIndex = target == null ? TabDropIndicator.getDropIndex(tabPane, e.getX()) : -1;
+                boolean applied = applyTabDrop(tabPane, dragged, target, dropIndex);
+                if (applied) {
+                    Docking.logLayout(target == null ? "dropping a tab on a pane" : "dropping a tab on a dock edge");
                 }
-                return true;
+                return applied;
             }).orElse(false);
             e.setDropCompleted(success);
             TabDropIndicator.hide(tabPane);
@@ -1335,6 +1643,13 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
      */
     private static void addFileDropHandlers(TabPane tabPane) {
         tabPane.addEventFilter(DragEvent.DRAG_OVER, e -> {
+            DropRoute routed = tryRouteExternalDrop(tabPane, e);
+            if (routed.resolved() != null) {
+                e.acceptTransferModes(toFxTransferMode(routed.resolved().decision().effect()));
+                showRoutedDropHighlight(tabPane, routed.resolved());
+                e.consume();
+                return;
+            }
             if (openableFilesOf(e, tabPane).isEmpty()) {
                 return;
             }
@@ -1347,23 +1662,190 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             // this fires whenever the gesture leaves one of them - including when it ends. The next
             // DRAG_OVER, delivered in the same pulse while the gesture is still over the pane,
             // highlights it again, so moving across the pane does not flicker.
-            if (FileDragAndDrop.hasFiles(e.getDragboard())) {
+            Dragboard db = e.getDragboard();
+            if (!draggedTab(db).isPresent()
+                    && (FileDragAndDrop.hasFiles(db) || db.hasUrl() || db.hasString()
+                        || e.getGestureSource() instanceof Node)) {
                 TabDropIndicator.hide(tabPane);
             }
         });
         tabPane.addEventFilter(DragEvent.DRAG_DROPPED, e -> {
+            DropRoute routed = tryRouteExternalDrop(tabPane, e);
+            if (routed.resolved() != null) {
+                DropRouter.ResolvedDrop drop = routed.resolved();
+                drop.handler().perform(drop.request(), drop.decision());
+                DropAccessibility.accepted(tabPane);
+                TabDropIndicator.hide(tabPane);
+                e.setDropCompleted(true);
+                e.consume();
+                return;
+            }
             List<FileObject> files = openableFilesOf(e, tabPane);
             if (files.isEmpty()) {
+                if (routed.external()) {
+                    DropAccessibility.rejected(tabPane, routed.rejection().reasonKey());
+                }
                 return;
             }
             ContentManager contentManager = Lookup.getDefault().lookup(ContentManager.class);
             if (contentManager != null) {
                 files.forEach(file -> openFileInto(tabPane, file, contentManager));
+                DropAccessibility.accepted(tabPane);
+            } else {
+                DropAccessibility.rejected(tabPane, "drop.open.failed");
             }
             TabDropIndicator.hide(tabPane);
             e.setDropCompleted(contentManager != null);
             e.consume();
         });
+    }
+
+    static record DropRoute(DropRouter.ResolvedDrop resolved, DropDecision rejection, boolean external) {
+    }
+
+    private static DropRoute tryRouteExternalDrop(TabPane tabPane, DragEvent event) {
+        return routeExternalDrop(tabPane, ExternalDrop.from(tabPane, event), DropRouter.discover());
+    }
+
+    static DropRoute routeExternalDrop(TabPane tabPane, ExternalDrop drop, List<DropHandler> handlers) {
+        if (drop.withinDropTarget() || drop.tabDrag()) {
+            return new DropRoute(null, null, false);
+        }
+        List<org.netbeans.api.nbfx.content.DropTarget> targets = dropTargetsFor(tabPane, drop.pickedNode());
+        if (targets.isEmpty()) {
+            return new DropRoute(null, DropDecision.reject("drop.no-handler"), drop.hasPayload());
+        }
+        javafx.geometry.Point2D location = drop.location();
+        org.netbeans.api.nbfx.content.TransferMode requested = org.netbeans.api.nbfx.content.TransferMode.COPY;
+        if (handlers == null || handlers.isEmpty()) {
+            return new DropRoute(null, DropDecision.reject("drop.no-handler"), drop.hasPayload());
+        }
+        DropDecision firstRejection = null;
+        boolean attempted = false;
+        if (!drop.files().isEmpty()) {
+            attempted = true;
+            DropRouter.Resolution resolution = DropRouter.resolveDetailed(
+                    transferSource(TransferKind.FILES, Lookups.fixed(drop.files().toArray(new Object[0]))),
+                    targets, location, requested, Lookup.EMPTY, handlers);
+            if (resolution.accepted()) {
+                return new DropRoute(resolution.resolved(), null, true);
+            }
+            firstRejection = resolution.rejection();
+        }
+        if (drop.url() != null && !drop.url().isBlank()) {
+            attempted = true;
+            DropRouter.Resolution resolution = DropRouter.resolveDetailed(
+                    transferSource(TransferKind.URIS, Lookups.fixed(drop.url())),
+                    targets, location, requested, Lookup.EMPTY, handlers);
+            if (resolution.accepted()) {
+                return new DropRoute(resolution.resolved(), null, true);
+            }
+            if (firstRejection == null) {
+                firstRejection = resolution.rejection();
+            }
+        }
+        if (drop.text() != null && !drop.text().isEmpty()) {
+            attempted = true;
+            DropRouter.Resolution resolution = DropRouter.resolveDetailed(
+                    transferSource(TransferKind.TEXT, Lookups.fixed(drop.text())),
+                    targets, location, requested, Lookup.EMPTY, handlers);
+            if (resolution.accepted()) {
+                return new DropRoute(resolution.resolved(), null, true);
+            }
+            if (firstRejection == null) {
+                firstRejection = resolution.rejection();
+            }
+        }
+        if (drop.gestureSource() != null && !drop.tabDrag()) {
+            attempted = true;
+            java.util.List<Object> payload = new java.util.ArrayList<>();
+            payload.add(drop.gestureSource());
+            if (drop.url() != null && !drop.url().isBlank()) {
+                payload.add(drop.url());
+            }
+            if (drop.text() != null && !drop.text().isEmpty()) {
+                payload.add(drop.text());
+            }
+            DropRouter.Resolution resolution = DropRouter.resolveDetailed(
+                    transferSource(TransferKind.NODES, Lookups.fixed(payload.toArray(new Object[0]))),
+                    targets, location, requested, Lookup.EMPTY, handlers);
+            if (resolution.accepted()) {
+                return new DropRoute(resolution.resolved(), null, true);
+            }
+            if (firstRejection == null) {
+                firstRejection = resolution.rejection();
+            }
+        }
+        return new DropRoute(null, firstRejection == null
+                ? DropDecision.reject("drop.no-handler") : firstRejection, attempted);
+    }
+
+    private static void showRoutedDropHighlight(TabPane tabPane, DropRouter.ResolvedDrop routed) {
+        if (routed.request().target().kind().equals(DropTargetKind.CONTENT) && tabPane instanceof NbfxTabPane nbfx) {
+            String contentId = routed.request().target().id();
+            for (Tab tab : nbfx.getTabs()) {
+                if (tab.getStyleClass().contains(TabDropIndicator.PLACEHOLDER_TAB_CLASS)) {
+                    continue;
+                }
+                Optional<org.netbeans.api.nbfx.content.ContentId> id = contentIdForTab(tab);
+                if (id.isPresent() && id.get().value().equals(contentId)) {
+                    TabDropIndicator.showContentTarget(tabPane, tab);
+                    return;
+                }
+            }
+        }
+        TabDropIndicator.showHighlight(tabPane);
+    }
+
+    private static TransferSource transferSource(TransferKind kind, Lookup data) {
+        return new TransferSource() {
+            @Override
+            public TransferKind kind() {
+                return kind;
+            }
+
+            @Override
+            public Lookup data() {
+                return data;
+            }
+        };
+    }
+
+    private static List<org.netbeans.api.nbfx.content.DropTarget> dropTargetsFor(TabPane tabPane, Node pickedNode) {
+        if (!(tabPane instanceof NbfxTabPane nbfx)) {
+            return List.of();
+        }
+        List<org.netbeans.api.nbfx.content.DropTarget> targets = new ArrayList<>();
+        tabAt(nbfx, pickedNode).flatMap(NbfxTabPane::contentIdForTab).ifPresent(id ->
+                targets.add(new org.netbeans.api.nbfx.content.DropTarget(DropTargetKind.CONTENT, id.value())));
+        targets.add(new org.netbeans.api.nbfx.content.DropTarget(DropTargetKind.GROUP, nbfx.groupId().value()));
+        targets.add(new org.netbeans.api.nbfx.content.DropTarget(DropTargetKind.AREA, nbfx.role().name()));
+        return List.copyOf(targets);
+    }
+
+    private static Optional<Tab> tabAt(NbfxTabPane tabPane, Node picked) {
+        return TabDropIndicator.tabAt(tabPane, picked);
+    }
+
+    static Optional<org.netbeans.api.nbfx.content.ContentId> contentIdForTab(Tab tab) {
+        String viewId = viewId(tab);
+        if (viewId != null && !viewId.isBlank()) {
+            return Optional.of(org.netbeans.api.nbfx.views.ViewContent.contentId(viewId));
+        }
+        EditorDocument doc = documentOf(tab);
+        // EditorContent owns the stable per-document identity. Do not resolve it through the global
+        // lookup: the shell's content manager is per-shell and is not published there.
+        return doc == null ? Optional.empty() : Optional.of(new EditorContent(doc).id());
+    }
+
+    private static TransferMode[] toFxTransferMode(org.netbeans.api.nbfx.content.TransferMode mode) {
+        if (mode == org.netbeans.api.nbfx.content.TransferMode.MOVE) {
+            return new TransferMode[]{TransferMode.MOVE};
+        }
+        if (mode == org.netbeans.api.nbfx.content.TransferMode.LINK) {
+            return new TransferMode[]{TransferMode.LINK};
+        }
+        return new TransferMode[]{TransferMode.COPY};
     }
 
     /**
@@ -1399,6 +1881,68 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         return FileDragAndDrop.filesFrom(event.getDragboard(), tabPane).stream()
                 .filter(FileTypes::isOpenable)
                 .toList();
+    }
+
+    static boolean applyTabDrop(TabPane tabPane, Tab dragged, DropTarget<TabPane> target, int dropIndex) {
+        return target == null ? applyJoinDrop(tabPane, dragged, dropIndex) : applySplitDrop(dragged, target);
+    }
+
+    private static boolean applyJoinDrop(TabPane tabPane, Tab dragged, int dropIndex) {
+        WindowManager manager = Docking.windowManager();
+        Optional<org.netbeans.api.nbfx.content.ContentId> content = contentIdForTab(dragged);
+        if (manager != null && content.isPresent() && tabPane instanceof NbfxTabPane targetPane) {
+            int index = Math.clamp(dropIndex, 0, tabPane.getTabs().size());
+            if (dragged.getTabPane() == tabPane) {
+                int currentIndex = tabPane.getTabs().indexOf(dragged);
+                if (currentIndex == index) {
+                    manager.select(content.get());
+                    return true;
+                }
+                if (currentIndex >= 0 && currentIndex < index) {
+                    index--;
+                }
+            }
+            manager.attach(content.get(), targetPane.groupId(), index);
+            return true;
+        }
+        applyDrop(tabPane, dragged, dropIndex);
+        return true;
+    }
+
+    private static boolean applySplitDrop(Tab dragged, DropTarget<TabPane> target) {
+        WindowManager manager = Docking.windowManager();
+        Optional<org.netbeans.api.nbfx.content.ContentId> content = contentIdForTab(dragged);
+        if (manager != null && content.isPresent() && dragged.getTabPane() instanceof NbfxTabPane source
+                && (target.pane() == null || target.pane() instanceof NbfxTabPane)) {
+            org.netbeans.api.nbfx.content.DockPlacement placement = dockPlacement(target);
+            DockGroupId targetGroup = target.pane() instanceof NbfxTabPane nbfx ? nbfx.groupId() : null;
+            PaneRole targetArea = target.isArea() ? PaneRole.MAIN : null;
+            org.netbeans.api.nbfx.shell.DockResult result = manager.dock(
+                    new org.netbeans.api.nbfx.shell.DockRequest(content.get(), source.groupId(),
+                            targetArea, targetGroup, placement,
+                            org.netbeans.api.nbfx.content.TransferMode.MOVE, Set.of()));
+            if (!result.decision().allowed()) {
+                return false;
+            }
+            manager.select(content.get());
+            return true;
+        }
+        selectTabAndMoveToFront(dock(dragged, target), dragged);
+        return true;
+    }
+
+    private static org.netbeans.api.nbfx.content.DockPlacement dockPlacement(DropTarget<TabPane> target) {
+        Side side = target.side();
+        return switch (side) {
+            case LEFT -> target.isArea() ? org.netbeans.api.nbfx.content.DockPlacement.EDGE_LEFT
+                    : org.netbeans.api.nbfx.content.DockPlacement.SPLIT_LEFT;
+            case RIGHT -> target.isArea() ? org.netbeans.api.nbfx.content.DockPlacement.EDGE_RIGHT
+                    : org.netbeans.api.nbfx.content.DockPlacement.SPLIT_RIGHT;
+            case TOP -> target.isArea() ? org.netbeans.api.nbfx.content.DockPlacement.EDGE_TOP
+                    : org.netbeans.api.nbfx.content.DockPlacement.SPLIT_TOP;
+            case BOTTOM -> target.isArea() ? org.netbeans.api.nbfx.content.DockPlacement.EDGE_BOTTOM
+                    : org.netbeans.api.nbfx.content.DockPlacement.SPLIT_BOTTOM;
+        };
     }
 
     private static void applyDrop(TabPane tabPane, Tab dragged, int dropIndex) {
@@ -1446,7 +1990,7 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         }
         Objects.requireNonNull(tabPane).getSelectionModel().select(Objects.requireNonNull(tab));
         if (tabPane.getScene() != null && tabPane.getScene().getWindow() instanceof Stage stage) {
-            stage.toFront();
+            WindowActivation.show(stage);
         }
     }
 
@@ -1546,15 +2090,155 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
 
     /** Moves {@code tab} into a new detached window whose top-left corner is at screen {@code (x, y)}. */
     static void detachTabToWindowAt(Tab tab, double x, double y) {
+        Optional<org.netbeans.api.nbfx.content.ContentId> content = contentIdForTab(tab);
+        WindowManager manager = Docking.windowManager();
+        if (manager instanceof DefaultWindowManager defaultManager && content.isPresent()) {
+            defaultManager.floatContentAtForGesture(content.get(), x, y);
+        } else {
+            floatTab(tab, x, y, DETACHED_WIDTH, DETACHED_HEIGHT);
+        }
+    }
+
+    /**
+     * Moves {@code tab} into a new detached pane and shows it in a window. The pane keeps the
+     * source pane's kind (or editor kind for an editor document), so editor chrome and close
+     * behavior remain correct after floating.
+     *
+     * @return the detached pane now holding {@code tab}
+     */
+    static NbfxTabPane floatTab(Tab tab, double x, double y, double width, double height) {
+        return floatTab(tab, x, y, width, height, _ -> { });
+    }
+
+    /**
+     * Moves {@code tab} into a new detached pane and configures its window before showing it.
+     *
+     * @param configure stage configuration, such as owner, title and resizability
+     * @return the detached pane now holding {@code tab}
+     */
+    static NbfxTabPane floatTab(Tab tab, double x, double y, double width, double height,
+            java.util.function.Consumer<Stage> configure) {
+        return floatTab(tab, x, y, width, height, null, configure);
+    }
+
+    static NbfxTabPane floatTab(Tab tab, double x, double y, double width, double height,
+            ShellChromeProfile profile, java.util.function.Consumer<Stage> configure) {
+        Objects.requireNonNull(tab, "tab");
+        Objects.requireNonNull(configure, "configure");
         LOG.info(() -> "Detaching tab [" + titleOf(tab) + "] to a new window");
         TabPane source = tab.getTabPane();
+        PaneKind kind = documentOf(tab) != null ? PaneKind.EDITOR : kindOf(source);
+        NbfxTabPane newPane = new NbfxTabPane(PaneRole.DETACHED, kind);
         if (source != null) {
             source.getTabs().remove(tab);
         }
-        TabPane newPane = new NbfxTabPane();
         attachTab(newPane, tab);
-        Stage stage = createDetachedStage(newPane, x, y, DETACHED_WIDTH, DETACHED_HEIGHT);
+        showDetachedPane(newPane, x, y, width, height, profile, configure);
+        return newPane;
+    }
+
+    /** Moves {@code tabs} into a new detached pane and configures its window before showing it. */
+    static NbfxTabPane floatTabs(List<Tab> tabs, Tab activeTab,
+            double x, double y, double width, double height,
+            java.util.function.Consumer<Stage> configure) {
+        Objects.requireNonNull(tabs, "tabs");
+        Objects.requireNonNull(configure, "configure");
+        if (tabs.isEmpty()) {
+            throw new IllegalArgumentException("No tabs to float");
+        }
+        PaneKind kind = tabs.stream().anyMatch(tab -> documentOf(tab) != null)
+                ? PaneKind.EDITOR : kindOf(tabs.getFirst().getTabPane());
+        NbfxTabPane newPane = new NbfxTabPane(PaneRole.DETACHED, kind);
+        for (Tab tab : tabs) {
+            TabPane source = tab.getTabPane();
+            if (source != null) {
+                source.getTabs().remove(tab);
+            }
+            attachTab(newPane, tab);
+        }
+        if (activeTab != null) {
+            newPane.getSelectionModel().select(activeTab);
+        }
+        showDetachedPane(newPane, x, y, width, height, configure);
+        return newPane;
+    }
+
+    /**
+     * Shows an already-drained or newly created detached {@code pane} in a window. Callers floating
+     * an existing docked pane must detach it from its {@code DockArea} first.
+     */
+    static void showDetachedPane(NbfxTabPane pane, double x, double y, double width, double height) {
+        showDetachedPane(pane, x, y, width, height, _ -> { });
+    }
+
+    /**
+     * Shows an already-drained or newly created detached {@code pane} in a window, applying
+     * {@code configure} before the window is shown. Callers floating an existing docked pane must
+     * detach it from its {@code DockArea} first.
+     */
+    static void showDetachedPane(NbfxTabPane pane, double x, double y, double width, double height,
+            java.util.function.Consumer<Stage> configure) {
+        showDetachedPane(pane, x, y, width, height, null, configure);
+    }
+
+    static void showDetachedPane(NbfxTabPane pane, double x, double y, double width, double height,
+            ShellChromeProfile profile, java.util.function.Consumer<Stage> configure) {
+        Objects.requireNonNull(pane, "pane");
+        Objects.requireNonNull(configure, "configure");
+        if (stageOf(pane) != null) {
+            throw new IllegalArgumentException("Pane is already in a window");
+        }
+        Stage stage = createDetachedStage(pane, x, y, width, height, profile);
+        configure.accept(stage);
         stage.show();
+    }
+
+    /**
+     * Closes the detached window showing {@code pane}. When {@code preserveContent} is true, window
+     * resources are released without unregistering the pane or its documents, for redock flows that
+     * have already moved the pane or its tabs back into the main window.
+     */
+    static boolean isFloatingPane(TabPane pane) {
+        Stage stage = stageOf(pane);
+        DockArea<TabPane> area = Docking.area();
+        return stage != null && Boolean.TRUE.equals(stage.getProperties().get(FLOATING_WINDOW))
+                && (area == null || !area.contains(pane));
+    }
+
+    static boolean isClosingWindow(Stage stage) {
+        return stage != null && Boolean.TRUE.equals(stage.getProperties().get(CLOSING_WINDOW));
+    }
+
+    static void closeFloatingPane(NbfxTabPane pane, boolean preserveContent) {
+        closeFloatingPane(pane, preserveContent, true);
+    }
+
+    static void closeFloatingPane(NbfxTabPane pane, boolean preserveContent, boolean showIfHidden) {
+        Stage stage = stageOf(pane);
+        if (!isFloatingPane(pane)) {
+            return;
+        }
+        if (preserveContent) {
+            stage.getProperties().put(PRESERVE_CONTENT_ON_HIDE, Boolean.TRUE);
+        }
+        // Programmatic close has already run the manager's policy/confirmation path.
+        stage.setOnCloseRequest(null);
+        stage.getProperties().put(CLOSING_WINDOW, Boolean.TRUE);
+        if (!stage.isShowing() && !showIfHidden
+                && stage.getProperties().get(CLOSE_CLEANUP_KEY) instanceof Runnable cleanup) {
+            cleanup.run();
+            stage.close();
+        } else {
+            // A Stage that is already hidden does not emit WINDOW_HIDDEN when closed. Re-show it
+            // synchronously so close cleanup and public-handle invalidation always run.
+            if (!stage.isShowing()) {
+                stage.show();
+            }
+            stage.close();
+        }
+        if (stage.getScene() != null) {
+            stage.setScene(null);
+        }
     }
 
     /**
@@ -1563,29 +2247,73 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
      */
     public static TabPane openDetachedWindow(List<Tab> tabs, Tab activeTab,
                                       double x, double y, double width, double height) {
+        return openDetachedWindow(tabs, activeTab, x, y, width, height, _ -> { });
+    }
+
+    /** Creates a detached window, running manager adoption/configuration before the first show. */
+    static TabPane openDetachedWindow(List<Tab> tabs, Tab activeTab,
+            double x, double y, double width, double height, Consumer<NbfxTabPane> beforeShow) {
+        return openDetachedWindow(tabs, activeTab, x, y, width, height, null, true, beforeShow);
+    }
+
+    static TabPane openDetachedWindow(List<Tab> tabs, Tab activeTab,
+            double x, double y, double width, double height,
+            ShellChromeProfile profile, Consumer<NbfxTabPane> beforeShow) {
+        return openDetachedWindow(tabs, activeTab, x, y, width, height, profile, true, beforeShow);
+    }
+
+    /**
+     * Creates and configures a detached window, showing it only when {@code visible}. Hidden restore
+     * populates and adopts the pane without publishing its selection as the active component.
+     */
+    static TabPane openDetachedWindow(List<Tab> tabs, Tab activeTab,
+            double x, double y, double width, double height,
+            ShellChromeProfile profile, boolean visible, Consumer<NbfxTabPane> beforeShow) {
+        return openDetachedWindow(tabs, activeTab, x, y, width, height, profile, null, visible, beforeShow);
+    }
+
+    /** Restores a detached pane with its resolved persistent group identity. */
+    static TabPane openDetachedWindow(List<Tab> tabs, Tab activeTab,
+            double x, double y, double width, double height,
+            ShellChromeProfile profile, DockGroupId groupId, boolean visible,
+            Consumer<NbfxTabPane> beforeShow) {
         if (tabs == null || tabs.isEmpty()) {
             return null;
         }
-        TabPane newPane = new NbfxTabPane();
-        for (Tab tab : tabs) {
-            TabPane source = tab.getTabPane();
-            if (source != null) {
-                source.getTabs().remove(tab);
+        Objects.requireNonNull(beforeShow, "beforeShow");
+        NbfxTabPane newPane = groupId == null ? new NbfxTabPane()
+                : new NbfxTabPane(PaneRole.DETACHED, PaneKind.VIEW, groupId);
+        if (!visible) {
+            newPane.getProperties().put(ACTIVATION_SUPPRESSED, Boolean.TRUE);
+        }
+        try {
+            for (Tab tab : tabs) {
+                TabPane source = tab.getTabPane();
+                if (source != null) {
+                    source.getTabs().remove(tab);
+                }
+                attachTab(newPane, tab);
             }
-          attachTab(newPane, tab);
+            Stage stage = createDetachedStage(newPane, x, y, width, height, profile);
+            if (activeTab != null) {
+                newPane.getSelectionModel().select(activeTab);
+            }
+            beforeShow.accept(newPane);
+            if (visible) {
+                stage.show();
+            }
+            return newPane;
+        } finally {
+            newPane.getProperties().remove(ACTIVATION_SUPPRESSED);
         }
-        Stage stage = createDetachedStage(newPane, x, y, width, height);
-        if (activeTab != null) {
-            newPane.getSelectionModel().select(activeTab);
-        }
-        stage.show();
-        return newPane;
     }
 
     /** Creates (but does not show) a detached {@link Stage} wrapping {@code newPane} at the bounds. */
     private static Stage createDetachedStage(TabPane newPane,
-                                             double x, double y, double width, double height) {
+                                             double x, double y, double width, double height,
+                                             ShellChromeProfile profile) {
         Stage stage = new Stage();
+        stage.getProperties().put(FLOATING_WINDOW, Boolean.TRUE);
         newPane.getSelectionModel().selectedItemProperty().subscribe(newTab -> {
             if (newTab == null) {
                 return;
@@ -1600,13 +2328,17 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         if (environment != null) {
             ObservableValue<EditorDocument> activeDocument =
                     newPane.getSelectionModel().selectedItemProperty().map(NbfxTabPane::documentOf);
-            bars = environment.createDetachedBars(activeDocument, scopedCommands);
+            bars = environment.createDetachedBars(activeDocument, scopedCommands, profile);
             if (bars != null) {
                 root.setTop(bars);
             }
         }
 
         stage.setScene(new Scene(root, width, height));
+        // A hidden restored window is never laid out by the toolkit; size the stage itself so
+        // capture and restore agree and a visible=false window keeps its geometry.
+        stage.setWidth(width);
+        stage.setHeight(height);
         // Shift+Cmd+1 / Shift+Cmd+2 reveal this window's selected editor file in the main navigator.
       installNavigatorRevealShortcut(root.getScene(), () -> {
             EditorDocument document = documentOf(newPane.getSelectionModel().getSelectedItem());
@@ -1618,6 +2350,9 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         stage.setOnCloseRequest(event -> {
             if (!CloseConfirmation.confirmClose(documentsOf(newPane))) {
                 event.consume();
+                stage.getProperties().remove(CLOSING_WINDOW);
+            } else {
+                stage.getProperties().put(CLOSING_WINDOW, Boolean.TRUE);
             }
         });
         stage.focusedProperty().subscribe(focused ->
@@ -1717,9 +2452,8 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
      * Every pane in layout order: the dock area's panes in the depth-first order of its
      * {@link DockArea#leaves()}, then any permanent pane hidden for being empty or minimized, then
      * the minimized docked panes and the detached panes in creation order. Layout persistence relies
-     * on this order, since docked panes have no identity beyond their position in the area's
-     * {@link org.netbeans.modules.nbfx.platform.workspace.DockTree} and detached windows none beyond their
-     * position in the list.
+     * on this order for docked panes and legacy detached layouts; current detached panes also persist
+     * their stable group identity.
      */
     public static List<TabPane> panesByRole() {
         List<TabPane> panes = new ArrayList<>();
@@ -1780,6 +2514,18 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         return null;
     }
 
+    /** Re-registers a previously unregistered pane, preserving its identity and wired lifecycle. */
+    static void register(NbfxTabPane pane) {
+        if ((pane.role() == PaneRole.DETACHED || pane.role() == PaneRole.DOCKED)
+                && isLiveGroupId(pane.groupId(), pane)) {
+            throw new IllegalStateException("Dock group is already live: " + pane.groupId());
+        }
+        if (TAB_PANES.add(pane) && componentPane == null) {
+            setComponentPane(pane);
+        }
+        notifyViewTabsChanged();
+    }
+
     /**
      * Forgets a pane that is gone from the scene graph (a docked pane removed once emptied), so it is
      * no longer searched, persisted or restored focus to.
@@ -1815,6 +2561,36 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         addTabDragHandlers(tab);
     }
 
+    /** Moves a tab without publishing intermediate source/destination selection or focus changes. */
+    static void moveTabWithoutActivation(TabPane target, Tab tab, int index) {
+        TabPane source = tab.getTabPane();
+        boolean sourceSuppressed = source != null && activationSuppressed(source);
+        boolean targetSuppressed = activationSuppressed(target);
+        if (source != null) {
+            source.getProperties().put(ACTIVATION_SUPPRESSED, Boolean.TRUE);
+        }
+        if (target != source) {
+            target.getProperties().put(ACTIVATION_SUPPRESSED, Boolean.TRUE);
+        }
+        try {
+            moveTab(target, tab, index);
+        } finally {
+            restoreActivationSuppression(source, sourceSuppressed);
+            restoreActivationSuppression(target, targetSuppressed);
+        }
+    }
+
+    private static void restoreActivationSuppression(TabPane pane, boolean suppressed) {
+        if (pane == null) {
+            return;
+        }
+        if (suppressed) {
+            pane.getProperties().put(ACTIVATION_SUPPRESSED, Boolean.TRUE);
+        } else {
+            pane.getProperties().remove(ACTIVATION_SUPPRESSED);
+        }
+    }
+
     /** Returns the {@link Stage} showing {@code pane}, or {@code null} if it is not in a Stage. */
     public static Stage stageOf(TabPane pane) {
         if (pane != null && pane.getScene() != null
@@ -1845,15 +2621,27 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
                 Platform.runLater(() -> closeDetachedStageIfEmpty(newPane));
             }
         });
-        Objects.requireNonNull(stage).setOnHidden(_ -> {
-            TAB_PANES.remove(newPane);
-            PANES_PENDING_CLOSE.remove(newPane);
-            if (lastFocusedPane == newPane) {
-                // Don't keep a closed window (and its scene graph) alive through the focus tracking.
-                lastFocusedPane = null;
+        Runnable cleanup = () -> {
+            boolean closing = Boolean.TRUE.equals(stage.getProperties().get(CLOSING_WINDOW));
+            stage.getProperties().remove(CLOSING_WINDOW);
+            if (!closing) {
+                return;
             }
-            if (activePane == newPane) {
-                activePane = null;
+            boolean preserveContent = Boolean.TRUE.equals(
+                    stage.getProperties().get(PRESERVE_CONTENT_ON_HIDE));
+            stage.getProperties().remove(PRESERVE_CONTENT_ON_HIDE);
+            TabPane componentBefore = componentPane;
+            List<Tab> closingTabs = List.of();
+            if (!preserveContent) {
+                closingTabs = List.copyOf(newPane.getTabs());
+                newPane.getProperties().put(CLOSING_PANE, Boolean.TRUE);
+                newPane.getTabs().clear();
+                newPane.getProperties().remove(CLOSING_PANE);
+                DockArea<TabPane> area = Docking.area();
+                boolean primary = area != null && area.isPrimary(newPane);
+                if (!primary) {
+                    unregister(newPane);
+                }
             }
             // This window's scoped commands observe documents that outlive it, so detach them.
             scopedCommands.forEach(Command::dispose);
@@ -1861,14 +2649,21 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             if (bars instanceof DisposableChrome chrome) {
                 chrome.dispose();
             }
-            // The window closed with tabs still in it (Save/Discard on close): those tabs are
-            // gone now, so unregister their documents. If the pane was emptied by a drag-out or
-            // last-tab close, documentsOf(newPane) is empty and there is nothing to unregister.
-            EditorContext context = editorContext();
-            if (context != null) {
-                documentsOf(newPane).forEach(context::unregister);
+            // Use the same idempotent tab-close lifecycle as closing a tab in a pane. Redock flows
+            // preserve content after moving the tabs, so only real window close publishes closes.
+            closingTabs.forEach(NbfxTabPane::unregisterIfClosed);
+            if (!preserveContent) {
+                TabPane restored = componentBefore != newPane && TAB_PANES.contains(componentBefore)
+                        ? componentBefore : componentPane;
+                boolean changed = setComponentPane(restored);
+                if (componentBefore == newPane || changed) {
+                    notifyActiveTabChanged();
+                    notifyActivePaneChanged(restored);
+                }
             }
-        });
+        };
+        stage.getProperties().put(CLOSE_CLEANUP_KEY, cleanup);
+        stage.setOnHidden(_ -> cleanup.run());
     }
 
     /**
@@ -1887,8 +2682,18 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         }
         if (tabDragInProgress) {
             PANES_PENDING_CLOSE.add(pane);
+        } else if (pane instanceof NbfxTabPane nbfx
+                && Docking.windowManager() instanceof DefaultWindowManager manager
+                && manager.closeEmptyFloatingWindow(nbfx)) {
+            PANES_PENDING_CLOSE.remove(pane);
+        } else if (pane instanceof NbfxTabPane nbfx) {
+            PANES_PENDING_CLOSE.remove(pane);
+            // A never-shown Stage emits no WINDOW_HIDDEN when closed. Run the same explicit
+            // no-show cleanup used by programmatic window close.
+            closeFloatingPane(nbfx, false, false);
         } else {
             PANES_PENDING_CLOSE.remove(pane);
+            stage.getProperties().put(CLOSING_WINDOW, Boolean.TRUE);
             stage.close();
         }
     }
@@ -1913,7 +2718,7 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
      */
     private static void trackFocus(TabPane tabPane) {
         tabPane.focusWithinProperty().subscribe(focused -> {
-            if (focused) {
+            if (focused && !activationSuppressed(tabPane)) {
                 lastFocusedPane = tabPane;
                 setComponentPane(tabPane);
                 notifyActiveTabChanged();

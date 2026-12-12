@@ -21,8 +21,15 @@ package org.netbeans.modules.nbfx.platform.shell;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.modules.nbfx.platform.shell.NbfxTabPane;
 
+import org.netbeans.api.nbfx.content.ContentId;
+import org.netbeans.api.nbfx.content.DockPlacement;
+import org.netbeans.api.nbfx.content.TransferMode;
 import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.editor.EditorDocument;
+import org.netbeans.api.nbfx.shell.DockDecision;
+import org.netbeans.api.nbfx.shell.DockRequest;
+import org.netbeans.api.nbfx.shell.DockResult;
+import org.netbeans.api.nbfx.shell.WindowManager;
 import org.netbeans.api.nbfx.view.ViewProvider;
 import org.netbeans.modules.nbfx.platform.workspace.DockArea;
 import org.netbeans.modules.nbfx.platform.workspace.DropTarget;
@@ -31,6 +38,8 @@ import org.netbeans.modules.nbfx.platform.shell.DocumentCloser;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
@@ -262,13 +271,14 @@ public final class TabContextMenu {
             MenuItem dockGroup, MenuItem move, MenuItem moveGroup, MenuItem shiftLeft, MenuItem shiftRight) {
         TabPane pane = tab.getTabPane();
         boolean detached = pane != null && NbfxTabPane.roleOf(pane) == PaneRole.DETACHED;
+        boolean floating = pane != null && NbfxTabPane.isFloatingPane(pane);
         boolean grouped = isGrouped(tab);
         boolean inArea = inArea(pane);
         int index = pane == null ? -1 : pane.getTabs().indexOf(tab);
-        floatTab.setDisable(detached || grouped);
-        floatGroup.setDisable(detached || grouped);
-        dock.setDisable(!(detached || grouped) || homeOf(tab) == null);
-        dockGroup.setDisable(!(detached || grouped));
+        floatTab.setDisable(detached || floating || grouped);
+        floatGroup.setDisable(detached || floating || grouped);
+        dock.setDisable(!(detached || floating || grouped));
+        dockGroup.setDisable(!(detached || floating || grouped));
         move.setDisable(Docking.area() == null || (!inArea && !detached));
         moveGroup.setDisable(Docking.area() == null || (!inArea && !detached));
         shiftLeft.setDisable(index <= 0);
@@ -363,25 +373,23 @@ public final class TabContextMenu {
     }
 
     /** Closes every tab of {@code pane}, confirming the unsaved editors once; an emptied pane goes away by itself. */
-    private static void closeGroup(TabPane pane) {
-        if (pane != null) {
-            closeTabs(pane, List.copyOf(pane.getTabs()));
-        }
+    static boolean closeGroup(TabPane pane) {
+        return pane != null && closeTabs(pane, List.copyOf(pane.getTabs()));
     }
 
     /** Closes every tab of {@code tab}'s pane but {@code tab} itself. */
-    private static void closeOthers(Tab tab) {
+    private static boolean closeOthers(Tab tab) {
         TabPane pane = tab.getTabPane();
         if (pane == null) {
-            return;
+            return false;
         }
         List<Tab> others = new ArrayList<>(pane.getTabs());
         others.remove(tab);
-        closeTabs(pane, others);
+        return closeTabs(pane, others);
     }
 
     /** Closes {@code tabs} of {@code pane}: the editors first, all confirmed at once, then the views unless cancelled. */
-    private static void closeTabs(TabPane pane, List<Tab> tabs) {
+    private static boolean closeTabs(TabPane pane, List<Tab> tabs) {
         List<EditorDocument> documents = new ArrayList<>();
         List<Tab> views = new ArrayList<>();
         for (Tab tab : tabs) {
@@ -394,7 +402,9 @@ public final class TabContextMenu {
         }
         if (DocumentCloser.closeDocuments(documents)) {
             views.forEach(NbfxTabPane::closeTab);
+            return true;
         }
+        return false;
     }
 
     // --- Maximize --------------------------------------------------------------------------------
@@ -434,14 +444,22 @@ public final class TabContextMenu {
         }
     }
 
-    private static void floatGroup(TabPane pane) {
+    static void floatGroup(TabPane pane) {
         if (pane == null || pane.getTabs().isEmpty()) {
             return;
         }
         Bounds b = pane.localToScreen(pane.getBoundsInLocal());
-        Tab selected = pane.getSelectionModel().getSelectedItem();
-        NbfxTabPane.openDetachedWindow(List.copyOf(pane.getTabs()), selected,
-                b.getMinX(), b.getMinY(), Math.max(b.getWidth(), 300), Math.max(b.getHeight(), 200));
+        double x = b == null ? 0 : b.getMinX();
+        double y = b == null ? 0 : b.getMinY();
+        double width = b == null ? 300 : Math.max(b.getWidth(), 300);
+        double height = b == null ? 200 : Math.max(b.getHeight(), 200);
+        org.netbeans.api.nbfx.shell.WindowManager manager = Docking.windowManager();
+        if (manager instanceof DefaultWindowManager defaultManager && pane instanceof NbfxTabPane nbfx) {
+            defaultManager.floatGroupAtForGesture(nbfx.groupId(), x, y, width, height);
+        } else {
+            Tab selected = pane.getSelectionModel().getSelectedItem();
+            NbfxTabPane.openDetachedWindow(List.copyOf(pane.getTabs()), selected, x, y, width, height);
+        }
     }
 
     private static void dock(Tab tab) {
@@ -454,7 +472,16 @@ public final class TabContextMenu {
             return;
         }
         TabPane pane = tab.getTabPane();
-        if (pane == null || NbfxTabPane.roleOf(pane) != PaneRole.DETACHED) {
+        if (pane == null) {
+            return;
+        }
+        if (NbfxTabPane.isFloatingPane(pane)
+                && NbfxTabPane.roleOf(pane).isPermanent()) {
+            // A floated permanent pane docks back as a pane, not one tab at a time.
+            dockGroup(pane);
+            return;
+        }
+        if (NbfxTabPane.roleOf(pane) != PaneRole.DETACHED) {
             // Dock only restores a detached tab. A tab already in the dock area is moved with
             // drag-and-drop or the Window menu, not with "Dock".
             return;
@@ -472,12 +499,19 @@ public final class TabContextMenu {
         }
         SlidingArea slides = Docking.slides();
         boolean minimized = slides != null && slides.isMinimized(pane);
-        if (!minimized && NbfxTabPane.roleOf(pane) != PaneRole.DETACHED) {
+        boolean floating = NbfxTabPane.isFloatingPane(pane);
+        if (!minimized && !floating && NbfxTabPane.roleOf(pane) != PaneRole.DETACHED) {
             // Same rule as dock(Tab): a docked group is not "docked back" from the context menu.
             return;
         }
         if (minimized) {
             slides.restore(pane);
+            return;
+        }
+        if (floating) {
+            if (Docking.windowManager() instanceof DefaultWindowManager manager) {
+                manager.redockFloatingPane((NbfxTabPane) pane);
+            }
             return;
         }
         Tab selected = pane.getSelectionModel().getSelectedItem();
@@ -495,10 +529,21 @@ public final class TabContextMenu {
     // --- Document tab groups ---------------------------------------------------------------------
 
     /** Moves {@code tab} into a new pane split off to the right of its current one. */
-    private static void newGroup(Tab tab) {
-        TabPane pane = tab.getTabPane();
+    static void newGroup(Tab tab) {
+        TabPane pane = tab == null ? null : tab.getTabPane();
         DockArea<TabPane> area = Docking.area();
         if (pane == null || area == null || !area.contains(pane) || pane.getTabs().size() <= 1) {
+            return;
+        }
+        WindowManager manager = Docking.windowManager();
+        Optional<ContentId> content = NbfxTabPane.contentIdForTab(tab);
+        if (manager != null && content.isPresent() && pane instanceof NbfxTabPane source) {
+            DockResult result = manager.dock(new DockRequest(content.get(), source.groupId(), null,
+                    source.groupId(), DockPlacement.SPLIT_RIGHT, TransferMode.MOVE, Set.of()));
+            if (result.decision().allowed()) {
+                manager.select(content.get());
+                Docking.logLayout("New Document Tab Group");
+            }
             return;
         }
         TabPane target = area.split(new DropTarget<>(pane, Side.RIGHT));
@@ -508,9 +553,12 @@ public final class TabContextMenu {
     }
 
     /** Moves every tab of {@code pane} into another pane of the area; the emptied pane goes away by itself. */
-    private static void collapseGroup(TabPane pane) {
+    static void collapseGroup(TabPane pane) {
         TabPane target = collapseTargetOf(pane);
         if (target == null) {
+            return;
+        }
+        if (collapseGroupWithManager(pane, target)) {
             return;
         }
         Tab selected = pane.getSelectionModel().getSelectedItem();
@@ -521,6 +569,43 @@ public final class TabContextMenu {
             NbfxTabPane.selectTabAndMoveToFront(selected);
         }
         Docking.logLayout("Collapse Document Tab Group");
+    }
+
+    /**
+     * Preflights every tab through the manager's policies, then collapses the group as one edit.
+     * Returns {@code true} when the manager path was available, including a policy rejection, so a
+     * rejected gesture never falls back to an unrecorded layout mutation.
+     */
+    private static boolean collapseGroupWithManager(TabPane pane, TabPane target) {
+        WindowManager manager = Docking.windowManager();
+        if (manager == null || !(pane instanceof NbfxTabPane source)
+                || !(target instanceof NbfxTabPane destination)) {
+            return false;
+        }
+        List<Tab> tabs = List.copyOf(pane.getTabs());
+        List<ContentId> contents = new ArrayList<>(tabs.size());
+        for (Tab tab : tabs) {
+            Optional<ContentId> content = NbfxTabPane.contentIdForTab(tab);
+            if (content.isEmpty()) {
+                return false;
+            }
+            contents.add(content.get());
+        }
+        for (ContentId content : contents) {
+            DockDecision decision = manager.canDock(new DockRequest(content, source.groupId(), null,
+                    destination.groupId(), DockPlacement.INTO_GROUP, TransferMode.MOVE, Set.of()));
+            if (!decision.allowed() || (decision.placement() != DockPlacement.INTO_GROUP
+                    && decision.placement() != DockPlacement.TAB_STRIP)) {
+                return true;
+            }
+        }
+        Tab selected = pane.getSelectionModel().getSelectedItem();
+        manager.moveGroup(source.groupId(), destination.groupId(), target.getTabs().size());
+        if (selected != null) {
+            NbfxTabPane.contentIdForTab(selected).ifPresent(manager::select);
+        }
+        Docking.logLayout("Collapse Document Tab Group");
+        return true;
     }
 
     /**

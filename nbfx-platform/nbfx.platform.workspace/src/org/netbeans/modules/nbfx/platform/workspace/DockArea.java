@@ -21,6 +21,7 @@ package org.netbeans.modules.nbfx.platform.workspace;
 import org.netbeans.modules.nbfx.platform.workspace.DockTree.Leaf;
 import org.netbeans.modules.nbfx.platform.workspace.DockTree.Split;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -408,6 +409,69 @@ public final class DockArea<N extends Node> extends StackPane {
     /** Whether {@code pane} is currently one of this area's panes, permanent or docked (a hidden or minimized pane is not). */
     public boolean contains(Node pane) {
         return leaves().contains(pane);
+    }
+
+    /** Whether {@code pane} is the area's root leaf and therefore cannot be detached on its own. */
+    public boolean isRootPane(N pane) {
+        return root == pane;
+    }
+
+    /** Whether the area can be restored to {@code pane} alone without hiding non-empty content. */
+    public boolean canRestoreSinglePane(N pane) {
+        return canRestoreSinglePane(pane, Set.of());
+    }
+
+    /**
+     * Whether a root-only restore is safe, treating {@code emptied} panes as empty after the caller
+     * moves their captured content back. Includes panes set aside by maximization.
+     */
+    public boolean canRestoreSinglePane(N pane, Collection<? extends N> emptied) {
+        if (pane == null || isSetAside(pane)) {
+            return false;
+        }
+        Set<N> ignored = Set.copyOf(emptied);
+        return canRestoreSinglePane(root, pane, ignored)
+                && (layoutRoot == null || canRestoreSinglePane(layoutRoot, pane, ignored));
+    }
+
+    private boolean canRestoreSinglePane(Node shape, N pane, Set<N> emptied) {
+        if (isSplit(shape)) {
+            return ((SplitPane) shape).getItems().stream()
+                    .allMatch(child -> canRestoreSinglePane(child, pane, emptied));
+        }
+        if (shape == maximizedSlot) {
+            return true;
+        }
+        N other = leaf(shape);
+        return other == pane || emptied.contains(other) || isEmpty(other);
+    }
+
+    /**
+     * Restores a root-only layout around {@code pane}, preserving its identity. Other panes must be
+     * empty; empty permanent panes stay registered and empty docked panes are released.
+     *
+     * @throws IllegalArgumentException when another non-empty pane would be hidden
+     */
+    public void restoreSinglePane(N pane) {
+        unmaximize();
+        if (!canRestoreSinglePane(pane)) {
+            throw new IllegalArgumentException("Another non-empty pane prevents restoring this pane alone");
+        }
+        List<N> released = leaves().stream()
+                .filter(other -> other != pane && !isPrimary(other))
+                .toList();
+        if (!contains(pane)) {
+            if (!isPrimary(pane)) {
+                anchors.put(pane, null);
+            }
+            reattach(pane);
+        }
+        setRoot(pane);
+        released.forEach(this::dispose);
+        if (!isPrimary(pane)) {
+            watchEmptiness(pane);
+        }
+        LOG.fine("Restored a root-only layout around its former pane");
     }
 
     /** Every pane of the area in depth-first order - the order {@link #tree()} lists its leaves in. */
@@ -860,9 +924,111 @@ public final class DockArea<N extends Node> extends StackPane {
             host.moveContent(pane, split(target));
             return;
         }
-        detach(pane);
+        detachNode(pane);
         splitNode(target.isArea() ? root : target.pane(), target.side(), pane, DEFAULT_SHARE);
         LOG.fine(() -> "Moved a pane " + target.side() + " of " + (target.isArea() ? "the area" : "a pane"));
+    }
+
+    /**
+     * Takes {@code pane} out of this area with its components, without minimizing or disposing it,
+     * and returns where it came from. The main pane and the area's only pane cannot be detached.
+     * The host may show the pane elsewhere (for example in a floating window) and later pass it to
+     * {@link #dockDetached(Node, DropTarget)}.
+     *
+     * @param pane the pane to detach
+     * @return the anchor describing its former position, or {@code null} when it had no split
+     * @throws IllegalArgumentException for the main pane, the only pane, or a pane not in this area
+     */
+    public Anchor<N> detach(N pane) {
+        Objects.requireNonNull(pane, "pane");
+        if (pane == mainPane()) {
+            throw new IllegalArgumentException("The main pane cannot be detached");
+        }
+        if (!contains(pane) || pane == root) {
+            throw new IllegalArgumentException("Not a detachable pane of this area");
+        }
+        unmaximize();
+        if (isSetAside(pane)) {
+            throw new IllegalArgumentException("A pane set aside by a maximized pane cannot be detached");
+        }
+        Anchor<N> anchor = anchorFor(pane);
+        detachNode(pane);
+        anchors.remove(pane);
+        // Keep the emptiness binding alive while the pane is floating: it still drives
+        // hide-when-empty after the pane is redocked, and the pane may be opened into.
+        return anchor;
+    }
+
+    /**
+     * Puts a pane previously removed by {@link #detach(Node)} back into this area at {@code target},
+     * preserving its identity and components. The pane must not already be in the area, minimized,
+     * set aside, or the main pane.
+     *
+     * @param pane the detached pane
+     * @param target where to dock it
+     * @throws IllegalArgumentException when the pane or target is not valid for this area
+     */
+    public void dockDetached(N pane, DropTarget<N> target) {
+        Objects.requireNonNull(pane, "pane");
+        Objects.requireNonNull(target, "target");
+        Objects.requireNonNull(target.side(), "side");
+        if (pane == mainPane()) {
+            throw new IllegalArgumentException("The main pane cannot be docked");
+        }
+        if (contains(pane) || minimized.contains(pane) || isSetAside(pane)) {
+            throw new IllegalArgumentException("Pane is not detached");
+        }
+        if (!target.isArea() && !contains(target.pane())) {
+            throw new IllegalArgumentException("Not a pane of this area");
+        }
+        unmaximize();
+        splitNode(target.isArea() ? root : target.pane(), target.side(), pane, DEFAULT_SHARE);
+        anchors.remove(pane);
+        watchEmptiness(pane);
+        LOG.fine(() -> "Redocked a detached pane " + target.side()
+                + (target.isArea() ? " of the area" : " of a pane"));
+    }
+
+    /**
+     * Returns where {@code pane} currently sits without removing it, or {@code null} for the main
+     * pane, the only pane, or a pane outside this area. Used to record the inverse of a relocation.
+     *
+     * @param pane the pane to inspect
+     * @return its current position anchor, or {@code null}
+     */
+    public Anchor<N> currentAnchor(N pane) {
+        if (pane == null || pane == mainPane() || !contains(pane) || pane == root) {
+            return null;
+        }
+        return anchorFor(pane);
+    }
+
+    /**
+     * Reattaches a pane removed by {@link #detach(Node)} at its former anchor, preserving identity,
+     * content, split position and share. A {@code null} anchor uses the pane's default side.
+     *
+     * @param pane the detached pane
+     * @param anchor the anchor returned by {@link #detach(Node)}, or {@code null}
+     * @throws IllegalArgumentException when the pane is main, already attached, minimized or set aside
+     */
+    public void reattach(N pane, Anchor<N> anchor) {
+        Objects.requireNonNull(pane, "pane");
+        if (pane == mainPane()) {
+            throw new IllegalArgumentException("The main pane cannot be reattached");
+        }
+        if (contains(pane) || minimized.contains(pane) || isSetAside(pane)) {
+            throw new IllegalArgumentException("Pane is not detached");
+        }
+        unmaximize();
+        anchors.put(pane, anchor);
+        reattach(pane);
+        if (!isPrimary(pane) && contains(pane)) {
+            // detach() drops the emptiness binding; a disposed pane restored by undo must be
+            // observed again so emptying it on redo releases it just like the original group.
+            watchEmptiness(pane);
+        }
+        LOG.fine(() -> "Reattached a detached pane"
+                + (anchor == null ? " at its default position" : " at its former anchor"));
     }
 
     /** Draws the drop line where {@code target} (see {@link #dropTargetAt}) would dock a component. */
@@ -1000,7 +1166,7 @@ public final class DockArea<N extends Node> extends StackPane {
             setRoot(build(defaultTree()));
             dispose(pane);
             LOG.fine("Removed the last emptied docked pane");
-        } else if (detach(pane)) {
+        } else if (detachNode(pane)) {
             dispose(pane);
             LOG.fine("Removed an emptied docked pane");
             if (!hasDockedPane()) {
@@ -1044,7 +1210,7 @@ public final class DockArea<N extends Node> extends StackPane {
             return;
         }
         anchors.put(primary, anchor);
-        detach(primary);
+        detachNode(primary);
         LOG.fine(() -> "Hid the empty " + roleOf(primary) + " pane");
     }
 
@@ -1161,7 +1327,7 @@ public final class DockArea<N extends Node> extends StackPane {
                 throw new IllegalArgumentException("The only pane of the area cannot be minimized");
             }
             Anchor<N> current = anchorFor(pane);
-            detach(pane);
+            detachNode(pane);
             anchors.put(pane, anchor != null ? anchor : current);
         } else if (isPrimary(pane)) {
             if (anchor != null) {
@@ -1273,7 +1439,7 @@ public final class DockArea<N extends Node> extends StackPane {
 
     /** Moves the empty main pane into the docked pane {@code leaf}'s slot, with its components, and disposes of {@code leaf}. */
     private void takePlaceOf(N main, N leaf) {
-        detach(main);
+        detachNode(main);
         replace(leaf, main, parentSplitOf(root, leaf));
         host.moveContent(leaf, main);
         dispose(leaf);
@@ -1365,7 +1531,7 @@ public final class DockArea<N extends Node> extends StackPane {
     }
 
     /** Removes {@code pane} from the area, collapsing its split if one child is left; false if it is not in a split. */
-    private boolean detach(N pane) {
+    private boolean detachNode(N pane) {
         SplitPane parent = parentSplitOf(root, pane);
         if (parent == null) {
             return false;

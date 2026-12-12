@@ -1,13 +1,15 @@
-# nbfx-ide/nbfx.api.diff
 # nbfx-ide/nbfx.api.project
-# nbfx-ide/nbfx.api.vcs
 # nbfx-platform/nbfx.api.actions
+# nbfx-platform/nbfx.api.content
 # nbfx-platform/nbfx.api.editor
 # nbfx-platform/nbfx.api.layer
+# nbfx-platform/nbfx.api.layout
 # nbfx-platform/nbfx.api.nodes
 # nbfx-platform/nbfx.api.options
 # nbfx-platform/nbfx.api.output
+# nbfx-platform/nbfx.api.product
 # nbfx-platform/nbfx.api.property
+# nbfx-platform/nbfx.api.resources
 # nbfx-platform/nbfx.api.shell
 # nbfx-platform/nbfx.api.status
 # nbfx-platform/nbfx.api.views
@@ -15,6 +17,7 @@
 # nbfx-platform/nbfx.platform.theme
 org.netbeans.api.nbfx.actions.AbstractCommand
 org.netbeans.api.nbfx.actions.ActionContext
+org.netbeans.api.nbfx.actions.ActionContextMetadata
 org.netbeans.api.nbfx.actions.ActionIds
 org.netbeans.api.nbfx.actions.ActionLayerReader
 org.netbeans.api.nbfx.actions.ActionRef
@@ -40,12 +43,26 @@ org.netbeans.api.nbfx.completion.CompletionContext
 org.netbeans.api.nbfx.completion.CompletionItem
 org.netbeans.api.nbfx.completion.CompletionProvider
 org.netbeans.api.nbfx.completion.SimpleCompletionItem
+org.netbeans.api.nbfx.content.Content
+org.netbeans.api.nbfx.content.ContentCreationException
+org.netbeans.api.nbfx.content.ContentFactory
+org.netbeans.api.nbfx.content.ContentId
+org.netbeans.api.nbfx.content.ContentKind
+org.netbeans.api.nbfx.content.ContentManager
+org.netbeans.api.nbfx.content.ContentRequirements
+org.netbeans.api.nbfx.content.ContentState
+org.netbeans.api.nbfx.content.DockPlacement
+org.netbeans.api.nbfx.content.DropDecision
+org.netbeans.api.nbfx.content.DropHandler
+org.netbeans.api.nbfx.content.DropRegistration
+org.netbeans.api.nbfx.content.DropRegistrations
+org.netbeans.api.nbfx.content.DropRequest
+org.netbeans.api.nbfx.content.DropTarget
+org.netbeans.api.nbfx.content.DropTargetKind
+org.netbeans.api.nbfx.content.TransferKind
+org.netbeans.api.nbfx.content.TransferMode
+org.netbeans.api.nbfx.content.TransferSource
 org.netbeans.api.nbfx.css.CssTokens
-org.netbeans.api.nbfx.diff.Diff
-org.netbeans.api.nbfx.diff.DiffOptions
-org.netbeans.api.nbfx.diff.DiffResult
-org.netbeans.api.nbfx.diff.Difference
-org.netbeans.api.nbfx.diff.UnifiedDiff
 org.netbeans.api.nbfx.editor.BreadcrumbsElements
 org.netbeans.api.nbfx.editor.CaretInfo
 org.netbeans.api.nbfx.editor.ContentManager
@@ -78,6 +95,34 @@ org.netbeans.api.nbfx.layer.LayerEntry
 org.netbeans.api.nbfx.layer.LayerInstances
 org.netbeans.api.nbfx.layer.LayerPaths
 org.netbeans.api.nbfx.layer.LayerRegistration
+org.netbeans.api.nbfx.layout.AreaStyle
+org.netbeans.api.nbfx.layout.ContentCapacity
+org.netbeans.api.nbfx.layout.DockGroupId
+org.netbeans.api.nbfx.layout.DockGroupRegistration
+org.netbeans.api.nbfx.layout.DockGroupRegistrations
+org.netbeans.api.nbfx.layout.DockGroupSpec
+org.netbeans.api.nbfx.layout.DockLocation
+org.netbeans.api.nbfx.layout.DockSide
+org.netbeans.api.nbfx.layout.EmptyAreaPolicy
+org.netbeans.api.nbfx.layout.GroupLifetime
+org.netbeans.api.nbfx.layout.LayoutBuilder
+org.netbeans.api.nbfx.layout.LayoutNode
+org.netbeans.api.nbfx.layout.LayoutRegistration
+org.netbeans.api.nbfx.layout.LayoutRegistrations
+org.netbeans.api.nbfx.layout.LayoutRegistry
+org.netbeans.api.nbfx.layout.LayoutSpec
+org.netbeans.api.nbfx.layout.LayoutXml
+org.netbeans.api.nbfx.layout.PaneKind
+org.netbeans.api.nbfx.layout.PaneRole
+org.netbeans.api.nbfx.layout.PresentationId
+org.netbeans.api.nbfx.layout.SlotId
+org.netbeans.api.nbfx.layout.SplitOrientation
+org.netbeans.api.nbfx.layout.ViewArea
+org.netbeans.api.nbfx.layout.ViewAreaCapability
+org.netbeans.api.nbfx.layout.ViewAreaKind
+org.netbeans.api.nbfx.layout.ViewAreaRegistration
+org.netbeans.api.nbfx.layout.ViewAreaRegistrations
+org.netbeans.api.nbfx.layout.ViewAreaVisibility
 org.netbeans.api.nbfx.multiview.MultiViews
 org.netbeans.api.nbfx.nodes.PropertiesProvider
 org.netbeans.api.nbfx.nodes.PropertyListener
@@ -95,6 +140,13 @@ org.netbeans.api.nbfx.output.ConsolePanel
 org.netbeans.api.nbfx.output.ConsoleRun
 org.netbeans.api.nbfx.output.OutputConsole
 org.netbeans.api.nbfx.output.OutputKind
+org.netbeans.api.nbfx.product.AboutInfo
+org.netbeans.api.nbfx.product.DesktopAssociation
+org.netbeans.api.nbfx.product.Product
+org.netbeans.api.nbfx.product.ProductIcons
+org.netbeans.api.nbfx.product.ProductIdentity
+org.netbeans.api.nbfx.product.ProductProvider
+org.netbeans.api.nbfx.product.ProductStyle
 org.netbeans.api.nbfx.project.OpenProject
 org.netbeans.api.nbfx.project.ProjectIconProvider
 org.netbeans.api.nbfx.project.ProjectLifecycle
@@ -108,9 +160,21 @@ org.netbeans.api.nbfx.property.PropertyContextProvider
 org.netbeans.api.nbfx.property.PropertyEditor
 org.netbeans.api.nbfx.property.PropertyEditorRegistration
 org.netbeans.api.nbfx.property.SimpleObservablePropertyModel
+org.netbeans.api.nbfx.resources.ResourceRef
 org.netbeans.api.nbfx.shell.AreaState
+org.netbeans.api.nbfx.shell.ChromeProfilePolicy
+org.netbeans.api.nbfx.shell.ChromeProfilePolicyProvider
+org.netbeans.api.nbfx.shell.CustomWindowProvider
+org.netbeans.api.nbfx.shell.CustomWindowRestoration
 org.netbeans.api.nbfx.shell.DetachedBarsContext
 org.netbeans.api.nbfx.shell.DetachedBarsProvider
+org.netbeans.api.nbfx.shell.DockDecision
+org.netbeans.api.nbfx.shell.DockModifier
+org.netbeans.api.nbfx.shell.DockPolicy
+org.netbeans.api.nbfx.shell.DockPolicySpec
+org.netbeans.api.nbfx.shell.DockRequest
+org.netbeans.api.nbfx.shell.DockResult
+org.netbeans.api.nbfx.shell.DockWindow
 org.netbeans.api.nbfx.shell.NavigatorRevealState
 org.netbeans.api.nbfx.shell.OnUiReady
 org.netbeans.api.nbfx.shell.PaneRole
@@ -121,12 +185,43 @@ org.netbeans.api.nbfx.shell.ShellChromeProfile
 org.netbeans.api.nbfx.shell.ShellChromeProvider
 org.netbeans.api.nbfx.shell.ShellCommandResolver
 org.netbeans.api.nbfx.shell.ShellContext
+org.netbeans.api.nbfx.shell.ShellContribution
+org.netbeans.api.nbfx.shell.ShellContributionEntry
+org.netbeans.api.nbfx.shell.ShellContributionRegistration
+org.netbeans.api.nbfx.shell.ShellContributionRegistrations
+org.netbeans.api.nbfx.shell.ShellContributionRegistry
+org.netbeans.api.nbfx.shell.ShellContributionSpec
+org.netbeans.api.nbfx.shell.ShellFrame
 org.netbeans.api.nbfx.shell.ShellIconProvider
+org.netbeans.api.nbfx.shell.ShellProfileHint
+org.netbeans.api.nbfx.shell.ShellProfileRegistration
+org.netbeans.api.nbfx.shell.ShellProfileRegistrations
+org.netbeans.api.nbfx.shell.ShellProfileRegistry
+org.netbeans.api.nbfx.shell.ShellProfileResolver
+org.netbeans.api.nbfx.shell.ShellProfileSelection
+org.netbeans.api.nbfx.shell.ShellProfileSpec
+org.netbeans.api.nbfx.shell.ShellProvider
+org.netbeans.api.nbfx.shell.ShellRegionContext
+org.netbeans.api.nbfx.shell.ShellRegionHost
+org.netbeans.api.nbfx.shell.ShellRegionId
+org.netbeans.api.nbfx.shell.ShellRegionKind
+org.netbeans.api.nbfx.shell.ShellRegionRegistration
+org.netbeans.api.nbfx.shell.ShellRegionRegistrations
+org.netbeans.api.nbfx.shell.ShellRegionRegistry
+org.netbeans.api.nbfx.shell.ShellRegionRenderer
+org.netbeans.api.nbfx.shell.ShellRegionSpec
 org.netbeans.api.nbfx.shell.ShellWindow
 org.netbeans.api.nbfx.shell.ShellWindowProvider
 org.netbeans.api.nbfx.shell.TabHomeResolver
+org.netbeans.api.nbfx.shell.WindowClosePolicy
+org.netbeans.api.nbfx.shell.WindowContent
+org.netbeans.api.nbfx.shell.WindowContentState
+org.netbeans.api.nbfx.shell.WindowDecoration
 org.netbeans.api.nbfx.shell.WindowEnvironmentContribution
+org.netbeans.api.nbfx.shell.WindowId
+org.netbeans.api.nbfx.shell.WindowKind
 org.netbeans.api.nbfx.shell.WindowManager
+org.netbeans.api.nbfx.shell.WindowOptions
 org.netbeans.api.nbfx.shell.WindowPaneHost
 org.netbeans.api.nbfx.shell.WindowSink
 org.netbeans.api.nbfx.shell.WindowState
@@ -149,8 +244,6 @@ org.netbeans.api.nbfx.theme.ThemeTokenProvider
 org.netbeans.api.nbfx.theme.ThemeTokenRegistration
 org.netbeans.api.nbfx.theme.ThemeTokenRegistrations
 org.netbeans.api.nbfx.theme.ThemeTokenType
-org.netbeans.api.nbfx.vcs.VcsAnnotator
-org.netbeans.api.nbfx.vcs.VcsFileState
 org.netbeans.api.nbfx.view.ActiveComponent
 org.netbeans.api.nbfx.view.ActiveComponentContext
 org.netbeans.api.nbfx.view.ApplicationMenu
@@ -178,6 +271,7 @@ org.netbeans.api.nbfx.views.ToolbarRegistration
 org.netbeans.api.nbfx.views.ToolbarRegistrations
 org.netbeans.api.nbfx.views.ViewArea
 org.netbeans.api.nbfx.views.ViewAreaRegistry
+org.netbeans.api.nbfx.views.ViewContent
 org.netbeans.api.nbfx.views.ViewKind
 org.netbeans.api.nbfx.views.ViewRegistration
 org.netbeans.api.nbfx.views.ViewRegistry

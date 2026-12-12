@@ -109,6 +109,79 @@
             </description>
             <class package="org.netbeans.api.nbfx.layer" name="LayerPaths"/>
         </change>
+        <change id="cjap.layouts.path">
+            <api name="netbeansfx_layer"/>
+            <summary>Layer path for CJAP product layouts.</summary>
+            <version major="1" minor="7"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>LayerPaths.LAYOUTS</code> for declarative CJAP layout XML resources.
+            </description>
+            <class package="org.netbeans.api.nbfx.layer" name="LayerPaths"/>
+        </change>
+        <change id="cjap.layout.areas.path">
+            <api name="netbeansfx_layer"/>
+            <summary>Layer path for CJAP logical layout areas.</summary>
+            <version major="1" minor="8"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>LayerPaths.LAYOUT_AREAS</code> for declarative CJAP area metadata.
+            </description>
+            <class package="org.netbeans.api.nbfx.layer" name="LayerPaths"/>
+        </change>
+        <change id="cjap.dock.groups.path">
+            <api name="netbeansfx_layer"/>
+            <summary>Layer path for CJAP physical dock groups.</summary>
+            <version major="1" minor="9"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>LayerPaths.DOCK_GROUPS</code> for declarative CJAP dock-group metadata.
+            </description>
+            <class package="org.netbeans.api.nbfx.layer" name="LayerPaths"/>
+        </change>
+        <change id="cjap.shell.regions.path">
+            <api name="netbeansfx_layer"/>
+            <summary>Layer path for declarative shell regions.</summary>
+            <version major="1" minor="10"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>LayerPaths.SHELL_REGIONS</code> for CJAP shell chrome metadata and
+                contribution/action children.
+            </description>
+            <class package="org.netbeans.api.nbfx.layer" name="LayerPaths"/>
+        </change>
+        <change id="cjap.shell.profiles.path">
+            <api name="netbeansfx_layer"/>
+            <summary>Layer path for declarative shell chrome profiles.</summary>
+            <version major="1" minor="11"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>LayerPaths.SHELL_PROFILES</code> for per-window chrome profile metadata.
+            </description>
+            <class package="org.netbeans.api.nbfx.layer" name="LayerPaths"/>
+        </change>
+        <change id="cjap.transfer.drop-handlers.path">
+            <api name="netbeansfx_layer"/>
+            <summary>Layer path for registered drop handlers.</summary>
+            <version major="1" minor="11"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>LayerPaths.DROP_HANDLERS</code> for declarative drop handler registrations.
+            </description>
+            <class package="org.netbeans.api.nbfx.layer" name="LayerPaths"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

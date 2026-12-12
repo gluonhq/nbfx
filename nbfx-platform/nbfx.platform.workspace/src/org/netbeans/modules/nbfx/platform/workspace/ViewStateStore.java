@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.logging.Logger;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 import org.netbeans.api.nbfx.shell.AreaState;
@@ -52,6 +53,8 @@ import org.openide.util.NbPreferences;
  */
 public final class ViewStateStore {
 
+    private static final Logger LOG = Logger.getLogger(ViewStateStore.class.getName());
+
     /** The preferences path of this store; nothing collides with the session store of nbfx.ui. */
     static final String PREFERENCES_PATH = "org/netbeans/modules/nbfx/window"; // NOI18N
 
@@ -63,6 +66,7 @@ public final class ViewStateStore {
     private static final String KEY_WIDTH = "width"; // NOI18N
     private static final String KEY_HEIGHT = "height"; // NOI18N
     private static final String KEY_MAXIMIZED = "maximized"; // NOI18N
+    private static final String KEY_PROFILE = "profile"; // NOI18N
 
     private static final String KEY_ORDER = "order"; // NOI18N
     private static final String KEY_ACTIVE = "active"; // NOI18N
@@ -82,17 +86,22 @@ public final class ViewStateStore {
     }
 
     /**
-     * A store over the given preferences node. Package-visible for tests.
+     * A store over the given preferences node.
      *
      * @param prefs the node to persist into
      */
-    ViewStateStore(Preferences prefs) {
+    public ViewStateStore(Preferences prefs) {
         this.prefs = prefs;
     }
 
     /** Whether any state has been persisted yet. */
     public boolean hasState() {
         return prefs.get(KEY_SCHEMA, null) != null;
+    }
+
+    /** Loads only the persisted chrome-profile id, without parsing areas or view payloads. */
+    public Optional<String> loadProfileId() {
+        return hasState() ? Optional.ofNullable(readProfileId()) : Optional.empty();
     }
 
     /**
@@ -137,7 +146,28 @@ public final class ViewStateStore {
         double width = prefs.getDouble(KEY_WIDTH, Double.NaN);
         double height = prefs.getDouble(KEY_HEIGHT, Double.NaN);
         boolean maximized = prefs.getBoolean(KEY_MAXIMIZED, false);
-        return Optional.of(new WindowState(areas, x, y, width, height, maximized, viewState));
+        String profileId = readProfileId();
+        return Optional.of(new WindowState(areas, x, y, width, height, maximized, viewState, profileId));
+    }
+
+    private String readProfileId() {
+        // A missing or blank profile key is the pre-profile format; the restore then uses the
+        // default profile selection rather than a recorded id.
+        String profileId = prefs.get(KEY_PROFILE, null);
+        if (profileId != null && profileId.isBlank()) {
+            return null;
+        }
+        if (profileId != null) {
+            try {
+                // Reuse the public state validation without weakening the persisted schema.
+                new WindowState(List.of(), Double.NaN, Double.NaN, Double.NaN, Double.NaN,
+                        false, Map.of(), profileId);
+            } catch (IllegalArgumentException ex) {
+                LOG.warning("Ignoring invalid persisted shell profile id: " + ex.getMessage());
+                return null;
+            }
+        }
+        return profileId;
     }
 
     /** Overwrites the persisted snapshot with the given one. */
@@ -148,6 +178,11 @@ public final class ViewStateStore {
         prefs.putDouble(KEY_WIDTH, state.width());
         prefs.putDouble(KEY_HEIGHT, state.height());
         prefs.putBoolean(KEY_MAXIMIZED, state.maximized());
+        if (state.profileId() != null) {
+            prefs.put(KEY_PROFILE, state.profileId());
+        } else {
+            prefs.remove(KEY_PROFILE);
+        }
         Preferences areasNode = prefs.node(NODE_AREAS);
         Preferences viewsNode = prefs.node(NODE_VIEWS);
         try {
@@ -191,6 +226,7 @@ public final class ViewStateStore {
             prefs.remove(KEY_WIDTH);
             prefs.remove(KEY_HEIGHT);
             prefs.remove(KEY_MAXIMIZED);
+            prefs.remove(KEY_PROFILE);
             prefs.remove(KEY_SCHEMA);
         } catch (BackingStoreException ex) {
             // Best effort.
