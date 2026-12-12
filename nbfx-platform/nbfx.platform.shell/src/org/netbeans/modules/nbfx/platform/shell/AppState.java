@@ -386,6 +386,7 @@ public final class AppState {
             Set<String> liveIdKeys = new LinkedHashSet<>();
             Set<String> livePayloadPrefixes = new LinkedHashSet<>();
             Set<String> liveLayoutPrefixes = new LinkedHashSet<>();
+            Set<String> preservedBases = new LinkedHashSet<>();
             for (Map.Entry<WindowId, CustomWindowState> entry : states.entrySet()) {
                 CustomWindowState state = entry.getValue();
                 String payload = encodePayload(state.contentState());
@@ -441,15 +442,23 @@ public final class AppState {
             for (String key : existingKeys) {
                 if (key.startsWith(CUSTOM_WINDOW_BOUNDS_PREFIX) && key.endsWith(".session")
                         && !liveKeys.contains(key)) {
+                    String raw = getStrict(key, null);
+                    if (raw != null && raw.startsWith("v") && !raw.startsWith("v1\t")) {
+                        // A descriptor from a newer build: keep it and its chunks untouched.
+                        preservedBases.add(key.substring(0, key.length() - ".session".length()));
+                        continue;
+                    }
                     prefs.remove(key);
                 } else if (key.startsWith(CUSTOM_WINDOW_BOUNDS_PREFIX) && key.endsWith(".id")
                         && !liveIdKeys.contains(key)) {
                     prefs.remove(key);
                 } else if (key.startsWith(CUSTOM_WINDOW_BOUNDS_PREFIX) && key.contains(".payload.")
-                        && livePayloadPrefixes.stream().noneMatch(key::startsWith)) {
+                        && livePayloadPrefixes.stream().noneMatch(key::startsWith)
+                        && preservedBases.stream().noneMatch(base -> key.startsWith(base + ".payload."))) {
                     prefs.remove(key);
                 } else if (key.startsWith(CUSTOM_WINDOW_BOUNDS_PREFIX) && key.contains(".layout.")
-                        && liveLayoutPrefixes.stream().noneMatch(key::startsWith)) {
+                        && liveLayoutPrefixes.stream().noneMatch(key::startsWith)
+                        && preservedBases.stream().noneMatch(base -> key.startsWith(base + ".layout."))) {
                     prefs.remove(key);
                 }
             }
@@ -484,6 +493,13 @@ public final class AppState {
     }
 
     private CustomWindowState parseCustomWindowState(WindowId id, String key, String raw) {
+        if (raw.startsWith("v")) {
+            int tab = raw.indexOf('\t');
+            if (tab < 0 || !"v1".equals(raw.substring(0, tab))) {
+                return null;
+            }
+            raw = raw.substring(tab + 1);
+        }
         String[] fields = raw.split("\t", -1);
         if (fields.length != 6 && fields.length != 12 && fields.length != 13) {
             return null;
@@ -538,7 +554,7 @@ public final class AppState {
     private static String serializeCustomWindowState(CustomWindowState state, int generation,
             int payloadChunks, int layoutChunks) {
         WindowBounds bounds = state.bounds();
-        return String.join("\t", Boolean.toString(state.visible()), Double.toString(bounds.x()),
+        return "v1\t" + String.join("\t", Boolean.toString(state.visible()), Double.toString(bounds.x()),
                 Double.toString(bounds.y()), Double.toString(bounds.width()), Double.toString(bounds.height()),
                 Boolean.toString(state.rememberBounds()), encodeNullableToken(state.profileId()),
                 encodeNullableToken(state.title()), state.decoration() == null ? "" : state.decoration().name(),
@@ -1496,6 +1512,7 @@ public final class AppState {
         if (pane.role() == PaneRole.DETACHED && pane.floatingOptions() != null) {
             PaneLayout.FloatingOptions options = pane.floatingOptions();
             sb.append(FIELD_SEP).append(WINDOW_OPTIONS)
+                    .append(TAB_SEP).append("v1")
                     .append(TAB_SEP).append(options.profileId() == null ? "" : options.profileId())
                     .append(TAB_SEP).append(options.decoration() == null ? "" : options.decoration().name())
                     .append(TAB_SEP).append(options.closePolicy().name())
@@ -1608,32 +1625,33 @@ public final class AppState {
 
     private static PaneLayout.FloatingOptions parseFloatingOptions(String field) {
         String[] parts = field.split(TAB_SEP, -1);
-        String profileId = parts.length > 1 ? validProfileId(parts[1]) : null;
-        WindowDecoration decoration = parts.length > 2
-                ? parseEnum(WindowDecoration.class, parts[2]) : null;
-        WindowClosePolicy closePolicy = parts.length > 3
-                ? parseEnum(WindowClosePolicy.class, parts[3]) : null;
-        boolean resizable = parts.length <= 4 || !"false".equals(parts[4]);
-        boolean visible = parts.length <= 5 || !"false".equals(parts[5]);
-        PaneLayout.FloatingOptions.RedockAnchor anchor = parseRedockAnchor(parts);
+        int offset = parts.length > 1 && "v1".equals(parts[1]) ? 1 : 0;
+        String profileId = parts.length > 1 + offset ? validProfileId(parts[1 + offset]) : null;
+        WindowDecoration decoration = parts.length > 2 + offset
+                ? parseEnum(WindowDecoration.class, parts[2 + offset]) : null;
+        WindowClosePolicy closePolicy = parts.length > 3 + offset
+                ? parseEnum(WindowClosePolicy.class, parts[3 + offset]) : null;
+        boolean resizable = parts.length <= 4 + offset || !"false".equals(parts[4 + offset]);
+        boolean visible = parts.length <= 5 + offset || !"false".equals(parts[5 + offset]);
+        PaneLayout.FloatingOptions.RedockAnchor anchor = parseRedockAnchor(parts, offset);
         return new PaneLayout.FloatingOptions(profileId, decoration, closePolicy, resizable, visible, anchor);
     }
 
-    private static PaneLayout.FloatingOptions.RedockAnchor parseRedockAnchor(String[] parts) {
-        if (parts.length != 10) {
+    private static PaneLayout.FloatingOptions.RedockAnchor parseRedockAnchor(String[] parts, int offset) {
+        if (parts.length != 10 + offset) {
             return null;
         }
         final int leaf;
         final int far;
         final double share;
         try {
-            leaf = Integer.parseInt(parts[6].trim());
-            far = Integer.parseInt(parts[7].trim());
-            share = Double.parseDouble(parts[9].trim());
+            leaf = Integer.parseInt(parts[6 + offset].trim());
+            far = Integer.parseInt(parts[7 + offset].trim());
+            share = Double.parseDouble(parts[9 + offset].trim());
         } catch (NumberFormatException ex) {
             return null;
         }
-        Side side = parseEnum(Side.class, parts[8]);
+        Side side = parseEnum(Side.class, parts[8 + offset]);
         if (leaf < 0 || far < 0 || side == null
                 || !Double.isFinite(share) || share <= 0 || share >= 1) {
             return null;

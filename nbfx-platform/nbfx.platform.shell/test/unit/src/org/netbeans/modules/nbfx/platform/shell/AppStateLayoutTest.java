@@ -156,7 +156,7 @@ public class AppStateLayoutTest {
         String serialized = AppState.serialize(pane);
 
         assertEquals("DETACHED#EDITOR\t100.0\t200.0\t640.0\t480.0\t0\t"
-                + "WINDOW_OPTIONS\rpresentation\rUNDECORATED\rHIDE\rfalse\rtrue\t"
+                + "WINDOW_OPTIONS\rv1\rpresentation\rUNDECORATED\rHIDE\rfalse\rtrue\t"
                 + "EDITOR\r/tmp/A.java\r3\r4\r5", serialized);
         assertEquals(pane, AppState.parsePane(serialized));
         assertTrue(AppState.parsePane(serialized).floatingOptions().visible());
@@ -172,7 +172,7 @@ public class AppStateLayoutTest {
         String serialized = AppState.serialize(pane);
 
         assertEquals("DETACHED#EDITOR\t100.0\t200.0\t640.0\t480.0\t0\t"
-                + "WINDOW_OPTIONS\rpresentation\rUNDECORATED\rHIDE\rtrue\rfalse\t"
+                + "WINDOW_OPTIONS\rv1\rpresentation\rUNDECORATED\rHIDE\rtrue\rfalse\t"
                 + "EDITOR\r/tmp/A.java\r3\r4\r5", serialized);
         assertEquals(pane, AppState.parsePane(serialized));
         assertFalse(AppState.parsePane(serialized).floatingOptions().visible());
@@ -189,7 +189,7 @@ public class AppStateLayoutTest {
         String serialized = AppState.serialize(pane);
 
         assertEquals("DETACHED#EDITOR\t100.0\t200.0\t640.0\t480.0\t0\t"
-                + "WINDOW_OPTIONS\rpresentation\rNATIVE\rREDOCK\rtrue\rtrue\r1\r3\rBOTTOM\r0.42\t"
+                + "WINDOW_OPTIONS\rv1\rpresentation\rNATIVE\rREDOCK\rtrue\rtrue\r1\r3\rBOTTOM\r0.42\t"
                 + "EDITOR\r/tmp/A.java\r3\r4\r5", serialized);
         assertEquals(pane, AppState.parsePane(serialized));
     }
@@ -201,7 +201,7 @@ public class AppStateLayoutTest {
                 "\r1\r2\rBOTTOM\rbad", "\r1\r2\rBOTTOM\rNaN", "\r1\r2\rBOTTOM\rInfinity",
                 "\r1\r2\rBOTTOM\r0", "\r1\r2\rBOTTOM\r1", "\r1\r2\rBOTTOM\r0.4\textra")) {
             PaneLayout read = AppState.parsePane("DETACHED\t100\t200\t640\t480\t0\t"
-                    + "WINDOW_OPTIONS\rpresentation\rNATIVE\rREDOCK\ttrue\ttrue" + tail
+                    + "WINDOW_OPTIONS\rv1\rpresentation\rNATIVE\rREDOCK\ttrue\ttrue" + tail
                     + "\tVIEW\rprojects\r0\r0\r0");
             assertNotNull(read);
             assertEquals(List.of(PROJECTS), read.tabs());
@@ -221,7 +221,7 @@ public class AppStateLayoutTest {
         String serialized = AppState.serialize(pane);
 
         assertEquals("DETACHED#EDITOR\t100.0\t200.0\t640.0\t480.0\t0\t"
-                + "WINDOW_OPTIONS\rpresentation\rNATIVE\rREDOCK\rtrue\rfalse\t"
+                + "WINDOW_OPTIONS\rv1\rpresentation\rNATIVE\rREDOCK\rtrue\rfalse\t"
                 + "GROUP_ID\rproduct:tool.7\tEDITOR\r/tmp/A.java\r3\r4\r5", serialized);
         assertEquals(pane, AppState.parsePane(serialized));
     }
