@@ -2335,6 +2335,10 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         }
 
         stage.setScene(new Scene(root, width, height));
+        // A hidden restored window is never laid out by the toolkit; size the stage itself so
+        // capture and restore agree and a visible=false window keeps its geometry.
+        stage.setWidth(width);
+        stage.setHeight(height);
         // Shift+Cmd+1 / Shift+Cmd+2 reveal this window's selected editor file in the main navigator.
       installNavigatorRevealShortcut(root.getScene(), () -> {
             EditorDocument document = documentOf(newPane.getSelectionModel().getSelectedItem());

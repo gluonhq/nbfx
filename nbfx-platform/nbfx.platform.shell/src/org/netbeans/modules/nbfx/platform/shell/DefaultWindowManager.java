@@ -97,6 +97,7 @@ final class DefaultWindowManager implements WindowManager {
     private final Map<WindowId, CustomWindow> custom = new LinkedHashMap<>();
     private final Set<WindowId> unresolvedCustomWindows = new LinkedHashSet<>();
     private boolean customWindowSnapshotUnavailable;
+    private boolean customWindowsRestored;
     private final Deque<DockEdit> undoStack = new ArrayDeque<>();
     private final Deque<DockEdit> redoStack = new ArrayDeque<>();
     private MainDockWindow mainWindow;
@@ -1281,6 +1282,25 @@ final class DefaultWindowManager implements WindowManager {
                 }
             }
         }
+        if (!customWindowsRestored) {
+            // Capture without a prior restore must not prune descriptors the product has not had
+            // a chance to recreate yet: keep every stored descriptor that is not live.
+            try {
+                Set<WindowId> live = new HashSet<>();
+                for (AppState.CustomWindowState state : states) {
+                    live.add(state.id());
+                }
+                for (AppState.CustomWindowState previous : appState.customWindowStates()) {
+                    if (!live.contains(previous.id())) {
+                        states.add(previous);
+                    }
+                }
+            } catch (RuntimeException ex) {
+                customWindowSnapshotUnavailable = true;
+                LOG.log(Level.WARNING, "Cannot read custom-window descriptors; preserving session", ex);
+                return;
+            }
+        }
         appState.saveCustomWindows(states);
     }
 
@@ -1295,6 +1315,7 @@ final class DefaultWindowManager implements WindowManager {
             return;
         }
         customWindowSnapshotUnavailable = false;
+        customWindowsRestored = true;
         unresolvedCustomWindows.clear();
         states.forEach(state -> unresolvedCustomWindows.add(state.id()));
         for (AppState.CustomWindowState state : states) {
@@ -1348,10 +1369,9 @@ final class DefaultWindowManager implements WindowManager {
         WindowContent content = restoration.content();
         CustomWindow window = null;
         try {
-            ShellChromeProfile profile = state.profileId() == null ? null
-                    : ShellProfileRegistry.find(state.profileId()).orElse(null);
-            if (profile == null) {
-                profile = current.profile();
+            ShellChromeProfile profile = current.profile();
+            if (profile == null && state.profileId() != null) {
+                profile = ShellProfileRegistry.find(state.profileId()).orElse(null);
             }
             double width = current.width();
             double height = current.height();
@@ -1365,13 +1385,12 @@ final class DefaultWindowManager implements WindowManager {
                 width = clamped[2];
                 height = clamped[3];
             }
+            // The product declaration owns the static presentation (title, decoration, policy,
+            // profile); persisted state owns only user geometry and visibility.
             WindowOptions restored = new WindowOptions(WindowKind.CUSTOM, profile,
-                    state.title() == null ? current.title() : state.title(), current.icon(),
-                    current.owner(), current.modal(), width, height,
-                    state.resizable() == null ? current.resizable() : state.resizable(),
-                    current.rememberBounds(),
-                    state.decoration() == null ? current.decoration() : state.decoration(),
-                    state.closePolicy() == null ? current.closePolicy() : state.closePolicy());
+                    current.title(), current.icon(), current.owner(), current.modal(), width, height,
+                    current.resizable(), current.rememberBounds(), current.decoration(),
+                    current.closePolicy());
             WindowOptions effective = effectiveWindowOptions(restored, content.lookup());
             Consumer<Stage> configure = windowStageConfigurator(effective, x, y);
             window = new CustomWindow(this, state.id(), effective, content, configure);
@@ -1517,10 +1536,10 @@ final class DefaultWindowManager implements WindowManager {
                 ? window.pane().role() : PaneRole.MAIN;
         for (Tab tab : tabs) {
             Optional<ContentId> content = NbfxTabPane.contentIdForTab(tab);
-            if (content.isPresent() && !canDock(new DockRequest(content.get(),
-                    window.pane().groupId(), targetArea, null, DockPlacement.INTO_GROUP,
-                    TransferMode.MOVE, Set.of())).allowed()) {
-                return;
+            if (content.isPresent() && contentManager.find(content.get()).isPresent()
+                    && !canDock(new DockRequest(content.get(), window.pane().groupId(), targetArea,
+                            null, DockPlacement.INTO_GROUP, TransferMode.MOVE, Set.of())).allowed()) {
+                return false;
             }
         }
         DockArea<TabPane> area = Docking.area();
