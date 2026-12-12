@@ -271,13 +271,14 @@ public final class TabContextMenu {
             MenuItem dockGroup, MenuItem move, MenuItem moveGroup, MenuItem shiftLeft, MenuItem shiftRight) {
         TabPane pane = tab.getTabPane();
         boolean detached = pane != null && NbfxTabPane.roleOf(pane) == PaneRole.DETACHED;
+        boolean floating = pane != null && NbfxTabPane.isFloatingPane(pane);
         boolean grouped = isGrouped(tab);
         boolean inArea = inArea(pane);
         int index = pane == null ? -1 : pane.getTabs().indexOf(tab);
-        floatTab.setDisable(detached || grouped);
-        floatGroup.setDisable(detached || grouped);
-        dock.setDisable(!(detached || grouped) || homeOf(tab) == null);
-        dockGroup.setDisable(!(detached || grouped));
+        floatTab.setDisable(detached || floating || grouped);
+        floatGroup.setDisable(detached || floating || grouped);
+        dock.setDisable(!(detached || floating || grouped));
+        dockGroup.setDisable(!(detached || floating || grouped));
         move.setDisable(Docking.area() == null || (!inArea && !detached));
         moveGroup.setDisable(Docking.area() == null || (!inArea && !detached));
         shiftLeft.setDisable(index <= 0);
@@ -471,7 +472,16 @@ public final class TabContextMenu {
             return;
         }
         TabPane pane = tab.getTabPane();
-        if (pane == null || NbfxTabPane.roleOf(pane) != PaneRole.DETACHED) {
+        if (pane == null) {
+            return;
+        }
+        if (NbfxTabPane.isFloatingPane(pane)
+                && NbfxTabPane.roleOf(pane).isPermanent()) {
+            // A floated permanent pane docks back as a pane, not one tab at a time.
+            dockGroup(pane);
+            return;
+        }
+        if (NbfxTabPane.roleOf(pane) != PaneRole.DETACHED) {
             // Dock only restores a detached tab. A tab already in the dock area is moved with
             // drag-and-drop or the Window menu, not with "Dock".
             return;
@@ -489,12 +499,19 @@ public final class TabContextMenu {
         }
         SlidingArea slides = Docking.slides();
         boolean minimized = slides != null && slides.isMinimized(pane);
-        if (!minimized && NbfxTabPane.roleOf(pane) != PaneRole.DETACHED) {
+        boolean floating = NbfxTabPane.isFloatingPane(pane);
+        if (!minimized && !floating && NbfxTabPane.roleOf(pane) != PaneRole.DETACHED) {
             // Same rule as dock(Tab): a docked group is not "docked back" from the context menu.
             return;
         }
         if (minimized) {
             slides.restore(pane);
+            return;
+        }
+        if (floating) {
+            if (Docking.windowManager() instanceof DefaultWindowManager manager) {
+                manager.redockFloatingPane((NbfxTabPane) pane);
+            }
             return;
         }
         Tab selected = pane.getSelectionModel().getSelectedItem();

@@ -498,7 +498,8 @@ Validation invariants:
 - every group reference resolves; unreferenced groups are invalid unless transient;
 - a group belongs to exactly one area; a `Slot` materializes a group in its declared area;
 - area default presentation is inherited unless the group overrides it;
-- empty `DockPolicySpec` sets mean deny-all; allow-all requires an explicit wildcard/default policy.
+- empty `DockPolicySpec` sets are unrestricted; `DockPolicySpec.allowAll()` is the explicit
+  unrestricted default, and a policy that should deny a dimension lists the accepted values.
 
 `LayoutSpec.normalized()` returns an idempotent canonical copy: unreferenced transient groups are
 removed, areas are ordered by `order`/id, groups by id, metadata by key, and signed-zero dividers are

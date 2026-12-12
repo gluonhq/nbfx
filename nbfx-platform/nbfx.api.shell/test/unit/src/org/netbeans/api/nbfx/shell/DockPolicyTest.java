@@ -131,6 +131,9 @@ public class DockPolicyTest {
         assertEquals("dock.policy.area", DockPolicy.fromSpec(matching,
                 id -> Optional.of(ContentKind.EDITOR), group -> Optional.of(PaneRole.NAVIGATOR))
                 .evaluate(request).reasonKey());
+        assertEquals("dock.policy.area", DockPolicy.fromSpec(matching,
+                id -> Optional.of(ContentKind.EDITOR), group -> Optional.empty())
+                .evaluate(request).reasonKey());
         assertEquals("dock.policy.placement", DockPolicy.fromSpec(matching,
                 id -> Optional.of(ContentKind.EDITOR), group -> Optional.of(PaneRole.MAIN))
                 .evaluate(new DockRequest(content, null, null, target,

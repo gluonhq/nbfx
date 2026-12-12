@@ -70,8 +70,8 @@ public interface DockPolicy {
                 }
             }
             PaneRole targetArea = targetArea(request, groupAreas);
-            if (targetArea != null && !spec.acceptedAreas().isEmpty()
-                    && !spec.acceptedAreas().contains(targetArea)) {
+            if (!spec.acceptedAreas().isEmpty()
+                    && (targetArea == null || !spec.acceptedAreas().contains(targetArea))) {
                 return DockDecision.reject("dock.policy.area");
             }
             if (!spec.placements().isEmpty() && !spec.placements().contains(request.placement())) {
