@@ -29,8 +29,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 import org.junit.Test;
-import org.netbeans.api.nbfx.layout.DockGroupId;
-import org.netbeans.api.nbfx.layout.LayoutNode;
 import org.netbeans.api.nbfx.shell.CustomWindowProvider;
 import org.netbeans.api.nbfx.shell.CustomWindowRestoration;
 import org.netbeans.api.nbfx.shell.DockWindow;
@@ -278,30 +276,6 @@ public class CustomWindowTest {
     }
 
     @Test
-<<<<<<< HEAD
-    public void hashesLongCustomWindowIdsToFitPreferenceKeyLimit() throws InterruptedException {
-        JavaFxTestSupport.onFx(() -> {
-            Preferences prefs = Preferences.userRoot().node("nbfx-custom-long-id-" + System.nanoTime());
-            try {
-                AppState state = new AppState(prefs);
-                WindowId id = WindowId.of("product:window." + "x".repeat(80));
-                state.saveCustomWindowBounds(id, 12, 34, 320, 240);
-                AppState.WindowBounds bounds = state.customWindowBounds(id);
-                assertNotNull(bounds);
-                assertEquals(12, bounds.x(), 0.001);
-                assertEquals(34, bounds.y(), 0.001);
-                assertEquals(320, bounds.width(), 0.001);
-                assertEquals(240, bounds.height(), 0.001);
-                for (String key : prefs.keys()) {
-                    assertTrue("preference key longer than 80: " + key, key.length() <= 80);
-                }
-            } catch (java.util.prefs.BackingStoreException ex) {
-                throw new RuntimeException(ex);
-            } finally {
-                try {
-                    prefs.removeNode();
-                } catch (java.util.prefs.BackingStoreException ex) {
-=======
     public void automaticallyRestoresContentAndSafeOptionsThroughProvider() throws InterruptedException {
         JavaFxTestSupport.onFx(() -> {
             Preferences prefs = Preferences.userRoot().node("nbfx-custom-provider-" + System.nanoTime());
@@ -322,12 +296,11 @@ public class CustomWindowTest {
                         () -> java.util.List.of(), () -> null, appState);
                 WindowId id = WindowId.of("product:window.automatic");
                 Map<String, String> payload = Map.of("selection", "saved", "empty", "");
-                LayoutNode layout = new LayoutNode.Group(DockGroupId.of("product:inspector"));
                 WindowOptions options = new WindowOptions(WindowKind.CUSTOM,
                         ShellProfileRegistry.find("presentation").orElseThrow(), "Saved\tTitle",
                         null, null, false, 300, 200, false, true, WindowDecoration.UNDECORATED,
                         WindowClosePolicy.HIDE);
-                original = originalManager.createCustomWindow(id, options, new FakeContent(id, payload, layout));
+                original = originalManager.createCustomWindow(id, options, new FakeContent(id, payload));
                 Stage originalStage = (Stage) original.window();
                 originalStage.setX(70);
                 originalStage.setY(80);
@@ -367,8 +340,6 @@ public class CustomWindowTest {
                 assertSame(restoredContent, restored.content());
                 assertEquals(id, received.get().windowId());
                 assertEquals(payload, received.get().payload());
-                assertEquals(layout, received.get().layout());
-                assertEquals(layout, appState.customWindowState(id).layout());
                 assertEquals("Saved\tTitle", ((CustomWindow) restored).options().title());
                 assertEquals("presentation", restored.state().profileId());
                 assertEquals(StageStyle.UNDECORATED, stage.getStyle());
@@ -394,7 +365,6 @@ public class CustomWindowTest {
                 try {
                     prefs.removeNode();
                 } catch (BackingStoreException ex) {
->>>>>>> c48c8ec321 (C3-3j: restore custom window content through providers)
                     throw new RuntimeException(ex);
                 }
             }
@@ -402,8 +372,6 @@ public class CustomWindowTest {
         });
     }
 
-<<<<<<< HEAD
-=======
     @Test
     public void longIdentityBoundsAndCloseDoNotBreakCleanup() throws InterruptedException {
         JavaFxTestSupport.onFx(() -> {
@@ -680,28 +648,51 @@ public class CustomWindowTest {
         stage.close();
     }
 
->>>>>>> c48c8ec321 (C3-3j: restore custom window content through providers)
+    @Test
+    public void hashesLongCustomWindowIdsToFitPreferenceKeyLimit() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            Preferences prefs = Preferences.userRoot().node("nbfx-custom-long-id-" + System.nanoTime());
+            try {
+                AppState state = new AppState(prefs);
+                WindowId id = WindowId.of("product:window." + "x".repeat(80));
+                state.saveCustomWindowBounds(id, 12, 34, 320, 240);
+                AppState.WindowBounds bounds = state.customWindowBounds(id);
+                assertNotNull(bounds);
+                assertEquals(12, bounds.x(), 0.001);
+                assertEquals(34, bounds.y(), 0.001);
+                assertEquals(320, bounds.width(), 0.001);
+                assertEquals(240, bounds.height(), 0.001);
+                for (String key : prefs.keys()) {
+                    assertTrue("preference key longer than 80: " + key, key.length() <= 80);
+                }
+            } catch (java.util.prefs.BackingStoreException ex) {
+                throw new RuntimeException(ex);
+            } finally {
+                try {
+                    prefs.removeNode();
+                } catch (java.util.prefs.BackingStoreException ex) {
+                    throw new RuntimeException(ex);
+                }
+            }
+            return null;
+        });
+    }
+
     private static final class FakeContent implements WindowContent {
 
         private final WindowId id;
         private final StackPane root = new StackPane();
         private final Map<String, String> payload;
-        private final LayoutNode layout;
         private boolean closed;
         private boolean failSave;
 
         FakeContent(WindowId id) {
-            this(id, Map.of(), null);
+            this(id, Map.of());
         }
 
         FakeContent(WindowId id, Map<String, String> payload) {
-            this(id, payload, null);
-        }
-
-        FakeContent(WindowId id, Map<String, String> payload, LayoutNode layout) {
             this.id = id;
             this.payload = Map.copyOf(payload);
-            this.layout = layout;
         }
 
         @Override
@@ -719,7 +710,7 @@ public class CustomWindowTest {
             if (failSave) {
                 throw new IllegalStateException("save failed");
             }
-            return new WindowContentState(id, layout, payload);
+            return new WindowContentState(id, null, payload);
         }
 
         @Override

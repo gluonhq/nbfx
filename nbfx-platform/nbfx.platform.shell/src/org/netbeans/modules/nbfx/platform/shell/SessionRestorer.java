@@ -574,7 +574,17 @@ public final class SessionRestorer {
                 if (tabs.isEmpty()) {
                     continue;
                 }
-                TabPane detached = restoreDetachedPane(pane, tabs, activeTab(tabs, pane.activeIndex()), shaped);
+                TabPane detached;
+                try {
+                    detached = restoreDetachedPane(pane, tabs,
+                            activeTab(tabs, pane.activeIndex()), shaped);
+                } catch (RuntimeException ex) {
+                    LOG.log(Level.WARNING, "Cannot restore detached window " + pane.groupId()
+                            + "; moving its tabs to the main panes", ex);
+                    moveTabsToFallback(tabs, NbfxTabPane.paneWithRole(PaneRole.MAIN),
+                            NbfxTabPane.paneWithRole(ViewPlacement.defaultViewRole()));
+                    continue;
+                }
                 if (pane == focusedPane) {
                     focusTarget = detached;
                 }
@@ -984,11 +994,12 @@ public final class SessionRestorer {
             runSafely(done, null);
             return;
         }
+        // Completion is the layout being applied, not the OS handing focus back. Report it now;
+        // focus is a separate, best-effort step so a background launch still finishes its session.
+        runSafely(done, focusedDocument(target));
         Stage stage = NbfxTabPane.stageOf(target);
         if (stage == null || stage.isFocused()) {
-            // Already active: no focus change is coming, so nothing will compete with this.
             NbfxTabPane.focusDocument(target.getSelectionModel().getSelectedItem());
-            runSafely(done, focusedDocument(target));
             return;
         }
         stage.focusedProperty().addListener(new ChangeListener<Boolean>() {
@@ -997,7 +1008,6 @@ public final class SessionRestorer {
                 if (Boolean.TRUE.equals(active)) {
                     stage.focusedProperty().removeListener(this);
                     NbfxTabPane.focusDocument(target.getSelectionModel().getSelectedItem());
-                    runSafely(done, focusedDocument(target));
                 }
             }
         });

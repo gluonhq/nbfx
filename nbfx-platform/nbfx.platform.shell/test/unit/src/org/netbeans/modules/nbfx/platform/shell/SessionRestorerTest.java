@@ -750,10 +750,9 @@ public class SessionRestorerTest {
     }
 
     @Test
-    public void restoreCompletionWaitsForFallbackStageFocus() throws InterruptedException {
+    public void restoreCompletionDoesNotWaitForStageFocus() throws InterruptedException {
         AtomicReference<Fixture> fixture = new AtomicReference<>();
         AtomicReference<Stage> mainStage = new AtomicReference<>();
-        AtomicBoolean focusedAtCompletion = new AtomicBoolean();
         CountDownLatch completed = new CountDownLatch(1);
         MockLookup.setInstances();
         try {
@@ -767,27 +766,17 @@ public class SessionRestorerTest {
                 NbfxTabPane.attachTab(f.main, tab);
                 Stage stage = new Stage();
                 stage.setScene(new Scene(Docking.slides(), 800, 600));
-                stage.show();
-                stage.hide();
-                stage.show();
+                // Deliberately never shown: the restore must not wait for an OS focus event.
                 mainStage.set(stage);
                 f.appState.setSessionLayout(new Layout(List.of(PaneLayout.docked(PaneRole.MAIN,
                         List.of(TabEntry.view("restore.visibility.async.focus")), 0)), -1));
                 SessionRestorer restorer = new SessionRestorer(
                         f.appState, _ -> tab, () -> null);
-                restorer.restoreSession(_ -> {
-                    focusedAtCompletion.set(stage.isFocused());
-                    completed.countDown();
-                });
+                restorer.restoreSession(_ -> completed.countDown());
                 return null;
             });
-            assertTrue("restore did not complete after MAIN received focus",
+            assertTrue("restore completed without waiting for focus",
                     completed.await(10, TimeUnit.SECONDS));
-            JavaFxTestSupport.onFx(() -> {
-                assertTrue(focusedAtCompletion.get());
-                assertTrue(mainStage.get().isFocused());
-                return null;
-            });
         } finally {
             JavaFxTestSupport.onFx(() -> {
                 try {
