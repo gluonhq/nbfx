@@ -27,6 +27,9 @@ import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
+import javafx.stage.WindowEvent;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.netbeans.api.nbfx.shell.DockWindow;
 import org.netbeans.api.nbfx.shell.WindowClosePolicy;
 import org.netbeans.api.nbfx.shell.WindowContent;
@@ -39,12 +42,15 @@ import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
 /** Product-owned custom window backed by a JavaFX stage. */
 final class CustomWindow implements DockWindow {
 
+    private static final Logger LOG = Logger.getLogger(CustomWindow.class.getName());
+
     private final DefaultWindowManager owner;
     private final WindowId id;
     private final WindowOptions options;
     private final WindowContent content;
     private final Stage stage;
     private boolean closed;
+    private boolean disposing;
 
     CustomWindow(DefaultWindowManager owner, WindowId id, WindowOptions options,
             WindowContent content, Consumer<Stage> configure) {
@@ -63,12 +69,15 @@ final class CustomWindow implements DockWindow {
         NbfxTheme.apply(scene);
         stage.setScene(scene);
         Objects.requireNonNull(configure, "configure").accept(stage);
-        stage.setOnCloseRequest(event -> {
+        stage.addEventFilter(WindowEvent.WINDOW_CLOSE_REQUEST, event -> {
+            if (disposing) {
+                return;
+            }
+            event.consume();
             if (options.closePolicy() == WindowClosePolicy.HIDE) {
-                event.consume();
                 hide();
             } else {
-                dispose();
+                close();
             }
         });
     }
@@ -139,9 +148,12 @@ final class CustomWindow implements DockWindow {
             hide();
             return;
         }
-        stage.setOnCloseRequest(null);
-        dispose();
-        stage.close();
+        disposing = true;
+        try {
+            disposeContent();
+        } finally {
+            stage.close();
+        }
     }
 
     @Override
@@ -151,15 +163,34 @@ final class CustomWindow implements DockWindow {
                 stage.getWidth(), stage.getHeight(), false, Map.of(), profileId);
     }
 
-    private void dispose() {
+    @Override
+    public void dispose() {
         if (closed) {
             return;
         }
-        closed = true;
-        owner.saveCustomWindowBounds(this);
+        disposing = true;
+        try {
+            disposeContent();
+        } finally {
+            stage.close();
+        }
+    }
+
+    private void disposeContent() {
+        if (closed) {
+            return;
+        }
+        try {
+            owner.saveCustomWindowBounds(this);
+        } catch (RuntimeException ex) {
+            LOG.log(Level.WARNING, "Cannot save bounds for custom window " + id, ex);
+        }
         try {
             content.close();
+        } catch (RuntimeException ex) {
+            LOG.log(Level.WARNING, "Cannot close content for custom window " + id, ex);
         } finally {
+            closed = true;
             owner.removeCustomWindow(this);
         }
     }

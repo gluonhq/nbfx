@@ -144,6 +144,13 @@ final class FloatingWindow implements DockWindow {
     }
 
     @Override
+    public void dispose() {
+        if (!closed) {
+            owner.disposeFloatingWindow(this);
+        }
+    }
+
+    @Override
     public WindowState state() {
         List<String> viewIds = pane.getTabs().stream()
                 .map(NbfxTabPane::viewId)

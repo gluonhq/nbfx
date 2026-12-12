@@ -410,6 +410,19 @@
             </description>
             <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
         </change>
+        <change id="cjap.shell.window-dispose">
+            <api name="netbeansfx_shell"/>
+            <summary>Dispose a window regardless of its close policy.</summary>
+            <version major="1" minor="19"/>
+            <date day="12" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>DockWindow.dispose()</code>. A HIDE-policy window can now be released for
+                good, so its identity becomes reusable, without changing what its close button does.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="DockWindow"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

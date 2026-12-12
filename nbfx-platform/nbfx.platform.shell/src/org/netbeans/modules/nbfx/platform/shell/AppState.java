@@ -256,8 +256,23 @@ public final class AppState {
     }
 
     private static String customWindowKey(WindowId id) {
-        return CUSTOM_WINDOW_BOUNDS_PREFIX + Base64.getUrlEncoder().withoutPadding()
+        String encoded = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(id.value().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        if (CUSTOM_WINDOW_BOUNDS_PREFIX.length() + encoded.length() + ".height".length() <= 80) {
+            return CUSTOM_WINDOW_BOUNDS_PREFIX + encoded;
+        }
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(id.value().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder hash = new StringBuilder(digest.length * 2);
+            for (byte value : digest) {
+                hash.append(Character.forDigit((value >> 4) & 0xF, 16));
+                hash.append(Character.forDigit(value & 0xF, 16));
+            }
+            return CUSTOM_WINDOW_BOUNDS_PREFIX + hash;
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is not available", ex);
+        }
     }
 
     /**
