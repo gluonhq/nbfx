@@ -443,7 +443,7 @@
         <change id="cjap.shell.versioned-session-state">
             <api name="netbeansfx_shell"/>
             <summary>Versioned all-window session snapshot model.</summary>
-            <version major="1" minor="20"/>
+            <version major="1" minor="21"/>
             <date day="30" month="11" year="2026"/>
             <author login="svenreimers"/>
             <compatibility addition="yes" semantic="compatible"/>
@@ -459,7 +459,7 @@
         <change id="cjap.shell.window-sink-session-snapshot">
             <api name="netbeansfx_shell"/>
             <summary>Session snapshot seam on WindowSink.</summary>
-            <version major="1" minor="21"/>
+            <version major="1" minor="22"/>
             <date day="1" month="12" year="2026"/>
             <author login="svenreimers"/>
             <compatibility addition="yes" semantic="compatible"/>
@@ -476,7 +476,7 @@
         <change id="cjap.shell.session-window-options">
             <api name="netbeansfx_shell"/>
             <summary>Persisted safe window options in the session snapshot.</summary>
-            <version major="1" minor="22"/>
+            <version major="1" minor="23"/>
             <date day="1" month="12" year="2026"/>
             <author login="svenreimers"/>
             <compatibility addition="yes" semantic="compatible"/>
@@ -491,7 +491,7 @@
         <change id="cjap.shell.window-pane-capabilities">
             <api name="netbeansfx_shell"/>
             <summary>Declared window-pane capabilities.</summary>
-            <version major="1" minor="23"/>
+            <version major="1" minor="24"/>
             <date day="2" month="12" year="2026"/>
             <author login="svenreimers"/>
             <compatibility addition="yes" semantic="compatible"/>
@@ -506,7 +506,7 @@
         <change id="cjap.shell.active-window-context">
             <api name="netbeansfx_shell"/>
             <summary>Observable active window and group context.</summary>
-            <version major="1" minor="24"/>
+            <version major="1" minor="25"/>
             <date day="3" month="12" year="2026"/>
             <author login="svenreimers"/>
             <compatibility addition="yes" semantic="compatible"/>
@@ -520,7 +520,7 @@
         <change id="cjap.shell.active-window-open-list">
             <api name="netbeansfx_shell"/>
             <summary>Observable open-window list.</summary>
-            <version major="1" minor="25"/>
+            <version major="1" minor="26"/>
             <date day="6" month="12" year="2026"/>
             <author login="svenreimers"/>
             <compatibility addition="yes" semantic="compatible"/>
@@ -533,7 +533,7 @@
         <change id="cjap.shell.dock-window-title">
             <api name="netbeansfx_shell"/>
             <summary>Display title on DockWindow.</summary>
-            <version major="1" minor="26"/>
+            <version major="1" minor="27"/>
             <date day="6" month="12" year="2026"/>
             <author login="svenreimers"/>
             <compatibility addition="yes" semantic="compatible"/>
