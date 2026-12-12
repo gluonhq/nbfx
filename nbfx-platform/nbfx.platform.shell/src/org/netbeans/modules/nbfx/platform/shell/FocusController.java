@@ -20,6 +20,7 @@ package org.netbeans.modules.nbfx.platform.shell;
 
 import java.util.List;
 import java.util.Objects;
+import javafx.application.Platform;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import org.netbeans.api.nbfx.layout.DockGroupId;
@@ -41,6 +42,8 @@ final class FocusController {
     private final ObjectProperty<DockGroupId> activeGroup =
             new SimpleObjectProperty<>(this, "activeGroup");
     private final ActiveWindowContextService publisher;
+    /** Set when a pane published a group in this event batch, before its window gained focus. */
+    private boolean paneFocusedRecently;
 
     FocusController() {
         this(null);
@@ -63,7 +66,7 @@ final class FocusController {
     void windowFocused(WindowId window) {
         WindowId id = Objects.requireNonNull(window, "window");
         boolean changed = !id.equals(activeWindow.get());
-        if (changed) {
+        if (changed && !paneFocusedRecently) {
             // Publish the cleared group before the new window so no listener sees a stale pair.
             clearGroup();
         }
@@ -87,6 +90,13 @@ final class FocusController {
     /** A pane's tab selection or focus changed; it becomes the active group. */
     void paneFocused(DockGroupId group) {
         activeGroup.set(group);
+        paneFocusedRecently = true;
+        try {
+            Platform.runLater(() -> paneFocusedRecently = false);
+        } catch (IllegalStateException toolkitNotInitialized) {
+            // Headless unit tests have no FX event queue: there is no batch to coalesce.
+            paneFocusedRecently = false;
+        }
         if (publisher != null) {
             publisher.setActiveGroup(group);
         }
