@@ -271,7 +271,7 @@ public class CustomWindowStateTest {
                 if (key.endsWith(".session")) {
                     String raw = prefs.get(key, "");
                     String[] fields = raw.split("\t", -1);
-                    fields[12] = "999999";
+                    fields[fields.length - 1] = "999999";
                     prefs.put(key, String.join("\t", fields));
                 }
             }
