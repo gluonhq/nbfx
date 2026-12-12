@@ -27,6 +27,9 @@ final class WindowActivation {
     }
 
     static void show(Stage stage) {
+        if (stage.isIconified()) {
+            stage.setIconified(false);
+        }
         stage.show();
         stage.toFront();
         stage.requestFocus();
