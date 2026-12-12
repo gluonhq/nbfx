@@ -20,15 +20,14 @@ package org.netbeans.api.nbfx.shell;
 
 import java.util.List;
 import java.util.Optional;
-import javafx.scene.control.Tab;
-import org.netbeans.api.nbfx.view.ViewManager;
+import org.netbeans.api.nbfx.content.ContentId;
+import org.netbeans.api.nbfx.layout.DockGroupId;
 
 /**
- * The panes and tabs of the running shell window. This replaces the static operations a product
- * used to call on the shell's concrete tab pane; use {@link ViewManager} to show and hide views and
- * {@link ShellWindow} to reach the window itself.
+ * Public docking and window operations over stable content and group identities. Products use this
+ * instead of touching tab panes directly; {@link org.netbeans.api.nbfx.view.ViewManager} shows and
+ * hides views and {@link ShellWindow} reaches the window itself.
  * <p>
- * The manager is published in the shell lookup and through {@link ShellWindow#windowManager()}.
  * Methods that change the scene graph must be called on the JavaFX Application Thread.
  *
  * @since 1.0
@@ -36,73 +35,169 @@ import org.netbeans.api.nbfx.view.ViewManager;
 public interface WindowManager {
 
     /**
-     * Every live pane: docked panes in layout order, then detached windows. The list includes
-     * permanent, hidden, minimized and transient panes (for example the sliding pane); use
-     * {@link #primary(PaneRole)} when only a registered permanent pane is wanted.
+     * Every live dock group, in layout order, then detached windows.
      *
-     * @return the panes, never {@code null}
+     * @return the group ids, never {@code null}
      */
-    List<WindowPaneHost> panes();
+    List<DockGroupId> groups();
 
     /**
-     * The first pane playing {@code role}, or empty when it does not exist (yet). A transient role
-     * such as {@link PaneRole#DETACHED} or {@link PaneRole#SLIDE} can also be resolved.
+     * The first group playing {@code role}, or empty when it does not exist (yet).
      *
      * @param role the pane role
-     * @return the pane, or empty
+     * @return the group id, or empty
      */
-    Optional<WindowPaneHost> primary(PaneRole role);
+    Optional<DockGroupId> primary(PaneRole role);
 
     /**
-     * The pane that currently holds {@code tab}, including a detached window's pane, or empty when
-     * the tab is not attached to any pane.
+     * The group that currently holds {@code content}, or empty when the content is not docked.
      *
-     * @param tab the tab
-     * @return the pane, or empty
+     * @param content the content id
+     * @return the group id, or empty
      */
-    Optional<WindowPaneHost> paneOf(Tab tab);
+    Optional<DockGroupId> groupOf(ContentId content);
 
     /**
-     * The open view tab whose provider id is {@code viewId}, searching every pane.
+     * Selects {@code content} and brings its window to the front. A content id that is not docked
+     * is ignored.
      *
-     * @param viewId the stable view id
-     * @return the tab, or empty
+     * @param content the content to select
      */
-    Optional<Tab> findViewTab(String viewId);
+    void select(ContentId content);
 
     /**
-     * The stable view id stored on {@code tab}, or {@code null} when the tab is not a view tab.
+     * Moves {@code content} to position {@code index} of {@code target}, removing it from whichever
+     * group currently holds it. This neither selects the content nor fronts its window.
      *
-     * @param tab the tab
-     * @return the view id, or {@code null}
+     * @param content the content to move
+     * @param target  the destination group
+     * @param index   the position among the target's content
      */
-    String viewId(Tab tab);
+    void move(ContentId content, DockGroupId target, int index);
 
     /**
-     * Selects {@code tab} and brings its window to the front. Called on the JavaFX Application
-     * Thread it takes effect immediately; called from another thread it is scheduled on that
-     * thread. A {@code null} tab is ignored; a tab that has no pane is ignored.
+     * Moves every tab from {@code source} into {@code target} at {@code index}, preserving tab
+     * order. The source and target must differ; unknown groups are ignored. This is one undoable
+     * gesture. The move is ignored when a tab has no stable content identity or the source group's
+     * lifecycle cannot be restored on undo.
      *
-     * @param tab the tab to select
+     * @param source the source group
+     * @param target the destination group
+     * @param index the destination position
+     * @since 1.18
      */
-    void select(Tab tab);
+    void moveGroup(DockGroupId source, DockGroupId target, int index);
 
     /**
-     * Moves {@code tab} to position {@code index} of {@code target}, removing it from whichever pane
-     * currently holds it. Unlike {@link #attach(WindowPaneHost, Tab)} this neither selects the tab
-     * nor fronts its window, so a layout can be rebuilt without stealing focus.
+     * Attaches {@code content} to {@code group} at {@code index}, selects it and fronts its window.
+     * A content id that is not open or a group that does not exist is ignored.
      *
-     * @param tab    the tab to move
-     * @param target the destination pane
-     * @param index  the position among the target's tabs
+     * @param content the content to attach
+     * @param group   the destination group
+     * @param index   the position among the target's content, or {@code -1} to append
      */
-    void move(Tab tab, WindowPaneHost target, int index);
+    void attach(ContentId content, DockGroupId group, int index);
 
     /**
-     * Appends {@code tab} to {@code pane}, selects it and fronts its window.
+     * Closes every tab in {@code group} through the normal editor/view close lifecycle, including
+     * unsaved-editor confirmation. An unknown group is ignored.
      *
-     * @param pane the destination pane
-     * @param tab  the tab to attach
+     * @param group the group to close
+     * @since 1.14
      */
-    void attach(WindowPaneHost pane, Tab tab);
+    void closeGroup(DockGroupId group);
+
+    /**
+     * Evaluates whether {@code request} can be performed now.
+     *
+     * @param request the dock request
+     * @return the decision, never {@code null}
+     */
+    DockDecision canDock(DockRequest request);
+
+    /**
+     * Performs {@code request} if it is allowed.
+     *
+     * @param request the dock request
+     * @return the result, never {@code null}
+     */
+    DockResult dock(DockRequest request);
+
+    /**
+     * Whether a programmatic move/attach/dock gesture can be undone. Pointer and keyboard gestures
+     * are wired to the same edit units as they become available.
+     *
+     * @return whether undo is available
+     * @since 1.17
+     */
+    boolean canUndo();
+
+    /** Undoes the most recent programmatic layout gesture on the JavaFX Application Thread. */
+    void undo();
+
+    /**
+     * Whether the most recently undone gesture can be redone.
+     *
+     * @return whether redo is available
+     * @since 1.17
+     */
+    boolean canRedo();
+
+    /** Redoes the most recently undone gesture on the JavaFX Application Thread. */
+    void redo();
+
+    /**
+     * Floats {@code content} into a new window, preserving its content instance.
+     *
+     * @param content the content to float
+     * @param options initial window options
+     * @return the floating window
+     * @throws IllegalArgumentException when the content is not docked or the options are invalid
+     * @since 1.12
+     */
+    DockWindow floatContent(ContentId content, WindowOptions options);
+
+    /**
+     * Floats a non-main dock group into a window, preserving its pane and content instances.
+     *
+     * @param group the group to float
+     * @param options initial window options
+     * @return the floating window
+     * @throws IllegalArgumentException when the group cannot be floated or the options are invalid
+     * @since 1.12
+     */
+    DockWindow floatGroup(DockGroupId group, WindowOptions options);
+
+    /**
+     * Redocks the content of {@code window} according to {@code request}. Group placements move all
+     * tabs into the target group; split/edge placements reattach the whole floating pane.
+     *
+     * @param window the floating window
+     * @param request the requested dock placement
+     * @return the result, never {@code null}
+     * @since 1.12
+     */
+    DockResult redock(DockWindow window, DockRequest request);
+
+    /**
+     * Creates and shows a product-owned custom window.
+     *
+     * @param id the stable window identity
+     * @param options initial window options; kind must be {@link WindowKind#CUSTOM}
+     * @param content the product-owned content
+     * @return the custom window handle
+     * @throws IllegalArgumentException when the id is already live, the options are invalid, or the
+     *                                  content root is already attached to a scene
+     * @since 1.13
+     */
+    DockWindow createCustomWindow(WindowId id, WindowOptions options, WindowContent content);
+
+    /**
+     * Every live window managed by this manager: main first, then floating windows, then custom
+     * product windows.
+     *
+     * @return the windows, never {@code null}
+     * @since 1.12
+     */
+    List<DockWindow> windows();
 }
