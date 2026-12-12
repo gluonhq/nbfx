@@ -28,7 +28,7 @@ import org.netbeans.api.nbfx.shell.ShellProfileRegistrations;
             decoration = "NATIVE", systemMenuBar = true),
     @ShellProfileRegistration(id = "floating-editor", windowKind = "FLOATING",
             regions = {"TOOLBAR", "DOCK", "STATUS", "OVERLAY"},
-            decoration = "NATIVE", systemMenuBar = false),
+            decoration = "NATIVE", systemMenuBar = true),
     @ShellProfileRegistration(id = "floating-tool", windowKind = "FLOATING",
             regions = {"TOOLBAR", "DOCK", "STATUS", "OVERLAY"},
             decoration = "NATIVE", systemMenuBar = false),
