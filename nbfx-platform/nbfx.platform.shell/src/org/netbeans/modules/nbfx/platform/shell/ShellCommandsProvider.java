@@ -114,9 +114,7 @@ public final class ShellCommandsProvider implements CommandsProvider {
                                 KeyCombination.SHIFT_DOWN), ShellCommandsProvider::restoreMinimized,
                         Bindings.not(SlidingArea.minimizedAvailable())),
                 new RunnableCommand(ActionIds.HIDE_WINDOW, message("CTL_HideWindowCommand"),
-                        new KeyCodeCombination(KeyCode.H, KeyCombination.SHORTCUT_DOWN,
-                                KeyCombination.SHIFT_DOWN), ShellCommandsProvider::hideActiveWindow,
-                        noDetachedWindow),
+                        null, ShellCommandsProvider::hideActiveWindow, noDetachedWindow),
                 new RunnableCommand(ActionIds.CLOSE_WINDOW, message("CTL_CloseWindowCommand"),
                         new KeyCodeCombination(KeyCode.F4, KeyCombination.SHORTCUT_DOWN,
                                 KeyCombination.SHIFT_DOWN), ShellCommandsProvider::closeActiveWindow,
@@ -198,6 +196,10 @@ public final class ShellCommandsProvider implements CommandsProvider {
         for (DockWindow window : List.copyOf(manager.windows())) {
             if (window.kind() != WindowKind.MAIN && !window.id().equals(active)) {
                 window.close();
+                if (window.window().isShowing()) {
+                    // The user vetoed the close (or the window chose to hide): stop the batch.
+                    return;
+                }
             }
         }
     }
@@ -208,12 +210,15 @@ public final class ShellCommandsProvider implements CommandsProvider {
         if (context == null || manager == null) {
             return;
         }
-        WindowId next = cycle(List.copyOf(context.openWindows()),
+        List<DockWindow> open = manager.windows().stream()
+                .filter(window -> window.window().isShowing())
+                .toList();
+        WindowId next = cycle(open.stream().map(DockWindow::id).toList(),
                 context.activeWindow().getValue(), step);
         if (next == null) {
             return;
         }
-        manager.windows().stream()
+        open.stream()
                 .filter(window -> next.equals(window.id()))
                 .findFirst()
                 .ifPresent(DockWindow::show);
