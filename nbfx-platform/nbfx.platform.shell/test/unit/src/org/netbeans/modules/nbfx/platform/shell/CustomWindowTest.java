@@ -345,11 +345,12 @@ public class CustomWindowTest {
                 assertEquals(payload, received.get().payload());
                 assertEquals(layout, received.get().layout());
                 assertEquals(layout, appState.customWindowState(id).layout());
-                assertEquals("Saved\tTitle", ((CustomWindow) restored).options().title());
+                assertEquals("Current", ((CustomWindow) restored).options().title());
                 assertEquals("presentation", restored.state().profileId());
                 assertEquals(StageStyle.UNDECORATED, stage.getStyle());
-                assertEquals(WindowClosePolicy.HIDE, ((CustomWindow) restored).options().closePolicy());
-                assertFalse(stage.isResizable());
+                assertEquals(WindowClosePolicy.CLOSE_CONTENT,
+                        ((CustomWindow) restored).options().closePolicy());
+                assertTrue(stage.isResizable());
                 assertEquals(70, stage.getX(), 0.001);
                 assertEquals(80, stage.getY(), 0.001);
                 assertEquals(800, stage.getWidth(), 0.001);
