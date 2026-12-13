@@ -123,9 +123,12 @@ public class GitHistoryViewTest {
     public static class Content implements ContentManager {
 
         static final List<EditorDocument> OPENED = new CopyOnWriteArrayList<>();
+        /** The icon each was opened with, in the same order; an empty pane for none. */
+        static final List<Node> GRAPHICS = new CopyOnWriteArrayList<>();
 
         @Override
         public void openDocument(EditorDocument document, Node graphic) {
+            GRAPHICS.add(graphic == null ? new javafx.scene.layout.Pane() : graphic);
             OPENED.add(document);
         }
 

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements.  See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership.  The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License.  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied.  See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<!-- Resolve Conflicts: redrawn from NetBeans' conflict-resolve.png -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="16" height="16" version="1.1" viewBox="0 0 16 16">
+  <defs>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#718EA3"/><stop offset="1" stop-color="#455A6A"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#CEDDE9"/><stop offset="0.08" stop-color="#B3CADC"/><stop offset="1" stop-color="#E6EEF3"/>
+    </linearGradient>
+    <linearGradient id="markEdge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E31414"/><stop offset="1" stop-color="#B51010"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FE8789"/><stop offset="1" stop-color="#FEBFBF"/>
+    </linearGradient>
+    <clipPath id="left"><path d="M0 0 H7 L5 2.5 L7.5 5.5 L5 8.5 L7 11 L5.5 13.5 L6 16 H0 Z"/></clipPath>
+    <clipPath id="right"><path d="M9 0 H10.5 L14 3.5 V16 H8 L7.5 13.5 L9 11 L7 8.5 L9.5 5.5 L7 2.5 Z"/></clipPath>
+    <g id="sheet">
+      <rect x="1" y="14.6" width="13" height="1.2" fill="#000" opacity="0.2"/>
+      <rect x="1" y="0" width="13" height="15" fill="url(#edge)"/>
+      <rect x="2" y="1" width="11" height="13" fill="url(#paper)"/>
+      <rect x="4" y="3" width="2" height="1" fill="#91A6B4"/>
+      <rect x="1" y="4" width="13" height="7" fill="url(#markEdge)"/>
+      <rect x="2" y="4" width="11" height="7" fill="url(#mark)"/>
+      <rect x="4" y="5" width="4" height="1" fill="#CC2727"/>
+      <rect x="4" y="7" width="2" height="1" fill="#CC3D3D"/><rect x="8" y="7" width="3" height="1" fill="#CC3D3D"/>
+      <rect x="4" y="9" width="2" height="1" fill="#D53D3D"/><rect x="8" y="9" width="3" height="1" fill="#D53D3D"/>
+      <rect x="4" y="11" width="3" height="1" fill="#B9C9D5"/>
+    </g>
+  </defs>
+  <use xlink:href="#sheet" clip-path="url(#left)"/>
+  <use xlink:href="#sheet" clip-path="url(#right)"/>
+  <path d="M10.2 0.4 L13.6 3.8 H10.2 Z" fill="#E7EDF3" stroke="#7F97A9" stroke-width="0.7" stroke-linejoin="round"/>
+  <path d="M7 12.4 L9.6 14.6 L14.8 9.8" stroke="#0B6300" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M7 12.4 L9.6 14.6 L14.8 9.8" stroke="#B4E38F" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 import javafx.scene.Node;
+import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.editor.FileIconProvider;
 import org.netbeans.api.nbfx.editor.SavedDocument;
 import org.netbeans.api.queries.FileEncodingQuery;
@@ -125,10 +126,8 @@ final class GitDiff {
         if (!restored.opens(VcsSubjects.nearest(saved.root(), saved.path()))) {
             return false;
         }
-        FileObject file = FileUtil.toFileObject(target.toFile());
         String name = target.getFileName() == null ? target.toString() : target.getFileName().toString();
-        return open(saved.root(), saved.path(), saved.single(), name, file == null ? null : icon(file), saved.mode(),
-                saved.selected());
+        return open(saved.root(), saved.path(), saved.single(), name, saved.mode(), saved.selected());
     }
 
     /**
@@ -236,20 +235,25 @@ final class GitDiff {
             return;
         }
         String path = root.relativize(onDisk.toPath()).toString().replace(File.separatorChar, '/');
-        open(root, path, file.isData(), file.getNameExt(), icon(file), lastMode(), null);
+        open(root, path, file.isData(), file.getNameExt(), lastMode(), null);
     }
 
     /**
      * Opens the diff of the file at {@code path} of the repository at {@code root} - one that may
      * be gone from disk - comparing as {@code mode}. Must run on the FX thread.
      */
-    static void open(Path root, String path, String name, Node icon, VcsCompareMode mode) {
-        open(root, path, true, name, icon, mode, null);
+    static void open(Path root, String path, String name, VcsCompareMode mode) {
+        open(root, path, true, name, mode, null);
     }
 
-    private static boolean open(Path root, String path, boolean single, String name, Node icon, VcsCompareMode mode,
+    private static boolean open(Path root, String path, boolean single, String name, VcsCompareMode mode,
             String selected) {
         Provider provider = new Provider(root, path, single);
+        // The tab has the icon of Diff, as that of a History has its own: it is a view of what
+        // changed, of a file or of all in a folder, and not the file. The files it lists have theirs.
+        // None is made where there is no editor area to show it in: nothing is opened there.
+        ContentManager content = Lookup.getDefault().lookup(ContentManager.class);
+        Node icon = content != null && content.opensDocuments() ? GitIcons.view(GitIcons.DIFF) : null;
         return DiffView.open(root.resolve(path), name, icon, provider, provider.mode(mode), selected);
     }
 
