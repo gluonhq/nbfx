@@ -26,10 +26,12 @@ import org.openide.util.NbBundle;
 
 /**
  * Edit ▸ Toggle Highlight Search: turns the highlight of the matches of the search on or off in
- * the active editor document. Enabled whenever there is an active document. No shortcut of its
+ * the active editor document, and is checked in the menu while it is on. Enabled whenever there is an active document. No shortcut of its
  * own: it is reached from the menu.
  */
 class ToggleSearchHighlightCommand extends ActiveDocumentCommand {
+
+    private final ObservableValue<Boolean> selected;
 
     ToggleSearchHighlightCommand(ObservableValue<EditorDocument> activeDocument) {
         super(ActionIds.TOGGLE_SEARCH_HIGHLIGHT,
@@ -38,5 +40,13 @@ class ToggleSearchHighlightCommand extends ActiveDocumentCommand {
                     BooleanProperty highlight = doc.searchHighlightProperty();
                     highlight.set(!highlight.get());
                 });
+        // Of the active document, and off with none.
+        this.selected = activeDocument.flatMap(EditorDocument::searchHighlightProperty).orElse(false);
+    }
+
+    /** Whether the matches of the search are highlighted in the active document: what the menu checks. */
+    @Override
+    public ObservableValue<Boolean> selectedProperty() {
+        return selected;
     }
 }

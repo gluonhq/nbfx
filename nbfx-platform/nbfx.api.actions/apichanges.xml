@@ -26,6 +26,24 @@
         <apidef name="netbeansfx_actions">NetBeansFX Actions API</apidef>
     </apidefs>
     <changes>
+        <change id="command.selected">
+            <api name="netbeansfx_actions"/>
+            <summary>A command that toggles says whether it is on.</summary>
+            <version major="1" minor="2"/>
+            <date day="13" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>Command.selectedProperty()</code>: for a command that turns something
+                on and off, what tells whether it is on. A menu item built from such a command
+                is a check item, by <code>LayerMenuBuilder</code> and by the menu bar of the
+                shell, and its button of a tool bar is shown as pressed; both read the state and
+                neither sets it, <code>run()</code> toggles. It is <code>null</code> by default,
+                so a command that does not toggle needs no change and is shown as before.
+            </description>
+            <class package="org.netbeans.api.nbfx.actions" name="Command"/>
+            <class package="org.netbeans.api.nbfx.actions" name="LayerMenuBuilder"/>
+        </change>
         <change id="action.ids.line.edits">
             <api name="netbeansfx_actions"/>
             <summary>The ids of the line edits of an editor and of the highlight of its search.</summary>

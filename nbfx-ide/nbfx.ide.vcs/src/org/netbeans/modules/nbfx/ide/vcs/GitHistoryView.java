@@ -191,12 +191,18 @@ final class GitHistoryView {
      * History &#9656; Show History, as in NetBeans: the history of {@code file} as one of the views
      * of its editor tab, which is opened on it or brought to the front with it. A folder or a
      * project has no editor, and a history in a tab of its own ({@link #show(FileObject)}), as a
-     * file has where its tab has no such view. Must run on the JavaFX Application Thread.
+     * file has where its tab has no such view - or where its tab, asked for, could not be made:
+     * known a step later, and the history is shown in a tab of its own then. Must run on the
+     * JavaFX Application Thread.
      */
     static void showInEditor(FileObject file) {
         ContentManager content = Lookup.getDefault().lookup(ContentManager.class);
-        if (file != null && file.isData() && content != null
-                && content.openElement(file, GitHistoryElement.ID)) {
+        if (file != null && file.isData() && content != null) {
+            content.openElement(file, GitHistoryElement.ID, shown -> {
+                if (!shown) {
+                    show(file);
+                }
+            });
             return;
         }
         show(file);

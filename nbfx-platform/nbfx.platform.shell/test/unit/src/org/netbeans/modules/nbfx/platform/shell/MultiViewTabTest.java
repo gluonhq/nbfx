@@ -531,7 +531,23 @@ public class MultiViewTabTest {
                     heights.add(bar.getHeight());
                 }
                 assertEquals("at " + width + ": " + heights, 1, heights.stream().distinct().count());
-                assertEquals(30, heights.get(0), 0.5);
+                // Of the font: 30 at the 13px of the default one.
+                double font = javafx.scene.text.Font.getDefault().getSize();
+                assertEquals(30 * font / 13, heights.get(0), 0.6);
+
+                // And higher with a larger font, where a row of buttons is higher too: one
+                // height still, whichever element is shown, and what is higher is cut to it.
+                room.setStyle("-fx-font-size: 26px;");
+                List<Double> large = new ArrayList<>();
+                for (String id : List.of("source", "history", "plain")) {
+                    assertTrue(elements.select(id));
+                    room.applyCss();
+                    host.layout();
+                    large.add(bar.getHeight());
+                }
+                assertEquals("at " + width + ": " + large, 1, large.stream().distinct().count());
+                assertEquals(60, large.get(0), 0.6);
+                room.setStyle(null);
                 room.getChildren().clear();
             }
         });
@@ -726,6 +742,72 @@ public class MultiViewTabTest {
             assertEquals("demo-history", MultiViewTab.of(tab).selectedId());
             assertSame("still the tab of the document of the file", second, NbfxTabPane.documentOf(tab).getFileObject());
         });
+    }
+
+    @Test
+    public void whoAsksForAnElementIsToldWhetherItIsShownAlsoOfATabThatIsMadeLater() throws Exception {
+        ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
+        registerHistory();
+        FileObject file = file("Answered.txt");
+        FileObject noTab = file("AnsweredNoTab.txt");
+        List<String> told = new ArrayList<>();
+        Thread.UncaughtExceptionHandler handler = JavaFxTestSupport.onFx(
+                () -> Thread.currentThread().getUncaughtExceptionHandler());
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                // One the tab would not have: known at once, and nothing is on its way.
+                service.openElement(file, "nope", shown -> told.add("nope " + shown));
+                assertEquals(List.of("nope false"), told);
+                told.clear();
+
+                // A tab that is not open yet: asked for, and not told before it is there.
+                service.openElement(file, "demo-history", shown -> told.add("history " + shown));
+                // Asked meanwhile to show another: the first is told that it does not show its own.
+                service.openElement(file, "source", shown -> told.add("source " + shown));
+                assertEquals("not known yet", List.of(), told);
+            });
+            JavaFxTestSupport.onFx(() -> {
+                assertEquals(1, tabsOf(service, file).size());
+                assertEquals(List.of("history false", "source true"), told);
+                told.clear();
+
+                // Open already: told before the call returns.
+                service.openElement(file, "demo-history", shown -> told.add("history " + shown));
+                assertEquals(List.of("history true"), told);
+                assertEquals("demo-history", MultiViewTab.of(tabsOf(service, file).get(0)).selectedId());
+                service.openElement(file, "nope", shown -> told.add("nope " + shown));
+                assertEquals(List.of("history true", "nope false"), told);
+                told.clear();
+            });
+
+            // The step that makes the tab fails: who asked is told, and can show it another way.
+            JavaFxTestSupport.onFx(() -> Thread.currentThread().setUncaughtExceptionHandler((thread, thrown) -> { }));
+            Document.untitled = noTab;
+            JavaFxTestSupport.onFx(() -> {
+                service.openElement(noTab, "demo-history", shown -> told.add("history " + shown));
+                assertEquals(List.of(), told);
+            });
+            JavaFxTestSupport.onFx(() -> { });
+            JavaFxTestSupport.onFx(() -> {
+                assertEquals(0, tabsOf(service, noTab).size());
+                assertEquals(List.of("history false"), told);
+                told.clear();
+            });
+
+            // And one that fails when told does not keep the others from being told.
+            Document.untitled = null;
+            JavaFxTestSupport.onFx(() -> {
+                service.openElement(noTab, "demo-history", shown -> {
+                    throw new IllegalStateException("told");
+                });
+                service.openElement(noTab, "demo-history", shown -> told.add("history " + shown));
+            });
+            JavaFxTestSupport.onFx(() -> { });
+            JavaFxTestSupport.onFx(() -> assertEquals(List.of("history true"), told));
+        } finally {
+            Document.untitled = null;
+            JavaFxTestSupport.onFx(() -> Thread.currentThread().setUncaughtExceptionHandler(handler));
+        }
     }
 
     @Test
