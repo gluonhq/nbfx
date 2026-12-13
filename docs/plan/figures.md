@@ -12,7 +12,7 @@ Every number the plan states is derived here from the tree. Regenerate with
 | of those, subtree exports (`<subpackages>`) | 15 |
 | modules with `arch.xml` | 22 |
 | modules with `apichanges.xml` | 16 |
-| distinct `OpenIDE-Module-Specification-Version` values | 5: 1.0, 1.1, 1.11, 1.2, 1.6 |
+| distinct `OpenIDE-Module-Specification-Version` values | 6: 1.0, 1.1, 1.11, 1.12, 1.2, 1.6 |
 | public `Fx*` types (total) | 4 |
 | public `Fx*` types in exporting modules | 0 |
 | files constructing TreeView/TreeTableView/TableView/ListView | 30 |
@@ -22,7 +22,7 @@ Every number the plan states is derived here from the tree. Regenerate with
 | modules importing `org.netbeans.api.java.source` | 5: nbfx.java.editor, nbfx.java.model, nbfx.java.navigation, nbfx.java.navigation.structure, nbfx.java.usages |
 | files importing `org.netbeans.api.java.source` | 47 |
 | files touching the Java semantic surface (`java.source`, `api.java.*`, `com.sun.source`, `libs.javacapi`) | 63 |
-| files using `NbBundle` | 208 |
+| files using `NbBundle` | 209 |
 | `Bundle.properties` files | 71 |
 | test files | 160 |
 | modules with tests | 45 of 69 |
