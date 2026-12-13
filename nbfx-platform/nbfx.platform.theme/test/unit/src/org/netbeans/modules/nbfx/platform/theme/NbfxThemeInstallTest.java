@@ -355,6 +355,52 @@ public class NbfxThemeInstallTest {
     }
 
     @Test
+    public void aWindowThereIsThatCannotBeThemedDoesNotStopTheOthersNorUninstallTheTheme() throws Exception {
+        stayLight();
+        // Two windows there are when the theme is installed. The first cannot be themed: its
+        // stylesheets fail with an Error of linkage as they are changed - a class of a
+        // stylesheet that is not there - and not with an exception.
+        Scene failing = shown();
+        Scene themed = shown();
+        ListChangeListener<String> noClass = change -> {
+            throw new NoClassDefFoundError("no class for this window");
+        };
+        JavaFxTestSupport.onFx(() -> failing.getStylesheets().addListener(noClass));
+        try {
+            // On the FX thread: the windows are gone through as the theme is installed.
+            CountedScheme scheme = new CountedScheme();
+            CountedWindows windows = new CountedWindows();
+            JavaFxTestSupport.onFx(() -> {
+                windows.addAll(failing.getWindow(), themed.getWindow());
+                NbfxTheme.install(scheme, windows);
+            });
+            assertTrue("the window after the one that failed is themed: " + themed.getStylesheets(),
+                    themed.getStylesheets().containsAll(NbfxTheme.commonStylesheets()));
+            assertEquals("and the theme is still installed", 1, scheme.listeners);
+            assertEquals(1, windows.listeners);
+            NbfxTheme.dispose();
+
+            // Off it: gone through later, and the same of each of them.
+            Scene later = shown();
+            CountedScheme second = new CountedScheme();
+            CountedWindows secondWindows = new CountedWindows();
+            JavaFxTestSupport.onFx(() -> {
+                failing.getStylesheets().clear();
+                secondWindows.addAll(failing.getWindow(), later.getWindow());
+            });
+            assertEquals(List.of(), later.getStylesheets());
+            NbfxTheme.install(second, secondWindows);
+            JavaFxTestSupport.onFx(() -> { });
+            assertTrue("the window after the one that failed is themed: " + later.getStylesheets(),
+                    later.getStylesheets().containsAll(NbfxTheme.commonStylesheets()));
+            assertEquals(1, second.listeners);
+            assertEquals(1, secondWindows.listeners);
+        } finally {
+            JavaFxTestSupport.onFx(() -> failing.getStylesheets().removeListener(noClass));
+        }
+    }
+
+    @Test
     public void windowsThatKeepTheirListenerLeaveTheThemeNotInstalled() throws Exception {
         stayLight();
         CountedScheme scheme = new CountedScheme();

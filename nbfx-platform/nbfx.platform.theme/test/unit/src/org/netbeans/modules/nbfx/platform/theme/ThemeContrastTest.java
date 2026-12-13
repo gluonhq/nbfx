@@ -68,12 +68,27 @@ public class ThemeContrastTest {
             new Pair("-nbfx-danger", "-nbfx-surface"),
             new Pair("-nbfx-output-success", "-nbfx-surface"),
             new Pair("-nbfx-on-accent", "-nbfx-accent"),
-            // What the mouse is over: a row, a button, a tab.
+            // The accent as the mouse is over it, with the same text on it.
+            new Pair("-nbfx-on-accent", "-nbfx-accent-hover"),
+            // What the mouse is over: a row, a button, a tab, the header of a column.
             new Pair("-nbfx-text", "-nbfx-hover"),
             new Pair("-nbfx-text-strong", "-nbfx-hover"),
-            // The row selected in a view that is not focused. Its text only: the colours of a
-            // change on that bar are below AA yet, and not held to it here.
+            // The row selected in a view that is not focused: its text, and the name of a
+            // changed file on it, by change.
             new Pair("-nbfx-text-strong", "-nbfx-neutral"),
+            new Pair("-nbfx-neutral-added", "-nbfx-neutral"),
+            new Pair("-nbfx-neutral-modified", "-nbfx-neutral"),
+            new Pair("-nbfx-neutral-deleted", "-nbfx-neutral"),
+            new Pair("-nbfx-neutral-conflicted", "-nbfx-neutral"),
+            // The tabs of a diff, as those of the docking area: the one shown, on the canvas;
+            // the others while the focus is in it, and under the mouse; a button of its bar
+            // that is pressed in.
+            new Pair("-nbfx-text-strong", "-nbfx-canvas"),
+            new Pair("-nbfx-text-strong", "-nbfx-chrome-active"),
+            new Pair("-nbfx-text-strong", "-nbfx-chrome-hover"),
+            new Pair("-nbfx-text-strong", "-nbfx-pressed"),
+            // The header of a column.
+            new Pair("-nbfx-text", "-nbfx-canvas"),
             new Pair("-nbfx-editor-text-error", "-nbfx-editor-bg"));
 
     @Test
@@ -90,6 +105,70 @@ public class ThemeContrastTest {
             }
         }
         assertTrue("text under the AA contrast of 4.5:1: " + failing, failing.isEmpty());
+    }
+
+    /** The least angle between two hues, of the 360 of the wheel, for them to be told apart. */
+    private static final double APART = 30;
+
+    /**
+     * The marks of the strip at the edge of the editor are not text, and AA is not asked of
+     * them: an occurrence is told from a match of the search, from a warning and from an error
+     * by its hue, in every theme - each of them a colour, not a grey, for a hue to tell.
+     */
+    @Test
+    public void theMarkOfAnOccurrenceIsToldApartFromThoseOfASearchAWarningAndAnError() throws IOException {
+        List<String> failing = new ArrayList<>();
+        for (String theme : THEMES) {
+            Map<String, String> tokens = tokensOf(theme);
+            Color occurrence = colorOf(tokens, "-nbfx-editor-stripe-occurrence");
+            if (occurrence.getSaturation() < 0.2) {
+                failing.add(theme + ": -nbfx-editor-stripe-occurrence is a grey");
+            }
+            for (String other : List.of("-nbfx-editor-search-match", "-nbfx-editor-squiggle-warning",
+                    "-nbfx-editor-squiggle-error")) {
+                Color colour = colorOf(tokens, other);
+                double apart = Math.abs(occurrence.getHue() - colour.getHue());
+                apart = Math.min(apart, 360 - apart);
+                if (colour.getSaturation() < 0.2 || apart < APART) {
+                    failing.add(String.format(Locale.ROOT, "%s: -nbfx-editor-stripe-occurrence is %.0f degrees from %s",
+                            theme, apart, other));
+                }
+            }
+        }
+        assertTrue("marks of the strip that are not told apart: " + failing, failing.isEmpty());
+    }
+
+    /**
+     * The name of a changed file keeps a colour of its change on the row selected in a view
+     * without the focus: the one made for that bar, in each of the three views that colour it,
+     * and not the one of the surface, which does not read there.
+     */
+    @Test
+    public void aChangedFileOnTheRowSelectedWithoutTheFocusTakesTheColourMadeForItsBar() throws IOException {
+        Path root = NbfxThemeTest.repositoryRoot();
+        for (String sheet : List.of(
+                "nbfx-java/nbfx.java.navigation/src/org/netbeans/modules/nbfx/java/navigation/fileexplorer.css",
+                "nbfx-ide/nbfx.ide.vcs/src/org/netbeans/modules/nbfx/ide/vcs/vcs.css",
+                "nbfx-ide/nbfx.ide.diff/src/org/netbeans/modules/nbfx/ide/diff/diff.css")) {
+            String text = Files.readString(root.resolve(sheet), StandardCharsets.UTF_8)
+                    .replaceAll("(?s)/\\*.*?\\*/", "");
+            List<String> onTheBar = new ArrayList<>();
+            Matcher rule = Pattern.compile("([^{}]+)\\{([^{}]*)\\}").matcher(text);
+            while (rule.find()) {
+                String selector = rule.group(1);
+                Matcher fill = Pattern.compile("-fx-text-fill:\\s*([^;]+);").matcher(rule.group(2));
+                if (!fill.find() || !selector.contains(":selected") || selector.contains(":focused")
+                        || !(selector.contains("vcs-") || selector.contains("diff-file-"))) {
+                    continue;
+                }
+                String value = fill.group(1).trim();
+                assertTrue(sheet + ": " + selector.trim() + " is drawn with " + value,
+                        value.startsWith("-nbfx-neutral-"));
+                onTheBar.add(value);
+            }
+            assertEquals(sheet, List.of("-nbfx-neutral-added", "-nbfx-neutral-conflicted",
+                    "-nbfx-neutral-deleted", "-nbfx-neutral-modified"), onTheBar.stream().sorted().toList());
+        }
     }
 
     /**
@@ -127,6 +206,24 @@ public class ThemeContrastTest {
         Map<String, String> light = tokensOf("light");
         assertEquals("the light theme keeps one accent, as it reads both ways",
                 colorOf(light, "-nbfx-accent"), colorOf(light, "-nbfx-accent-text"));
+    }
+
+    /**
+     * The accent under the mouse has the text of the accent on it, and is the darker of the two
+     * where that text is light, and the lighter where it is dark: away from its text, not
+     * towards it.
+     */
+    @Test
+    public void theAccentUnderTheMouseMovesAwayFromItsText() throws IOException {
+        for (String theme : THEMES) {
+            Map<String, String> tokens = tokensOf(theme);
+            Color text = colorOf(tokens, "-nbfx-on-accent");
+            Color accent = colorOf(tokens, "-nbfx-accent");
+            Color hover = colorOf(tokens, "-nbfx-accent-hover");
+            assertFalse(theme + ": the accent under the mouse is the accent", accent.equals(hover));
+            assertTrue(theme + ": the text reads no worse on the accent under the mouse",
+                    contrast(text, hover) >= contrast(text, accent));
+        }
     }
 
     @Test
@@ -213,7 +310,7 @@ public class ThemeContrastTest {
     }
 
     /** The tokens as the theme leaves them: the platform defaults, then the theme over them. */
-    private static Map<String, String> tokensOf(String theme) throws IOException {
+    static Map<String, String> tokensOf(String theme) throws IOException {
         Map<String, String> tokens = new LinkedHashMap<>();
         URL defaults = NbfxTheme.class.getResource("impl/defaults.css");
         assertNotNull("the platform defaults are bundled", defaults);
@@ -239,7 +336,7 @@ public class ThemeContrastTest {
     }
 
     /** A token's colour, following references to other tokens. */
-    private static Color colorOf(Map<String, String> tokens, String token) {
+    static Color colorOf(Map<String, String> tokens, String token) {
         String value = token;
         for (int hops = 0; hops < 16; hops++) {
             String next = tokens.get(value);
