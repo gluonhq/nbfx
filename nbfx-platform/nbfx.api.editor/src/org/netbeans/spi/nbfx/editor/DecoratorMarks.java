@@ -44,26 +44,37 @@ final class DecoratorMarks implements EditorMarks {
         DIAGNOSTICS, OCCURRENCES, SEARCH
     }
 
-    /** The order of the text; where two start together, the more severe first. */
+    /**
+     * The order of the text; where two start together, the more severe first, then the one that
+     * ends first, then by their messages: two marks that are not the same are never in either order.
+     */
     private static final Comparator<EditorMark> ORDER = Comparator
             .comparingInt(EditorMark::startLine)
             .thenComparingInt((EditorMark mark) -> mark.start().getOffset())
-            .thenComparing(EditorMark::kind, Comparator.reverseOrder());
+            .thenComparing(EditorMark::kind, Comparator.reverseOrder())
+            .thenComparingInt(EditorMark::endLine)
+            .thenComparingInt((EditorMark mark) -> mark.end().getOffset())
+            .thenComparing(EditorMark::message, Comparator.nullsFirst(Comparator.naturalOrder()));
 
     private final Map<Source, List<EditorMark>> marks = new EnumMap<>(Source.class);
     private final List<InvalidationListener> listeners = new CopyOnWriteArrayList<>();
+    private boolean analyzing;
 
     /**
      * Replaces the marks of {@code source} with those of {@code decorations}, each of the kind
      * {@code kind} gives it, and tells the listeners unless they are the same marks, at the same
-     * places of the text as it is now.
+     * places of the text as it is now, in whatever order they come.
      */
     void set(Source source, List<MarkedDecoration> decorations, Function<MarkedDecoration, EditorMark.Kind> kind) {
         List<EditorMark> replaced = new ArrayList<>(decorations.size());
         for (MarkedDecoration decoration : decorations) {
             replaced.add(new EditorMark(decoration.start(), decoration.end(), kind.apply(decoration), decoration.message()));
         }
-        if (same(replaced, marks.getOrDefault(source, List.of()))) {
+        // In the order of the text, which what was kept may have lost to the edits since.
+        replaced.sort(ORDER);
+        List<EditorMark> kept = new ArrayList<>(marks.getOrDefault(source, List.of()));
+        kept.sort(ORDER);
+        if (same(replaced, kept)) {
             return;
         }
         if (replaced.isEmpty()) {
@@ -74,6 +85,22 @@ final class DecoratorMarks implements EditorMarks {
         for (InvalidationListener listener : listeners) {
             listener.invalidated(this);
         }
+    }
+
+    /** Says whether the diagnostics are being found, and tells the listeners when that is news. */
+    void setAnalyzing(boolean analyzing) {
+        if (this.analyzing == analyzing) {
+            return;
+        }
+        this.analyzing = analyzing;
+        for (InvalidationListener listener : listeners) {
+            listener.invalidated(this);
+        }
+    }
+
+    @Override
+    public boolean isAnalyzing() {
+        return analyzing;
     }
 
     private static boolean same(List<EditorMark> a, List<EditorMark> b) {

@@ -19,6 +19,8 @@
     under the License.
 
 -->
+<!-- From Apache NetBeans: ide/spi.editor.hints/src/org/netbeans/modules/editor/hints/resources/error-glyph.svg.
+     error-glyph.png is this drawing at 64x64 (rsvg-convert -w 64 -h 64). -->
 <svg id="New_Vector" xmlns="http://www.w3.org/2000/svg" width="16" height="16" version="1.1" viewBox="0 0 16 16">
   <!-- Generator: Adobe Illustrator 29.0.0, SVG Export Plug-In . SVG Version: 2.1.0 Build 186)  -->
   <defs>

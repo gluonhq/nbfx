@@ -227,7 +227,12 @@ public final class MultiViews {
         }
     }
 
-    /** Forgets what was read when anything under {@code NbFx/MultiViews} changes. */
+    /**
+     * Forgets what was read when anything under {@code NbFx/MultiViews} changes: all of it,
+     * whatever type the change is of. A type with a suffix has the elements of its base and
+     * every type has those of all, so a change may be of more types than its folder; and there
+     * are few enough of them, read again when a tab is opened, for telling which not to pay.
+     */
     private static final class Invalidator implements FileChangeListener {
 
         private static void changed(FileEvent event) {

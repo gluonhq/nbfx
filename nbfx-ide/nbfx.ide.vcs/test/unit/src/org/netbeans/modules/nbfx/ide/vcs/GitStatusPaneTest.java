@@ -142,7 +142,12 @@ public class GitStatusPaneTest {
             split.layout();
             split.layout();
             assertTrue(pane.minWidth(-1) + "", pane.minWidth(-1) < needed + 260);
-            assertTrue(branch.getWidth() + "", branch.getWidth() > 100 && branch.getWidth() < branch.prefWidth(-1));
+            // No wider than a name seldom is, in a wide view either: less than the name is long.
+            javafx.scene.text.Text whole = new javafx.scene.text.Text(wordy);
+            whole.setFont(branch.getFont());
+            assertTrue(branch.getWidth() + "", branch.getWidth() > 100 && branch.getWidth() <= 220.5
+                    && branch.getWidth() < whole.getLayoutBounds().getWidth());
+            assertEquals(220, branch.prefWidth(-1), 0.5);
             assertEquals(wordy, branch.getTooltip().getText());
             for (ButtonBase button : buttons) {
                 javafx.geometry.Bounds in = pane.sceneToLocal(button.localToScene(button.getBoundsInLocal()));

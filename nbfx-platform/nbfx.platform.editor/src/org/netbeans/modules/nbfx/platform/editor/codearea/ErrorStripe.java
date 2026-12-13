@@ -46,12 +46,15 @@ import org.openide.util.NbBundle;
  * The narrow strip at the right edge of an editor, as the error stripe of NetBeans: a mark for
  * each error, warning, search match and occurrence of the document, placed by where its lines are
  * in the whole of the text, so that all are seen at once however long the text is; and on top a
- * square that says how the document is - with errors, with warnings, or with neither. A text
+ * square that says how the document is - with errors, with warnings, with neither, or not known
+ * yet to have neither, while it is being analysed and nothing has been found. A text
  * short enough to be seen whole has its marks beside their lines instead, as in NetBeans.
  * <p>
  * The strip is cut in places of the {@linkplain #MIN_MARK_HEIGHT least height} a mark can be seen
  * and hit at: the marks that fall in the same place show as one, of the most severe kind among
- * them. Clicking a mark goes to it in the text. A short line over the marks is where the caret is.
+ * them. Clicking a mark goes to it in the text. A short line over the marks is where the caret is:
+ * it is for the eye and the mouse, a click on it being for the mark under it, and not a stop of
+ * the keyboard, which reaches that mark as any other.
  * <p>
  * With the keyboard the strip is one stop, at the square: from there the arrow keys go down and
  * up through the marks, and Enter or Space goes to the one that has the focus - at the square, to
@@ -72,7 +75,7 @@ final class ErrorStripe extends VBox {
 
     private static final double CURRENT_LINE_HEIGHT = 2;
 
-    private static final String[] STATES = {"error", "warning", "clean"};
+    private static final String[] STATES = {"error", "warning", "clean", "analyzing"};
 
     /**
      * What is shown at a place of the strip: the marks that fall there, as one.
@@ -161,6 +164,8 @@ final class ErrorStripe extends VBox {
         statusMark.setMaxSize(SIZE - 4, SIZE - 4);
         status.setFocusTraversable(true);
         status.setAccessibleRole(AccessibleRole.BUTTON);
+        // The marks are not stops of their own: how they are reached is said where the stop is.
+        status.setAccessibleHelp(NbBundle.getMessage(ErrorStripe.class, "ErrorStripe.help"));
         status.setOnMouseClicked(event -> {
             if (event.getButton() == MouseButton.PRIMARY) {
                 goToFirstDiagnostic();
@@ -286,8 +291,11 @@ final class ErrorStripe extends VBox {
         int errors = count(all, Kind.ERROR);
         int warnings = count(all, Kind.WARNING);
         status.getStyleClass().removeAll(STATES);
-        status.getStyleClass().add(errors > 0 ? STATES[0] : warnings > 0 ? STATES[1] : STATES[2]);
-        String told = describeStatus(errors, warnings);
+        // With nothing found, the text is clean only once it has been looked at: not while it is.
+        boolean analyzing = errors == 0 && warnings == 0 && marks.isAnalyzing();
+        status.getStyleClass().add(errors > 0 ? STATES[0] : warnings > 0 ? STATES[1] : analyzing ? STATES[3] : STATES[2]);
+        String told = analyzing ? NbBundle.getMessage(ErrorStripe.class, "ErrorStripe.analyzing")
+                : describeStatus(errors, warnings);
         statusTooltip.setText(told);
         status.setAccessibleText(told);
     }
@@ -419,7 +427,9 @@ final class ErrorStripe extends VBox {
         for (EditorMark mark : marks) {
             // A mark past the end is of a text that has just been cut: at the end until it is replaced.
             int from = Math.clamp(mark.startLine(), 0, lines - 1);
-            int to = Math.clamp(mark.endLine(), from, lines - 1);
+            // Up to the last line it has something on: not the one it ends at the start of.
+            int end = mark.touchesLine(mark.endLine()) ? mark.endLine() : mark.endLine() - 1;
+            int to = Math.clamp(end, from, lines - 1);
             int first = placeOf(from, lines, height, places, lineHeight, textTop);
             int last = Math.max(first, placeOf(to, lines, height, places, lineHeight, textTop));
             for (int place = first; place <= last && place < places; place++) {

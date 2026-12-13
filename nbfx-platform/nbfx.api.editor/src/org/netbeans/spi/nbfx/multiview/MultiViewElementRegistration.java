@@ -44,7 +44,9 @@ public @interface MultiViewElementRegistration {
 
     /**
      * The MIME types whose tabs have this element, such as {@code "text/x-java"}; the empty string
-     * for the tabs of every file. At least one is required. A type with a suffix,
+     * for the tabs of every file. At least one is required; one named twice counts once. A
+     * type and a subtype, each of letters, digits and {@code _ . + -}, starting and ending with
+     * a letter or a digit. A type with a suffix,
      * {@code "text/x-fxml+xml"}, also has the elements of its base, {@code "text/xml"}.
      */
     String[] mimeType();

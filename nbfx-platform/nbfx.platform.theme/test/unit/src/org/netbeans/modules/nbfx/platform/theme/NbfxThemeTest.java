@@ -169,7 +169,9 @@ public class NbfxThemeTest {
         if (root == null) {
             throw new IOException("Cannot locate the nbfx sources from the test class path");
         }
-        return root;
+        // Where the clusters really are: in a build they are reached through links, which a
+        // walk of the sources does not go through.
+        return root.resolve("nbfx-platform").toRealPath().getParent();
     }
 
     private static Path moduleLocation() {
@@ -186,7 +188,10 @@ public class NbfxThemeTest {
             return null;
         }
         for (Path candidate = start; candidate != null; candidate = candidate.getParent()) {
-            if (Files.isDirectory(candidate.resolve("nbfx-platform"))
+            // The sources, not the clusters as they are built, which have folders of the same
+            // names on the way up from a module that is run from its jar: no stylesheet is
+            // found under those, and what looks through them would find nothing wrong.
+            if (Files.isDirectory(candidate.resolve("nbfx-platform/nbfx.platform.theme/src"))
                     && Files.isDirectory(candidate.resolve("nbfx-ide"))) {
                 return candidate;
             }

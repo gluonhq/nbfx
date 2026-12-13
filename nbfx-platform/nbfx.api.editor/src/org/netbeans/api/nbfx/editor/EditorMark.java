@@ -27,7 +27,9 @@ import jfx.incubator.scene.control.richtext.Marker;
  * document are its {@link EditorMarks}.
  * <p>
  * The range of a mark is kept on {@link Marker}s, so that it follows the edits of the text: its
- * lines are those of the text as it is when they are asked for.
+ * lines are those of the text as it is when they are asked for. {@code Marker} is a type of the
+ * incubating rich text control of JavaFX, as it is in {@link MarkedDecoration}: this record
+ * changes with it if it does, until the control is final.
  *
  * @param start where the mark starts
  * @param end where the mark ends, exclusive
@@ -88,13 +90,20 @@ public record EditorMark(Marker start, Marker end, Kind kind, String message) {
     }
 
     /**
-     * Whether any of the mark is on a line.
+     * Whether any of the mark is on a line. A mark of several lines that ends where a line starts
+     * has nothing on that line, its end being exclusive, and does not touch it; a mark is always
+     * on the line it starts on, also when it is empty.
      *
      * @param line the 0-based index of the paragraph
-     * @return {@code true} if the mark starts on, ends on or goes through the line
+     * @return {@code true} if the mark starts on the line, goes through it, or ends after its start
      */
     public boolean touchesLine(int line) {
-        return startLine() <= line && endLine() >= line;
+        int first = startLine();
+        int last = endLine();
+        if (line < first || line > last) {
+            return false;
+        }
+        return line < last || line == first || end.getOffset() > 0;
     }
 
     /**
@@ -105,7 +114,7 @@ public record EditorMark(Marker start, Marker end, Kind kind, String message) {
      * @return {@code true} if the character is within the range of the mark
      */
     public boolean covers(int line, int column) {
-        if (!touchesLine(line)) {
+        if (line < startLine() || line > endLine()) {
             return false;
         }
         int from = startLine() == line ? start.getOffset() : 0;

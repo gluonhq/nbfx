@@ -311,6 +311,31 @@ public class NbfxThemeInstallTest {
     }
 
     @Test
+    public void whatWasAskedWithNothingInstalledIsNotDoneAfterAnInstallationThatCameAndWent() throws Exception {
+        stayLight();
+        assertFalse(Platform.isFxApplicationThread());
+        Scene scene = shown();
+        assertNull(scene.getProperties().get(NbfxTheme.THEME_URL_KEY));
+        CountedScheme scheme = new CountedScheme();
+        CountedWindows windows = new CountedWindows();
+
+        CountDownLatch held = holdTheFxThread();
+        // Asked off the FX thread, with nothing installed: applied later, on it.
+        NbfxTheme.setMode(ThemeMode.LIGHT);
+        // Installed and disposed before that step: it is not of what there was when it was asked.
+        NbfxTheme.install(scheme, windows);
+        NbfxTheme.dispose();
+        held.countDown();
+        JavaFxTestSupport.onFx(() -> { });
+
+        assertNull("the theme that was disposed is not brought back",
+                scene.getProperties().get(NbfxTheme.THEME_URL_KEY));
+        assertEquals(List.of(), scene.getStylesheets());
+        assertEquals(0, scheme.listeners);
+        assertNull("nor installed again", shown().getProperties().get(NbfxTheme.THEME_URL_KEY));
+    }
+
+    @Test
     public void aWindowThatCannotBeThemedDoesNotStopThoseShownWithIt() throws Exception {
         stayLight();
         CountedScheme scheme = new CountedScheme();

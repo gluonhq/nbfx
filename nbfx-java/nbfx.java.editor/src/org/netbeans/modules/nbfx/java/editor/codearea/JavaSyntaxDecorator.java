@@ -154,6 +154,9 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
     /** Pending delayed re-analysis without suppression, reset on each keystroke. */
     private ScheduledFuture<?> delayedAnalysis;
 
+    /** How many analyses have been asked for: the last one is the one whose end counts. */
+    private final AtomicInteger analysisRuns = new AtomicInteger();
+
     public JavaSyntaxDecorator(FileObject fo) {
         super(fo);
         this.context = (JavaSourceContext) lexProcessor.context();
@@ -313,12 +316,17 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
         ensureSource(model);
         JavaSourceContext.Snapshot snapshot = context.snapshot();
         if (snapshot == null) {
+            // Nothing to analyse: if this was the analysis the marks were waiting for, they wait no more.
+            FX_EXECUTOR.execute(() -> analysisEnded(analysisRuns.get()));
             return;
         }
         if (javaAnalysisFuture != null && !javaAnalysisFuture.isDone()) {
             javaAnalysisFuture.cancel(true);
         }
         final int expectedLineCount = model.size();
+        // The marks say that the text is being analysed until the last analysis asked for ends.
+        final int run = analysisRuns.incrementAndGet();
+        onFx(() -> setAnalyzing(true));
 
         // Diagnostics computed while the java indexer is still scanning see an incomplete
         // classpath and report spurious "cannot find symbol" errors: re-run once the scan ends.
@@ -340,7 +348,29 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
                             .filter(md -> md.style().startsWith(TokenCategory.SQUIGGLY_PREFIX))
                             .toList());
                     model.fireStyleChangeEvent(TextPos.ZERO, model.getDocumentEnd());
-                }, FX_EXECUTOR);
+                }, FX_EXECUTOR)
+                // However it ended - with marks, with the same ones, given up or failed.
+                .whenCompleteAsync((_, _) -> analysisEnded(run), FX_EXECUTOR);
+    }
+
+    /**
+     * The analysis {@code run} has ended: the text is no longer being analysed, unless another
+     * has been asked for since, or one is to come when the typing stops - what there is until
+     * then leaves out the line being typed in, and is not what the text has.
+     */
+    private void analysisEnded(int run) {
+        ScheduledFuture<?> delayed = delayedAnalysis;
+        if (run == analysisRuns.get() && (delayed == null || delayed.isDone())) {
+            setAnalyzing(false);
+        }
+    }
+
+    private static void onFx(Runnable action) {
+        if (Platform.isFxApplicationThread()) {
+            action.run();
+        } else {
+            FX_EXECUTOR.execute(action);
+        }
     }
 
     /**

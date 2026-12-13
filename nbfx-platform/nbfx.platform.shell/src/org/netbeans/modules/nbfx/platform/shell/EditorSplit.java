@@ -41,7 +41,11 @@ public final class EditorSplit {
     private static final String SPLIT_KEY = "nbfx.editor.split";
 
     /** The split of a tab: its pane, the clone in its second half, and the focus subscriptions. */
-    private record State(SplitPane pane, EditorDocument second, Subscription subscription) {}
+    /**
+     * @param lastInSecond whether the second half is the one that has the keyboard, or had it
+     *        last: kept while neither has, as while another element of the tab is shown
+     */
+    private record State(SplitPane pane, EditorDocument second, Subscription subscription, boolean[] lastInSecond) {}
 
     private EditorSplit() {}
 
@@ -93,16 +97,19 @@ public final class EditorSplit {
             clone.dispose();
             return;
         }
+        boolean[] lastInSecond = new boolean[1];
         Subscription subscription = first.focusWithinProperty().subscribe(focused -> {
             if (focused) {
+                lastInSecond[0] = false;
                 NbfxTabPane.setActiveDocument(document);
             }
         }).and(second.focusWithinProperty().subscribe(focused -> {
             if (focused) {
+                lastInSecond[0] = true;
                 NbfxTabPane.setActiveDocument(clone);
             }
         }));
-        tab.getProperties().put(SPLIT_KEY, new State(pane, clone, subscription));
+        tab.getProperties().put(SPLIT_KEY, new State(pane, clone, subscription, lastInSecond));
         clone.restoreView(document.getTopParagraph(), document.getCaretParagraph(), document.getCaretColumn());
         // A tab that shows another of its elements shows its Source: what was asked for is seen.
         MultiViewTab elements = MultiViewTab.of(tab);
@@ -169,7 +176,9 @@ public final class EditorSplit {
     static EditorDocument focusedDocumentOf(Tab tab) {
         EditorDocument document = NbfxTabPane.documentOf(tab);
         State state = stateOf(tab);
-        if (document != null && state != null && state.second().getNode().isFocusWithin()) {
+        // The half that had it last, while neither has: back from another element of the tab,
+        // or from a view, the keyboard is where it was.
+        if (document != null && state != null && state.lastInSecond()[0]) {
             return state.second();
         }
         return document;

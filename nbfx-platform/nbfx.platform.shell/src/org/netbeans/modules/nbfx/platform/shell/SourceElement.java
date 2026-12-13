@@ -21,14 +21,15 @@ package org.netbeans.modules.nbfx.platform.shell;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import javafx.beans.property.BooleanProperty;
 import javafx.geometry.Orientation;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBase;
 import javafx.scene.control.Separator;
 import javafx.scene.control.ToggleButton;
+import javafx.scene.control.ToolBar;
 import javafx.scene.control.Tooltip;
-import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
 import org.netbeans.api.nbfx.icons.ToolIcons;
 import org.openide.util.NbBundle;
@@ -67,7 +68,12 @@ public final class SourceElement implements MultiViewElement {
     private final StackPane holder;
     /** The editor the tool bar acts on: of a tab that is split, the half with the keyboard. */
     private Supplier<EditorDocument> target = () -> null;
-    private HBox toolBar;
+    private ToolBar toolBar;
+    private ToggleButton highlight;
+    /** The highlight of the search of the document, as the toggle is bound to it. */
+    private BooleanProperty highlightOf;
+    private Button comment;
+    private Button uncomment;
 
     /**
      * @param context the context of the tab, with its {@link EditorDocument}
@@ -89,37 +95,72 @@ public final class SourceElement implements MultiViewElement {
         if (toolBar == null) {
             toolBar = createToolBar();
         }
+        // Asked each time the bar is put in sight: a language that came since has its comment.
+        commentsAsNow();
         return toolBar;
     }
 
-    private HBox createToolBar() {
+    private ToolBar createToolBar() {
         Button findSelection = button(ToolIcons.FIND_SELECTION, "findSelection", EditorDocument::findSelection);
         Button findPrevious = button(ToolIcons.FIND_PREVIOUS, "findPrevious", EditorDocument::findPrevious);
         Button findNext = button(ToolIcons.FIND_NEXT, "findNext", EditorDocument::findNext);
-        ToggleButton highlight = new ToggleButton();
+        highlight = new ToggleButton();
         describe(highlight, ToolIcons.TOGGLE_HIGHLIGHT, "highlight");
-        highlight.selectedProperty().bindBidirectional(document.searchHighlightProperty());
+        highlightOf = document.searchHighlightProperty();
+        highlight.selectedProperty().bindBidirectional(highlightOf);
         Button shiftLeft = button(ToolIcons.SHIFT_LINE_LEFT, "shiftLeft", EditorDocument::shiftLeft);
         Button shiftRight = button(ToolIcons.SHIFT_LINE_RIGHT, "shiftRight", EditorDocument::shiftRight);
-        Button comment = button(ToolIcons.COMMENT, "comment", EditorDocument::comment);
-        Button uncomment = button(ToolIcons.UNCOMMENT, "uncomment", EditorDocument::uncomment);
+        comment = button(ToolIcons.COMMENT, "comment", EditorDocument::comment);
+        uncomment = button(ToolIcons.UNCOMMENT, "uncomment", EditorDocument::uncomment);
         // Of a text that takes edits; and, to comment it, of a language that has a comment.
         for (Button edits : new Button[] {shiftLeft, shiftRight}) {
             edits.disableProperty().bind(document.editableProperty().not());
         }
+        // A tool bar, which sends what does not fit in a narrow tab to the menu at its end:
+        // not in sight, a button is not in the way of the keyboard either, and is still there
+        // for the mouse.
+        ToolBar bar = new ToolBar(new Separator(Orientation.VERTICAL), findSelection, findPrevious, findNext,
+                highlight, new Separator(Orientation.VERTICAL), shiftLeft, shiftRight,
+                new Separator(Orientation.VERTICAL), comment, uncomment);
+        bar.setMinWidth(0);
+        bar.getStyleClass().add("multiview-source-tool-bar");
+        // And as the mouse comes to the bar, for a bar that stays in sight all along.
+        bar.hoverProperty().subscribe(over -> {
+            if (over) {
+                commentsAsNow();
+            }
+        });
+        return bar;
+    }
+
+    /**
+     * Comment and Uncomment are of a text that takes edits, in a language that has a comment:
+     * asked of the document as it is now, which may have got its language since the bar was made.
+     */
+    private void commentsAsNow() {
+        if (comment == null) {
+            return;
+        }
         boolean comments = document.canComment();
         for (Button edits : new Button[] {comment, uncomment}) {
+            edits.disableProperty().unbind();
             if (comments) {
                 edits.disableProperty().bind(document.editableProperty().not());
             } else {
                 edits.setDisable(true);
             }
         }
-        HBox bar = new HBox(new Separator(Orientation.VERTICAL), findSelection, findPrevious, findNext, highlight,
-                new Separator(Orientation.VERTICAL), shiftLeft, shiftRight, new Separator(Orientation.VERTICAL),
-                comment, uncomment);
-        bar.getStyleClass().add("multiview-source-tool-bar");
-        return bar;
+    }
+
+    /** The tab is closed: the bar lets go of the document. */
+    @Override
+    public void componentClosed() {
+        if (highlight != null) {
+            highlight.selectedProperty().unbindBidirectional(highlightOf);
+            for (Button edits : new Button[] {comment, uncomment}) {
+                edits.disableProperty().unbind();
+            }
+        }
     }
 
     private Button button(String icon, String key, Consumer<EditorDocument> action) {
