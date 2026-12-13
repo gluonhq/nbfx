@@ -130,8 +130,12 @@ final class GitInitDialog {
             Platform.runLater(() -> {
                 if (result.exitCode() != 0) {
                     ErrorReporter.report(message("Git.init.title"), message("Git.error"), result.output(), null);
-                } else if (done != null) {
-                    done.run();
+                } else {
+                    // The commands of the tool bar are of a repository now.
+                    GitSelection.getDefault().refresh();
+                    if (done != null) {
+                        done.run();
+                    }
                 }
             });
         });

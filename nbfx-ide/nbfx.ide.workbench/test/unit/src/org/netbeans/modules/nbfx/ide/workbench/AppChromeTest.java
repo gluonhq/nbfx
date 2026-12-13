@@ -98,7 +98,7 @@ public class AppChromeTest extends NbTestCase {
         List<String> toolBarIds = ScenarioSupport.onFx(() ->
                 chrome.toolBars().getToolBars().stream().map(toolBar -> toolBar.getId()).toList());
         assertFalse("the main window has no tool bars", toolBarIds.isEmpty());
-        assertEquals(List.of("file", "clipboard", "edit", "build", "debug"), toolBarIds);
+        assertEquals(List.of("file", "clipboard", "edit", "build", "debug", "git"), toolBarIds);
         assertNotNull("the main window has no status bar", chrome.bottom());
         List<String> statusIds = StatusElementRegistry.discover().stream()
                 .map(spec -> spec.id()).toList();
