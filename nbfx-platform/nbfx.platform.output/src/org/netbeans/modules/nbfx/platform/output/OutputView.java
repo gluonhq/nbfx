@@ -86,7 +86,10 @@ final class OutputView extends BorderPane {
         empty.getStyleClass().add("output-empty");
         StackPane.setAlignment(empty, Pos.CENTER);
         // With no console the view says so, as the Search and Usages views do, and has no tool
-        // bar: that acts on a console. Of the tabs and what is said, the one hidden takes no room.
+        // bar: that acts on a console. It says what is there, and not what to do about it: it
+        // is the same after the last console was closed as before the first was opened.
+        // Nothing in it takes the keyboard then, as there is nothing to act on: the tab of the
+        // view is the stop. Of the tabs and what is said, the one hidden takes no room.
         empty.managedProperty().bind(empty.visibleProperty());
         tabs.managedProperty().bind(tabs.visibleProperty());
         setCenter(new StackPane(empty, tabs));

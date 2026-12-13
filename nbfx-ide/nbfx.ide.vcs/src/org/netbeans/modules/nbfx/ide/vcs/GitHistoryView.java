@@ -31,8 +31,10 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import javafx.util.Subscription;
 import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.project.OpenProject;
+import org.netbeans.api.nbfx.project.ProjectRegistry;
 import org.netbeans.api.nbfx.project.ProjectSourceRoots;
 import org.netbeans.api.nbfx.project.SourceRoot;
 import org.netbeans.modules.nbfx.project.context.ProjectContext;
@@ -271,7 +273,7 @@ final class GitHistoryView {
      * its project and the sources it is in - {@code src/main/java} - by their way in the
      * repository; none for what is in no sources of a project that is open.
      */
-    private static Set<String> sourceFolders(Path root, String path) {
+    static Set<String> sourceFolders(Path root, String path) {
         ProjectSourceRoots roots = Lookup.getDefault().lookup(ProjectSourceRoots.class);
         if (roots == null || path.isEmpty()) {
             return Set.of();
@@ -282,6 +284,13 @@ final class GitHistoryView {
             file = FileUtil.toFileObject(FileUtil.normalizeFile(at.toFile()));
         }
         SourceRoot in = file == null ? null : roots.describe(file);
+        if (in == null && file != null) {
+            // A project opened through a link to its folder knows its files by the way of the
+            // link, and the repository has them where the disk does: asked again as the project
+            // has the file.
+            FileObject linked = asItsProjectHasIt(file);
+            in = linked == null ? null : roots.describe(linked);
+        }
         OpenProject project = in == null ? null : ProjectContext.projectOf(in.root());
         File sources = in == null ? null : FileUtil.toFile(in.root());
         Path folder = project == null ? null : GitMenus.folderOf(project);
@@ -289,6 +298,28 @@ final class GitHistoryView {
             return Set.of();
         }
         return between(wayIn(root, real(folder.toFile()).toPath()), wayIn(root, real(sources).toPath()), path);
+    }
+
+    /**
+     * {@code file}, which is where the disk has it, as the open project it is in names it: under
+     * the path the project was opened by, when that is a link to where its folder is. {@code
+     * null} when no project is open through another path than the disk's.
+     */
+    private static FileObject asItsProjectHasIt(FileObject file) {
+        ProjectRegistry registry = Lookup.getDefault().lookup(ProjectRegistry.class);
+        File onDisk = FileUtil.toFile(file);
+        if (registry == null || onDisk == null) {
+            return null;
+        }
+        Path real = real(onDisk).toPath();
+        for (OpenProject project : registry.getOpenProjects()) {
+            Path opened = project.getPath() == null ? null : new File(project.getPath()).toPath();
+            Path where = opened == null ? null : real(opened.toFile()).toPath();
+            if (where != null && !where.equals(opened) && real.startsWith(where)) {
+                return FileUtil.toFileObject(FileUtil.normalizeFile(opened.resolve(where.relativize(real)).toFile()));
+            }
+        }
+        return null;
     }
 
     /** The way of {@code folder} in {@code root}; empty for the root, {@code null} outside it. */
@@ -413,7 +444,7 @@ final class GitHistoryView {
      * @param pane the pane, which searches the history at once
      * @param actions what is done with a commit, and with what one left half way
      */
-    record History(GitHistoryPane pane, GitCommitActions actions) {
+    record History(GitHistoryPane pane, GitCommitActions actions, Subscription following) {
 
         /** Shown again after it was out of sight: what was left half way may be over by now. */
         void shownAgain() {
@@ -425,6 +456,7 @@ final class GitHistoryView {
          * read for the pane with it.
          */
         void close() {
+            following.unsubscribe();
             try {
                 pane.dispose();
             } finally {
@@ -464,7 +496,7 @@ final class GitHistoryView {
                 unfinished == null ? null : GitCommitActions.notice(unfinished),
                 unfinished == null ? List.of() : actions.actions(unfinished)));
         actions.refreshUnfinished();
-        pane.focusWithinProperty().subscribe(focused -> {
+        Subscription following = pane.focusWithinProperty().subscribe(focused -> {
             if (focused) {
                 actions.refreshUnfinished();
             }
@@ -475,7 +507,7 @@ final class GitHistoryView {
                 folderOf(scope.root(), path)), sourceFolders(scope.root(), scope.path()));
         // As the last history was left: the summary or the diff, and how the diff is laid out.
         GitHistorySettings.attach(pane);
-        return new History(pane, actions);
+        return new History(pane, actions, following);
     }
 
     /**

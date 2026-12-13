@@ -640,7 +640,11 @@ public class OutputViewTest {
             assertNull(view.getLeft());
             view.toolBarButtons().forEach(button -> assertNull(button.getScene()));
             assertTrue(view.emptyLabel().isVisible());
-            assertEquals("No output. Build or run a project to see its output here.", view.emptyLabel().getText());
+            assertEquals("No output", view.emptyLabel().getText());
+            // Nothing in the empty view is a stop of the keyboard: there is nothing to act on.
+            assertTrue(view.lookupAll("*").stream().noneMatch(node -> node.isFocusTraversable()
+                    && node.isVisible() && node.getParent() != null && node.getParent().isVisible()
+                    && treeVisible(node)));
             assertFalse(view.tabs().isVisible());
             assertEquals("Output", view.titleProperty().get());
             // Drawn on what it is docked in, as those two are: not on the canvas of the tool bar.
@@ -677,5 +681,14 @@ public class OutputViewTest {
 
     private static void assertSame(Object expected, Object actual) {
         org.junit.Assert.assertSame(expected, actual);
+    }
+
+    private static boolean treeVisible(javafx.scene.Node node) {
+        for (javafx.scene.Node current = node; current != null; current = current.getParent()) {
+            if (!current.isVisible()) {
+                return false;
+            }
+        }
+        return true;
     }
 }

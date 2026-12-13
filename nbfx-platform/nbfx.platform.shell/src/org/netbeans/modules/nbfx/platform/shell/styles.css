@@ -423,9 +423,32 @@
     -fx-alignment: center-left;
 }
 
-/* One height, whichever element is shown: with a tool bar or with none. */
+/*
+ * One height, whichever element is shown: with a tool bar or with none, and with one that would
+ * be taller. What is under the bar does not move from one element to the other.
+ */
 .multiview-bar {
     -fx-min-height: 30;
+    -fx-pref-height: 30;
+    -fx-max-height: 30;
+}
+
+/* The bar of an element that is a tool bar: in the bar of the tab, which has the edge and the room. */
+.multiview-tool-bar > .tool-bar {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.multiview-tool-bar > .tool-bar > .tool-bar-overflow-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 4;
+    -fx-padding: 4;
+}
+
+.multiview-tool-bar > .tool-bar > .tool-bar-overflow-button:hover,
+.multiview-tool-bar > .tool-bar > .tool-bar-overflow-button:focused {
+    -fx-background-color: -nbfx-hover;
 }
 
 .multiview-source-tool-bar {
@@ -433,7 +456,7 @@
     -fx-alignment: center-left;
 }
 
-.multiview-source-tool-bar > .separator:vertical {
+.multiview-source-tool-bar .separator:vertical {
     -fx-padding: 0 3 0 3;
 }
 

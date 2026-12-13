@@ -108,6 +108,11 @@ public final class NbfxTheme {
     private static final Map<Scene, Boolean> SCENES =
             Collections.synchronizedMap(new WeakHashMap<>());
     private static Subscription platformSubscription;
+    /**
+     * Counts the theme being installed and being taken away: what was asked for under one
+     * count is not done under another, with or without an installation at either.
+     */
+    private static long installations;
     /** The windows installed on: the platform's, or a test's. */
     private static ObservableList<Window> listenedWindows;
     /** Whether {@link #WINDOWS} is on {@link #listenedWindows} yet. */
@@ -125,7 +130,10 @@ public final class NbfxTheme {
                 for (Window window : change.getAddedSubList()) {
                     try {
                         applyToWindow(window);
-                    } catch (RuntimeException ex) {
+                    } catch (RuntimeException | LinkageError | AssertionError ex) {
+                        // An Error of a stylesheet or of a class that is not there, as a failure
+                        // of any other kind: the list goes on telling its other listeners. Not
+                        // one of the machine itself - no memory, no stack - which is not caught.
                         LOG.log(Level.WARNING, "Cannot theme the window " + window + "; the others are themed", ex);
                     }
                 }
@@ -168,6 +176,7 @@ public final class NbfxTheme {
         // Known as installed before it is told: what the first notification applies - to the
         // scenes there are, when the theme follows the system - installs again.
         platformSubscription = () -> scheme.removeListener(onScheme);
+        installations++;
         listenedWindows = windows;
         try {
             onPlatformSchemeChanged();
@@ -227,6 +236,7 @@ public final class NbfxTheme {
         Subscription subscription = platformSubscription;
         ObservableList<Window> windows = windowsListened ? listenedWindows : null;
         platformSubscription = null;
+        installations++;
         windowsListened = false;
         listenedWindows = null;
         try {
@@ -609,15 +619,17 @@ public final class NbfxTheme {
             applyToScenes();
             return;
         }
-        Subscription asked;
+        long asked;
         synchronized (NbfxTheme.class) {
-            asked = platformSubscription;
+            asked = installations;
         }
         Platform.runLater(() -> {
             // Held all the way, so that it is not disposed half way through the scenes either.
             synchronized (NbfxTheme.class) {
-                if (asked != null && platformSubscription != asked) {
-                    // Disposed, or installed again, meanwhile: not of this installation.
+                if (installations != asked) {
+                    // Installed or disposed meanwhile: not of what there was when it was asked,
+                    // also when that was no installation at all - one that came and went since
+                    // is not brought back by what was asked before it.
                     return;
                 }
                 applyToScenes();

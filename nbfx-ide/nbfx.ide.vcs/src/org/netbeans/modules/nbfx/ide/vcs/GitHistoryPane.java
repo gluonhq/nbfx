@@ -56,6 +56,7 @@ import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.Separator;
+import javafx.scene.control.ToolBar;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TitledPane;
@@ -213,8 +214,11 @@ final class GitHistoryPane extends BorderPane {
     private final GitHistoryTable table;
     private final DiffPanel diff = new DiffPanel();
     private final SplitPane split = new SplitPane();
-    /** The bar above the commits, until it is {@linkplain #takeToolBar() taken} elsewhere. */
-    private final HBox bar;
+    /**
+     * The bar above the commits, until it is {@linkplain #takeToolBar() taken} elsewhere: a row,
+     * or the tool bar of the history of a file, which sends what does not fit to its menu.
+     */
+    private final Region bar;
     /** The rows - the list or the table - over what is said of a failure. */
     private final VBox rowsBox = new VBox();
     /** What the repository is in the middle of, above the commits, with what can be done about it. */
@@ -847,7 +851,7 @@ final class GitHistoryPane extends BorderPane {
         return text == null || text.isBlank() ? message("Git.history.failed") : text.strip();
     }
 
-    private HBox createBar() {
+    private Region createBar() {
         // Nothing more to show when the history is that of the whole repository: every file of
         // a commit is listed there. Said so, in its place, and not to be changed: the bar is the
         // same from one history to the next, and it reads as what is shown.
@@ -911,6 +915,8 @@ final class GitHistoryPane extends BorderPane {
                     event.consume();
                 }
             });
+            // Told to who hears the buttons and does not see where they are.
+            mode.setAccessibleHelp(message("Git.history.mode.keys"));
         }
         modes.selectedToggleProperty().addListener((observable, was, now) -> {
             if (now == null) {
@@ -1014,8 +1020,11 @@ final class GitHistoryPane extends BorderPane {
         // As NetBeans lays it out: what steps through the diff and reads again, the filter, what
         // is compared with, and at the far end the way to the whole Show History.
         // The history of a file is in the tab of the file: no path to say there.
-        HBox bar = ofFile
-                ? new HBox(nextDifference, previousDifference, new Separator(Orientation.VERTICAL), revertAll,
+        // Beside the buttons of a tab there is often not the room for all of it: a tool bar
+        // there, whose controls that do not fit are in the menu at its end - reached from it,
+        // and no stop of the keyboard out of sight.
+        Region bar = ofFile
+                ? fileBar(nextDifference, previousDifference, new Separator(Orientation.VERTICAL), revertAll,
                         refresh, new Separator(Orientation.VERTICAL), filter, field, containsLabel, contains,
                         compareLabel, compare, gap, searchHistory)
                 : new HBox(summaryMode, diffMode, new Separator(Orientation.VERTICAL), nextDifference,
@@ -1023,6 +1032,12 @@ final class GitHistoryPane extends BorderPane {
                         filter, field, containsLabel, contains);
         bar.getStyleClass().add("git-history-bar");
         return bar;
+    }
+
+    private static ToolBar fileBar(Node... items) {
+        ToolBar tools = new ToolBar(items);
+        tools.setMinWidth(0);
+        return tools;
     }
 
     private ListView<Row> createList() {
@@ -1628,7 +1643,9 @@ final class GitHistoryPane extends BorderPane {
         // What it means is told when it is pointed at, as it was of the path alone.
         Tooltip.install(way, pathsNote.getTooltip());
         way.setAccessibleText(pathsNote.getAccessibleText());
-        bar.getChildren().set(bar.getChildren().indexOf(pathsShown), way);
+        // Not of a file, so a row.
+        HBox row = (HBox) bar;
+        row.getChildren().set(row.getChildren().indexOf(pathsShown), way);
         pathsShown = way;
     }
 
@@ -1830,6 +1847,10 @@ final class GitHistoryPane extends BorderPane {
             setAccessibleText(NbBundle.getMessage(GitHistoryPane.class,
                     row.expanded() ? "Git.history.commit.expanded" : "Git.history.commit.collapsed",
                     commit.shortId() + " " + commit.summary() + ", " + who(commit)));
+            // The link to the whole message is no stop of the keyboard: the arrows of the row
+            // are the way to it, and the row says so.
+            setAccessibleHelp(more ? message(shown ? "Git.history.message.keys.less" : "Git.history.message.keys.more")
+                    : null);
         }
 
         private void showActions(Commit commit) {

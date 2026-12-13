@@ -54,8 +54,10 @@ public interface ContentManager {
      * element. Nothing is opened, and no tab is touched, where the tab of the file has no such
      * element: none is registered for its type, the tab was opened before it was, the element
      * cannot be created, or this editor area shows no elements. Who asks then shows what it has
-     * another way. Must be called on the JavaFX Application Thread. The default does nothing and
-     * returns {@code false}.
+     * another way. A tab that is not open yet is made in a later step, and {@code true}
+     * says that it was asked for, not that it is there: a tab that cannot be made then fails
+     * as any step of the application does, and who asked is not told. Must be called on the
+     * JavaFX Application Thread. The default does nothing and returns {@code false}.
      *
      * @param file the file to open
      * @param elementId the {@linkplain org.netbeans.spi.nbfx.multiview.MultiViewDescription#getId()

@@ -113,7 +113,14 @@ final class GitStatusPane extends BorderPane {
         @Override
         protected double computeMinWidth(double height) {
             // Whole, up to a length a name seldom has: no view is kept as wide as any name.
-            return Math.min(computePrefWidth(height), MOST_OF_A_BRANCH);
+            return computePrefWidth(height);
+        }
+
+        @Override
+        protected double computePrefWidth(double height) {
+            // And no wider than that in a wide view either, where a longer name would take the
+            // room of what is said beside it: cut, and told whole when pointed at.
+            return Math.min(super.computePrefWidth(height), MOST_OF_A_BRANCH);
         }
     };
     private final Label placeholder = new Label();
@@ -121,7 +128,7 @@ final class GitStatusPane extends BorderPane {
     private final Label notice = new Label();
     /** The buttons of the row over the files. */
     private ToolBar buttons;
-    /** How wide the name of the branch is kept at the least: a longer one is cut in a narrow view. */
+    /** How wide the name of the branch is, at the least and at the most: a longer one is cut. */
     private static final double MOST_OF_A_BRANCH = 220;
     private final Button commit;
     /** The folders the user collapsed, by path, so that a refresh keeps them collapsed. */

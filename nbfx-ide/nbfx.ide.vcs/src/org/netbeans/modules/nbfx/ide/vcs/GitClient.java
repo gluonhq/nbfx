@@ -46,6 +46,8 @@ import org.netbeans.modules.nbfx.ide.vcs.model.VcsStatus;
  */
 final class GitClient {
 
+    private static final java.util.logging.Logger LOG = java.util.logging.Logger.getLogger(GitClient.class.getName());
+
     /**
      * The exit code of a git command and what it wrote: its standard output when it succeeded, and
      * what it said of its failure - its standard error, or its output when that is empty - when not.
@@ -186,6 +188,11 @@ final class GitClient {
         Output attribute = attribute(root, path, revision != null ? commitAttributes + revision : "--cached",
                 cancelled);
         if (revision != null && attribute.exitCode() == UNKNOWN_OPTION) {
+            if (OLDER_GIT_SAID.compareAndSet(false, true)) {
+                // Said once, where what goes on with git is said: near, and not exact.
+                LOG.info("This git is older than 2.40 and cannot read the attributes of a commit:"
+                        + " those in the index are used, which differ for a file whose attributes changed since.");
+            }
             attribute = attribute(root, path, "--cached", cancelled);
         }
         // "<path> NUL <attribute> NUL <value> NUL"; no commit yet is no attribute.
@@ -194,6 +201,10 @@ final class GitClient {
                 && !List.of("unspecified", "unset", "set").contains(fields[2]);
         return converted ? StandardCharsets.UTF_8 : working;
     }
+
+    /** Whether it was said already that this git has no attributes of a commit. */
+    private static final java.util.concurrent.atomic.AtomicBoolean OLDER_GIT_SAID =
+            new java.util.concurrent.atomic.AtomicBoolean();
 
     /** What git ends with when it is given an option it does not know: its usage, and this. */
     private static final int UNKNOWN_OPTION = 129;
