@@ -36,6 +36,10 @@ import org.openide.util.NbBundle;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.spi.nbfx.multiview.MultiViewElement;
 import org.netbeans.spi.nbfx.multiview.MultiViewElementRegistration;
+import org.netbeans.api.nbfx.actions.ActionIds;
+import org.netbeans.api.nbfx.actions.ActionRegistry;
+import org.netbeans.api.nbfx.actions.Command;
+import javafx.scene.input.KeyCombination;
 import org.openide.util.Lookup;
 
 /**
@@ -101,17 +105,18 @@ public final class SourceElement implements MultiViewElement {
     }
 
     private ToolBar createToolBar() {
-        Button findSelection = button(ToolIcons.FIND_SELECTION, "findSelection", EditorDocument::findSelection);
-        Button findPrevious = button(ToolIcons.FIND_PREVIOUS, "findPrevious", EditorDocument::findPrevious);
-        Button findNext = button(ToolIcons.FIND_NEXT, "findNext", EditorDocument::findNext);
+        Button findSelection = button(ToolIcons.FIND_SELECTION, "findSelection", ActionIds.FIND_SELECTION, EditorDocument::findSelection);
+        Button findPrevious = button(ToolIcons.FIND_PREVIOUS, "findPrevious", ActionIds.FIND_PREVIOUS, EditorDocument::findPrevious);
+        Button findNext = button(ToolIcons.FIND_NEXT, "findNext", ActionIds.FIND_NEXT, EditorDocument::findNext);
         highlight = new ToggleButton();
-        describe(highlight, ToolIcons.TOGGLE_HIGHLIGHT, "highlight");
+        describe(highlight, ToolIcons.TOGGLE_HIGHLIGHT, "highlight", ActionIds.TOGGLE_SEARCH_HIGHLIGHT);
         highlightOf = document.searchHighlightProperty();
         highlight.selectedProperty().bindBidirectional(highlightOf);
-        Button shiftLeft = button(ToolIcons.SHIFT_LINE_LEFT, "shiftLeft", EditorDocument::shiftLeft);
-        Button shiftRight = button(ToolIcons.SHIFT_LINE_RIGHT, "shiftRight", EditorDocument::shiftRight);
-        comment = button(ToolIcons.COMMENT, "comment", EditorDocument::comment);
-        uncomment = button(ToolIcons.UNCOMMENT, "uncomment", EditorDocument::uncomment);
+        Button shiftLeft = button(ToolIcons.SHIFT_LINE_LEFT, "shiftLeft", ActionIds.SHIFT_LINE_LEFT, EditorDocument::shiftLeft);
+        Button shiftRight = button(ToolIcons.SHIFT_LINE_RIGHT, "shiftRight", ActionIds.SHIFT_LINE_RIGHT,
+                EditorDocument::shiftRight);
+        comment = button(ToolIcons.COMMENT, "comment", ActionIds.COMMENT_LINES, EditorDocument::comment);
+        uncomment = button(ToolIcons.UNCOMMENT, "uncomment", ActionIds.UNCOMMENT_LINES, EditorDocument::uncomment);
         // Of a text that takes edits; and, to comment it, of a language that has a comment.
         for (Button edits : new Button[] {shiftLeft, shiftRight}) {
             edits.disableProperty().bind(document.editableProperty().not());
@@ -163,9 +168,9 @@ public final class SourceElement implements MultiViewElement {
         }
     }
 
-    private Button button(String icon, String key, Consumer<EditorDocument> action) {
+    private Button button(String icon, String key, String command, Consumer<EditorDocument> action) {
         Button button = new Button();
-        describe(button, icon, key);
+        describe(button, icon, key, command);
         button.setOnAction(event -> action.accept(acted()));
         return button;
     }
@@ -185,15 +190,30 @@ public final class SourceElement implements MultiViewElement {
         this.target = Objects.requireNonNull(target);
     }
 
-    private static void describe(ButtonBase button, String icon, String key) {
+    /**
+     * @param command the id of the command of the Edit menu that does the same: its keys are said
+     *        with what the button does, as NetBeans says them, to who points at it
+     */
+    private static void describe(ButtonBase button, String icon, String key, String command) {
         String text = NbBundle.getMessage(SourceElement.class, "MultiView.source." + key);
         button.setGraphic(ToolIcons.view(icon));
-        button.setTooltip(new Tooltip(text));
+        button.setTooltip(new Tooltip(withKeys(text, keysOf(command))));
         button.setAccessibleText(text);
         button.getStyleClass().add("multiview-tool-button");
         // The keyboard stays in the editor, with the selection the button acts on: pressed with
         // the mouse only, and reached with the keyboard from the Edit menu.
         button.setFocusTraversable(false);
+    }
+
+    /** The keys of the command {@code id}, or {@code null}: no such command here, or one with none. */
+    private static KeyCombination keysOf(String id) {
+        ActionRegistry registry = Lookup.getDefault().lookup(ActionRegistry.class);
+        return registry == null ? null : registry.find(id).map(Command::getAccelerator).orElse(null);
+    }
+
+    /** What a button tells who points at it: what it does and, in brackets, the keys that do the same. */
+    static String withKeys(String text, KeyCombination keys) {
+        return keys == null ? text : text + " (" + keys.getDisplayText() + ")";
     }
 
     /** Shows {@code node} for the document: its editor, or the two of a split. */
@@ -203,6 +223,7 @@ public final class SourceElement implements MultiViewElement {
 
     @Override
     public void requestFocus() {
-        document.requestFocus();
+        // Of a split, the half that has the keyboard, or had it last: not always the first.
+        acted().requestFocus();
     }
 }

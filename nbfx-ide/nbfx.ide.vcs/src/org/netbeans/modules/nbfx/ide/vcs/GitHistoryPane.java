@@ -66,6 +66,7 @@ import javafx.scene.control.Tooltip;
 import javafx.scene.control.skin.VirtualFlow;
 import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.layout.BorderPane;
@@ -198,9 +199,10 @@ final class GitHistoryPane extends BorderPane {
     private final Label tablePlaceholder = new Label();
     private final ToggleButton summaryMode = new ToggleButton(message("Git.history.mode.summary"));
     private final ToggleButton diffMode = new ToggleButton(message("Git.history.mode.diff"));
-    private final Button nextDifference = toolButton(ToolIcons.view(ToolIcons.NEXT_MATCH), "Git.history.diff.next");
+    private final Button nextDifference = toolButton(ToolIcons.view(ToolIcons.NEXT_MATCH), "Git.history.diff.next",
+            DiffPanel.nextKey());
     private final Button previousDifference = toolButton(ToolIcons.view(ToolIcons.PREVIOUS_MATCH),
-            "Git.history.diff.previous");
+            "Git.history.diff.previous", DiffPanel.previousKey());
     private final ToggleButton beside = new ToggleButton();
     /** Of the history of a file: puts all of the file back as the commit selected has it. */
     private final Button revertAll = new Button();
@@ -810,6 +812,14 @@ final class GitHistoryPane extends BorderPane {
         diff.showMessage(note);
     }
 
+    /** A button with keys that do the same, said with what it does to who points at it. */
+    private static Button toolButton(Node icon, String key, KeyCombination keys) {
+        Button button = toolButton(icon, key);
+        button.setTooltip(new Tooltip(NbBundle.getMessage(GitHistoryPane.class, "Git.history.tooltip.keys",
+                message(key), keys.getDisplayText())));
+        return button;
+    }
+
     private static Button toolButton(Node icon, String key) {
         Button button = new Button();
         button.setGraphic(icon);
@@ -928,6 +938,16 @@ final class GitHistoryPane extends BorderPane {
         // Of the diff, and there with it only: what steps through it, and where it is put.
         nextDifference.setOnAction(event -> diff.next());
         previousDifference.setOnAction(event -> diff.previous());
+        // With the keys of the diff tab, wherever in the History the keyboard is: in the commits
+        // too, and not in the diff only, which has them of its own.
+        addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+            Button step = DiffPanel.nextKey().match(event) ? nextDifference
+                    : DiffPanel.previousKey().match(event) ? previousDifference : null;
+            if (step != null && !step.isDisabled()) {
+                step.fire();
+                event.consume();
+            }
+        });
         nextDifference.disableProperty().bind(diffMode.selectedProperty().not().or(diff.canNextProperty().not()));
         previousDifference.disableProperty().bind(
                 diffMode.selectedProperty().not().or(diff.canPreviousProperty().not()));

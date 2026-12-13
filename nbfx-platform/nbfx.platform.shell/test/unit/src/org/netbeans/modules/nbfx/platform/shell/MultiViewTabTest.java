@@ -159,6 +159,14 @@ public class MultiViewTabTest {
             assertEquals(List.of("Find Selection", "Find Previous Occurrence", "Find Next Occurrence",
                     "Toggle Highlight Search", "Shift Line Left", "Shift Line Right", "Comment", "Uncomment"),
                     buttons.stream().map(button -> button.getTooltip().getText()).toList());
+            // With the keys of the command that does the same, as NetBeans says them, when it has
+            // some; said to who sees the button, and not to who has it read.
+            javafx.scene.input.KeyCombination keys = new javafx.scene.input.KeyCodeCombination(
+                    javafx.scene.input.KeyCode.G, javafx.scene.input.KeyCombination.SHORTCUT_DOWN);
+            assertEquals("Find Next Occurrence (" + keys.getDisplayText() + ")",
+                    SourceElement.withKeys("Find Next Occurrence", keys));
+            assertEquals("Find Next Occurrence", SourceElement.withKeys("Find Next Occurrence", null));
+            assertEquals("Shift Line Left", buttons.get(4).getAccessibleText());
             // In three groups, each after a separator, as NetBeans' editor tool bar.
             assertEquals(List.of(0, 5, 8), java.util.stream.IntStream.range(0, bar.getItems().size())
                     .filter(i -> bar.getItems().get(i) instanceof javafx.scene.control.Separator).boxed().toList());
@@ -402,6 +410,54 @@ public class MultiViewTabTest {
             shiftRight.fire();
             assertEquals(List.of("shiftRight"), document.did);
             assertEquals(List.of("shiftRight"), clone.did);
+        });
+    }
+
+    @Test
+    public void theSourceAskedForTheKeyboardGivesItToTheHalfOfASplitThatHadIt() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            Document document = new Document(file("A.txt"));
+            Tab tab = new Tab();
+            NbfxTabPane.setDocument(tab, document);
+            SourceElement[] source = new SourceElement[1];
+            MultiViewTab elements = MultiViewTab.install(tab, document, List.of(description(SourceElement.ID, context -> {
+                source[0] = new SourceElement(context);
+                return source[0];
+            }), demo("history")), null);
+            javafx.scene.Parent host = (javafx.scene.Parent) tab.getContent();
+            javafx.stage.Stage stage = new javafx.stage.Stage();
+            stage.setScene(new javafx.scene.Scene(host, 800, 400));
+            stage.show();
+            // Not split: the document of the tab.
+            source[0].requestFocus();
+            assertEquals(List.of("focus"), document.did);
+            document.did.clear();
+
+            EditorSplit.split(tab, Orientation.VERTICAL);
+            host.applyCss();
+            host.layout();
+            Document clone = document.clones.get(0);
+            document.getNode().setFocusTraversable(true);
+            clone.getNode().setFocusTraversable(true);
+            clone.getNode().requestFocus();
+
+            // The History and back: asked of the element itself, as of the tab, the keyboard is
+            // for the half that had it, and not always for the first.
+            assertTrue(elements.select("history"));
+            assertTrue(elements.select("source"));
+            source[0].requestFocus();
+            assertEquals(List.of("focus"), clone.did);
+            assertEquals(List.of(), document.did);
+
+            // And for the first half, when that was the one.
+            clone.did.clear();
+            host.applyCss();
+            host.layout();
+            document.getNode().requestFocus();
+            source[0].requestFocus();
+            assertEquals(List.of("focus"), document.did);
+            assertEquals(List.of(), clone.did);
+            stage.hide();
         });
     }
 
@@ -1162,6 +1218,11 @@ public class MultiViewTabTest {
         @Override
         public Node getNode() {
             return node;
+        }
+
+        @Override
+        public void requestFocus() {
+            did.add("focus");
         }
 
         @Override
