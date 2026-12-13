@@ -76,8 +76,7 @@ public class GitMenusTest {
         Menu menu = contextMenu(source);
         assertEquals("Git", menu.getText());
         // Of a folder too: the diff of the files changed in it.
-        assertEquals(java.util.Arrays.asList("Show Changes", "Diff", "Add", "Commit All...", "Checkout",
-                "Revert Modifications...", "Show Annotations", "Show History", "Resolve Conflicts", null,
+        assertEquals(java.util.Arrays.asList("Show Changes", "Diff", "Commit All...", "Show History", null,
                 "Branch/Tag", "Remote", null, "Repository", null, "Shelve Changes"), texts(menu));
         assertTrue(menu.getItems().get(1).isVisible());
     }
@@ -94,6 +93,44 @@ public class GitMenusTest {
     }
 
     @Test
+    public void severalFoldersOfOneRepositoryHaveTheGitMenuOfTheFolderTheyShare() throws Exception {
+        Path root = plainFolder().toPath();
+        Files.createDirectories(root.resolve(".git"));
+        File model = Files.createDirectories(root.resolve("src/app/model")).toFile();
+        File view = Files.createDirectories(root.resolve("src/app/view/skin")).toFile();
+        File tests = Files.createDirectories(root.resolve("test")).toFile();
+
+        // Not the first of them: what is chosen acts on all that is selected.
+        assertEquals(new File(root.toFile(), "src/app"), shared(model, view));
+        assertEquals(root.toFile(), shared(model, view, tests));
+        // One in the other: the one that holds both.
+        assertEquals(view.getParentFile(), shared(view, view.getParentFile()));
+        assertEquals("one folder is itself", model, shared(model));
+
+        List<FileObject> folders = List.of(fileObject(model), fileObject(view));
+        List<MenuItem> menus = JavaFxTestSupport.onFx(() -> new GitMenuContributor().itemsForFolders(folders));
+        assertEquals(List.of("Git"), menus.stream().map(MenuItem::getText).toList());
+    }
+
+    @Test
+    public void foldersOfSeveralRepositoriesHaveNoGitMenu() throws Exception {
+        Path root = plainFolder().toPath();
+        File one = Files.createDirectories(root.resolve("one/src")).toFile();
+        File two = Files.createDirectories(root.resolve("two/src")).toFile();
+        Files.createDirectories(root.resolve("one/.git"));
+        Files.createDirectories(root.resolve("two/.git"));
+        List<FileObject> folders = List.of(fileObject(one), fileObject(two));
+
+        // No repository for Commit All, Fetch or Push to be of, and none is taken for both.
+        assertNull(GitMenuContributor.shared(folders));
+        assertTrue(JavaFxTestSupport.onFx(() -> new GitMenuContributor().itemsForFolders(folders)).isEmpty());
+
+        // Nor with one of them in no working tree.
+        File plain = Files.createDirectories(root.resolve("plain")).toFile();
+        assertNull(GitMenuContributor.shared(List.of(fileObject(one), fileObject(plain))));
+    }
+
+    @Test
     public void teamMenuOffersToInitializeWithoutARepository() throws Exception {
         // No project is selected here, so there is no repository to show the changes of.
         List<MenuItem> items = JavaFxTestSupport.onFx(() -> {
@@ -103,17 +140,16 @@ public class GitMenusTest {
             return created;
         });
 
-        assertEquals(java.util.Arrays.asList("Show Changes", "Diff", "Add", "Commit All...", "Checkout",
-                "Revert Modifications...", "Show Annotations", "Show History", "Resolve Conflicts", null,
+        assertEquals(java.util.Arrays.asList("Show Changes", "Diff", "Commit All...", "Show History", null,
                 "Branch/Tag", "Remote", null, "Repository", null, "Shelve Changes", "Git"),
                 items.stream().map(MenuItem::getText).toList());
         // Neither the entries of a repository nor what parts them.
-        for (MenuItem ofARepository : items.subList(0, 16)) {
+        for (MenuItem ofARepository : items.subList(0, 11)) {
             assertFalse(String.valueOf(ofARepository.getText()), ofARepository.isVisible());
         }
-        assertEquals(List.of("Repository Browser", "Open Configuration"), texts((Menu) items.get(13)));
-        assertTrue(items.get(16).isVisible());
-        assertEquals(List.of("Initialize Repository..."), texts((Menu) items.get(16)));
+        assertEquals(List.of("Repository Browser", "Open Configuration"), texts((Menu) items.get(8)));
+        assertTrue(items.get(11).isVisible());
+        assertEquals(List.of("Initialize Repository..."), texts((Menu) items.get(11)));
     }
 
     @Test
@@ -168,6 +204,15 @@ public class GitMenusTest {
         // Nothing to go by: nothing, not what was shown before.
         assertNull(GitMenus.changesFolder(null, null));
         assertNull(GitMenus.workingTreeOf(temp.getRoot().getParentFile() == null ? null : new File("/")));
+    }
+
+    /** The folder on disk that a Git menu of {@code folders} is of. */
+    private File shared(File... folders) throws Exception {
+        List<FileObject> selected = new java.util.ArrayList<>();
+        for (File folder : folders) {
+            selected.add(fileObject(folder));
+        }
+        return org.openide.filesystems.FileUtil.toFile(GitMenuContributor.shared(selected));
     }
 
     private File plainFolder() throws Exception {

@@ -19,6 +19,7 @@
 package org.netbeans.modules.nbfx.ide.vcs;
 
 import java.io.File;
+import java.nio.file.Path;
 import java.util.List;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuItem;
@@ -36,7 +37,8 @@ import org.openide.util.lookup.ServiceProvider;
  * Show History, which opens the history of the node in a tab of its own, and the other entries
  * of {@link GitMenuEntries}; a file has History &#9656; Show History too, which opens its history
  * in its editor tab. Outside a working tree it is Versioning &#9656; Initialize Git
- * Repository..., which creates one.
+ * Repository..., which creates one. Several folders selected together have the Git menu of the
+ * folder they share, when they are in one working tree; folders of several repositories have none.
  *
  * @since 1.2
  */
@@ -60,11 +62,47 @@ public final class GitMenuContributor implements FileContextMenuContributor {
         if (folders == null || folders.isEmpty()) {
             return List.of();
         }
-        if (folders.stream().allMatch(GitMenus::inWorkingTree)) {
-            return List.of(gitMenu(folders.getFirst()));
+        FileObject shared = shared(folders);
+        if (shared != null) {
+            return List.of(gitMenu(shared));
         }
         // One repository is made at a time, so it is offered for one folder only.
         return folders.size() == 1 ? List.of(versioningMenu(folders.getFirst())) : List.of();
+    }
+
+    /**
+     * What a Git menu of {@code folders} is of: the folder itself when it is one, else the
+     * nearest folder that holds them all - so that Show Changes, Diff, Show History and what is
+     * of the repository act on all that is selected, and not on the first of it. {@code null}
+     * when one is in no working tree, and when they are in more than one: there is no repository
+     * for Commit All, Fetch or Push to be of.
+     */
+    static FileObject shared(List<FileObject> folders) {
+        Path tree = null;
+        Path common = null;
+        for (FileObject folder : folders) {
+            File onDisk = FileUtil.toFile(folder);
+            Path own = onDisk == null ? null : GitMenus.workingTreeOf(onDisk);
+            if (own == null || tree != null && !tree.equals(own)) {
+                return null;
+            }
+            tree = own;
+            Path path = onDisk.toPath();
+            // In one working tree, so no higher than its folder.
+            for (common = common == null ? path : common; !path.startsWith(common); common = common.getParent()) {
+            }
+        }
+        // Up from one of them, which is in it: the folder as the view that asks has it.
+        FileObject shared = folders.getFirst();
+        while (shared != null && !common.equals(pathOf(shared))) {
+            shared = shared.getParent();
+        }
+        return shared;
+    }
+
+    private static Path pathOf(FileObject folder) {
+        File onDisk = FileUtil.toFile(folder);
+        return onDisk == null ? null : onDisk.toPath();
     }
 
     /** The entries of the Git submenu of {@code file}; for tests. */
@@ -92,12 +130,17 @@ public final class GitMenuContributor implements FileContextMenuContributor {
                     }
                 }));
         entries.diff.setVisible(GitDiff.canDiff(file));
+        // The browser has the repositories of the open projects: no other to show for this one.
+        entries.browser.setVisible(ProjectContext.projectOf(file) != null);
         return entries;
     }
 
     private static Menu gitMenu(FileObject file) {
         Menu menu = new Menu(message("Git.menu"));
-        menu.getItems().setAll(entries(file).all());
+        GitMenuEntries entries = entries(file);
+        menu.getItems().setAll(entries.all());
+        // Read as the menu opens, and not as it is built: no git is run for a menu nobody opens.
+        menu.setOnShowing(event -> entries.lookAtTheRepository());
         return menu;
     }
 

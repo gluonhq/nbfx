@@ -27,6 +27,7 @@ import javafx.event.EventHandler;
 import javafx.event.Event;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuItem;
+import javafx.util.Subscription;
 import org.netbeans.api.nbfx.actions.ActionContext;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.views.DynamicMenu;
@@ -57,7 +58,8 @@ public final class GitTeamMenuFactory implements DynamicMenu.Factory {
     /**
      * All the entries, those of a repository or the one without visible. They are told apart again
      * when the selection changes and when the menu opens, as a repository can be made or removed
-     * outside the IDE.
+     * outside the IDE; the entries that need what a repository may not have are, from a read of
+     * it as the menu opens.
      */
     static final class TeamMenu implements DynamicMenu {
 
@@ -68,7 +70,16 @@ public final class GitTeamMenuFactory implements DynamicMenu.Factory {
         private final ObservableList<MenuItem> items = FXCollections.observableArrayList();
         private final List<Lookup.Result<?>> contextResults = new ArrayList<>();
         private final LookupListener contextListener = event -> Platform.runLater(this::refresh);
-        private final EventHandler<Event> showing = event -> refresh();
+        /** Nothing is looked at again once it is: a look queued before may still come. */
+        private boolean disposed;
+        private final EventHandler<Event> showing = event -> {
+            refresh();
+            if (!disposed && entries.showChanges.isVisible()) {
+                entries.lookAtTheRepository();
+            }
+        };
+        /** Of the menu the entries are put in; taken back with the rest. */
+        private final Subscription parentMenu;
         private Menu parent;
 
         TeamMenu() {
@@ -84,7 +95,7 @@ public final class GitTeamMenuFactory implements DynamicMenu.Factory {
                     contextResults.add(result);
                 }
             }
-            entries.showChanges.parentMenuProperty().subscribe(this::follow);
+            parentMenu = entries.showChanges.parentMenuProperty().subscribe(this::follow);
             refresh();
         }
 
@@ -105,12 +116,19 @@ public final class GitTeamMenuFactory implements DynamicMenu.Factory {
         public void dispose() {
             contextResults.forEach(result -> result.removeLookupListener(contextListener));
             contextResults.clear();
+            parentMenu.unsubscribe();
             follow(null);
+            disposed = true;
         }
 
         /** Shows the entries that fit the selected project. */
         void refresh() {
+            if (disposed) {
+                return;
+            }
             boolean versioned = GitActions.selectedIsVersioned();
+            // By what was last read of the repository now selected, until the menu opens.
+            entries.tell(entries.able());
             entries.setVisible(versioned);
             // Shown for what choosing it would compare: the file in the context, or the project.
             entries.diff.setVisible(GitActions.diffTarget() != null);
