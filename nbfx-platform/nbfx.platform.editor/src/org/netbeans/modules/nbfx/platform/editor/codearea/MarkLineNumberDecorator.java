@@ -27,6 +27,8 @@ import java.util.List;
 import java.util.Objects;
 import javafx.geometry.Bounds;
 import javafx.geometry.Point2D;
+import javafx.scene.AccessibleAction;
+import javafx.scene.AccessibleRole;
 import javafx.scene.Cursor;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
@@ -51,12 +53,23 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.text.Font;
 import jfx.incubator.scene.control.richtext.SideDecorator;
+import org.openide.util.NbBundle;
 
 /**
  * A {@link SideDecorator} that shows line numbers (like the built-in
  * {@code LineNumberDecorator}) but shows a glyph in place of the number of a line that has one,
  * as NetBeans does: that of an error or of a warning, with their messages in its tooltip, or that
  * of its {@link EditorAnnotation}.
+ * <p>
+ * A line with both shows the glyph of the diagnostic, which matters more: the icon of its
+ * annotation is not seen then, but its tooltip says the annotation after the messages, and a
+ * click on it does what the annotation does.
+ * <p>
+ * The glyphs are not stops of the keyboard: a gutter with one for each line that has something
+ * would be many, and what they do is done from the text - the diagnostics are gone through with
+ * the marks of the {@link ErrorStripe}, and the action of an annotation is that of a command of
+ * its language at the caret. To a screen reader each glyph is named by its line and what it
+ * tells, an image when it does nothing and a button that can be pressed when it has an action.
  */
 public class MarkLineNumberDecorator implements SideDecorator {
 
@@ -167,7 +180,18 @@ public class MarkLineNumberDecorator implements SideDecorator {
             // The line's glyph takes the place of its number, at the right, as in NetBeans. That
             // of an error or a warning comes before that of an annotation, which is still told of
             // in the tooltip, and still done by a click.
-            StackPane badge = new StackPane();
+            Runnable[] action = new Runnable[1];
+            StackPane badge = new StackPane() {
+                @Override
+                public void executeAccessibleAction(AccessibleAction fired, Object... parameters) {
+                    // What a screen reader does with the glyph it is on: what a click does.
+                    if (fired == AccessibleAction.FIRE && action[0] != null) {
+                        action[0].run();
+                    } else {
+                        super.executeAccessibleAction(fired, parameters);
+                    }
+                }
+            };
             badge.getStyleClass().add("annotation-badge");
             if (severity != null) {
                 badge.getStyleClass().add("diagnostic-glyph");
@@ -193,10 +217,14 @@ public class MarkLineNumberDecorator implements SideDecorator {
                 Tooltip tooltip = new Tooltip();
                 DiagnosticsSupport.say(tooltip, told);
                 Tooltip.install(badge, tooltip);
-                badge.setAccessibleText(told);
             }
+            // Named by its line and what it tells; a glyph that tells nothing, by its line alone.
+            badge.setAccessibleText(told == null
+                    ? NbBundle.getMessage(MarkLineNumberDecorator.class, "Gutter.line", index + 1)
+                    : NbBundle.getMessage(MarkLineNumberDecorator.class, "Gutter.glyph", index + 1, told));
             if (annotation != null && annotation.action() != null) {
                 badge.setCursor(Cursor.HAND);
+                badge.setAccessibleRole(AccessibleRole.BUTTON);
                 badge.setOnMouseClicked(e -> {
                     if (e.getButton() == MouseButton.PRIMARY) {
                         Bounds bounds = badge.localToScreen(badge.getBoundsInLocal());
@@ -206,6 +234,13 @@ public class MarkLineNumberDecorator implements SideDecorator {
                         e.consume();
                     }
                 });
+                action[0] = () -> {
+                    Bounds bounds = badge.localToScreen(badge.getBoundsInLocal());
+                    annotation.action().accept(bounds == null ? Point2D.ZERO : new Point2D(bounds.getMaxX(), bounds.getMaxY()));
+                };
+            } else {
+                // Something to be read, and nothing to be done: it is not a control.
+                badge.setAccessibleRole(AccessibleRole.IMAGE_VIEW);
             }
             container.getChildren().add(badge);
             container.setPrefWidth(-1);
@@ -229,13 +264,18 @@ public class MarkLineNumberDecorator implements SideDecorator {
 
     /**
      * What the glyph of a line says: the messages of its errors and warnings, each apart, and
-     * then what its annotation says; {@code null} when none of them says anything.
+     * then what its annotation says. An error or a warning without a message is told as what it
+     * is, once for its kind, so that its glyph is never one that says nothing; {@code null} when
+     * the line has no diagnostic and its annotation says nothing.
      */
     static String tooltipText(List<EditorMark> diagnostics, EditorAnnotation annotation) {
         List<String> told = new ArrayList<>();
         for (EditorMark diagnostic : diagnostics) {
-            if (diagnostic.message() != null) {
-                told.add(diagnostic.message());
+            String message = diagnostic.message() != null ? diagnostic.message()
+                    : NbBundle.getMessage(MarkLineNumberDecorator.class,
+                            diagnostic.kind() == EditorMark.Kind.ERROR ? "Gutter.error" : "Gutter.warning");
+            if (diagnostic.message() != null || !told.contains(message)) {
+                told.add(message);
             }
         }
         if (annotation != null && annotation.tooltip() != null) {
