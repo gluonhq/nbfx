@@ -175,6 +175,8 @@ public class GitHistoryPaneTest {
             assertEquals(List.of("repo", "src", "main", "java", "app"),
                     way.links().stream().map(Hyperlink::getText).toList());
             assertEquals("repo / src / main / java / app / App.java", way.shown());
+            assertEquals(List.of(), way.notShown());
+            assertNull(way.dotsTold());
             // What the path alone told is still told, and each link says what it opens.
             assertEquals("src/main/java/app/App.java", pane.pathsNote());
             assertEquals("Only commits that changed src/main/java/app/App.java", way.getAccessibleText());
@@ -202,6 +204,10 @@ public class GitHistoryPaneTest {
             way.layout();
             assertEquals("\u2026 java / app / App.java", way.shown());
             assertFalse(way.links().get(0).isVisible());
+            // The dots say which folders are left out, to who does not see them too; those are
+            // the ones the menu of the way opens.
+            assertEquals(List.of("", "src", "src/main"), way.notShown());
+            assertEquals("Folders not shown: repo, src, src/main", way.dotsTold());
             // A folder that has not its whole room is left out whole: not cut.
             way.resize(room - 2, way.prefHeight(-1));
             way.layout();
@@ -227,6 +233,9 @@ public class GitHistoryPaneTest {
             way.resize(way.prefWidth(-1), way.prefHeight(-1));
             way.layout();
             assertEquals("repo / launcher / app / App.java", way.shown());
+            // Left out of the way, with no dots for them, and in its menu all the same.
+            assertEquals(List.of("launcher/src", "launcher/src/main", "launcher/src/main/java"), way.notShown());
+            assertNull(way.dotsTold());
             way.links().get(2).fire();
             way.links().get(1).fire();
             assertEquals(List.of("launcher/src/main/java/app", "launcher"), opened);
@@ -2342,6 +2351,11 @@ public class GitHistoryPaneTest {
             assertEquals("PREVIOUS", preferences.get("history.file.compare", ""));
             // Not what a History in a tab of its own opens on.
             assertFalse(preferences.getBoolean("history.diff", false));
+            // Nor with its columns or its share of the room: those are kept as its own.
+            assertNotNull(preferences.get("history.file.columns", null));
+            assertTrue(preferences.getDouble("history.file.share", -1) > 0);
+            assertNull(preferences.get("history.columns", null));
+            assertEquals(-1, preferences.getDouble("history.diff.share", -1), 0);
 
             GitHistoryPane next = show(List.of("src/app/App.java"));
             JavaFxTestSupport.onFx(() -> GitHistorySettings.attach(next, preferences));

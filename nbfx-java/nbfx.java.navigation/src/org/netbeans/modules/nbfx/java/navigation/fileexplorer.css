@@ -68,21 +68,26 @@
     -fx-text-fill: white;
 }
 
-/* The state line of a changed file's tooltip, in the colour of its name. */
+/*
+ * The state line of a changed file's tooltip, in the hue of its name: green, blue, grey, red. A
+ * tooltip is dark in every theme, which the tokens of a change are not made for - those read on
+ * the surface, and are dark themselves in a light theme. These are of the tooltip, the same in
+ * every theme, and read at 4.5:1 on it over anything it is shown on (ThemeContrastTest).
+ */
 .tooltip.vcs-tooltip .vcs-tooltip-state:vcs-added {
-    -fx-text-fill: -nbfx-output-success;
+    -fx-text-fill: #8FD9A8;
 }
 
 .tooltip.vcs-tooltip .vcs-tooltip-state:vcs-modified {
-    -fx-text-fill: -nbfx-accent-text;
+    -fx-text-fill: #9CC6F0;
 }
 
 .tooltip.vcs-tooltip .vcs-tooltip-state:vcs-deleted {
-    -fx-text-fill: -nbfx-text-faint;
+    -fx-text-fill: #C4C4C4;
 }
 
 .tooltip.vcs-tooltip .vcs-tooltip-state:vcs-conflicted {
-    -fx-text-fill: -nbfx-editor-text-error;
+    -fx-text-fill: #F9B0A0;
 }
 
 .context-menu,

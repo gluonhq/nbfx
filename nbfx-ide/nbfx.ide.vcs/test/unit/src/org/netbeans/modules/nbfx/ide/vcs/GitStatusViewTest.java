@@ -227,6 +227,28 @@ public class GitStatusViewTest {
     }
 
     @Test
+    public void aFolderOfNoProjectThatIsOpenedAsOneSinceIsShownAsThatProject() throws Exception {
+        MockServices.setServices(OpenProjectsStub.class);
+        OpenProjectsStub.reset();
+        write(first, "x.txt", "new\n");
+        java.util.prefs.Preferences preferences = org.openide.util.NbPreferences.forModule(GitStatusView.class);
+
+        GitStatusView before = view();
+        JavaFxTestSupport.onFx(() -> before.show(first, "The repository"));
+        assertEquals("The repository", preferences.get("status.folder.name", null));
+        JavaFxTestSupport.onFx(before::dispose);
+
+        // Opened as a project since: its name as a folder of none has outlived what it meant.
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(first));
+        GitStatusView view = view();
+        await(() -> preferences.get("status.folder.name", null) == null);
+        await(() -> view.titleProperty().get() != null && !view.titleProperty().get().isEmpty());
+        assertFalse(title(view), title(view).contains("The repository"));
+        assertEquals(first.toString(), preferences.get("status.project", null));
+        JavaFxTestSupport.onFx(view::dispose);
+    }
+
+    @Test
     public void aViewLetGoOfFollowsTheOpenProjectsNoMore() throws Exception {
         MockServices.setServices(OpenProjectsStub.class);
         OpenProjectsStub.reset();

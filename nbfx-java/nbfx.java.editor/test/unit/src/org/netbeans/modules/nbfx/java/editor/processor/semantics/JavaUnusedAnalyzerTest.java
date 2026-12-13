@@ -321,6 +321,190 @@ public class JavaUnusedAnalyzerTest {
     }
 
     @Test
+    public void aMemberWithAnAnnotationIsForWhatTheAnnotationGivesItTo() throws Exception {
+        assertEquals(List.of(
+                "15:16-21 Variable plain is never read",
+                "17:16-19 Variable old is never read",
+                "19:20-21 Variable n is never read"), warnings("""
+                import di.Inject;
+                import di.PostConstruct;
+                import di.Entity;
+                class Service {
+                    @Inject
+                    private Object injected;
+                    @Inject
+                    private Service(Object dependency) {
+                    }
+                    @PostConstruct
+                    private void started() {
+                    }
+                    @Entity
+                    private static class Row {
+                    }
+                    private int plain;
+                    @Deprecated
+                    private int old;
+                    void m() {
+                        @Inject int n = 1;
+                    }
+                }
+                """, """
+                package di;
+                public @interface Inject {
+                }
+                """, """
+                package di;
+                public @interface PostConstruct {
+                }
+                """, """
+                package di;
+                public @interface Entity {
+                }
+                """));
+    }
+
+    @Test
+    public void whatIsAskedOfAClassByItsNameIsNotToldOf() throws Exception {
+        assertEquals(List.of(
+                "3:16-21 Variable other is never read",
+                "6:17-22 spare is never used"), warnings("""
+                class A {
+                    private int found;
+                    private int anywhere;
+                    private int other;
+                    private void called() {
+                    }
+                    private void spare() {
+                    }
+                    private A(int made) {
+                        found = made;
+                        anywhere = made;
+                        other = made;
+                    }
+                    Object find(Object o) throws Exception {
+                        A.class.getDeclaredField("found");
+                        o.getClass().getDeclaredField("anywhere");
+                        A.class.getDeclaredMethod("called");
+                        String.class.getDeclaredField("other");
+                        return A.class.getDeclaredConstructor(int.class);
+                    }
+                }
+                """));
+    }
+
+    @Test
+    public void aNameAskedOfAClassThatIsNotALiteralKeepsWhatAnyTextOfTheSourceNames() throws Exception {
+        assertEquals(List.of("2:16-21 Variable other is never read"), warnings("""
+                class A {
+                    private int found = 1;
+                    private int other = 2;
+                    Object find(boolean first) throws Exception {
+                        String name = first ? "found" : "missing";
+                        return A.class.getDeclaredField(name);
+                    }
+                }
+                """));
+    }
+
+    @Test
+    public void aMemberThatOnlyAJavadocNamesIsNotUsed() throws Exception {
+        assertEquals(List.of("4:17-23 helper is never used"), warnings("""
+                class A {
+                    /** See {@link #helper()}. */
+                    void m() {
+                    }
+                    private void helper() {
+                    }
+                }
+                """));
+    }
+
+    @Test
+    public void anIncrementReadsAndACompoundAssignmentByItselfDoesNot() throws Exception {
+        assertEquals(List.of(
+                "2:16-21 Variable added is never read",
+                "8:27-32 Variable given is never read"), warnings("""
+                class A {
+                    private int counted;
+                    private int added;
+                    private int summed;
+                    void m() {
+                        counted++;
+                        added += 1;
+                    }
+                    private int change(int given, int bumped, int used) {
+                        given += 1;
+                        bumped++;
+                        summed += used;
+                        return summed += 1;
+                    }
+                    int open() {
+                        return change(1, 2, 3);
+                    }
+                }
+                """));
+    }
+
+    @Test
+    public void aPrivateConstructorCalledFromAnotherOrFromASubclassIsUsed() throws Exception {
+        assertEquals(List.of("8:12-13 Constructor is never used"), warnings("""
+                class A {
+                    private final int value;
+                    private A(int value) {
+                        this.value = value;
+                    }
+                    A() {
+                        this(1);
+                    }
+                    private A(String unused, int value) {
+                        this.value = value + unused.length();
+                    }
+                    private A(long wide) {
+                        this.value = (int) wide;
+                    }
+                    int value() {
+                        return value;
+                    }
+                    static class B extends A {
+                        B() {
+                            super(2L);
+                        }
+                    }
+                }
+                """));
+    }
+
+    @Test
+    public void theCanonicalConstructorOfARecordWrittenOutOrCompact() throws Exception {
+        assertEquals(List.of(
+                "14:19-25 Unmade is never used",
+                "15:16-22 Constructor is never used"), warnings("""
+                class A {
+                    private record Pair(int left, int right) {
+                        private Pair(int left, int right) {
+                            this.left = left;
+                            this.right = 0;
+                        }
+                    }
+                    private record Checked(int value) {
+                        private Checked {
+                            if (value < 0) {
+                                throw new IllegalArgumentException();
+                            }
+                        }
+                    }
+                    private record Unmade(int value) {
+                        private Unmade {
+                        }
+                    }
+                    int make() {
+                        return new Pair(1, 2).left() + new Checked(3).value();
+                    }
+                }
+                """));
+    }
+
+    @Test
     public void theLineBeingTypedInIsLeftAlone() throws Exception {
         String source = """
                 class A {
