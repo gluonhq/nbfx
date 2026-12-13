@@ -192,7 +192,11 @@ public class GitHistoryPaneTest {
 
             // With less room than the way is long, whole folders give way from the repository
             // on, said by three dots: the folders next to the file are the ones gone to most.
-            assertEquals(0, way.minWidth(-1), 0);
+            // Down to the dots and the file, which is the least the way asks of its bar.
+            assertEquals(Math.ceil(way.getChildren().get(0).prefWidth(-1))
+                    + Math.ceil(way.getChildren().get(way.getChildren().size() - 1).prefWidth(-1)),
+                    way.minWidth(-1), 0.5);
+            assertTrue(way.minWidth(-1) < whole);
             // The room of the dots and of the last two folders with the file, whatever the font
             // the names are written in: the dots first, then the links and what parts them.
             List<Node> laid = way.getChildren();
@@ -1258,6 +1262,129 @@ public class GitHistoryPaneTest {
                     && pane.filterText().getWidth() >= 60);
             assertTrue(pane.filterField().getWidth() + "", pane.filterField().getWidth() <= 120);
         });
+    }
+
+    @Test
+    public void inANarrowViewTheWayToThePathKeepsTheRoomOfItsNameWhileTheFilterGivesWay() throws Exception {
+        GitHistoryPane pane = show(List.of("src/main/java/app/App.java"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            pane.setPathOpener("repo", way -> { });
+            pane.applyCss();
+            pane.layout();
+            GitHistoryPathWay way = pane.pathWay();
+            double least = way.minWidth(-1);
+            assertTrue(least + "", least > 0);
+            // The text of the filter is as wide as it asks to be, with room for all of the bar.
+            pane.resize(1400, 400);
+            pane.layout();
+            double wide = pane.filterText().getWidth();
+            assertEquals("repo / src / main / java / app / App.java", way.shown());
+
+            // Narrower and narrower: the way is never left less than the dots and its name,
+            // which it was down to nothing before - while the filter still had its own room.
+            for (double width = 1400; width >= 300; width -= 20) {
+                pane.resize(width, 400);
+                pane.layout();
+                assertTrue(width + ": " + way.getWidth() + " of " + least, way.getWidth() >= least - 0.5);
+                assertTrue(way.shown(), way.shown().endsWith("App.java"));
+            }
+            // And the filter has given way meanwhile, down to what is still a field.
+            assertTrue(pane.filterText().getWidth() + " of " + wide, pane.filterText().getWidth() < wide
+                    && pane.filterText().getWidth() >= 60);
+            assertEquals("\u2026 App.java", way.shown());
+        });
+
+        // A name longer than the way is let ask for: cut, and not what pushes the filter out.
+        GitHistoryPane longNamed = show(List.of("src/AVeryLongNameOfAControllerOfSomethingOrOther.java"));
+        JavaFxTestSupport.onFx(() -> {
+            longNamed.setPathOpener("repo", way -> { });
+            longNamed.applyCss();
+            longNamed.layout();
+            GitHistoryPathWay way = longNamed.pathWay();
+            double name = Math.ceil(way.getChildren().get(way.getChildren().size() - 1).prefWidth(-1));
+            assertTrue(name + "", name > GitHistoryPathWay.NAME_MIN_WIDTH);
+            assertEquals(Math.ceil(way.getChildren().get(0).prefWidth(-1)) + GitHistoryPathWay.NAME_MIN_WIDTH,
+                    way.minWidth(-1), 0.5);
+        });
+    }
+
+    @Test
+    public void inANarrowTabWhatNamesAFieldOfTheBarOfAFileGoesToTheMenuWithIt() throws Exception {
+        ofFile = true;
+        GitHistoryPane pane = show(List.of("src/app/App.java"));
+        await(() -> pane.diffNote() == null);
+
+        JavaFxTestSupport.onFx(() -> {
+            javafx.scene.control.ToolBar bar = (javafx.scene.control.ToolBar) pane.takeToolBar();
+            javafx.scene.layout.Pane room = new javafx.scene.layout.Pane(bar);
+            new Scene(room, 1600, 80);
+            // Of the size it is given here, as the bar of a tab is of what the tab leaves it.
+            bar.setManaged(false);
+            room.applyCss();
+            double whole = Math.ceil(bar.prefWidth(-1));
+            double height = Math.ceil(bar.prefHeight(-1));
+            bar.resize(whole, height);
+            room.layout();
+            bar.layout();
+
+            // Each field is one item of the bar with what names it.
+            List<javafx.scene.layout.Region> fields = List.of(pane.filterField(), pane.filterText(), pane.compareBox());
+            List<javafx.scene.control.Label> names = new ArrayList<>();
+            for (javafx.scene.layout.Region field : fields) {
+                javafx.scene.layout.HBox both = (javafx.scene.layout.HBox) field.getParent();
+                assertTrue(bar.getItems().contains(both));
+                javafx.scene.control.Label name = (javafx.scene.control.Label) both.getChildren().get(0);
+                org.junit.Assert.assertSame(field, name.getLabelFor());
+                org.junit.Assert.assertSame(field, both.getChildren().get(1));
+                names.add(name);
+                assertTrue(inBar(name, bar) && inBar(field, bar));
+            }
+
+            // Narrower by a few pixels at a time, through every width at which one fits and
+            // the other would not: a name is never in the bar without its field, nor the field
+            // without it, and both are whole where they are.
+            java.util.Set<Integer> gone = new java.util.HashSet<>();
+            for (double width = whole; width >= 0; width -= 3) {
+                bar.resize(width, height);
+                bar.layout();
+                bar.layout();
+                for (int i = 0; i < fields.size(); i++) {
+                    boolean name = inBar(names.get(i), bar);
+                    assertEquals(width + ": " + names.get(i).getText(), name, inBar(fields.get(i), bar));
+                    if (name) {
+                        javafx.scene.Node both = fields.get(i).getParent();
+                        assertTrue(width + ": " + names.get(i).getText() + " past the bar",
+                                both.localToScene(both.getBoundsInLocal()).getMaxX() <= width + 0.5);
+                    } else {
+                        gone.add(i);
+                    }
+                }
+            }
+            assertEquals("each of them gave way at some width", java.util.Set.of(0, 1, 2), gone);
+            javafx.scene.Node menu = bar.lookup(".tool-bar-overflow-button");
+            assertTrue(menu != null && menu.isVisible());
+
+            // Wide again: all of it back in the bar.
+            bar.resize(whole, height);
+            bar.layout();
+            bar.layout();
+            for (int i = 0; i < fields.size(); i++) {
+                assertTrue(inBar(names.get(i), bar) && inBar(fields.get(i), bar));
+            }
+        });
+    }
+
+    /** Whether {@code node} is in {@code bar} and in sight there: not in the menu of what does not fit. */
+    private static boolean inBar(javafx.scene.Node node, javafx.scene.Node bar) {
+        boolean within = false;
+        for (javafx.scene.Node current = node; current != null; current = current.getParent()) {
+            if (!current.isVisible()) {
+                return false;
+            }
+            within |= current == bar;
+        }
+        return within;
     }
 
     @Test

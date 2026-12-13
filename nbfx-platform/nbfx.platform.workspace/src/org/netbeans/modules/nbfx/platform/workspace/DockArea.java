@@ -45,6 +45,7 @@ import javafx.css.PseudoClass;
 import javafx.geometry.Bounds;
 import javafx.geometry.Orientation;
 import javafx.geometry.Point2D;
+import javafx.geometry.Pos;
 import javafx.geometry.Side;
 import javafx.scene.Node;
 import javafx.scene.control.SplitPane;
@@ -336,6 +337,10 @@ public final class DockArea<N extends Node> extends StackPane {
         } else {
             this.defaultDividers = List.copyOf(defaultDividers);
         }
+        // With less room than its panes need, they keep their size from the top left and are
+        // cut at the right and at the bottom, as in NetBeans: centred, as a stack pane has what
+        // does not fit by default, they are cut at the left and at the top as well.
+        setAlignment(Pos.TOP_LEFT);
         dropLine.getStyleClass().add(DROP_LINE_STYLE_CLASS);
         dropLine.setManaged(false);
         dropLine.setMouseTransparent(true);
@@ -954,7 +959,8 @@ public final class DockArea<N extends Node> extends StackPane {
     /**
      * None: the area takes the room it is given, however little. Its panes are not made smaller
      * than their content needs; in a window with less room than they need together they keep
-     * that size, and what does not fit is cut at the right and at the bottom of the area. An
+     * that size from the top left of the area, and what does not fit is cut at its right and at
+     * its bottom - a scroll bar at that edge too, as in NetBeans. An
      * area that asked for the room of its panes would be given it over what is around it: the
      * bars at the edges of the window, which stay where they are.
      */
