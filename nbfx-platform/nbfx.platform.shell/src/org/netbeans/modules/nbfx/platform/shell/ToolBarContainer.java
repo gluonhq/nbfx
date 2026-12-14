@@ -429,14 +429,24 @@ public final class ToolBarContainer extends Pane {
         }
     }
 
+    /**
+     * Lays the rows out, each bar as wide as it likes while its row has the room. The bar that
+     * passes the end of its row is given what is left of it: what does not fit goes to the menu
+     * at its end, where it is still reached, and is not cut by the window. A bar that starts
+     * past the end of its row has no room at all, and is not shown until there is some.
+     */
     private void layoutRows(List<List<ToolBar>> model) {
         double left = getInsets().getLeft();
+        double right = getWidth() - getInsets().getRight();
         double y = getInsets().getTop();
         for (List<ToolBar> row : model) {
             double rowHeight = rowHeight(row);
             double x = left;
             for (ToolBar bar : row) {
                 double w = barWidth(bar);
+                if (bar.isVisible() && x + w > right) {
+                    w = Math.max(0, right - x);
+                }
                 bar.resizeRelocate(x, y, w, rowHeight);
                 x += w + HGAP;
             }
