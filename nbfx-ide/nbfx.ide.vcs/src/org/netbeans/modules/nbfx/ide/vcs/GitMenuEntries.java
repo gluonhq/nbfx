@@ -33,7 +33,7 @@ import org.openide.util.NbBundle;
  * not done yet is not in the menu until it is, as it is not on the Git tool bar: an entry that
  * cannot be chosen has nowhere to say why, and reads as what does not apply to the file. Each
  * comes back where NetBeans has it: Checkout, Revert Modifications and Show
- * Annotations, in that order, after Commit; Resolve Conflicts after Show History. Those that need what a repository
+ * Annotations, in that order, after Commit; Resolve Conflicts after Show History, before Ignore. Those that need what a repository
  * may not have - a branch checked out, a branch it tracks, a remote - are disabled in one that
  * has not, as in the Repository Browser, from one read of the repository for all of them
  * ({@link #lookAtTheRepository()}).
@@ -48,6 +48,10 @@ final class GitMenuEntries {
     final MenuItem add;
     final MenuItem commit;
     final MenuItem showHistory;
+    /** Ignore and Unignore, told apart by what git does with the file as the menu opens. */
+    final Menu ignore;
+    final MenuItem ignoreIt;
+    final MenuItem unignoreIt;
     /** What is of the repository. */
     final Menu branches;
     final Menu remote;
@@ -84,6 +88,9 @@ final class GitMenuEntries {
         this.showHistory = item("Git.history.menu", icon.apply(GitIcons.SHOW_HISTORY), actions::showHistory);
         // TODO(#276): Resolve Conflicts, here - the merge editor on a file in conflict.
         // Icon: GitIcons.RESOLVE_CONFLICTS.
+        this.ignoreIt = item("Git.ignore", null, actions::ignore);
+        this.unignoreIt = item("Git.unignore", null, actions::unignore);
+        this.ignore = new Menu(message("Git.ignore.menu"), null, ignoreIt, unignoreIt);
         this.createBranch = item("Git.branch.create", null, actions::createBranch);
         this.createTag = item("Git.branch.tag", null, actions::createTag);
         this.branches = new Menu(message("Git.menu.branches"), null, createBranch, createTag);
@@ -96,7 +103,7 @@ final class GitMenuEntries {
                 item("Git.config.open", null, actions::openConfiguration));
         this.shelve = new Menu(message("Git.menu.shelve"), null,
                 item("Git.stash.save", null, actions::stash));
-        this.all = List.of(this.showChanges, diff, add, commit, this.showHistory, new SeparatorMenuItem(), branches, remote, new SeparatorMenuItem(), repository,
+        this.all = List.of(this.showChanges, diff, add, commit, this.showHistory, ignore, new SeparatorMenuItem(), branches, remote, new SeparatorMenuItem(), repository,
                 new SeparatorMenuItem(), shelve);
     }
 
@@ -136,6 +143,13 @@ final class GitMenuEntries {
     void lookAtTheRepository() {
         tell(actions.able());
         actions.read(this::tell);
+        // Until it is read both can be chosen, and say why not when they cannot be done.
+        ignoreIt.setDisable(false);
+        unignoreIt.setDisable(false);
+        actions.readIgnore(state -> {
+            ignoreIt.setDisable(!state.ignorable());
+            unignoreIt.setDisable(!state.unignorable());
+        });
     }
 
     private static MenuItem item(String key, Node icon, Runnable action) {

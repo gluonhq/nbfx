@@ -292,6 +292,16 @@ final class GitBrowserActions {
         run("Git.add", repository, false, () -> GitClient.add(repository.root(), selection));
     }
 
+    /** Ignore: writes {@code selection} to the {@code .gitignore} of the working tree ({@link GitIgnore}). */
+    void ignore(GitRepositoryInfo repository, Path selection) {
+        run("Git.ignore", repository, true, () -> GitIgnore.ignore(repository.root(), selection));
+    }
+
+    /** Unignore: takes {@code selection} out of the {@code .gitignore} of the working tree. */
+    void unignore(GitRepositoryInfo repository, Path selection) {
+        run("Git.unignore", repository, true, () -> GitIgnore.unignore(repository.root(), selection));
+    }
+
     /**
      * Commit: commits the changes of {@code selection}, a file or a folder of the working tree,
      * and no other, with the message asked for; of the tree itself it is

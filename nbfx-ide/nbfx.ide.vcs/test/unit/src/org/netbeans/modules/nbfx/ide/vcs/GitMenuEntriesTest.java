@@ -123,7 +123,7 @@ public class GitMenuEntriesTest {
         GitMenuEntries entries = JavaFxTestSupport.onFx(() -> GitMenuContributor.entries(file));
 
         // Without what is not done yet, which comes back where NetBeans has it.
-        assertEquals(java.util.Arrays.asList("Show Changes", "Diff", "Add", "Commit...", "Show History", null,
+        assertEquals(java.util.Arrays.asList("Show Changes", "Diff", "Add", "Commit...", "Show History", "Ignore", null,
                 "Branch/Tag", "Remote", null, "Repository", null, "Shelve Changes"),
                 entries.all().stream().map(item -> item instanceof SeparatorMenuItem ? null : item.getText()).toList());
         for (MenuItem command : entries.all().subList(0, 5)) {

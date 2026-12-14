@@ -34,7 +34,7 @@ import org.openide.util.NbBundle;
 /**
  * What the Git commands do, for what they are of: a file, a folder or a project of a menu, or
  * the selected project of the Team menu and of the Git tool bar. Show Changes, Diff, Add,
- * Commit and Show History act on that; the others on the repository it is in, read when one is chosen and done as
+ * Commit, Show History, Ignore and Unignore act on that; the others on the repository it is in, read when one is chosen and done as
  * the Repository Browser does them ({@link GitBrowserActions}). With no branch checked out, no
  * branch tracked or no remote, they say so - which is for a repository that changed since its
  * entries were told apart ({@link Able}), where they are disabled as in that browser. The reads
@@ -202,6 +202,38 @@ final class GitActions {
             commitAll();
         } else {
             of((actions, read) -> actions.commit(read, selected));
+        }
+    }
+
+    /** Ignore: the file or the folder the actions are of is written to the {@code .gitignore} of its working tree. */
+    void ignore() {
+        Path selected = selected();
+        if (selected != null) {
+            of((actions, read) -> actions.ignore(read, selected));
+        }
+    }
+
+    /** Unignore: the file or the folder the actions are of is taken out of that {@code .gitignore}. */
+    void unignore() {
+        Path selected = selected();
+        if (selected != null) {
+            of((actions, read) -> actions.unignore(read, selected));
+        }
+    }
+
+    /**
+     * Reads whether what the actions are of can be ignored or unignored, off the FX thread, and
+     * tells {@code then}, unless they are of something else by then.
+     */
+    void readIgnore(Consumer<GitIgnore.State> then) {
+        Path tree = root.get();
+        Path selected = selected();
+        if (tree != null && selected != null) {
+            GitIgnore.read(tree, selected, state -> {
+                if (selected.equals(selected())) {
+                    then.accept(state);
+                }
+            });
         }
     }
 
