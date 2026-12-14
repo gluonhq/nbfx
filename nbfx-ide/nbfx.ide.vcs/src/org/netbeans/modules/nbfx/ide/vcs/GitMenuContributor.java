@@ -130,6 +130,7 @@ public final class GitMenuContributor implements FileContextMenuContributor {
                     }
                 }));
         entries.diff.setVisible(GitDiff.canDiff(file));
+        entries.add.setVisible(GitDiff.canDiff(file));
         // The browser has the repositories of the open projects: no other to show for this one.
         entries.browser.setVisible(ProjectContext.projectOf(file) != null);
         return entries;

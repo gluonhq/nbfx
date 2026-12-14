@@ -29,10 +29,10 @@ import org.openide.util.NbBundle;
 /**
  * The entries of a Git menu, in the order NetBeans has them: those of the Team menu and of the
  * Git submenu of a file, a folder or a project, which differ in what they are of and in nothing
- * else: what they do is of {@link GitActions}. What NetBeans has and is
+ * else - Add stages that, and Commit commits its changes and no other: what they do is of {@link GitActions}. What NetBeans has and is
  * not done yet is not in the menu until it is, as it is not on the Git tool bar: an entry that
  * cannot be chosen has nowhere to say why, and reads as what does not apply to the file. Each
- * comes back where NetBeans has it: Add after Diff; Checkout, Revert Modifications and Show
+ * comes back where NetBeans has it: Checkout, Revert Modifications and Show
  * Annotations, in that order, after Commit; Resolve Conflicts after Show History. Those that need what a repository
  * may not have - a branch checked out, a branch it tracks, a remote - are disabled in one that
  * has not, as in the Repository Browser, from one read of the repository for all of them
@@ -45,9 +45,10 @@ final class GitMenuEntries {
     /** What is of the file, the folder or the project the menu is of. */
     final MenuItem showChanges;
     final MenuItem diff;
+    final MenuItem add;
+    final MenuItem commit;
     final MenuItem showHistory;
     /** What is of the repository. */
-    final MenuItem commit;
     final Menu branches;
     final Menu remote;
     final Menu repository;
@@ -72,8 +73,8 @@ final class GitMenuEntries {
         Function<String, Node> icon = menuBar ? GitIcons::menuView : GitIcons::view;
         this.showChanges = item("CTL_SelectGitCommand", icon.apply(GitIcons.SHOW_CHANGES), actions::showChanges);
         this.diff = item("Git.diff", icon.apply(GitIcons.DIFF), actions::diff);
-        // TODO(#274): Add, here - stage the files of the selection. Icon: GitIcons.ADD.
-        this.commit = item("Git.commit.menu", icon.apply(GitIcons.COMMIT), actions::commitAll);
+        this.add = item("Git.add", icon.apply(GitIcons.ADD), actions::add);
+        this.commit = item("Git.commit.selection", icon.apply(GitIcons.COMMIT), actions::commit);
         // TODO(#274): Checkout, here - Checkout Revision... and Checkout Files..., as a submenu.
         // Icon: GitIcons.CHECKOUT.
         // TODO(#274): Revert Modifications..., next - of the selection, to the index or to HEAD.
@@ -95,7 +96,7 @@ final class GitMenuEntries {
                 item("Git.config.open", null, actions::openConfiguration));
         this.shelve = new Menu(message("Git.menu.shelve"), null,
                 item("Git.stash.save", null, actions::stash));
-        this.all = List.of(this.showChanges, diff, commit, this.showHistory, new SeparatorMenuItem(), branches, remote, new SeparatorMenuItem(), repository,
+        this.all = List.of(this.showChanges, diff, add, commit, this.showHistory, new SeparatorMenuItem(), branches, remote, new SeparatorMenuItem(), repository,
                 new SeparatorMenuItem(), shelve);
     }
 

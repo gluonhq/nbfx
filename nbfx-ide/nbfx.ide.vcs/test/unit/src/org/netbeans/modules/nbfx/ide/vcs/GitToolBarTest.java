@@ -95,7 +95,7 @@ public class GitToolBarTest {
         assertEquals(List.of("selectGit", GitCommand.SHOW_HISTORY, GitCommand.COMMIT, GitCommand.SHOW_CHANGES,
                 GitCommand.DIFF, GitCommand.CREATE_BRANCH, GitCommand.FETCH, GitCommand.PULL, GitCommand.PUSH),
                 commands.stream().map(Command::getId).toList());
-        assertEquals(List.of("Show History", "Commit All...", "Show Changes", "Diff", "Create Branch...",
+        assertEquals(List.of("Show History", "Commit...", "Show Changes", "Diff", "Create Branch...",
                 "Fetch", "Pull...", "Push..."),
                 commands.stream().skip(1).map(Command::getText).toList());
         for (Command command : commands.subList(1, commands.size())) {
