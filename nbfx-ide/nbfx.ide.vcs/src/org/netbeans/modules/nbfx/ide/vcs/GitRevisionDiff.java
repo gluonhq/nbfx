@@ -106,14 +106,19 @@ final class GitRevisionDiff {
 
     /**
      * The files git keeps that differ between the commit {@code id} and the working tree, in the
-     * folder at {@code scope} - empty for the root - or the file there, by path.
+     * folder at {@code scope} - empty for the root - or the file there, by path. With {@code null}
+     * for the commit, those that differ between the index and the working tree.
      *
      * @throws IOException with what git said, when it failed
      * @throws CancellationException when {@code cancelled} answered {@code true}
      */
     static List<Change> changes(Path root, String id, String scope, BooleanSupplier cancelled) throws IOException {
         List<String> args = new ArrayList<>(List.of("--literal-pathspecs", "diff", "--name-status", "-z",
-                "--no-renames", id, "--"));
+                "--no-renames"));
+        if (id != null) {
+            args.add(id);
+        }
+        args.add("--");
         if (!scope.isEmpty()) {
             args.add(scope);
         }

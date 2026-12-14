@@ -621,6 +621,89 @@ public class GitBrowserActionsTest {
         assertEquals(List.of("Diff To: \"no-such-branch\" names no revision or branch."), List.copyOf(failures));
     }
 
+    @Test
+    public void whatACheckoutOfAFolderWouldChangeIsWhatDiffersAndIsNotNewSince() throws Exception {
+        Files.createDirectories(root.resolve("src"));
+        Files.writeString(root.resolve("src/b.txt"), "first\n", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("src/gone.txt"), "first\n", StandardCharsets.UTF_8);
+        GitRefsTest.git(root, "add", "-A");
+        GitRefsTest.git(root, "commit", "--quiet", "-m", "a folder");
+        GitRefsTest.git(root, "tag", "v1");
+        Files.writeString(root.resolve("src/b.txt"), "committed since\n", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("src/added.txt"), "added since\n", StandardCharsets.UTF_8);
+        GitRefsTest.git(root, "add", "-A");
+        GitRefsTest.git(root, "commit", "--quiet", "-m", "second");
+        Files.delete(root.resolve("src/gone.txt"));
+        Files.writeString(root.resolve("src/new.txt"), "git does not keep it\n", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("a.txt"), "changed elsewhere\n", StandardCharsets.UTF_8);
+
+        // From the tag: what it has and differs; not what was added since, which stays.
+        GitBrowserActions.Differing fromTag = GitBrowserActions.differing(root, root.resolve("src"), "v1");
+        assertEquals(null, fromTag.problem());
+        assertEquals(List.of("src/b.txt Modified", "src/gone.txt Deleted"), fromTag.files().stream()
+                .map(file -> file.path() + " " + GitStatusPane.label(file.unstaged())).toList());
+        // From the index: what is on disk otherwise than staged.
+        assertEquals(List.of("src/gone.txt"), GitBrowserActions.differing(root, root.resolve("src"), null).files().stream()
+                .map(org.netbeans.modules.nbfx.ide.vcs.model.VcsFileStatus::path).toList());
+        // What names no commit has no files, and says why.
+        GitBrowserActions.Differing ofNone = GitBrowserActions.differing(root, root.resolve("src"), "no-such-branch");
+        assertTrue(ofNone.files().isEmpty());
+        assertEquals("\"no-such-branch\" names no revision or branch.", ofNone.problem());
+    }
+
+    @Test
+    public void checkoutFilesOfAFolderListsWhatDiffersAndTakesBackThoseChosen() throws Exception {
+        Files.createDirectories(root.resolve("src"));
+        Files.writeString(root.resolve("src/b.txt"), "first\n", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("src/c.txt"), "first\n", StandardCharsets.UTF_8);
+        GitRefsTest.git(root, "add", "-A");
+        GitRefsTest.git(root, "commit", "--quiet", "-m", "a folder");
+        Files.writeString(root.resolve("src/b.txt"), "changed\n", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("src/c.txt"), "changed\n", StandardCharsets.UTF_8);
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> told = new CopyOnWriteArrayList<>();
+        Thread answers = answer(pane -> {
+            @SuppressWarnings("unchecked")
+            javafx.scene.control.TableView<GitBrowserActions.FileList.Row> files =
+                    (javafx.scene.control.TableView<GitBrowserActions.FileList.Row>) pane.lookup(".git-file-list");
+            javafx.scene.control.Button ok = (javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK);
+            // The files are read off this thread: answered once they are there.
+            java.util.concurrent.atomic.AtomicBoolean answered = new java.util.concurrent.atomic.AtomicBoolean();
+            Thread read = new Thread(() -> {
+                try {
+                    while (!answered.get()) {
+                        Thread.sleep(50);
+                        javafx.application.Platform.runLater(() -> {
+                            if (!answered.get() && !files.getItems().isEmpty()) {
+                                answered.set(true);
+                                files.getItems().forEach(row -> told.add(row.file().path() + " " + row.status() + " "
+                                        + row.chosen().get()));
+                                files.getItems().get(0).chosen().set(false);
+                                told.add("one left out: " + ok.isDisable());
+                                ok.fire();
+                            }
+                        });
+                    }
+                } catch (InterruptedException ex) {
+                    // Not read in time.
+                }
+            }, "waits for the files");
+            read.setDaemon(true);
+            read.start();
+        });
+
+        JavaFxTestSupport.onFx(() -> actions.checkoutFiles(repository, root.resolve("src")));
+
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        answers.interrupt();
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+        assertEquals(List.of("src/b.txt Modified true", "src/c.txt Modified true",
+                "one left out: false"), told);
+        assertEquals("changed\n", Files.readString(root.resolve("src/b.txt")));
+        assertEquals("first\n", Files.readString(root.resolve("src/c.txt")));
+    }
+
     /**
      * Answers the next dialog that shows, once: it is waited for on the JavaFX thread, which a
      * dialog that waits for its answer keeps running.

@@ -226,6 +226,33 @@ public class GitRevertTest {
         assertEquals(Map.of("src/c.txt", VcsChangeKind.MODIFIED), changes(VcsCompareMode.HEAD_VS_INDEX));
     }
 
+    @Test
+    public void checkoutOfTheFilesChosenTakesThoseBackAndLeavesTheOthersOfTheFolder() throws Exception {
+        write("src/b.txt", "changed\n");
+        write("src/c.txt", "changed, and not chosen\n");
+        write("a.txt", "changed since v1, and chosen\n");
+
+        // From a revision: on disk and in the index.
+        GitClient.Result done = GitRevert.checkoutFiles(root, java.util.List.of("src/b.txt", "a.txt"), "v1");
+        assertEquals(done.output(), 0, done.exitCode());
+        assertEquals("first\n", read("src/b.txt"));
+        assertEquals("first\n", read("a.txt"));
+        assertEquals("changed, and not chosen\n", read("src/c.txt"));
+
+        // From the index: what is staged of the one chosen is the file again.
+        write("src/b.txt", "staged\n");
+        GitRefsTest.git(root, "add", "src/b.txt");
+        write("src/b.txt", "changed again\n");
+        done = GitRevert.checkoutFiles(root, java.util.List.of("src/b.txt"), null);
+        assertEquals(done.output(), 0, done.exitCode());
+        assertEquals("staged\n", read("src/b.txt"));
+        assertEquals("changed, and not chosen\n", read("src/c.txt"));
+
+        // Never given to git as an option.
+        assertFalse(GitRevert.checkoutFiles(root, java.util.List.of("src/b.txt"), "--force").exitCode() == 0);
+    }
+
+
     private GitClient.Result git(String... args) {
         return GitClient.result(root, Map.of(), args);
     }
