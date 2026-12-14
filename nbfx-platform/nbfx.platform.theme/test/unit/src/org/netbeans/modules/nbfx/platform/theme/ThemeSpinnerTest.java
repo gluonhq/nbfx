@@ -67,9 +67,24 @@ public class ThemeSpinnerTest {
             // One over the other, at the right of the number, as wide as each other.
             Region up = (Region) spinner.lookup(".increment-arrow-button");
             Region down = (Region) spinner.lookup(".decrement-arrow-button");
-            assertTrue(up.getBoundsInParent().getMinX() >= field.getBoundsInParent().getMaxX() - 0.5);
-            assertEquals(up.getBoundsInParent().getMinX(), down.getBoundsInParent().getMinX(), 0.5);
-            assertTrue(up.getBoundsInParent().getMaxY() <= down.getBoundsInParent().getMinY() + 0.5);
+            // Where they are laid out, and not what they draw: the lower one draws the line
+            // between them, a pixel over itself. At a height that halves evenly and at one that
+            // does not, as the font of the machine makes it.
+            for (double height : new double[] {0, 24, 25, 26, 27}) {
+                if (height > 0) {
+                    spinner.setMinHeight(height);
+                    spinner.setPrefHeight(height);
+                    spinner.setMaxHeight(height);
+                    scene.getRoot().applyCss();
+                    scene.getRoot().layout();
+                }
+                String at = "at a height of " + spinner.getHeight();
+                assertTrue(at, up.getLayoutX() >= field.getLayoutX() + field.getWidth() - 0.5);
+                assertEquals(at, up.getLayoutX(), down.getLayoutX(), 0.5);
+                assertEquals(at, up.getWidth(), down.getWidth(), 0.5);
+                assertTrue(at, up.getHeight() > 0 && down.getHeight() > 0);
+                assertTrue(at, up.getLayoutY() + up.getHeight() <= down.getLayoutY() + 0.5);
+            }
             // The chevrons, in the colour of the icons of the theme: the same drawing, one turned over.
             Region upArrow = (Region) spinner.lookup(".increment-arrow");
             Region downArrow = (Region) spinner.lookup(".decrement-arrow");

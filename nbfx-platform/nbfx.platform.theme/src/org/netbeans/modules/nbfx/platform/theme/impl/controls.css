@@ -324,10 +324,11 @@
 }
 
 /*
- * The box of the two: a line at its left and between them, and the corners of the field. There
- * is a pixel between the two buttons: the line between them is there, drawn by the one below,
- * which reaches up to the one above - under neither, so it stays whichever the mouse is over,
- * and the line at their left is whole where they meet.
+ * The box of the two: a line at its left and between them, and the corners of the field. The
+ * line between them is drawn by the one below, a pixel over itself: in the pixel the skin leaves
+ * between the two at some heights, and over the last row of the one above at the others. Under
+ * the fill of neither, so it stays whichever the mouse is over, and the line at their left is
+ * whole where they meet.
  */
 .spinner > .increment-arrow-button {
     -fx-background-insets: 1 1 0 0, 1 1 0 1;
