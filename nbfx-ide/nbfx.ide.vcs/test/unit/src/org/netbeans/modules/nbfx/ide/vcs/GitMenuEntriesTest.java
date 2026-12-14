@@ -184,8 +184,12 @@ public class GitMenuEntriesTest {
 
         // A branch that tracks none, and a remote: what was last read shows until it is read again.
         info[0] = GitToolBarTest.info(root, "main", null, true);
-        JavaFxTestSupport.onFx(entries::lookAtTheRepository);
-        assertTrue("as last read", entries.createBranch.isDisable());
+        // Looked at as the menu opens, in the same step: the read is told on this thread, after it,
+        // and may be told before another thread looks.
+        JavaFxTestSupport.onFx(() -> {
+            entries.lookAtTheRepository();
+            assertTrue("as last read", entries.createBranch.isDisable());
+        });
         GitToolBarTest.await("read again", () -> !entries.createBranch.isDisable());
         assertFalse(entries.createTag.isDisable());
         assertFalse(entries.fetch.isDisable());
