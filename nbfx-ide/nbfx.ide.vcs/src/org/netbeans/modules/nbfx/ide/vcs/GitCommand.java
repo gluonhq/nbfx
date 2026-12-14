@@ -40,6 +40,7 @@ final class GitCommand extends AbstractCommand {
     /** The ids, as the tool bar refers to them ({@link GitToolbarRegistrations}). */
     static final String SHOW_HISTORY = "gitShowHistory";
     static final String COMMIT = "gitCommit";
+    static final String ADD = "gitAdd";
     static final String SHOW_CHANGES = "gitShowChanges";
     static final String DIFF = "gitDiff";
     static final String CREATE_BRANCH = "gitCreateBranch";
