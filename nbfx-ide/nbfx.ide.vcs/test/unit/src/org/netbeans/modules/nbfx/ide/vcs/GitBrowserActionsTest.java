@@ -219,6 +219,94 @@ public class GitBrowserActionsTest {
     }
 
     @Test
+    public void commitOfAFolderListsItsChangesToChooseFromAndCommitsThoseChosen() throws Exception {
+        Files.createDirectories(root.resolve("src"));
+        Files.writeString(root.resolve("src/b.txt"), "new\n", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("src/c.txt"), "new\n", StandardCharsets.UTF_8);
+        GitRefsTest.git(root, "add", "src/c.txt");
+        Files.writeString(root.resolve("a.txt"), "changed elsewhere\n", StandardCharsets.UTF_8);
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> told = new CopyOnWriteArrayList<>();
+        Thread answers = answer(pane -> {
+            javafx.scene.control.Label scope = (javafx.scene.control.Label) pane.lookup(".git-commit-scope");
+            @SuppressWarnings("unchecked")
+            javafx.scene.control.TableView<GitBrowserActions.FileList.Row> files =
+                    (javafx.scene.control.TableView<GitBrowserActions.FileList.Row>) pane.lookup(".git-file-list");
+            javafx.scene.control.Button ok = (javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK);
+            ((javafx.scene.control.TextArea) pane.lookup(".text-area")).setText("only c.txt");
+            // A table as that of NetBeans, whose columns share its width: nothing scrolls sideways.
+            told.add(files.getColumns().stream().skip(1).map(javafx.scene.control.TableColumn::getText).toList().toString());
+            pane.applyCss();
+            pane.layout();
+            told.add("scrolls sideways: " + files.lookupAll(".scroll-bar").stream()
+                    .map(bar -> (javafx.scene.control.ScrollBar) bar)
+                    .anyMatch(bar -> bar.getOrientation() == javafx.geometry.Orientation.HORIZONTAL && bar.isVisible()));
+            javafx.scene.control.CheckBox every = (javafx.scene.control.CheckBox) files.getColumns().get(0).getGraphic();
+            told.add("every: " + every.isSelected());
+            // All of them at first, each with how it changed.
+            told.add(scope.getText());
+            files.getItems().forEach(row -> told.add(GitBrowserActions.FileList.text(row.file()) + " " + row.chosen().get()));
+            every.fire();
+            told.add("none chosen: " + ok.isDisable() + ", " + files.getItems().stream().noneMatch(row -> row.chosen().get()));
+            files.getItems().get(1).chosen().set(true);
+            told.add(scope.getText() + " " + ok.isDisable());
+            ok.fire();
+        });
+
+        JavaFxTestSupport.onFx(() -> actions.commit(repository, root.resolve("src")));
+
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        answers.interrupt();
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+        assertEquals(List.of("[File, Status, Repository Path]", "scrolls sideways: false", "every: true",
+                "Commits every change in src: 2 files.", "src/b.txt (Untracked) true", "src/c.txt (Added) true",
+                "none chosen: true, true",
+                "Commits the changes of 1 of the 2 files that changed in src, and no other. false"), told);
+        GitClient.Result last = GitClient.result(root, java.util.Map.of(), "log", "-1", "--format=%s", "--name-only");
+        assertEquals(List.of("only c.txt", "src/c.txt"), last.output().lines().filter(line -> !line.isBlank()).toList());
+        assertEquals(List.of("a.txt", "src/b.txt"), GitClient.status(root).files().stream()
+                .map(org.netbeans.modules.nbfx.ide.vcs.model.VcsFileStatus::path).sorted().toList());
+    }
+
+    @Test
+    public void revertModificationsOfAFolderListsItsChangesAndRevertsThoseChosen() throws Exception {
+        Files.createDirectories(root.resolve("src"));
+        Files.writeString(root.resolve("src/b.txt"), "first\n", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("src/c.txt"), "first\n", StandardCharsets.UTF_8);
+        GitRefsTest.git(root, "add", "-A");
+        GitRefsTest.git(root, "commit", "--quiet", "-m", "a folder");
+        Files.writeString(root.resolve("src/b.txt"), "changed\n", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("src/c.txt"), "changed\n", StandardCharsets.UTF_8);
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> told = new CopyOnWriteArrayList<>();
+        Thread answers = answer(pane -> {
+            javafx.scene.control.Label scope = (javafx.scene.control.Label) pane.lookup(".git-commit-scope");
+            @SuppressWarnings("unchecked")
+            javafx.scene.control.TableView<GitBrowserActions.FileList.Row> files =
+                    (javafx.scene.control.TableView<GitBrowserActions.FileList.Row>) pane.lookup(".git-file-list");
+            javafx.scene.control.Button ok = (javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK);
+            told.add(scope.getText());
+            files.getItems().forEach(row -> told.add(GitBrowserActions.FileList.text(row.file())));
+            files.getItems().get(0).chosen().set(false);
+            told.add(scope.getText());
+            ok.fire();
+        });
+
+        JavaFxTestSupport.onFx(() -> actions.revert(repository, root.resolve("src")));
+
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        answers.interrupt();
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+        assertEquals(List.of("Reverts the changes that are not committed in src: 2 files. They are lost.",
+                "src/b.txt (Modified)", "src/c.txt (Modified)",
+                "Reverts the changes that are not committed of 1 of the 2 files that changed in src. They are lost."), told);
+        assertEquals("changed\n", Files.readString(root.resolve("src/b.txt")));
+        assertEquals("first\n", Files.readString(root.resolve("src/c.txt")));
+    }
+
+    @Test
     public void commitOfASelectionWithNoChangesSaysSoAndAsksForNoMessage() throws Exception {
         Files.writeString(root.resolve("b.txt"), "new\n", StandardCharsets.UTF_8);
         GitRepositoryInfo repository = GitRefs.read(root);

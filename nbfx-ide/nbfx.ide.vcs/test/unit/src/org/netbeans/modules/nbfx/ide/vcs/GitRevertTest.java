@@ -188,6 +188,44 @@ public class GitRevertTest {
         assertTrue(GitRevert.valid("HEAD~2"));
     }
 
+    @Test
+    public void revertOfTheFilesChosenTakesThoseBackAndLeavesTheOthersOfTheFolder() throws Exception {
+        write("src/b.txt", "staged\n");
+        GitRefsTest.git(root, "add", "src/b.txt");
+        write("src/b.txt", "staged, and changed again\n");
+        write("src/c.txt", "changed, and not chosen\n");
+        write("src/added.txt", "added\n");
+        GitRefsTest.git(root, "add", "src/added.txt");
+        write("src/new.txt", "new\n");
+        write("src/new, not chosen.txt", "new\n");
+
+        GitClient.Result reverted = GitRevert.revert(root, java.util.List.of("src/b.txt", "src/added.txt", "src/new.txt"),
+                GitRevert.Kind.ALL, false);
+
+        assertEquals(reverted.output(), 0, reverted.exitCode());
+        assertEquals("first\n", read("src/b.txt"));
+        assertEquals("changed, and not chosen\n", read("src/c.txt"));
+        // What was added and never committed is no longer staged, and stays as a new file.
+        assertTrue(changes(VcsCompareMode.HEAD_VS_INDEX).isEmpty());
+        assertEquals(Map.of("src/c.txt", VcsChangeKind.MODIFIED, "src/added.txt", VcsChangeKind.UNTRACKED,
+                "src/new.txt", VcsChangeKind.UNTRACKED, "src/new, not chosen.txt", VcsChangeKind.UNTRACKED),
+                changes(VcsCompareMode.INDEX_VS_WORKING_TREE));
+
+        // With the new files removed as well: those chosen, and no other.
+        reverted = GitRevert.revert(root, java.util.List.of("src/added.txt", "src/new.txt"), GitRevert.Kind.ALL, true);
+        assertEquals(reverted.output(), 0, reverted.exitCode());
+        assertEquals(Map.of("src/c.txt", VcsChangeKind.MODIFIED, "src/new, not chosen.txt", VcsChangeKind.UNTRACKED),
+                changes(VcsCompareMode.INDEX_VS_WORKING_TREE));
+
+        // The index only: what is staged of the one chosen is not, and the file is as it was.
+        write("src/b.txt", "staged again\n");
+        GitRefsTest.git(root, "add", "src/b.txt", "src/c.txt");
+        reverted = GitRevert.revert(root, java.util.List.of("src/b.txt"), GitRevert.Kind.INDEX, false);
+        assertEquals(reverted.output(), 0, reverted.exitCode());
+        assertEquals("staged again\n", read("src/b.txt"));
+        assertEquals(Map.of("src/c.txt", VcsChangeKind.MODIFIED), changes(VcsCompareMode.HEAD_VS_INDEX));
+    }
+
     private GitClient.Result git(String... args) {
         return GitClient.result(root, Map.of(), args);
     }

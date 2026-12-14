@@ -16,8 +16,8 @@ Every number the plan states is derived here from the tree. Regenerate with
 | public `Fx*` types (total) | 4 |
 | public `Fx*` types in exporting modules | 0 |
 | files constructing TreeView/TreeTableView/TableView/ListView | 30 |
-| files mentioning a TreeView/TreeTableView/TableView/ListView | 39 |
-| `.subscribe(` call sites | 197 |
+| files mentioning a TreeView/TreeTableView/TableView/ListView | 40 |
+| `.subscribe(` call sites | 199 |
 | files mentioning `dispose()` | 63 |
 | modules importing `org.netbeans.api.java.source` | 5: nbfx.java.editor, nbfx.java.model, nbfx.java.navigation, nbfx.java.navigation.structure, nbfx.java.usages |
 | files importing `org.netbeans.api.java.source` | 47 |

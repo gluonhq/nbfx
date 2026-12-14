@@ -338,6 +338,71 @@ final class GitClient {
         return result(root, "--literal-pathspecs", "commit", "-m", message, "--", named);
     }
 
+    /**
+     * As {@link #commitOf(Path, Path, String)}, of the files at {@code paths}: those chosen among
+     * the changes of a folder, each as git names it from {@code root}, with where it was for one
+     * that was moved. The other changes of the folder stay as they are, staged or not.
+     */
+    static Result commitOf(Path root, List<String> paths, String message) {
+        try {
+            if (status(root).files().stream().anyMatch(file -> file.conflicted() && paths.contains(file.path()))) {
+                return new Result(1, NbBundle.getMessage(GitClient.class, "Git.commit.conflicts"));
+            }
+        } catch (IOException ex) {
+            return new Result(1, ex.getMessage());
+        }
+        if (isMerging(root)) {
+            return new Result(1, NbBundle.getMessage(GitClient.class, "Git.commit.merging"));
+        }
+        // What is neither on disk nor in the index has nothing left to stage - where a file was
+        // before it was moved with git, say - and git would call staging it a failure.
+        List<String> gone = paths.stream()
+                .filter(path -> !java.nio.file.Files.exists(root.resolve(path), java.nio.file.LinkOption.NOFOLLOW_LINKS))
+                .toList();
+        List<String> staged = paths;
+        if (!gone.isEmpty()) {
+            Result index = result(root, "ls-files", "-z");
+            if (index.exitCode() != 0) {
+                return index;
+            }
+            java.util.Set<String> kept = java.util.Set.of(index.output().split("\0"));
+            staged = paths.stream().filter(path -> !gone.contains(path) || kept.contains(path)).toList();
+        }
+        Result add = staged.isEmpty() ? new Result(0, "") : withPaths(root, staged, "add", "-A");
+        return add.exitCode() != 0 ? add : withPaths(root, paths, "commit", "-m", message);
+    }
+
+    /**
+     * Runs the git command {@code args} in {@code root} on the files at {@code paths}, however
+     * many they are: they are given to it in a file, each as it is written, and not on its
+     * command line, which has room for so many and no more. For the commands that read their
+     * paths so ({@code --pathspec-from-file}): add, commit, reset and checkout, of a git no
+     * older than 2.26.
+     */
+    static Result withPaths(Path root, List<String> paths, String... args) {
+        java.nio.file.Path list = null;
+        try {
+            list = java.nio.file.Files.createTempFile("nbfx-git-paths", ".txt");
+            // Each ended by a NUL: a path may hold any other character, a line break too.
+            java.nio.file.Files.writeString(list, String.join("\0", paths) + "\0", StandardCharsets.UTF_8);
+            List<String> command = new java.util.ArrayList<>(List.of("--literal-pathspecs"));
+            command.addAll(List.of(args));
+            command.add("--pathspec-from-file=" + list);
+            command.add("--pathspec-file-nul");
+            return result(root, Map.of("LC_ALL", "C"), command.toArray(String[]::new));
+        } catch (IOException ex) {
+            return new Result(1, ex.getMessage() == null ? ex.toString() : ex.getMessage());
+        } finally {
+            if (list != null) {
+                try {
+                    java.nio.file.Files.deleteIfExists(list);
+                } catch (IOException ex) {
+                    LOG.log(java.util.logging.Level.FINE, "The list of paths was not deleted", ex);
+                }
+            }
+        }
+    }
+
     /** Stages every change in {@code dir} and under it. */
     static Result addAll(Path dir) {
         return result(dir, "add", "-A", "--", ".");

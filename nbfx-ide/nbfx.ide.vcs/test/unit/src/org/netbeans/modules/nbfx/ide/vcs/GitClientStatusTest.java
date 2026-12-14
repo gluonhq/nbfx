@@ -417,6 +417,51 @@ public class GitClientStatusTest {
     }
 
     /** The paths the last commit changed, in order. */
+    @Test
+    public void commitOfTheFilesChosenCommitsThoseAndLeavesTheOthersAsTheyWere() throws Exception {
+        write("src/kept.txt", "first\n");
+        write("src/moved.txt", "moved, with a text long enough for git to know it again\n");
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "a folder");
+        write("src/kept.txt", "changed\n");
+        write("src/we[i]rd *.txt", "new, and named as no pattern\n");
+        write("src/left.txt", "new, and not chosen\n");
+        write("modified.txt", "changed and staged, elsewhere\n");
+        git("add", "modified.txt");
+        git("mv", "src/moved.txt", "src/renamed.txt");
+
+        // A file that was moved goes with where it was: that it is gone from there is of the same change.
+        GitClient.Result commit = GitClient.commitOf(root,
+                List.of("src/kept.txt", "src/we[i]rd *.txt", "src/renamed.txt", "src/moved.txt"), "some of them");
+
+        assertEquals(commit.output(), 0, commit.exitCode());
+        // The file that was moved is told once, where it is now.
+        assertEquals(List.of("src/kept.txt", "src/renamed.txt", "src/we[i]rd *.txt"),
+                committedPaths().stream().sorted().toList());
+        // Nothing of it is left staged: that it is gone from where it was is committed too.
+        VcsStatus left = GitClient.status(root);
+        assertEquals(Map.of("modified.txt", VcsChangeKind.MODIFIED), changes(left, VcsCompareMode.HEAD_VS_INDEX));
+        assertEquals(Map.of("src/left.txt", VcsChangeKind.UNTRACKED), changes(left, VcsCompareMode.INDEX_VS_WORKING_TREE));
+    }
+
+    @Test
+    public void moreFilesThanACommandLineHasRoomForAreCommittedAsAFew() throws Exception {
+        List<String> chosen = new java.util.ArrayList<>();
+        for (int i = 0; i < 1500; i++) {
+            String path = "many/a-folder-with-a-name-long-enough-to-count/and-another-below-it/file-number-" + i + ".txt";
+            write(path, "one of many\n");
+            chosen.add(path);
+        }
+        write("many/left.txt", "not chosen\n");
+
+        GitClient.Result commit = GitClient.commitOf(root, chosen, "many");
+
+        assertEquals(commit.output(), 0, commit.exitCode());
+        assertEquals(1500, committedPaths().size());
+        assertEquals(Map.of("many/left.txt", VcsChangeKind.UNTRACKED),
+                changes(GitClient.status(root), VcsCompareMode.HEAD_VS_WORKING_TREE));
+    }
+
     private List<String> committedPaths() {
         GitClient.Result names = GitClient.result(root, Map.of(), "diff", "--name-only", "HEAD~1", "HEAD");
         assertEquals(names.output(), 0, names.exitCode());
