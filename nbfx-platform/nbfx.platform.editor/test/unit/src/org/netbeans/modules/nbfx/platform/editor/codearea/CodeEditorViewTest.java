@@ -109,6 +109,49 @@ public class CodeEditorViewTest {
     }
 
     @Test
+    public void aFileThatDoesNotTellItsStepIsShiftedByTheIndentationSetInTheEditor() throws Exception {
+        FileObject flat = file("Flat.txt");
+        FileObject indented = FileUtil.createMemoryFileSystem().getRoot().createData("Indented.txt");
+        try (OutputStream out = indented.getOutputStream()) {
+            out.write("a {\n    b\n}\nc\n".getBytes(StandardCharsets.UTF_8));
+        }
+        JavaFxTestSupport.onFx(() -> {
+            org.netbeans.api.nbfx.editor.EditorSettings settings =
+                    org.openide.util.Lookup.getDefault().lookup(org.netbeans.api.nbfx.editor.EditorSettings.class);
+            int before = settings.indentation().get();
+            CodeEditor editor = new CodeEditor(flat);
+            CodeEditor other = new CodeEditor(indented);
+            try {
+                assertEquals(4, before);
+                // Set while the editor is open: the next shift is by it.
+                settings.indentation().set(2);
+                editor.codeArea.select(jfx.incubator.scene.control.richtext.TextPos.ofLeading(1, 0));
+                editor.shiftRight();
+                assertEquals("  second", editor.codeArea.getPlainText(1));
+                // Indented by now, by two: its own step, whatever is set afterwards.
+                settings.indentation().set(8);
+                editor.shiftRight();
+                assertEquals("    second", editor.codeArea.getPlainText(1));
+
+                // A file indented by four is shifted by four, whatever is set.
+                other.codeArea.select(jfx.incubator.scene.control.richtext.TextPos.ofLeading(3, 0));
+                other.shiftRight();
+                assertEquals("    c", other.codeArea.getPlainText(3));
+
+                // Never out of what it can be.
+                settings.indentation().set(0);
+                assertEquals(org.netbeans.api.nbfx.editor.EditorSettings.MIN_INDENTATION, settings.indentation().get());
+                settings.indentation().set(40);
+                assertEquals(org.netbeans.api.nbfx.editor.EditorSettings.MAX_INDENTATION, settings.indentation().get());
+            } finally {
+                other.dispose();
+                editor.dispose();
+                settings.indentation().set(before);
+            }
+        });
+    }
+
+    @Test
     public void linesAreShiftedByTheStepTheirFileIsIndentedWith() throws Exception {
         FileObject file = FileUtil.createMemoryFileSystem().getRoot().createData("Two.txt");
         try (OutputStream out = file.getOutputStream()) {

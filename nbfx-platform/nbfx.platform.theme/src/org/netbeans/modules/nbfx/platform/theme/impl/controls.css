@@ -290,6 +290,83 @@
     -fx-background-insets: 0;
 }
 
+/*
+ * Spinner: a field of the theme with its number at the right, beside the two small chevrons that
+ * step it, one over the other in a box of their own - as the stepper of NetBeans.
+ */
+.spinner,
+.spinner:focused {
+    -fx-background-color: -nbfx-chrome, -nbfx-surface;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 4, 3;
+    -fx-padding: 0;
+}
+
+/* Where the keyboard is: the line of the accent around it. */
+.spinner:focused,
+.spinner:focus-within {
+    -fx-background-color: -nbfx-accent, -nbfx-surface;
+}
+
+.spinner > .text-field,
+.spinner > .text-field:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-text-fill: -nbfx-text-strong;
+    -fx-alignment: center-right;
+    -fx-padding: 3 6 3 6;
+}
+
+.spinner > .increment-arrow-button,
+.spinner > .decrement-arrow-button {
+    -fx-background-color: -nbfx-chrome, -nbfx-surface;
+    -fx-padding: 2.5 4 2.5 4;
+}
+
+/*
+ * The box of the two: a line at its left and between them, and the corners of the field. There
+ * is a pixel between the two buttons: the line between them is there, drawn by the one below,
+ * which reaches up to the one above - under neither, so it stays whichever the mouse is over,
+ * and the line at their left is whole where they meet.
+ */
+.spinner > .increment-arrow-button {
+    -fx-background-insets: 1 1 0 0, 1 1 0 1;
+    -fx-background-radius: 0 3 0 0, 0 2 0 0;
+}
+
+.spinner > .decrement-arrow-button {
+    -fx-background-insets: -1 1 1 0, 0 1 1 1;
+    -fx-background-radius: 0 0 3 0, 0 0 2 0;
+}
+
+.spinner > .increment-arrow-button:hover,
+.spinner > .decrement-arrow-button:hover {
+    -fx-background-color: -nbfx-chrome, -nbfx-hover;
+}
+
+.spinner > .increment-arrow-button:pressed,
+.spinner > .decrement-arrow-button:pressed {
+    -fx-background-color: -nbfx-chrome, -nbfx-pressed;
+}
+
+.spinner > .increment-arrow-button > .increment-arrow,
+.spinner > .decrement-arrow-button > .decrement-arrow {
+    -fx-background-insets: 0;
+    -fx-background-color: -nbfx-icon;
+    -fx-padding: 1.75 3.25 1.75 3.25;
+    -fx-shape: "M0 0C-.234-.234-.618-.234-.852 0L-4.026 3.18-7.2 0C-7.434-.234-7.818-.234-8.052 0S-8.286.618-8.052.852L-4.452 4.452C-4.218 4.686-3.834 4.686-3.6 4.452L0 .852C.234.618.234.234 0 0Z";
+}
+
+/* The same chevron, the other way up. */
+.spinner > .increment-arrow-button > .increment-arrow {
+    -fx-scale-y: -1;
+}
+
+.spinner:disabled > .increment-arrow-button > .increment-arrow,
+.spinner:disabled > .decrement-arrow-button > .decrement-arrow {
+    -fx-background-color: -nbfx-text-disabled;
+}
+
 /* ComboBox */
 .combo-box-base,
 .combo-box-base:focused,

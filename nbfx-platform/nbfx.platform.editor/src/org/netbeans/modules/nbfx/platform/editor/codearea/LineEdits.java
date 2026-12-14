@@ -19,6 +19,7 @@
 package org.netbeans.modules.nbfx.platform.editor.codearea;
 
 import java.util.List;
+import org.netbeans.api.nbfx.editor.EditorSettings;
 
 /**
  * What the tool bar of an editor does to whole lines: shifts them a step of indentation to the
@@ -28,10 +29,10 @@ import java.util.List;
 final class LineEdits {
 
     /**
-     * A step of indentation, in spaces, of a text that does not tell its own: one with no line
-     * indented with spaces under another. Until the editor has a setting for it.
+     * A step of indentation, in spaces, of a text that does not tell its own - one with no line
+     * indented with spaces under another - where the editor has no setting for it.
      */
-    static final int STEP = 4;
+    static final int STEP = EditorSettings.DEFAULT_INDENTATION;
 
     /** The most lines of a text that are read to tell its step. */
     private static final int MOST_LINES = 5_000;
@@ -49,9 +50,10 @@ final class LineEdits {
      * often; a line that goes on from the one before it is further in by more, and there are
      * fewer of those. Lines indented with tabs say nothing of it, nor the lines of a comment
      * that start with its {@code *}, which are one space in from where it starts.
-     * {@link #STEP} for a text that does not tell: with no line further in than the one before.
+     * {@code otherwise} for a text that does not tell: with no line further in than the one
+     * before - the indentation set in the editor.
      */
-    static int stepOf(List<String> lines) {
+    static int stepOf(List<String> lines, int otherwise) {
         int[] found = new int[WIDEST + 1];
         int before = -1;
         int read = Math.min(lines.size(), MOST_LINES);
@@ -76,7 +78,7 @@ final class LineEdits {
             }
             before = spaces;
         }
-        int step = STEP;
+        int step = otherwise;
         int most = 0;
         for (int width = 2; width <= WIDEST; width++) {
             if (found[width] > most) {
@@ -85,6 +87,11 @@ final class LineEdits {
             }
         }
         return step;
+    }
+
+    /** {@link #stepOf(List, int)}, and {@link #STEP} for a text that does not tell. */
+    static int stepOf(List<String> lines) {
+        return stepOf(lines, STEP);
     }
 
     /** {@link #shiftRight(List, int)} by {@link #STEP}. */

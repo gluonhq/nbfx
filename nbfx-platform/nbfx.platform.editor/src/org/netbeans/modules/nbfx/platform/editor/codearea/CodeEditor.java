@@ -690,9 +690,11 @@ public class CodeEditor implements EditorDocument {
 
     /**
      * The step the text is indented with, as the text itself tells it: lines are shifted by the
-     * indentation of their file, not by one of the editor.
+     * indentation of their file, and by the one set in the editor only where the file does not
+     * tell its own.
      */
     private int indentationStep() {
+        int set = editorSettings == null ? LineEdits.STEP : editorSettings.indentation().get();
         return LineEdits.stepOf(new java.util.AbstractList<String>() {
             @Override
             public String get(int index) {
@@ -703,7 +705,7 @@ public class CodeEditor implements EditorDocument {
             public int size() {
                 return buffer.model.size();
             }
-        });
+        }, Math.max(EditorSettings.MIN_INDENTATION, Math.min(EditorSettings.MAX_INDENTATION, set)));
     }
 
     @Override

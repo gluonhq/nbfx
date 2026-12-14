@@ -91,4 +91,13 @@ public class LineEditsTest {
         assertEquals(List.of("\t\ta", "\tb"), LineEdits.shiftRight(List.of("\ta", "b"), 2));
         assertEquals(List.of("a"), LineEdits.shiftLeft(List.of("\ta"), 2));
     }
+
+    @Test
+    public void aTextThatDoesNotTellItsStepTakesTheOneSetInTheEditor() {
+        assertEquals(2, LineEdits.stepOf(List.of("a", "b"), 2));
+        assertEquals(8, LineEdits.stepOf(List.of(), 8));
+        // One that tells keeps its own, whatever is set.
+        assertEquals(4, LineEdits.stepOf(List.of("a {", "    b", "}"), 2));
+        assertEquals(2, LineEdits.stepOf(List.of("a:", "  b: 1"), 8));
+    }
 }

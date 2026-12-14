@@ -19,6 +19,8 @@
 package org.netbeans.api.nbfx.editor;
 
 import javafx.beans.property.BooleanProperty;
+import javafx.beans.property.IntegerProperty;
+import javafx.beans.property.SimpleIntegerProperty;
 
 /**
  * Shared, observable view/editor preferences that holds global user-facing display settings that apply to
@@ -39,5 +41,28 @@ public interface EditorSettings {
      * @return the observable, writable "show breadcrumbs" property
      */
     BooleanProperty showBreadcrumbs();
+
+    /** The indentation of a text that does not tell its own, in spaces, until the user sets one. */
+    int DEFAULT_INDENTATION = 4;
+
+    /** The least and the most spaces the indentation can be set to. */
+    int MIN_INDENTATION = 1;
+    int MAX_INDENTATION = 8;
+
+    /**
+     * The step of indentation, in spaces, of a text that does not tell its own: what its lines
+     * are shifted by (Source &#9656; Shift Left and Shift Right) where no line of it is further
+     * in than the one before it - a new file, a flat one. A text that is indented is shifted by
+     * its own step, whatever this is, and a line that starts with a tab by a tab. Between
+     * {@link #MIN_INDENTATION} and {@link #MAX_INDENTATION}: what is set out of them is brought
+     * to the nearest of the two. The default is a property of its own on every call, at
+     * {@link #DEFAULT_INDENTATION}: an implementation that keeps the setting gives the same one.
+     *
+     * @return the observable, writable "indentation" property
+     * @since 1.13
+     */
+    default IntegerProperty indentation() {
+        return new SimpleIntegerProperty(this, "indentation", DEFAULT_INDENTATION);
+    }
 
 }

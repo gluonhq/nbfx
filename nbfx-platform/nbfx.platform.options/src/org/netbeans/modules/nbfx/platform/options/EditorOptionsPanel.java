@@ -23,14 +23,20 @@ import org.netbeans.api.nbfx.options.OptionsRegistration;
 import org.netbeans.api.nbfx.editor.EditorSettings;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.WeakChangeListener;
 import javafx.scene.control.CheckBox;
+import javafx.scene.control.Label;
+import javafx.scene.control.Spinner;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.GridPane;
 import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
 
 /**
- * The Editor options panel: whether every editor shows line numbers and the breadcrumbs bar. The
- * check boxes are bound to the shared {@link EditorSettings}, which the launcher persists with the
+ * The Editor options panel: whether every editor shows line numbers and the breadcrumbs bar, and
+ * the indentation of a file that does not tell its own. The
+ * controls are bound to the shared {@link EditorSettings}, which the launcher persists with the
  * session.
  *
  * @since 1.0
@@ -42,6 +48,9 @@ public final class EditorOptionsPanel implements OptionsPanelController {
     public static final String ID = "editor";
 
     private final GridPane grid = new GridPane();
+    private Spinner<Integer> indentation;
+    /** Held here, and weakly by the settings, which outlive the panel. */
+    private ChangeListener<Number> followed;
 
     /** Creates the panel. Must run on the JavaFX Application Thread. */
     public EditorOptionsPanel() {
@@ -54,14 +63,36 @@ public final class EditorOptionsPanel implements OptionsPanelController {
             lineNumbers.selectedProperty().bindBidirectional(settings.showLineNumbers());
             CheckBox breadcrumbs = new CheckBox(message("Options.showBreadcrumbs"));
             breadcrumbs.selectedProperty().bindBidirectional(settings.showBreadcrumbs());
-            grid.addRow(0, lineNumbers);
-            grid.addRow(1, breadcrumbs);
+            // Of a file that does not tell its own: one that is indented is shifted by its step.
+            Label indentationLabel = new Label(message("Options.indentation"));
+            indentation = new Spinner<>(EditorSettings.MIN_INDENTATION, EditorSettings.MAX_INDENTATION,
+                    settings.indentation().get());
+            indentation.setAccessibleText(message("Options.indentation"));
+            indentation.setTooltip(new Tooltip(message("Options.indentation.tooltip")));
+            indentation.setPrefWidth(64);
+            indentationLabel.setLabelFor(indentation);
+            // Both ways: set here, and from elsewhere while the panel is open.
+            indentation.valueProperty().addListener((value, was, now) -> {
+                if (now != null && now != settings.indentation().get()) {
+                    settings.indentation().set(now);
+                }
+            });
+            followed = (value, was, now) -> indentation.getValueFactory().setValue(now.intValue());
+            settings.indentation().addListener(new WeakChangeListener<>(followed));
+            grid.add(lineNumbers, 0, 0, 2, 1);
+            grid.add(breadcrumbs, 0, 1, 2, 1);
+            grid.addRow(2, indentationLabel, indentation);
         }
     }
 
     @Override
     public Node getComponent() {
         return grid;
+    }
+
+    /** What sets the indentation; for tests. */
+    Spinner<Integer> indentationSpinner() {
+        return indentation;
     }
 
     private static String message(String key) {
