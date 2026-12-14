@@ -109,6 +109,29 @@ public class CodeEditorViewTest {
     }
 
     @Test
+    public void linesAreShiftedByTheStepTheirFileIsIndentedWith() throws Exception {
+        FileObject file = FileUtil.createMemoryFileSystem().getRoot().createData("Two.txt");
+        try (OutputStream out = file.getOutputStream()) {
+            out.write("a:\n  b:\n    c: 1\nd: 2\n".getBytes(StandardCharsets.UTF_8));
+        }
+        JavaFxTestSupport.onFx(() -> {
+            CodeEditor editor = new CodeEditor(file);
+            try {
+                // A file indented by two: by two, and not by the four of a text that does not tell.
+                editor.codeArea.select(jfx.incubator.scene.control.richtext.TextPos.ofLeading(3, 0));
+                editor.shiftRight();
+                assertEquals("  d: 2", editor.codeArea.getPlainText(3));
+                editor.shiftRight();
+                assertEquals("    d: 2", editor.codeArea.getPlainText(3));
+                editor.shiftLeft();
+                assertEquals("  d: 2", editor.codeArea.getPlainText(3));
+            } finally {
+                editor.dispose();
+            }
+        });
+    }
+
+    @Test
     public void theLinesSelectedAreShiftedAsOneEditAndAPlainTextHasNoComment() throws Exception {
         FileObject file = file("Shift.txt");
         JavaFxTestSupport.onFx(() -> {

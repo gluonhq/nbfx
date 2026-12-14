@@ -86,6 +86,10 @@ import org.openide.util.NbBundle;
  * {@code getDeclaredMethod}, {@code getMethod}, {@code getDeclaredConstructor} or
  * {@code getConstructor}, as one looked up with {@code MethodHandles.Lookup} is in NetBeans: in
  * the class named, or in any when it is not named as {@code X.class};</li>
+ * <li>the parameters of a private method or constructor that is referred to
+ * ({@code this::onClick}, {@code Item::new}): it is given where a function is asked for, and has
+ * the parameters of that function whether it uses them or not - they cannot be taken out of it.
+ * NetBeans tells of them, rightly and often against what was meant;</li>
  * <li>a variable without a name ({@code _}).</li>
  * </ul>
  * As in NetBeans, a member that only a Javadoc names, with a {@code {@link}}, is not used by
@@ -271,7 +275,8 @@ final class JavaUnusedAnalyzer {
         for (Map.Entry<Element, TreePath> entry : visitor.declarations.entrySet()) {
             Element element = entry.getKey();
             Reason reason = reason(elements, types, element, visitor);
-            if (reason != null && !isLeftAlone(element) && !isGiven(elements, types, element)) {
+            if (reason != null && !isLeftAlone(element) && !isGiven(elements, types, element)
+                    && !visitor.isOfAFunction(element)) {
                 result.add(new Unused(element, entry.getValue(), reason));
             }
         }
@@ -441,6 +446,8 @@ final class JavaUnusedAnalyzer {
         private final Map<Element, Set<String>> lookedUpMethods = new HashMap<>();
         private final Map<Element, Set<String>> lookedUpFields = new HashMap<>();
         private final Set<String> stringLiterals = new HashSet<>();
+        /** The methods and constructors referred to, as {@code this::run} and {@code A::new}. */
+        private final Set<Element> references = new HashSet<>();
         private final TypeElement methodHandlesLookup;
         private final TypeElement javaLangClass;
         private final Trees trees;
@@ -483,7 +490,19 @@ final class JavaUnusedAnalyzer {
         @Override
         public Void visitMemberReference(MemberReferenceTree node, Void p) {
             handleUse();
+            Element referred = trees.getElement(getCurrentPath());
+            if (referred instanceof ExecutableElement) {
+                references.add(referred);
+            }
             return super.visitMemberReference(node, p);
+        }
+
+        /**
+         * Whether {@code element} is a parameter of a method or constructor that is referred
+         * to: one of the function it is given as, which the method does not choose.
+         */
+        private boolean isOfAFunction(Element element) {
+            return element.getKind() == ElementKind.PARAMETER && references.contains(element.getEnclosingElement());
         }
 
         @Override
