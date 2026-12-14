@@ -34,7 +34,7 @@ import org.openide.util.NbBundle;
 /**
  * What the Git commands do, for what they are of: a file, a folder or a project of a menu, or
  * the selected project of the Team menu and of the Git tool bar. Show Changes, Diff, Add,
- * Commit, Show History, Ignore and Unignore act on that; the others on the repository it is in, read when one is chosen and done as
+ * Commit, Checkout Files, Revert Modifications, Show History, Ignore and Unignore act on that; the others on the repository it is in, read when one is chosen and done as
  * the Repository Browser does them ({@link GitBrowserActions}). With no branch checked out, no
  * branch tracked or no remote, they say so - which is for a repository that changed since its
  * entries were told apart ({@link Able}), where they are disabled as in that browser. The reads
@@ -202,6 +202,27 @@ final class GitActions {
             commitAll();
         } else {
             of((actions, read) -> actions.commit(read, selected));
+        }
+    }
+
+    /** Checkout Revision: a branch, a tag or a commit that is asked for, of the repository. */
+    void checkoutRevision() {
+        of((actions, read) -> actions.checkoutRevision(read));
+    }
+
+    /** Checkout Files: the file or the folder the actions are of, as it is in a revision that is asked for. */
+    void checkoutFiles() {
+        Path selected = selected();
+        if (selected != null) {
+            of((actions, read) -> actions.checkoutFiles(read, selected));
+        }
+    }
+
+    /** Revert Modifications: the changes of the file or the folder the actions are of, as is asked. */
+    void revert() {
+        Path selected = selected();
+        if (selected != null) {
+            of((actions, read) -> actions.revert(read, selected));
         }
     }
 

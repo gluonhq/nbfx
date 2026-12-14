@@ -41,11 +41,13 @@ public final class GitCommandsProvider implements CommandsProvider {
         GitSelection selection = GitSelection.getDefault();
         ObservableValue<Boolean> unversioned = selection.unversionedProperty();
         return List.of(new SelectGitCommand(),
-                // TODO(#274, #275): Show Annotations before Show History, Revert Modifications
-                // after it and Switch To Branch after Create Branch, as NetBeans has them, once
-                // they are done: not on the bar until then.
+                // TODO(#274, #275): Show Annotations before Show History and Switch To Branch
+                // after Create Branch, as NetBeans has them, once they are done: not on the bar
+                // until then.
                 new GitCommand(GitCommand.SHOW_HISTORY, "Git.history.menu", GitIcons.SHOW_HISTORY,
                         actions::showHistory, unversioned),
+                new GitCommand(GitCommand.REVERT, "Git.revert", GitIcons.REVERT, actions::revert,
+                        selection.nothingToDiffProperty()),
                 new GitCommand(GitCommand.COMMIT, "Git.commit.selection", GitIcons.COMMIT, actions::commit, unversioned),
                 // Of what Diff compares, and there while there is that: the file or the folder selected.
                 new GitCommand(GitCommand.ADD, "Git.add", GitIcons.ADD, actions::add,

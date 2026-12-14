@@ -41,6 +41,9 @@ import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.RadioButton;
+import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Control;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.DialogPane;
@@ -588,6 +591,175 @@ final class GitBrowserActions {
                     ? GitBranches.create(repository.root(), created, revision, true)
                     : GitBranches.checkout(repository.root(), revision));
         }
+    }
+
+    /**
+     * Checkout Revision, of the repository and of no revision yet: asks for one - a branch, a
+     * tag, or whatever names a commit - and checks it out, or a new branch started from it. What
+     * is no branch of the repository is checked out on no branch, which is said before it is done.
+     */
+    void checkoutRevision(GitRepositoryInfo repository) {
+        Branch current = current(repository);
+        List<String> local = repository.localBranches().stream().map(Branch::name).toList();
+        ComboBox<String> revision = revisions(repository, false);
+        CheckBox asNew = new CheckBox(message("Git.branch.checkout.asNew"));
+        TextField name = nameField("");
+        name.disableProperty().bind(asNew.selectedProperty().not());
+        Label detached = new Label(message("Git.commit.checkout.detached"));
+        detached.setWrapText(true);
+        detached.getStyleClass().add("git-commit-scope");
+        ObservableValue<String> typed = revision.getEditor().textProperty().map(String::strip);
+        detached.visibleProperty().bind(Bindings.createBooleanBinding(
+                () -> !asNew.isSelected() && GitRevert.valid(typed.getValue()) && !local.contains(typed.getValue()),
+                asNew.selectedProperty(), typed));
+        detached.managedProperty().bind(detached.visibleProperty());
+        Form form = new Form("Git.branch.checkout.title", null, null, "Git.branch.checkout.prompt");
+        form.add("Git.branch.revision", revision);
+        form.add(asNew);
+        form.add("Git.branch.name", name);
+        form.add(detached);
+        form.okText(message("Git.checkout"));
+        // The branch that is checked out is only checked out as another one.
+        form.invalidWhen(Bindings.createBooleanBinding(
+                () -> !GitRevert.valid(typed.getValue())
+                        || (asNew.isSelected() ? !GitRevert.valid(name.getText())
+                                : current != null && current.name().equals(typed.getValue())),
+                asNew.selectedProperty(), name.textProperty(), typed));
+        if (form.confirmed(revision)) {
+            String chosen = typed.getValue();
+            String created = asNew.isSelected() ? name.getText().strip() : null;
+            run("Git.branch.checkout.title", repository, true,
+                    () -> GitRevert.checkoutRevision(repository.root(), chosen, created));
+        }
+    }
+
+    /**
+     * Checkout Files: takes {@code selection}, a file or a folder of the working tree, back to
+     * what it is in a revision that is asked for, or in the index. Its changes since are lost,
+     * which is said before it is done.
+     */
+    void checkoutFiles(GitRepositoryInfo repository, Path selection) {
+        String name = String.valueOf(selection.getFileName());
+        ToggleGroup from = new ToggleGroup();
+        RadioButton fromRevision = new RadioButton(message("Git.checkout.files.revision"));
+        RadioButton fromIndex = new RadioButton(message("Git.checkout.files.index"));
+        fromRevision.setToggleGroup(from);
+        fromIndex.setToggleGroup(from);
+        fromRevision.setSelected(true);
+        ComboBox<String> revision = revisions(repository, true);
+        revision.getEditor().setText("HEAD");
+        revision.setAccessibleText(message("Git.checkout.files.revision"));
+        revision.disableProperty().bind(fromRevision.selectedProperty().not());
+        Label lost = new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.checkout.files.lost", name));
+        lost.setWrapText(true);
+        lost.getStyleClass().add("git-commit-scope");
+        Form form = new Form("Git.checkout.files.title", null, null, null);
+        form.add(new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.checkout.files.prompt", name)));
+        form.add(fromRevision);
+        form.add(revision);
+        form.add(fromIndex);
+        form.add(lost);
+        form.okText(message("Git.checkout"));
+        ObservableValue<String> typed = revision.getEditor().textProperty().map(String::strip);
+        form.invalidWhen(Bindings.createBooleanBinding(
+                () -> fromRevision.isSelected() && !GitRevert.valid(typed.getValue()),
+                fromRevision.selectedProperty(), typed));
+        if (form.confirmed(revision)) {
+            String chosen = fromRevision.isSelected() ? typed.getValue() : null;
+            run("Git.checkout.files.title", repository, true,
+                    () -> GitRevert.checkoutFiles(repository.root(), selection, chosen));
+        }
+    }
+
+    /**
+     * Revert Modifications: undoes the changes of {@code selection}, a file or a folder of the
+     * working tree, that are not committed - all of them, those of the working tree, or those of
+     * the index, as is chosen - and deletes its new files as well when asked to. It reads the
+     * changes first, off the FX thread: with none there, that is said and nothing asked.
+     */
+    void revert(GitRepositoryInfo repository, Path selection) {
+        Path root = repository.root();
+        RP.post(() -> {
+            String named = GitClient.named(root, selection);
+            VcsStatus status = null;
+            String problem = null;
+            try {
+                if (named != null) {
+                    status = GitClient.status(root);
+                }
+            } catch (IOException | RuntimeException ex) {
+                problem = ex.getMessage();
+            }
+            VcsStatus read = status;
+            String said = problem;
+            Platform.runLater(() -> {
+                String name = ".".equals(named) ? repository.name() : String.valueOf(selection.getFileName());
+                if (named == null) {
+                    inform("Git.revert.title", NbBundle.getMessage(GitBrowserActions.class, "Git.selection.outside", selection));
+                } else if (read == null) {
+                    ErrorReporter.report(message("Git.revert.title"), message("Git.error"), said, null);
+                } else {
+                    long changes = read.files().stream().filter(file -> GitClient.within(named, file.path())).count();
+                    if (changes == 0) {
+                        inform("Git.revert.title", NbBundle.getMessage(GitBrowserActions.class, "Git.revert.nothing", name));
+                    } else {
+                        askAndRevert(repository, selection, name, (int) changes);
+                    }
+                }
+            });
+        });
+    }
+
+    private void askAndRevert(GitRepositoryInfo repository, Path selection, String name, int changes) {
+        ToggleGroup kinds = new ToggleGroup();
+        RadioButton all = new RadioButton(message("Git.revert.all"));
+        RadioButton workingTree = new RadioButton(message("Git.revert.workingTree"));
+        RadioButton index = new RadioButton(message("Git.revert.index"));
+        for (RadioButton kind : List.of(all, workingTree, index)) {
+            kind.setToggleGroup(kinds);
+        }
+        all.setSelected(true);
+        CheckBox removeNew = new CheckBox(message("Git.revert.removeNew"));
+        // Nothing on disk is changed by what only takes back what is staged.
+        removeNew.disableProperty().bind(index.selectedProperty());
+        Label scope = new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.revert.scope", changes, name));
+        scope.setWrapText(true);
+        scope.getStyleClass().add("git-commit-scope");
+        Form form = new Form("Git.revert.title", null, null, null);
+        form.add(scope);
+        form.add(all);
+        form.add(workingTree);
+        form.add(index);
+        form.add(removeNew);
+        form.okText(message("Git.revert.ok"));
+        if (form.confirmed(all)) {
+            GitRevert.Kind kind = index.isSelected() ? GitRevert.Kind.INDEX
+                    : workingTree.isSelected() ? GitRevert.Kind.WORKING_TREE : GitRevert.Kind.ALL;
+            boolean remove = removeNew.isSelected() && kind != GitRevert.Kind.INDEX;
+            run("Git.revert.title", repository, true,
+                    () -> GitRevert.revert(repository.root(), selection, kind, remove));
+        }
+    }
+
+    /**
+     * A field for a revision, with those the repository names to choose from - its branches,
+     * those of its remotes, its tags - and whatever else is typed: a commit, {@code HEAD~2}.
+     *
+     * @param withCurrent whether the branch checked out is among them: files can be taken from
+     *        it, and it cannot be checked out again
+     */
+    private static ComboBox<String> revisions(GitRepositoryInfo repository, boolean withCurrent) {
+        ComboBox<String> revision = new ComboBox<>();
+        revision.setEditable(true);
+        for (Branch branch : repository.localBranches()) {
+            if (withCurrent || !branch.active()) {
+                revision.getItems().add(branch.name());
+            }
+        }
+        repository.remoteBranches().forEach(branch -> revision.getItems().add(branch.name()));
+        repository.tags().forEach(tag -> revision.getItems().add(tag.name()));
+        revision.setMaxWidth(Double.MAX_VALUE);
+        return revision;
     }
 
     /** Create Branch: starts a branch where the branch or the tag is, and checks it out if asked to. */

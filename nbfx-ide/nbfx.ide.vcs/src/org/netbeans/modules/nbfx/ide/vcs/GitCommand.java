@@ -41,6 +41,7 @@ final class GitCommand extends AbstractCommand {
     static final String SHOW_HISTORY = "gitShowHistory";
     static final String COMMIT = "gitCommit";
     static final String ADD = "gitAdd";
+    static final String REVERT = "gitRevert";
     static final String SHOW_CHANGES = "gitShowChanges";
     static final String DIFF = "gitDiff";
     static final String CREATE_BRANCH = "gitCreateBranch";

@@ -22,7 +22,7 @@ import org.netbeans.api.nbfx.actions.ActionReference;
 import org.netbeans.api.nbfx.views.ToolbarRegistration;
 
 /**
- * The Git tool bar, in the order of NetBeans: Show History, Commit, Add, Show Changes and Diff; Create
+ * The Git tool bar, in the order of NetBeans: Show History, Revert Modifications, Commit, Add, Show Changes and Diff; Create
  * Branch; Fetch, Pull and Push, from and to what the branch checked out tracks. NetBeans has Show
  * Annotations, Revert Modifications and Switch To Branch there too, which come with what does them. Declared in the layer, so that the
  * bar is assembled from registrations and is there only while this module is.
@@ -33,6 +33,7 @@ import org.netbeans.api.nbfx.views.ToolbarRegistration;
  */
 @ToolbarRegistration(id = "git", displayName = "Git", position = 60)
 @ActionReference(id = GitCommand.SHOW_HISTORY, path = "Toolbars/git", position = 20)
+@ActionReference(id = GitCommand.REVERT, path = "Toolbars/git", position = 30)
 @ActionReference(id = GitCommand.COMMIT, path = "Toolbars/git", position = 40)
 @ActionReference(id = GitCommand.ADD, path = "Toolbars/git", position = 45)
 @ActionReference(id = GitCommand.SHOW_CHANGES, path = "Toolbars/git", position = 50)

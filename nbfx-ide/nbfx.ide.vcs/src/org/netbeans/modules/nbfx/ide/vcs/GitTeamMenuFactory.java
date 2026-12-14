@@ -134,6 +134,8 @@ public final class GitTeamMenuFactory implements DynamicMenu.Factory {
             entries.diff.setVisible(GitActions.diffTarget() != null);
             entries.add.setVisible(GitActions.diffTarget() != null);
             entries.ignore.setVisible(GitActions.diffTarget() != null);
+            entries.checkoutFiles.setVisible(GitActions.diffTarget() != null);
+            entries.revert.setVisible(GitActions.diffTarget() != null);
             git.setVisible(!versioned);
         }
 
