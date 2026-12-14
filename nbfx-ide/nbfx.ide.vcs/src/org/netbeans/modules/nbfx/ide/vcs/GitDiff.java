@@ -228,14 +228,33 @@ final class GitDiff {
      * thread.
      */
     static void open(FileObject file) {
+        Target target = target(file);
+        if (target != null) {
+            open(target.root(), target.path(), target.single(), target.name(), lastMode(), null);
+        }
+    }
+
+    /**
+     * What a diff of a file or a folder is of.
+     *
+     * @param root the working tree
+     * @param path the path in it, with {@code /} between its folders; empty for the tree itself
+     * @param single whether it is of one file
+     * @param name the name of the file or the folder
+     */
+    record Target(Path root, String path, boolean single, String name) {
+    }
+
+    /** What a diff of {@code file} is of, or {@code null} for one that is in no working tree. */
+    static Target target(FileObject file) {
         File onDisk = file == null ? null : FileUtil.toFile(file);
         File folder = onDisk == null ? null : file.isData() ? onDisk.getParentFile() : onDisk;
         Path root = folder == null ? null : GitMenus.workingTreeOf(folder);
         if (root == null) {
-            return;
+            return null;
         }
         String path = root.relativize(onDisk.toPath()).toString().replace(File.separatorChar, '/');
-        open(root, path, file.isData(), file.getNameExt(), lastMode(), null);
+        return new Target(root, path, file.isData(), file.getNameExt());
     }
 
     /**

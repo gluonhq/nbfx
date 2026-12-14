@@ -93,10 +93,11 @@ public class GitToolBarTest {
 
         // Without what is not done yet: a button that is disabled has no tooltip to say why.
         assertEquals(List.of("selectGit", GitCommand.SHOW_HISTORY, GitCommand.REVERT, GitCommand.COMMIT, GitCommand.ADD,
-                GitCommand.SHOW_CHANGES, GitCommand.DIFF, GitCommand.CREATE_BRANCH, GitCommand.FETCH, GitCommand.PULL, GitCommand.PUSH),
+                GitCommand.SHOW_CHANGES, GitCommand.DIFF, GitCommand.CREATE_BRANCH, GitCommand.SWITCH_BRANCH,
+                GitCommand.FETCH, GitCommand.PULL, GitCommand.PUSH),
                 commands.stream().map(Command::getId).toList());
-        assertEquals(List.of("Show History", "Revert Modifications...", "Commit...", "Add", "Show Changes", "Diff", "Create Branch...",
-                "Fetch", "Pull...", "Push..."),
+        assertEquals(List.of("Show History", "Revert Modifications...", "Commit...", "Add", "Show Changes", "Diff To HEAD", "Create Branch...",
+                "Switch To Branch...", "Fetch from All Remotes", "Pull from Upstream", "Push to Upstream"),
                 commands.stream().skip(1).map(Command::getText).toList());
         for (Command command : commands.subList(1, commands.size())) {
             ImageView icon = JavaFxTestSupport.onFx(() -> (ImageView) command.getIcon());

@@ -28,8 +28,8 @@ import org.openide.util.NbBundle;
  * A command of the Git tool bar: one of {@link GitActions} for the selected project, with the
  * icon of its entry in the menus at the size of a tool bar. Enabled while the selected project is
  * in a working tree that has what the command needs ({@link GitSelection}). What NetBeans has on
- * this bar and is not done yet - Show Annotations, Revert Modifications, Switch To Branch - is not
- * on it until it is: a button that is disabled has no tooltip to say why. The menus have entries
+ * this bar and is not done yet - Show Annotations - is not on it until it is: a button that is
+ * disabled has no tooltip to say why. The menus have entries
  * of their own, which come and go with the repository:
  * these are for the tool bar, and for what runs a command by its id.
  *
@@ -45,6 +45,7 @@ final class GitCommand extends AbstractCommand {
     static final String SHOW_CHANGES = "gitShowChanges";
     static final String DIFF = "gitDiff";
     static final String CREATE_BRANCH = "gitCreateBranch";
+    static final String SWITCH_BRANCH = "gitSwitchBranch";
     static final String FETCH = "gitFetch";
     static final String PULL = "gitPull";
     static final String PUSH = "gitPush";

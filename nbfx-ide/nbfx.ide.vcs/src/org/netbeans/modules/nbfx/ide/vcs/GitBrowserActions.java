@@ -231,11 +231,12 @@ final class GitBrowserActions {
         create.setDisable(branch == null);
         MenuItem tag = item("Git.branch.tag", () -> tag(repository, branch));
         tag.setDisable(branch == null);
-        MenuItem fetch = item("Git.remote.fetch", () -> fetch(repository));
+        // Named as in the Git menus, which have beside them those that ask from where or to where.
+        MenuItem fetch = item("Git.remote.fetch.all", () -> fetch(repository));
         fetch.setDisable(repository.remotes().isEmpty());
-        MenuItem pull = item("Git.remote.pull", () -> pull(repository));
+        MenuItem pull = item("Git.remote.pull.upstream", () -> pull(repository));
         pull.setDisable(!tracking);
-        MenuItem push = item("Git.remote.push", () -> push(repository));
+        MenuItem push = item("Git.remote.push.upstream", () -> push(repository));
         push.setDisable(!tracking);
         MenuItem showChanges = item("CTL_SelectGitCommand", () -> showChanges(repository));
         showChanges.setGraphic(GitIcons.view(GitIcons.SHOW_CHANGES));
@@ -423,6 +424,226 @@ final class GitBrowserActions {
             runRemote("Git.remote.push.title", "Git.remote.pushing", "Git.remote.pushed", repository, branch.upstream(), false,
                     () -> GitRemotes.push(repository.root(), branch));
         }
+    }
+
+    /**
+     * Fetch, of a remote that is asked for: the one the branch checked out tracks a branch of at
+     * first, or the first of the repository.
+     */
+    void fetchFrom(GitRepositoryInfo repository) {
+        ComboBox<String> from = remotes(repository);
+        Form form = new Form("Git.remote.fetch.title", null, null, null);
+        form.add("Git.remote.name", from);
+        form.okText(message("Git.remote.fetch"));
+        if (form.confirmed(from)) {
+            Remote remote = remote(repository, from.getValue());
+            if (remote != null) {
+                fetch(repository, remote);
+            }
+        }
+    }
+
+    /**
+     * Pull, from a branch of a remote that is asked for, into the branch that is checked out: the
+     * branch it tracks at first, or the one of its name. The branches the repository knows of
+     * the remote are there to choose from, and another can be typed.
+     */
+    void pullFrom(GitRepositoryInfo repository) {
+        Branch branch = current(repository);
+        if (branch == null || repository.remotes().isEmpty()) {
+            return;
+        }
+        ComboBox<String> from = remotes(repository);
+        ComboBox<String> name = new ComboBox<>();
+        name.setEditable(true);
+        name.setMaxWidth(Double.MAX_VALUE);
+        Runnable propose = () -> {
+            Remote remote = remote(repository, from.getValue());
+            List<String> known = remote == null ? List.of() : repository.remoteBranches().stream()
+                    .filter(theirs -> theirs.name().startsWith(remote.name() + "/")).map(Branch::localName)
+                    .filter(theirs -> !"HEAD".equals(theirs)).toList();
+            name.getItems().setAll(known);
+            String tracked = GitRemotes.trackedIn(branch, remote);
+            name.getEditor().setText(tracked != null ? tracked : known.contains(branch.name()) || known.isEmpty()
+                    ? branch.name() : known.get(0));
+        };
+        from(from, propose);
+        Label into = new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.remote.pull.into", branch.name()));
+        into.setWrapText(true);
+        into.getStyleClass().add("git-commit-scope");
+        Form form = new Form("Git.remote.pull.title", null, null, null);
+        form.add("Git.remote.name", from);
+        form.add("Git.remote.branch", name);
+        form.add(into);
+        form.okText(message("Git.remote.pull.ok"));
+        ObservableValue<String> typed = name.getEditor().textProperty().map(String::strip);
+        form.invalidWhen(typed.map(text -> !GitRevert.valid(text)));
+        if (form.confirmed(name)) {
+            Remote remote = remote(repository, from.getValue());
+            String pulled = typed.getValue();
+            if (remote != null) {
+                runRemote("Git.remote.pull.title", "Git.remote.pulling", "Git.remote.pulled", repository,
+                        remote.name() + "/" + pulled, true, () -> GitRemotes.pull(repository.root(), remote, pulled, branch));
+            }
+        }
+    }
+
+    /**
+     * Push, of the branch that is checked out, to a branch of a remote that is asked for: the
+     * branch it tracks at first, or one of its name, which the remote is given when it has none.
+     * It tracks that one from then on when asked to, which is proposed for a branch that tracks none.
+     */
+    void pushTo(GitRepositoryInfo repository) {
+        Branch branch = current(repository);
+        if (branch == null || repository.remotes().isEmpty()) {
+            return;
+        }
+        ComboBox<String> to = remotes(repository);
+        TextField name = nameField("");
+        from(to, () -> {
+            String tracked = GitRemotes.trackedIn(branch, remote(repository, to.getValue()));
+            name.setText(tracked != null ? tracked : branch.name());
+        });
+        CheckBox track = new CheckBox(message("Git.remote.push.track"));
+        track.setSelected(branch.upstream() == null);
+        Label pushed = new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.remote.push.of", branch.name()));
+        pushed.setWrapText(true);
+        pushed.getStyleClass().add("git-commit-scope");
+        Form form = new Form("Git.remote.push.title", null, null, null);
+        form.add(pushed);
+        form.add("Git.remote.name", to);
+        form.add("Git.remote.branch", name);
+        form.add(track);
+        form.okText(message("Git.remote.push.ok"));
+        form.invalidWhen(name.textProperty().map(text -> !GitRevert.valid(text.strip())));
+        if (form.confirmed(name)) {
+            Remote remote = remote(repository, to.getValue());
+            String given = name.getText().strip();
+            boolean tracked = track.isSelected();
+            if (remote != null) {
+                runRemote("Git.remote.push.title", "Git.remote.pushing", "Git.remote.pushed", repository,
+                        remote.name() + "/" + given, false,
+                        () -> GitRemotes.push(repository.root(), remote, branch, given, tracked));
+            }
+        }
+    }
+
+    /** Does {@code propose} now and whenever another remote is chosen. */
+    private static void from(ComboBox<String> remotes, Runnable propose) {
+        remotes.valueProperty().subscribe(chosen -> propose.run());
+    }
+
+    /**
+     * The remotes of {@code repository} to choose one from: at first the one the branch checked
+     * out tracks a branch of, or the first.
+     */
+    private static ComboBox<String> remotes(GitRepositoryInfo repository) {
+        ComboBox<String> remotes = new ComboBox<>();
+        repository.remotes().forEach(remote -> remotes.getItems().add(remote.name()));
+        Branch branch = current(repository);
+        remotes.setValue(repository.remotes().stream().filter(remote -> GitRemotes.trackedIn(branch, remote) != null)
+                .map(Remote::name).findFirst()
+                .orElse(remotes.getItems().isEmpty() ? null : remotes.getItems().get(0)));
+        remotes.setMaxWidth(Double.MAX_VALUE);
+        return remotes;
+    }
+
+    private static Remote remote(GitRepositoryInfo repository, String name) {
+        return repository.remotes().stream().filter(remote -> remote.name().equals(name)).findFirst().orElse(null);
+    }
+
+    /**
+     * Switch To Branch: checks out another branch of the repository, chosen among them. A branch
+     * of a remote that the repository has none of the name of is there too: a branch of its name
+     * is started from it and checked out, which tracks it, and that is said before it is done.
+     * With no other branch that is said, and nothing asked.
+     */
+    void switchBranch(GitRepositoryInfo repository) {
+        List<Branch> others = new java.util.ArrayList<>(repository.localBranches().stream()
+                .filter(branch -> !branch.active()).toList());
+        repository.remoteBranches().stream()
+                .filter(branch -> !"HEAD".equals(branch.localName()) && !hasLocal(repository, branch.localName()))
+                .forEach(others::add);
+        if (others.isEmpty()) {
+            inform("Git.branch.switch.title", message("Git.branch.switch.none"));
+            return;
+        }
+        ComboBox<String> to = new ComboBox<>();
+        others.forEach(branch -> to.getItems().add(branch.name()));
+        to.setValue(others.get(0).name());
+        to.setMaxWidth(Double.MAX_VALUE);
+        ObservableValue<Branch> chosen = to.valueProperty().map(name -> others.stream()
+                .filter(branch -> branch.name().equals(name)).findFirst().orElse(null));
+        Label started = new Label();
+        started.setWrapText(true);
+        started.getStyleClass().add("git-commit-scope");
+        started.textProperty().bind(chosen.map(branch -> branch.remote() ? NbBundle.getMessage(
+                GitBrowserActions.class, "Git.branch.switch.started", branch.localName(), branch.name()) : ""));
+        started.visibleProperty().bind(started.textProperty().isNotEmpty());
+        started.managedProperty().bind(started.visibleProperty());
+        Form form = new Form("Git.branch.switch.title", null, null, null);
+        form.add("Git.branch.switch.to", to);
+        form.add(started);
+        form.okText(message("Git.branch.switch.ok"));
+        if (form.confirmed(to)) {
+            Branch branch = chosen.getValue();
+            if (branch != null) {
+                run("Git.branch.switch.title", repository, true, () -> branch.remote()
+                        ? GitBranches.create(repository.root(), branch.localName(), branch, true)
+                        : GitBranches.checkout(repository.root(), branch));
+            }
+        }
+    }
+
+    /**
+     * Diff To Tracked: what differs in {@code file}, a file or a folder of the working tree,
+     * between the branch that the one checked out tracks and the working tree.
+     */
+    void diffToTracked(GitRepositoryInfo repository, FileObject file) {
+        Branch branch = current(repository);
+        if (branch != null && branch.upstream() != null) {
+            diffTo(repository, file, branch.upstream(), "refs/remotes/" + branch.upstream());
+        }
+    }
+
+    /**
+     * Diff To...: what differs in {@code file} between a revision that is asked for - a branch, a
+     * tag, or whatever names a commit - and the working tree.
+     */
+    void diffTo(GitRepositoryInfo repository, FileObject file) {
+        ComboBox<String> revision = revisions(repository, true);
+        Form form = new Form("Git.diff.to.title", null, null, "Git.diff.to.prompt");
+        form.add("Git.branch.revision", revision);
+        form.okText(message("Git.diff"));
+        ObservableValue<String> typed = revision.getEditor().textProperty().map(String::strip);
+        form.invalidWhen(typed.map(text -> !GitRevert.valid(text)));
+        if (form.confirmed(revision)) {
+            diffTo(repository, file, typed.getValue(), typed.getValue());
+        }
+    }
+
+    /**
+     * Opens the diff of {@code file} between {@code revision} and the working tree, once the
+     * commit it names is known; what names none is said, as a failure.
+     *
+     * @param shown the revision as the diff names it
+     * @param revision the revision as git is asked for it
+     */
+    private void diffTo(GitRepositoryInfo repository, FileObject file, String shown, String revision) {
+        GitDiff.Target target = GitDiff.target(file);
+        if (target == null) {
+            return;
+        }
+        RP.post(() -> {
+            GitClient.Result id = attempt(() -> GitRevisionDiff.resolve(target.root(), revision));
+            Platform.runLater(() -> {
+                if (id.exitCode() != 0) {
+                    failed.accept(message("Git.diff.to.title"), id.output().strip());
+                } else {
+                    GitRevisionDiff.open(target.root(), target.path(), target.single(), target.name(), shown, id.output());
+                }
+            });
+        });
     }
 
     /** Open Configuration: opens the configuration file of the repository in the editor. */

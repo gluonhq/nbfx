@@ -103,7 +103,7 @@ public class GitMenuEntriesTest {
         FileObject file = FileUtil.toFileObject(source);
         GitMenuEntries entries = JavaFxTestSupport.onFx(() -> GitMenuContributor.entries(file));
 
-        JavaFxTestSupport.onFx(entries.diff::fire);
+        JavaFxTestSupport.onFx(entries.diffToHead::fire);
 
         assertEquals(1, GitHistoryViewTest.Content.OPENED.size());
         assertSame(GitIcons.view(GitIcons.DIFF).getImage(),
@@ -130,8 +130,11 @@ public class GitMenuEntriesTest {
         for (MenuItem command : entries.all().subList(0, 7)) {
             assertNotNull(command.getText() + " has an icon", command.getGraphic());
         }
-        assertEquals(List.of("Create Branch...", "Create Tag..."), texts(entries.branches));
-        assertEquals(List.of("Fetch", "Pull...", "Push..."), texts(entries.remote));
+        assertEquals(List.of("Diff To HEAD", "Diff To Tracked", "Diff To..."), texts(entries.diff));
+        assertEquals(List.of("Create Branch...", "Switch To Branch...", "Create Tag..."), texts(entries.branches));
+        // Those that ask from where or to where first, each before the one that does not.
+        assertEquals(List.of("Fetch...", "Fetch from All Remotes", "Pull...", "Pull from Upstream", "Push...",
+                "Push to Upstream"), texts(entries.remote));
         assertEquals(List.of("Repository Browser", "Open Configuration"), texts(entries.repository));
         assertEquals(List.of("Stash Changes"), texts(entries.shelve));
     }
@@ -169,6 +172,11 @@ public class GitMenuEntriesTest {
         // The menu opens: on no branch, and with no remote.
         JavaFxTestSupport.onFx(entries::lookAtTheRepository);
         GitToolBarTest.await("read", () -> ofARepository.stream().allMatch(MenuItem::isDisable));
+        // Nor is there a branch tracked to compare with, a remote to ask for, or a branch to pull into or to push.
+        for (MenuItem entry : List.of(entries.diffToTracked, entries.fetchFrom, entries.pullFrom, entries.pushTo)) {
+            assertTrue(entry.getText(), entry.isDisable());
+        }
+        assertFalse("there may be another branch", entries.switchBranch.isDisable());
         assertEquals("one read for all the entries", List.of(root), read);
         // As the Repository Browser has them, which is asked for the same repository.
         List<MenuItem> browser = new java.util.ArrayList<>();
@@ -196,6 +204,11 @@ public class GitMenuEntriesTest {
         assertFalse(entries.fetch.isDisable());
         assertTrue(entries.pull.isDisable());
         assertTrue(entries.push.isDisable());
+        // Where to and from where can be asked, with a remote and a branch checked out.
+        assertFalse(entries.fetchFrom.isDisable());
+        assertFalse(entries.pullFrom.isDisable());
+        assertFalse(entries.pushTo.isDisable());
+        assertTrue(entries.diffToTracked.isDisable());
 
         info[0] = GitToolBarTest.info(root, "main", "origin/main", true);
         JavaFxTestSupport.onFx(entries::lookAtTheRepository);

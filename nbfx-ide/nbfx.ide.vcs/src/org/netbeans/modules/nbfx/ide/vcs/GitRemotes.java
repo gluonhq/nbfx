@@ -158,6 +158,51 @@ final class GitRemotes {
         return git(root, args.toArray(String[]::new));
     }
 
+    /**
+     * Fetches the branch {@code from} of {@code remote} and brings it into {@code branch}, the
+     * branch that is checked out, whatever that one tracks; as the other pulls otherwise.
+     *
+     * @param from the name the branch has in the remote: {@code main}
+     */
+    static GitClient.Result pull(Path root, Remote remote, String from, Branch branch) {
+        GitClient.Result changed = changed(root, branch);
+        if (changed != null) {
+            return changed;
+        }
+        List<String> args = new ArrayList<>(List.of(pullArguments(reconciles(root), remote)));
+        args.add("refs/heads/" + from);
+        return git(root, args.toArray(String[]::new));
+    }
+
+    /**
+     * Pushes {@code branch}, the branch that is checked out, to the branch {@code to} of
+     * {@code remote}, which is made there when it has none of that name.
+     *
+     * @param to the name of the branch in the remote: {@code main}
+     * @param track whether {@code branch} tracks that one from then on
+     */
+    static GitClient.Result push(Path root, Remote remote, Branch branch, String to, boolean track) {
+        GitClient.Result changed = changed(root, branch);
+        if (changed != null) {
+            return changed;
+        }
+        List<String> args = new ArrayList<>(List.of("push"));
+        if (track) {
+            args.add("--set-upstream");
+        }
+        args.addAll(List.of("--", remote.name(), branch.ref() + ":refs/heads/" + to));
+        return git(root, args.toArray(String[]::new));
+    }
+
+    /**
+     * The name {@code branch} has in {@code remote} when it tracks a branch of it - {@code main}
+     * for one that tracks {@code origin/main} - or {@code null}.
+     */
+    static String trackedIn(Branch branch, Remote remote) {
+        return branch != null && tracks(branch, remote) ? branch.upstream().substring(remote.name().length() + 1)
+                : null;
+    }
+
     /** Whether {@code branch} tracks a branch of {@code remote}. */
     static boolean tracks(Branch branch, Remote remote) {
         return branch.upstream() != null && branch.upstream().startsWith(remote.name() + "/");
