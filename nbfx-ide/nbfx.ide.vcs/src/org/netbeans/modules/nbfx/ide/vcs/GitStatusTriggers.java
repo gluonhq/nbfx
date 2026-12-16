@@ -60,21 +60,36 @@ final class GitStatusTriggers {
     }
 
     private static void watchFocus(GitStatusCache cache) {
+        whenAWindowIsFocused(cache::refreshAll);
+    }
+
+    /**
+     * Runs {@code task} every time a window of the IDE gets the focus, those opened later too.
+     * Must be called on the JavaFX Application Thread, where the task runs.
+     *
+     * @return what stops it, on that thread
+     */
+    static Runnable whenAWindowIsFocused(Runnable task) {
         ChangeListener<Boolean> focus = (property, was, focused) -> {
             if (focused) {
-                cache.refreshAll();
+                task.run();
             }
         };
         // Stages only: a popup - a tooltip, a menu - takes the focus too, and is no coming back.
-        Window.getWindows().stream().filter(Stage.class::isInstance)
-                .forEach(window -> window.focusedProperty().addListener(focus));
-        Window.getWindows().addListener((ListChangeListener<Window>) change -> {
+        ListChangeListener<Window> windows = change -> {
             while (change.next()) {
                 change.getRemoved().forEach(window -> window.focusedProperty().removeListener(focus));
                 change.getAddedSubList().stream().filter(Stage.class::isInstance)
                         .forEach(window -> window.focusedProperty().addListener(focus));
             }
-        });
+        };
+        Window.getWindows().stream().filter(Stage.class::isInstance)
+                .forEach(window -> window.focusedProperty().addListener(focus));
+        Window.getWindows().addListener(windows);
+        return () -> {
+            Window.getWindows().removeListener(windows);
+            Window.getWindows().forEach(window -> window.focusedProperty().removeListener(focus));
+        };
     }
 
     /** Refreshes the repository of every file the filesystem reports a change of. */

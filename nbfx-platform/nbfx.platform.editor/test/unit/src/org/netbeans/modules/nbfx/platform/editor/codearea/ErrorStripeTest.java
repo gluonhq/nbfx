@@ -29,6 +29,7 @@ import javafx.event.Event;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.SplitPane;
+import javafx.scene.control.Tooltip;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
@@ -45,10 +46,16 @@ import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.editor.EditorMark;
 import org.netbeans.api.nbfx.editor.EditorMark.Kind;
 import org.netbeans.api.nbfx.editor.EditorMarks;
+import org.netbeans.api.nbfx.editor.LineDecoration;
 import org.netbeans.api.nbfx.editor.MarkedDecoration;
+import org.netbeans.api.nbfx.editor.SourceContext;
 import org.netbeans.api.nbfx.editor.TokenCategory;
 import org.netbeans.modules.nbfx.platform.editor.codearea.ErrorStripe.Slot;
+import org.netbeans.junit.MockServices;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
+import org.netbeans.spi.nbfx.editor.BaseLexDecorationProcessor;
+import org.netbeans.spi.nbfx.editor.BaseSyntaxDecorator;
+import org.netbeans.spi.nbfx.editor.SyntaxDecoratorFactory;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 
@@ -63,7 +70,8 @@ import static org.junit.Assert.assertTrue;
 /**
  * Verifies the strip of marks at the right edge of an editor: where the marks are placed and
  * which show as one, what the square on top says, what a click and the keys do, on the headless
- * JavaFX toolkit; and that an editor has the strip, a preview has none, and a view can hide it.
+ * JavaFX toolkit; that an editor has the strip, a preview has none, and a view can hide it; and
+ * that each editor of a split has its own, of the same marks and of the same analysis.
  */
 public class ErrorStripeTest {
 
@@ -278,16 +286,38 @@ public class ErrorStripeTest {
         });
         JavaFxTestSupport.onFx(() -> {
             ErrorStripe stripe = made[0];
+            // In its colour, and said to be looked for again: the count may be of the text as it was.
             assertTrue(stripe.status().getStyleClass().contains("error"));
             assertFalse(stripe.status().getStyleClass().contains("analyzing"));
+            assertEquals("1 error. Looking again\u2026", stripe.status().getAccessibleText());
+            assertEquals(stripe.status().getAccessibleText(), tooltipOf(stripe.status()));
+            // The analysis ends with the same error.
+            marks.analyzing(false);
+        });
+        JavaFxTestSupport.onFx(() -> {
+            ErrorStripe stripe = made[0];
+            assertTrue(stripe.status().getStyleClass().contains("error"));
             assertEquals("1 error", stripe.status().getAccessibleText());
+            assertEquals("1 error", tooltipOf(stripe.status()));
             // Search matches and occurrences are not what the analysis is for.
+            marks.analyzing(true);
             marks.set(mark(model, 40, 40, Kind.SEARCH_MATCH, null));
         });
         JavaFxTestSupport.onFx(() -> {
             assertTrue(made[0].status().getStyleClass().contains("analyzing"));
+            assertEquals("Looking for errors and warnings\u2026", made[0].status().getAccessibleText());
             made[0].dispose();
         });
+    }
+
+    @Test
+    public void theSquareSaysThatWhatWasFoundIsBeingLookedForAgain() {
+        assertEquals("Looking for errors and warnings\u2026", ErrorStripe.describeStatus(0, 0, true));
+        assertEquals("1 error. Looking again\u2026", ErrorStripe.describeStatus(1, 0, true));
+        assertEquals("2 errors, 3 warnings. Looking again\u2026", ErrorStripe.describeStatus(2, 3, true));
+        assertEquals("1 warning. Looking again\u2026", ErrorStripe.describeStatus(0, 1, true));
+        assertEquals("No errors or warnings", ErrorStripe.describeStatus(0, 0, false));
+        assertEquals("2 errors, 3 warnings", ErrorStripe.describeStatus(2, 3, false));
     }
 
     @Test
@@ -658,7 +688,144 @@ public class ErrorStripeTest {
         });
     }
 
+    @Test
+    public void theTwoSquaresOfASplitSayTheErrorsAndThatTheTextIsBeingAnalysed() throws Exception {
+        FileObject file = file("Split." + DiagnosticsFactory.EXTENSION, 60);
+        CodeEditor[] made = new CodeEditor[2];
+        Diagnostics[] decorator = new Diagnostics[1];
+        CodeTextModel[] model = new CodeTextModel[1];
+        MockServices.setServices(DiagnosticsFactory.class);
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                made[0] = new CodeEditor(file);
+                made[1] = (CodeEditor) made[0].cloneDocument();
+                Stage stage = new Stage();
+                stage.setScene(new Scene(new SplitPane(made[0].getNode(), made[1].getNode()), 800, 300));
+                stage.show();
+                decorator[0] = (Diagnostics) made[0].decorator();
+                assertSame(decorator[0], made[1].decorator());
+                model[0] = (CodeTextModel) made[0].codeArea.getModel();
+                // A file just opened: being analysed, with nothing found yet.
+                decorator[0].analyzing(true);
+            });
+            JavaFxTestSupport.onFx(() -> {
+                for (CodeEditor editor : made) {
+                    Region square = editor.errorStripe.status();
+                    assertTrue(square.getStyleClass().contains("analyzing"));
+                    assertEquals("Looking for errors and warnings\u2026", square.getAccessibleText());
+                    assertTrue(editor.errorStripe.markNodes().isEmpty());
+                }
+                // The analysis ends with an error and a warning.
+                decorator[0].diagnostics(List.of(
+                        decoration(model[0], 20, TokenCategory.ERROR, "an error"),
+                        decoration(model[0], 45, TokenCategory.WARNING, "a warning")));
+                decorator[0].analyzing(false);
+            });
+            JavaFxTestSupport.onFx(() -> {
+                assertNotSame(made[0].errorStripe.status(), made[1].errorStripe.status());
+                for (CodeEditor editor : made) {
+                    Region square = editor.errorStripe.status();
+                    assertTrue(square.getStyleClass().contains("error"));
+                    assertFalse(square.getStyleClass().contains("analyzing"));
+                    assertEquals("1 error, 1 warning", square.getAccessibleText());
+                    assertEquals(2, editor.errorStripe.markNodes().size());
+                }
+                // The text is edited: analysed again, with what was found before still there.
+                decorator[0].analyzing(true);
+            });
+            JavaFxTestSupport.onFx(() -> {
+                for (CodeEditor editor : made) {
+                    Region square = editor.errorStripe.status();
+                    assertTrue(square.getStyleClass().contains("error"));
+                    assertFalse(square.getStyleClass().contains("analyzing"));
+                    assertEquals("1 error, 1 warning. Looking again\u2026", square.getAccessibleText());
+                    assertEquals(square.getAccessibleText(), tooltipOf(square));
+                    assertEquals(2, editor.errorStripe.markNodes().size());
+                }
+                // The square of one goes to the first error in its editor, and not in the other.
+                made[1].errorStripe.status().requestFocus();
+                press(made[1].errorStripe.status(), KeyCode.ENTER);
+                assertEquals(20, made[1].getCaretParagraph());
+                assertEquals(0, made[0].getCaretParagraph());
+                // The error is fixed, and the analysis ends with the warning alone.
+                decorator[0].diagnostics(List.of(decoration(model[0], 45, TokenCategory.WARNING, "a warning")));
+                decorator[0].analyzing(false);
+            });
+            JavaFxTestSupport.onFx(() -> {
+                for (CodeEditor editor : made) {
+                    Region square = editor.errorStripe.status();
+                    assertTrue(square.getStyleClass().contains("warning"));
+                    assertFalse(square.getStyleClass().contains("error"));
+                    assertEquals("1 warning", square.getAccessibleText());
+                    assertEquals(1, editor.errorStripe.markNodes().size());
+                }
+            });
+        } finally {
+            MockServices.setServices();
+            JavaFxTestSupport.onFx(() -> {
+                if (made[1] != null) {
+                    made[1].dispose();
+                }
+                if (made[0] != null) {
+                    made[0].dispose();
+                }
+            });
+        }
+    }
+
     // --- Helpers ---------------------------------------------------------------------------------
+
+    /** What the tooltip installed on {@code node} says. */
+    private static String tooltipOf(Node node) {
+        return ((Tooltip) node.getProperties().get("javafx.scene.control.Tooltip")).getText();
+    }
+
+    private static MarkedDecoration decoration(CodeTextModel model, int line, TokenCategory category, String message) {
+        return new MarkedDecoration(model.getMarker(TextPos.ofLeading(line, 0)),
+                model.getMarker(TextPos.ofLeading(line, 4)), category.style(), message);
+    }
+
+    /** The decorator of a language with diagnostics, which the test gives it. */
+    public static final class Diagnostics extends BaseSyntaxDecorator {
+
+        Diagnostics(FileObject file) {
+            super(file);
+        }
+
+        void diagnostics(List<MarkedDecoration> diagnostics) {
+            applyDiagnostics(diagnostics);
+        }
+
+        void analyzing(boolean analyzing) {
+            setAnalyzing(analyzing);
+        }
+
+        @Override
+        protected BaseLexDecorationProcessor getLexProcessor(FileObject file) {
+            return new BaseLexDecorationProcessor(new SourceContext(file, null)) {
+                @Override
+                protected List<List<LineDecoration>> analyze() {
+                    return List.of();
+                }
+            };
+        }
+    }
+
+    /** Gives the files of its extension a {@link Diagnostics}, while it is registered. */
+    public static final class DiagnosticsFactory implements SyntaxDecoratorFactory {
+
+        static final String EXTENSION = "diagnosed";
+
+        @Override
+        public boolean supports(String extension) {
+            return EXTENSION.equals(extension);
+        }
+
+        @Override
+        public BaseSyntaxDecorator create(FileObject file) {
+            return new Diagnostics(file);
+        }
+    }
 
     private static Scene show(ErrorStripe stripe) {
         Stage stage = new Stage();
