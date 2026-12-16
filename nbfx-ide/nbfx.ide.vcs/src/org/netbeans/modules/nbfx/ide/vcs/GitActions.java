@@ -18,11 +18,10 @@
  */
 package org.netbeans.modules.nbfx.ide.vcs;
 
-import java.io.IOException;
 import java.nio.file.Path;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
-import javafx.application.Platform;
 import org.netbeans.api.nbfx.actions.ActionContext;
 import org.netbeans.api.nbfx.dialogs.ErrorReporter;
 import org.netbeans.api.nbfx.editor.EditorDocument;
@@ -31,21 +30,43 @@ import org.netbeans.modules.nbfx.ide.vcs.GitRepositoryInfo.Branch;
 import org.netbeans.modules.nbfx.project.context.ProjectContext;
 import org.openide.filesystems.FileObject;
 import org.openide.util.NbBundle;
-import org.openide.util.RequestProcessor;
 
 /**
  * What the Git commands do, for what they are of: a file, a folder or a project of a menu, or
- * the selected project of the Team menu and of the Git tool bar. Show Changes, Diff and Show
- * History act on that; the others on the repository it is in, read when one is chosen and done as
+ * the selected project of the Team menu and of the Git tool bar. Show Changes, the Diffs, Add,
+ * Commit, Checkout Files, Revert Modifications, Show History, Ignore and Unignore act on that; the others on the repository it is in, read when one is chosen and done as
  * the Repository Browser does them ({@link GitBrowserActions}). With no branch checked out, no
- * branch tracked or no remote, they say so. All on the JavaFX Application Thread.
+ * branch tracked or no remote, they say so - which is for a repository that changed since its
+ * entries were told apart ({@link Able}), where they are disabled as in that browser. The reads
+ * are those all the menus and the tool bar share ({@link GitRepositoryReads}). All on the JavaFX
+ * Application Thread.
  *
  * @since 1.2
  */
 final class GitActions {
 
-    private static final RequestProcessor RP = new RequestProcessor("nbfx-git-actions", 1);
+    /**
+     * What a repository has for its entries: a branch checked out, to start a branch or a tag
+     * from; a branch that one tracks, to pull from and push to; a remote, to fetch from. Each is
+     * what enables the entries that need it, here as in the Repository Browser.
+     */
+    record Able(boolean branch, boolean tracking, boolean remote) {
 
+        /** Of a repository that is not read: nothing is known to be missing. */
+        static final Able UNKNOWN = new Able(true, true, true);
+
+        /** Of {@code read}; of {@code null}, {@link #UNKNOWN}. */
+        static Able of(GitRepositoryInfo read) {
+            if (read == null) {
+                return UNKNOWN;
+            }
+            Branch current = GitBrowserActions.current(read);
+            return new Able(current != null, current != null && current.upstream() != null,
+                    !read.remotes().isEmpty());
+        }
+    }
+
+    private final GitRepositoryReads reads;
     private final Supplier<Path> root;
     private final Runnable showChanges;
     private final Supplier<FileObject> diffed;
@@ -53,14 +74,22 @@ final class GitActions {
     private final Runnable showBrowser;
 
     /**
-     * @param root gives the working tree the actions of the repository are done in, when one is chosen
+     * @param root gives the working tree the actions of the repository are done in, when one is chosen;
+     *        those of a file or a folder are done in the one it is in
      * @param showChanges what Show Changes does
-     * @param diffed gives what Diff compares, when it is chosen
+     * @param diffed gives what Diff compares, and what Add and Commit are of, when one is chosen
      * @param showHistory what Show History does
      * @param showBrowser what Repository Browser does
      */
     GitActions(Supplier<Path> root, Runnable showChanges, Supplier<FileObject> diffed, Runnable showHistory,
             Runnable showBrowser) {
+        this(GitRepositoryReads.getDefault(), root, showChanges, diffed, showHistory, showBrowser);
+    }
+
+    /** As the other, with what reads the repository; for tests. */
+    GitActions(GitRepositoryReads reads, Supplier<Path> root, Runnable showChanges, Supplier<FileObject> diffed,
+            Runnable showHistory, Runnable showBrowser) {
+        this.reads = reads;
         this.root = root;
         this.showChanges = showChanges;
         this.diffed = diffed;
@@ -71,10 +100,7 @@ final class GitActions {
     /** Of the selected project, as it is when an action is chosen: the Team menu and the tool bar. */
     static GitActions ofTheSelectedProject() {
         return new GitActions(
-                () -> {
-                    Path folder = GitMenus.folderOf(ProjectContext.selectedProject());
-                    return folder == null ? null : GitMenus.workingTreeOf(folder.toFile());
-                },
+                GitActions::selectedTree,
                 () -> {
                     GitStatusViewProvider view = GitStatusViewProvider.instance();
                     if (view != null) {
@@ -93,8 +119,33 @@ final class GitActions {
 
     /** Whether the selected project is in a working tree. */
     static boolean selectedIsVersioned() {
+        return selectedTree() != null;
+    }
+
+    /** The working tree the selected project is in, or {@code null}: no project, or in none. */
+    static Path selectedTree() {
         Path folder = GitMenus.folderOf(ProjectContext.selectedProject());
-        return folder != null && GitMenus.inWorkingTree(folder.toFile());
+        return folder == null ? null : GitMenus.workingTreeOf(folder.toFile());
+    }
+
+    /** What the repository of these actions was last read to have; {@link Able#UNKNOWN} when not read. */
+    Able able() {
+        return Able.of(reads.last(root.get()));
+    }
+
+    /**
+     * Reads the repository of these actions, and tells {@code then} what it has, unless they are
+     * of another repository by then; nothing is told of what cannot be read.
+     */
+    void read(Consumer<Able> then) {
+        Path tree = root.get();
+        if (tree != null) {
+            reads.read(tree, read -> {
+                if (tree.equals(root.get())) {
+                    then.accept(Able.of(read));
+                }
+            }, failure -> { });
+        }
     }
 
     /**
@@ -131,6 +182,102 @@ final class GitActions {
 
     void showBrowser() {
         showBrowser.run();
+    }
+
+    /** Add: stages the file or the folder the actions are of, as it is on disk. */
+    void add() {
+        Path selected = selected();
+        if (selected != null) {
+            of(treeOf(selected), (actions, read) -> actions.add(read, selected));
+        }
+    }
+
+    /**
+     * Commit: the changes of the file or the folder the actions are of, and no other, with the
+     * message asked for; every change of the repository where they are of all of it, or of
+     * nothing on disk.
+     */
+    void commit() {
+        Path selected = selected();
+        if (selected == null) {
+            commitAll();
+        } else {
+            of(treeOf(selected), (actions, read) -> actions.commit(read, selected));
+        }
+    }
+
+    /** Checkout Revision: a branch, a tag or a commit that is asked for, of the repository. */
+    void checkoutRevision() {
+        of((actions, read) -> actions.checkoutRevision(read));
+    }
+
+    /** Checkout Files: the file or the folder the actions are of, as it is in a revision that is asked for. */
+    void checkoutFiles() {
+        Path selected = selected();
+        if (selected != null) {
+            of(treeOf(selected), (actions, read) -> actions.checkoutFiles(read, selected));
+        }
+    }
+
+    /** Revert Modifications: the changes of the file or the folder the actions are of, as is asked. */
+    void revert() {
+        Path selected = selected();
+        if (selected != null) {
+            of(treeOf(selected), (actions, read) -> actions.revert(read, selected));
+        }
+    }
+
+    /** Ignore: the file or the folder the actions are of is written to the {@code .gitignore} of its working tree. */
+    void ignore() {
+        Path selected = selected();
+        if (selected != null) {
+            of(treeOf(selected), (actions, read) -> actions.ignore(read, selected));
+        }
+    }
+
+    /** Unignore: the file or the folder the actions are of is taken out of that {@code .gitignore}. */
+    void unignore() {
+        Path selected = selected();
+        if (selected != null) {
+            of(treeOf(selected), (actions, read) -> actions.unignore(read, selected));
+        }
+    }
+
+    /**
+     * Reads whether what the actions are of can be ignored or unignored, off the FX thread, and
+     * tells {@code then}, unless they are of something else by then.
+     */
+    void readIgnore(Consumer<GitIgnore.State> then) {
+        Path selected = selected();
+        Path tree = selected == null ? null : treeOf(selected);
+        if (tree != null) {
+            GitIgnore.read(tree, selected, state -> {
+                if (selected.equals(selected())) {
+                    then.accept(state);
+                }
+            });
+        }
+    }
+
+    /**
+     * What Add and Commit are of, as it is when one is chosen: what Diff compares - the file or
+     * the folder of a menu, the one selected or the selected project of the Team menu and of the
+     * tool bar. {@code null} with nothing on disk.
+     */
+    private Path selected() {
+        FileObject file = diffed.get();
+        java.io.File onDisk = file == null ? null : org.openide.filesystems.FileUtil.toFile(file);
+        return onDisk == null ? null : onDisk.toPath();
+    }
+
+    /**
+     * The working tree {@code selected} is in, which is where what is done to it is done: not
+     * always that of the selected project - the file of an editor may be of no open project, or
+     * in a repository of its own within one.
+     */
+    private Path treeOf(Path selected) {
+        Path own = GitMenus.workingTreeOf(selected.toFile());
+        return own != null ? own : root.get();
     }
 
     /** Commit All: every change of the repository, with the message asked for. */
@@ -183,6 +330,60 @@ final class GitActions {
         });
     }
 
+    /** Fetch, of a remote that is asked for. */
+    void fetchFrom() {
+        of((actions, read) -> {
+            if (read.remotes().isEmpty()) {
+                GitBrowserActions.inform("Git.remote.fetch.title", message("Git.menu.noRemote"));
+            } else {
+                actions.fetchFrom(read);
+            }
+        });
+    }
+
+    /** Pull, from a branch of a remote that is asked for, into the branch checked out. */
+    void pullFrom() {
+        of((actions, read) -> {
+            if (toOrFrom(read, "Git.remote.pull.title")) {
+                actions.pullFrom(read);
+            }
+        });
+    }
+
+    /** Push, of the branch checked out, to a branch of a remote that is asked for. */
+    void pushTo() {
+        of((actions, read) -> {
+            if (toOrFrom(read, "Git.remote.push.title")) {
+                actions.pushTo(read);
+            }
+        });
+    }
+
+    /** Switch To Branch: another branch of the repository, chosen among them, is checked out. */
+    void switchBranch() {
+        of((actions, read) -> actions.switchBranch(read));
+    }
+
+    /** Diff To Tracked: what the actions are of, as the branch that the one checked out tracks has it. */
+    void diffToTracked() {
+        FileObject file = diffed.get();
+        if (file != null) {
+            of((actions, read) -> {
+                if (tracking(read, "Git.diff.to.title")) {
+                    actions.diffToTracked(read, file);
+                }
+            });
+        }
+    }
+
+    /** Diff To...: what the actions are of, as a revision that is asked for has it. */
+    void diffTo() {
+        FileObject file = diffed.get();
+        if (file != null) {
+            of((actions, read) -> actions.diffTo(read, file));
+        }
+    }
+
     void openConfiguration() {
         of((actions, read) -> actions.openConfiguration(read));
     }
@@ -193,32 +394,46 @@ final class GitActions {
 
     /**
      * Reads the repository of the working tree, off the FX thread, and does {@code action} with it
-     * on that thread: what the Repository Browser does with a repository it has read. What the
+     * on that thread: what the Repository Browser does with a repository it has read. Several
+     * chosen in a row do not wait for each other more than the reads they share do. What the
      * action changed is looked at again by whoever shows the state of the files.
      */
     private void of(BiConsumer<GitBrowserActions, GitRepositoryInfo> action) {
-        Path tree = root.get();
+        of(root.get(), action);
+    }
+
+    /** As the other, with the repository of {@code tree}; nothing is done without one. */
+    private void of(Path tree, BiConsumer<GitBrowserActions, GitRepositoryInfo> action) {
         if (tree == null) {
             return;
         }
-        RP.post(() -> {
-            GitRepositoryInfo read;
-            try {
-                read = GitRefs.read(tree);
-            } catch (IOException | RuntimeException ex) {
-                String said = ex.getMessage() == null ? ex.toString() : ex.getMessage();
-                Platform.runLater(() -> ErrorReporter.report(message("Git.menu"), message("Git.error"), said, null));
-                return;
-            }
-            Platform.runLater(() -> action.accept(
-                    new GitBrowserActions(() -> GitStatusCache.getDefault().refresh(tree)), read));
-        });
+        reads.read(tree,
+                read -> action.accept(new GitBrowserActions(() -> {
+                    GitStatusCache.getDefault().refresh(tree);
+                    // A branch made, checked out or tracked: what the bar enables may differ.
+                    GitSelection.getDefault().reread();
+                }), read),
+                failure -> ErrorReporter.report(message("Git.menu"), message("Git.error"),
+                        failure.getMessage() == null ? failure.toString() : failure.getMessage(), null));
     }
 
     /** Whether a branch is checked out, to start a branch or a tag from by its name: said when not. */
     private static boolean onABranch(GitRepositoryInfo read) {
         if (GitBrowserActions.current(read) == null) {
             GitBrowserActions.inform("Git.menu.branches", message("Git.menu.noBranch"));
+            return false;
+        }
+        return true;
+    }
+
+    /** Whether there is a remote, and a branch checked out to pull into or to push: said when not. */
+    private static boolean toOrFrom(GitRepositoryInfo read, String titleKey) {
+        if (read.remotes().isEmpty()) {
+            GitBrowserActions.inform(titleKey, message("Git.menu.noRemote.any"));
+            return false;
+        }
+        if (GitBrowserActions.current(read) == null) {
+            GitBrowserActions.inform(titleKey, message("Git.menu.noBranch.remote"));
             return false;
         }
         return true;
