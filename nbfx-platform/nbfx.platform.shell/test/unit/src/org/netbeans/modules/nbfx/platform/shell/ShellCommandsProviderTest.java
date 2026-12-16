@@ -191,7 +191,7 @@ public class ShellCommandsProviderTest {
                 .findFirst().orElseThrow();
 
         assertEquals(new KeyCodeCombination(KeyCode.U, KeyCombination.SHORTCUT_DOWN,
-                KeyCombination.SHIFT_DOWN), restore.getAccelerator());
+                KeyCombination.ALT_DOWN), restore.getAccelerator());
         assertTrue("nothing is minimized yet", restore.isDisabled());
     }
 }

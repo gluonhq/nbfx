@@ -75,7 +75,7 @@ public sealed interface ActiveComponent extends Lookup.Provider {
      * windows whose content is not one of the shell's view or editor tabs.
      *
      * @param lookup the active content's lookup
-     * @since 1.11
+     * @since 1.13
      */
     record LookupComponent(Lookup lookup) implements ActiveComponent {
 

@@ -538,6 +538,7 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             // A click anywhere in a pane makes it the active component, even when its only tab is
             // already selected and focus does not move. Notify only when the pane actually changed,
             // so clicks in the already-active pane do not rebuild the menus on every press.
+            rememberWindowFocus(this);
             if (setComponentPane(this)) {
                 notifyActiveTabChanged();
                 notifyActivePaneChanged(this);
@@ -1271,6 +1272,7 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             return pane == tabPane;
         }
         return first == tabPane;
+
     }
 
     private static boolean activationSuppressed(TabPane pane) {
@@ -2185,23 +2187,24 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         return imageView;
     }
 
-    private static void detachTabToNewWindow(Tab tab, Point2D screenLocation) {
-        detachTabToWindowAt(tab, screenLocation.getX() - DETACHED_OFFSET_X, screenLocation.getY() - DETACHED_OFFSET_Y);
+    private static boolean detachTabToNewWindow(Tab tab, Point2D screenLocation) {
+        return detachTabToWindowAt(tab, screenLocation.getX() - DETACHED_OFFSET_X,
+                screenLocation.getY() - DETACHED_OFFSET_Y);
     }
 
     /** Moves {@code tab} into a new detached window whose top-left corner is at screen {@code (x, y)}. */
-    static void detachTabToWindowAt(Tab tab, double x, double y) {
+    static boolean detachTabToWindowAt(Tab tab, double x, double y) {
         if (tab == null || !PaneCapabilities.supports(tab.getTabPane(),
                 org.netbeans.api.nbfx.layout.ViewAreaCapability.DETACHABLE)) {
-            return;
+            return false;
         }
         Optional<org.netbeans.api.nbfx.content.ContentId> content = contentIdForTab(tab);
         WindowManager manager = Docking.windowManager();
         if (manager instanceof DefaultWindowManager defaultManager && content.isPresent()) {
-            defaultManager.floatContentAtForGesture(content.get(), x, y);
-        } else {
-            floatTab(tab, x, y, DETACHED_WIDTH, DETACHED_HEIGHT);
+            return defaultManager.floatContentAtForGesture(content.get(), x, y) != null;
         }
+        floatTab(tab, x, y, DETACHED_WIDTH, DETACHED_HEIGHT);
+        return true;
     }
 
     /**

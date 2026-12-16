@@ -33,7 +33,7 @@ import org.netbeans.api.nbfx.layout.DockGroupId;
  * {@code Lookup}. A window switch clears the group before publishing the new window, so the pair can
  * be transiently {@code window}/{@code null} but never carries the previous window's group.
  *
- * @since 1.24
+ * @since 1.25
  */
 public interface ActiveWindowContext {
 
@@ -56,7 +56,7 @@ public interface ActiveWindowContext {
      * least MAIN while a shell is running.
      *
      * @return the observable open-window list
-     * @since 1.25
+     * @since 1.26
      */
     ObservableList<WindowId> openWindows();
 }

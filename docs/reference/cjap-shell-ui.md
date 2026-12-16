@@ -1847,8 +1847,9 @@ The current `WindowStateStore` implementation is `ViewStateStore`. Its schema 2 
 tracked by `FocusController` from real stage focus, with MAIN as the fallback. Reserved, duplicate or non-canonical
 ids are filtered and a missing MAIN entry is synthesized, so a bad product id cannot abort a save.
 The session is layout/geometry/options-level: content payloads and custom content remain in the shell
-sidecars. On restore, a custom window's session entry overrides its safe options, visibility and
-geometry while the sidecar supplies the content payload and layout; a missing entry falls back to the
+sidecars. On restore, a custom window takes visibility, remembered bounds and geometry from its session
+entry, while the provider's current options own title, decoration, close policy, profile and
+resizability; the sidecar supplies the content payload and layout. A missing entry falls back to the
 sidecar descriptor. An entry written before the options existed keeps the sidecar visibility, and
 `REDOCK` is not applied to custom windows. Detached floating panes likewise take geometry and the safe
 profile/decoration/close-policy/resizability/visibility options from their session entry while the

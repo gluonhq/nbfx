@@ -35,7 +35,7 @@ import java.util.Objects;
  * @param closePolicy    the persisted close policy, or {@code null} to keep the product default
  * @param resizable      the persisted resizability, or {@code null} to keep the product default
  * @param rememberBounds the persisted remembered-bounds flag, or {@code null} to keep the default
- * @since 1.20 (option components added in 1.22)
+ * @since 1.21 (option components added in 1.23)
  */
 public record SessionWindowState(WindowId id, WindowKind kind, WindowState state, boolean visible,
         String title, WindowDecoration decoration, WindowClosePolicy closePolicy, Boolean resizable,

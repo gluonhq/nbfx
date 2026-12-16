@@ -20,7 +20,6 @@ package org.netbeans.modules.nbfx.platform.shell;
 
 import java.util.List;
 import java.util.Objects;
-import javafx.application.Platform;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import org.netbeans.api.nbfx.layout.DockGroupId;
@@ -42,8 +41,8 @@ final class FocusController {
     private final ObjectProperty<DockGroupId> activeGroup =
             new SimpleObjectProperty<>(this, "activeGroup");
     private final ActiveWindowContextService publisher;
-    /** Set when a pane published a group in this event batch, before its window gained focus. */
-    private boolean paneFocusedRecently;
+    /** The window that owns the active group, so a window-focus event for that window keeps it. */
+    private WindowId activeGroupWindow;
 
     FocusController() {
         this(null);
@@ -66,8 +65,8 @@ final class FocusController {
     void windowFocused(WindowId window) {
         WindowId id = Objects.requireNonNull(window, "window");
         boolean changed = !id.equals(activeWindow.get());
-        if (changed && !paneFocusedRecently) {
-            // Publish the cleared group before the new window so no listener sees a stale pair.
+        if (changed && (activeGroupWindow == null || !activeGroupWindow.equals(id))) {
+            // The active group belongs to another window; publish the cleared pair first.
             clearGroup();
         }
         activeWindow.set(id);
@@ -87,16 +86,15 @@ final class FocusController {
         }
     }
 
-    /** A pane's tab selection or focus changed; it becomes the active group. */
+    /** A pane's tab selection or focus changed; it becomes the active group of the active window. */
     void paneFocused(DockGroupId group) {
+        paneFocused(group, activeWindow.get());
+    }
+
+    /** A pane in {@code window} became active; its window may not have published focus yet. */
+    void paneFocused(DockGroupId group, WindowId window) {
+        activeGroupWindow = window;
         activeGroup.set(group);
-        paneFocusedRecently = true;
-        try {
-            Platform.runLater(() -> paneFocusedRecently = false);
-        } catch (IllegalStateException toolkitNotInitialized) {
-            // Headless unit tests have no FX event queue: there is no batch to coalesce.
-            paneFocusedRecently = false;
-        }
         if (publisher != null) {
             publisher.setActiveGroup(group);
         }
@@ -104,6 +102,7 @@ final class FocusController {
 
     /** No pane is active (for example the shell lost focus). */
     void clearGroup() {
+        activeGroupWindow = null;
         activeGroup.set(null);
         if (publisher != null) {
             publisher.setActiveGroup(null);
@@ -128,6 +127,7 @@ final class FocusController {
     /** Resets to the shell defaults and publishes them, for teardown. */
     void reset() {
         activeWindow.set(SessionWindowState.MAIN_ID);
+        activeGroupWindow = null;
         activeGroup.set(null);
         publishCurrentState();
         windowsChanged(List.of(SessionWindowState.MAIN_ID));

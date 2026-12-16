@@ -34,7 +34,7 @@ import org.netbeans.api.nbfx.views.PaneKind;
  * @param keepWhenEmpty whether an empty pane stays visible
  * @param position      order among panes
  * @param capabilities  operations this pane supports; empty keeps the neutral role/kind defaults
- * @since 1.0 (capabilities added in 1.23)
+ * @since 1.0 (capabilities added in 1.24)
  */
 public record WindowPane(String id, String displayName, PaneKind kind, String area,
         boolean keepWhenEmpty, int position, Set<ViewAreaCapability> capabilities) {

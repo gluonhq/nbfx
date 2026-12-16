@@ -36,7 +36,7 @@ import java.util.Set;
  *
  * @param activeWindowId the active window, or {@code null} when none was active
  * @param windows        the windows, in a deterministic identity order
- * @since 1.20
+ * @since 1.21
  */
 public record SessionState(WindowId activeWindowId, List<SessionWindowState> windows) {
 

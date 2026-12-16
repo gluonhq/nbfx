@@ -1447,8 +1447,9 @@ final class DefaultWindowManager implements WindowManager {
     }
 
     /**
-     * Restores persisted custom windows, letting a versioned session entry override the safe
-     * options, visibility and geometry while the sidecar keeps the content payload and layout.
+     * Restores persisted custom windows, taking visibility, remembered bounds and geometry from a
+     * versioned session entry while the provider's current options own presentation and the sidecar
+     * keeps the content payload and layout.
      */
     void restoreCustomWindows(AppState appState, SessionState session) {
         List<AppState.CustomWindowState> states;
@@ -1545,20 +1546,11 @@ final class DefaultWindowManager implements WindowManager {
                 || entry.closePolicy() != null || entry.resizable() != null
                 || entry.rememberBounds() != null;
         boolean visible = optionsPresent ? entry.visible() : state.visible();
-        String profileId = windowState.profileId() != null
-                ? windowState.profileId() : state.profileId();
-        String title = entry.title() != null ? entry.title() : state.title();
-        WindowDecoration decoration = entry.decoration() != null
-                ? entry.decoration() : state.decoration();
-        WindowClosePolicy closePolicy = entry.closePolicy() != null
-                && entry.closePolicy() != WindowClosePolicy.REDOCK
-                ? entry.closePolicy() : state.closePolicy();
-        Boolean resizable = entry.resizable() != null ? entry.resizable() : state.resizable();
         boolean rememberBounds = entry.rememberBounds() != null
                 ? entry.rememberBounds() : state.rememberBounds();
         return new AppState.CustomWindowState(state.id(), visible, bounds, rememberBounds,
-                profileId, title, decoration, closePolicy, resizable, state.contentState(),
-                state.layout());
+                state.profileId(), state.title(), state.decoration(), state.closePolicy(),
+                state.resizable(), state.contentState(), state.layout());
     }
 
     private void restoreCustomWindow(AppState.CustomWindowState state, CustomWindowRestoration restoration) {
@@ -2109,6 +2101,22 @@ final class DefaultWindowManager implements WindowManager {
                 if (viewId != null && ViewContent.contentId(viewId).equals(contentId)) {
                     return Optional.of(tab);
                 }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** The stable window id that currently holds {@code pane}. */
+    Optional<WindowId> windowIdFor(TabPane pane) {
+        if (!(pane instanceof NbfxTabPane nbfx)) {
+            return Optional.empty();
+        }
+        if (mainWindow != null && NbfxTabPane.stageOf(nbfx) == mainWindow.stage()) {
+            return Optional.of(SessionWindowState.MAIN_ID);
+        }
+        for (FloatingWindow window : floating.values()) {
+            if (window.pane() == nbfx) {
+                return Optional.of(window.id());
             }
         }
         return Optional.empty();

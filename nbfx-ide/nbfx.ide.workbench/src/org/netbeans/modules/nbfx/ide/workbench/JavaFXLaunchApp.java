@@ -1205,7 +1205,7 @@ public class JavaFXLaunchApp extends ShellApplication {
     private void restoreSessionProjects() {
         List<String> projects = projectState.getOpenProjects();
         if (projects.isEmpty()) {
-            introduceDefaultViews();
+            restoreWindowSessionWithoutProjects();
             return;
         }
         sessionSelected = projectState.getSelectedProject();
@@ -1221,8 +1221,7 @@ public class JavaFXLaunchApp extends ShellApplication {
             }
         }
         if (dirs.isEmpty()) {
-                introduceDefaultViews();
-            persistSession();
+            restoreWindowSessionWithoutProjects();
             return;
         }
         restoringSession = true;
@@ -1243,12 +1242,23 @@ public class JavaFXLaunchApp extends ShellApplication {
      * user closes projects while it is still coming back.
      */
     private void abortSessionRestore() {
-        if (restoringSession) {
+        boolean wasRestoring = restoringSession;
+        if (wasRestoring) {
             LOG.info("Session restore abandoned: a project was closed while it was still loading");
         }
         restoringSession = false;
         pendingSessionProjects.clear();
         sessionSelected = null;
+        if (wasRestoring) {
+            restoreWindowSessionWithoutProjects();
+        }
+    }
+
+    private void restoreWindowSessionWithoutProjects() {
+        restoreWindowSession(focused -> {
+            introduceDefaultViews();
+            persistSession();
+        });
     }
 
     /**

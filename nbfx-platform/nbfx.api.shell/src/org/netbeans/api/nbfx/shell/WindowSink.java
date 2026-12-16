@@ -54,7 +54,7 @@ public interface WindowSink {
      * overrides this to report every live window.
      *
      * @return the current session snapshot
-     * @since 1.21
+     * @since 1.22
      */
     default SessionState snapshotSession() {
         return SessionState.of(snapshot());

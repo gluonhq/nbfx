@@ -1057,7 +1057,12 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
 
     private void trackActiveGroup(TabPane pane) {
         TabPane target = pane != null ? pane : NbfxTabPane.componentPane();
-        focusController.paneFocused(target instanceof NbfxTabPane nbfx ? nbfx.groupId() : null);
+        NbfxTabPane nbfx = target instanceof NbfxTabPane found ? found : null;
+        WindowId window = SessionWindowState.MAIN_ID;
+        if (windowManager instanceof DefaultWindowManager manager) {
+            window = manager.windowIdFor(target).orElse(SessionWindowState.MAIN_ID);
+        }
+        focusController.paneFocused(nbfx == null ? null : nbfx.groupId(), window);
     }
 
     private static boolean isWithin(Node node, Node ancestor) {

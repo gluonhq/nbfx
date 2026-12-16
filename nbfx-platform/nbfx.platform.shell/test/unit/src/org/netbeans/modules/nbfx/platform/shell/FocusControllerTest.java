@@ -84,6 +84,19 @@ public class FocusControllerTest {
     }
 
     @Test
+    public void paneFocusInFloatingWindowSurvivesItsWindowFocus() {
+        FocusController controller = new FocusController();
+        WindowId floating = WindowId.of("product:window.explicit");
+        DockGroupId group = DockGroupId.of("product:explicit.group");
+        controller.paneFocused(group, floating);
+        controller.windowFocused(floating);
+        assertEquals(floating, controller.activeWindowId());
+        assertEquals(group, controller.activeGroupId());
+        controller.windowFocused(WindowId.of("product:window.other"));
+        assertNull(controller.activeGroupId());
+    }
+
+    @Test
     public void switchingWindowClearsThePreviousGroup() {
         FocusController controller = new FocusController();
         WindowId floating = WindowId.of("product:window.first");

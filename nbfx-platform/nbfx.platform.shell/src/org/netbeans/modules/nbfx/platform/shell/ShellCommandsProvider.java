@@ -111,7 +111,7 @@ public final class ShellCommandsProvider implements CommandsProvider {
                         noMinimizable),
                 new RunnableCommand(ActionIds.RESTORE_MINIMIZED, message("CTL_RestoreMinimizedCommand"),
                         new KeyCodeCombination(KeyCode.U, KeyCombination.SHORTCUT_DOWN,
-                                KeyCombination.SHIFT_DOWN), ShellCommandsProvider::restoreMinimized,
+                                KeyCombination.ALT_DOWN), ShellCommandsProvider::restoreMinimized,
                         Bindings.not(SlidingArea.minimizedAvailable())),
                 new RunnableCommand(ActionIds.HIDE_WINDOW, message("CTL_HideWindowCommand"),
                         null, ShellCommandsProvider::hideActiveWindow, noDetachedWindow),

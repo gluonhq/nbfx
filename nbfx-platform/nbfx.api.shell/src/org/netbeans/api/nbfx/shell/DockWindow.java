@@ -37,7 +37,7 @@ public interface DockWindow {
      * when the window has no product title.
      *
      * @return the display title, never blank
-     * @since 1.26
+     * @since 1.27
      */
     default String title() {
         return id().value();

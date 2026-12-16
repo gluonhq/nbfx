@@ -535,7 +535,7 @@ api.plugins (T1)        → api.layer, api.resources
 - C3-5k makes undo symmetric: undoing a selected move re-selects the content back in the source group,
   mirroring redo's target selection, and leaves unselected moves untouched. Undo/redo may reveal the
   content's window, unlike the non-activating move itself.
-- C3-5l publishes the focus policy: `ActiveWindowContext` (api.shell 1.24) exposes the active
+- C3-5l publishes the focus policy: `ActiveWindowContext` (api.shell 1.25) exposes the active
   `WindowId` and `DockGroupId` as observables through a service, fed by the shell `FocusController`.
   Products get window-scoped context without depending on shell internals.
 - C3-5m puts the active `WindowId`/`DockGroupId` into the global action context alongside the

@@ -360,11 +360,11 @@ public class CustomWindowStateTest {
         assertTrue(merged.visible());
         assertEquals(10d, merged.bounds().x(), 0.0d);
         assertEquals(640d, merged.bounds().width(), 0.0d);
-        assertEquals("presentation", merged.profileId());
-        assertEquals("New", merged.title());
-        assertEquals(WindowDecoration.UNDECORATED, merged.decoration());
-        assertEquals(WindowClosePolicy.HIDE, merged.closePolicy());
-        assertEquals(Boolean.FALSE, merged.resizable());
+        assertEquals("old", merged.profileId());
+        assertEquals("Old", merged.title());
+        assertEquals(WindowDecoration.NATIVE, merged.decoration());
+        assertEquals(WindowClosePolicy.CLOSE_CONTENT, merged.closePolicy());
+        assertEquals(Boolean.TRUE, merged.resizable());
         assertTrue(merged.rememberBounds());
         assertEquals(Map.of("k", "v"), merged.contentState());
         assertEquals(layout, merged.layout());
