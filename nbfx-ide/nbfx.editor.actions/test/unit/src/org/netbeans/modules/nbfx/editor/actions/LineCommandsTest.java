@@ -88,10 +88,18 @@ public class LineCommandsTest {
                 ActionIds.UNCOMMENT_LINES), List.of(left.getId(), right.getId(), comment.getId(), uncomment.getId()));
         assertEquals(List.of("Shift Line Left", "Shift Line Right", "Comment", "Uncomment"),
                 List.of(left.getText(), right.getText(), comment.getText(), uncomment.getText()));
-        // Each with a shortcut: none is reached with the mouse only.
-        assertEquals(new KeyCodeCombination(KeyCode.OPEN_BRACKET, KeyCombination.SHORTCUT_DOWN), left.getAccelerator());
-        assertEquals(new KeyCodeCombination(KeyCode.CLOSE_BRACKET, KeyCombination.SHORTCUT_DOWN),
-                right.getAccelerator());
+        // Each with a shortcut: none is reached with the mouse only. Those of NetBeans, on the
+        // arrows that every keyboard has: not on brackets, which a German or a French one types
+        // with AltGr and has no shortcut with.
+        assertEquals(EditorKeys.altShift(KeyCode.LEFT), left.getAccelerator());
+        assertEquals(EditorKeys.altShift(KeyCode.RIGHT), right.getAccelerator());
+        assertEquals(new KeyCodeCombination(KeyCode.LEFT, KeyCombination.SHIFT_DOWN, KeyCombination.ALT_DOWN),
+                EditorKeys.altShift(KeyCode.LEFT, false));
+        // On macOS Alt+Shift+Left selects by word, and Alt+Shift+H types a letter.
+        assertEquals(new KeyCodeCombination(KeyCode.LEFT, KeyCombination.SHIFT_DOWN, KeyCombination.CONTROL_DOWN),
+                EditorKeys.altShift(KeyCode.LEFT, true));
+        assertEquals(new KeyCodeCombination(KeyCode.H, KeyCombination.SHIFT_DOWN, KeyCombination.CONTROL_DOWN),
+                EditorKeys.altShift(KeyCode.H, true));
         assertEquals(new KeyCodeCombination(KeyCode.C, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN),
                 comment.getAccelerator());
         assertEquals(new KeyCodeCombination(KeyCode.U, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN),
@@ -146,14 +154,15 @@ public class LineCommandsTest {
     }
 
     @Test
-    public void theHighlightOfTheSearchIsToggledFromTheMenu() {
+    public void theHighlightOfTheSearchIsToggledFromTheMenuAndWithItsKeys() {
         Probe probe = new Probe();
         SimpleObjectProperty<EditorDocument> active = new SimpleObjectProperty<>(probe.document);
         Command toggle = new ToggleSearchHighlightCommand(active);
 
         assertEquals(ActionIds.TOGGLE_SEARCH_HIGHLIGHT, toggle.getId());
         assertEquals("Toggle Highlight Search", toggle.getText());
-        assertNull("from the menu, with no shortcut of its own", toggle.getAccelerator());
+        assertEquals("as in NetBeans, where Alt+Shift+H types no letter", EditorKeys.altShift(KeyCode.H),
+                toggle.getAccelerator());
         assertFalse(toggle.disabledProperty().get());
 
         toggle.run();

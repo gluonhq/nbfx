@@ -61,6 +61,7 @@ import org.netbeans.modules.nbfx.ide.vcs.HistoryRows.MoreRow;
 import org.netbeans.modules.nbfx.ide.vcs.HistoryRows.Row;
 import org.netbeans.modules.nbfx.ide.vcs.model.VcsChangeKind;
 import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
+import org.netbeans.modules.nbfx.ide.diff.DiffPanel;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import org.openide.util.NbPreferences;
 
@@ -99,6 +100,8 @@ public class GitHistoryPaneTest {
     private static final String FAILED_DIFF = "The file could not be read: fatal: bad object\nClick its row, or press Enter on it, to try again.";
     /** While set, the two sides of a file are not answered: they wait to be given up. */
     private volatile boolean diffHeld;
+    /** The two sides of every diff read: one difference, unless a test asks for more. */
+    private volatile String[] diffSides = {"one\ntwo\n", "one\n2\n"};
     /** While set, a search is not answered: it waits to be given up. */
     private volatile boolean held;
     private final AtomicInteger givenUp = new AtomicInteger();
@@ -155,6 +158,96 @@ public class GitHistoryPaneTest {
         await(() -> pane.rows().size() == 3 && pane.rows().get(2) instanceof MoreRow);
         assertEquals(3, asked.size());
         assertTrue(asked.toString(), asked.get(2).endsWith(" skip 0"));
+    }
+
+    @Test
+    public void theFoldersLeftOutOfTheWayToThePathAreReachedWithTheKeyboard() throws Exception {
+        List<String> opened = new ArrayList<>();
+        JavaFxTestSupport.onFx(() -> {
+            GitHistoryPathWay way = new GitHistoryPathWay("repo", "src/main/java/app/App.java", opened::add);
+            javafx.stage.Stage stage = new javafx.stage.Stage();
+            javafx.scene.layout.Pane root = new javafx.scene.layout.Pane(way);
+            stage.setScene(new javafx.scene.Scene(root, 600, 100));
+            stage.show();
+            root.applyCss();
+            try {
+                // With room for all of it there are no dots, and nothing more to go to.
+                way.resize(way.prefWidth(-1), way.prefHeight(-1));
+                way.layout();
+                assertFalse(way.dots().isVisible());
+
+                // With less, the dots are one of the links: gone to with Tab as they are.
+                way.resize(way.prefWidth(-1) * 0.6, way.prefHeight(-1));
+                way.layout();
+                assertTrue(way.dots().isVisible());
+                assertTrue(way.dots().isFocusTraversable());
+                List<String> hidden = way.notShown();
+                assertFalse(hidden.isEmpty());
+                way.dots().requestFocus();
+                assertTrue(way.dots().isFocused());
+                assertNotNull("said to who does not see them", way.dots().getAccessibleText());
+
+                // Chosen with the keyboard, as any link: Space, with no mouse and no Shift+F10.
+                press(way.dots(), KeyCode.SPACE);
+                assertTrue(way.leftOutMenu().isShowing());
+                assertEquals(hidden.stream().map(folder -> "Show the history of " + (folder.isEmpty() ? "repo" : folder))
+                        .toList(), way.leftOutMenu().getItems().stream().map(MenuItem::getText).toList());
+                way.leftOutMenu().getItems().get(0).fire();
+                assertEquals(List.of(hidden.get(0)), opened);
+                assertFalse("not read as a link followed", way.dots().isVisited());
+            } finally {
+                way.leftOutMenu().hide();
+                stage.hide();
+            }
+        });
+    }
+
+    @Test
+    public void theKeysOfTheDiffTabStepThroughTheDifferencesWhereverInTheHistoryTheKeyboardIs() throws Exception {
+        // Two differences, with lines between them that are the same: one to step to and back.
+        diffSides = new String[] {"a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n", "A\nb\nc\nd\ne\nf\ng\nh\ni\nJ\n"};
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        int[] stepped = new int[2];
+        JavaFxTestSupport.onFx(() -> {
+            pane.nextDifferenceButton().addEventHandler(javafx.event.ActionEvent.ACTION, event -> stepped[0]++);
+            pane.previousDifferenceButton().addEventHandler(javafx.event.ActionEvent.ACTION, event -> stepped[1]++);
+            // In the summary there is no diff to step through: the keys are left to who has them.
+            assertFalse(taken(pane.list(), KeyCode.PERIOD));
+            assertEquals(0, stepped[0]);
+            pane.list().getSelectionModel().select(1);
+            pane.diffModeButton().fire();
+        });
+        await(() -> pane.diffNote() == null);
+        await(() -> !pane.nextDifferenceButton().isDisabled());
+
+        JavaFxTestSupport.onFx(() -> {
+            // From the commits, and not from the diff only.
+            pane.applyCss();
+            pane.layout();
+            assertNotNull("the commits are shown", pane.table().view().getScene());
+            assertTrue(taken(pane.table().view(), KeyCode.PERIOD));
+            assertEquals(1, stepped[0]);
+            assertEquals(0, stepped[1]);
+        });
+        await(() -> !pane.previousDifferenceButton().isDisabled());
+        JavaFxTestSupport.onFx(() -> {
+            assertTrue(taken(pane.table().view(), KeyCode.COMMA));
+            assertEquals(1, stepped[1]);
+        });
+    }
+
+    /**
+     * Presses {@code code} with Control on {@code on}, and tells whether it was taken on its way
+     * there: consumed by the filter of the pane, it never gets to what it was pressed on.
+     */
+    private static boolean taken(Node on, KeyCode code) {
+        boolean[] arrived = new boolean[1];
+        javafx.event.EventHandler<KeyEvent> last = event -> arrived[0] = true;
+        on.addEventHandler(KeyEvent.KEY_PRESSED, last);
+        Event.fireEvent(on, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code, false, true, false, false));
+        on.removeEventHandler(KeyEvent.KEY_PRESSED, last);
+        return !arrived[0];
     }
 
     @Test
@@ -1059,7 +1152,12 @@ public class GitHistoryPaneTest {
                     pane.summaryModeButton().getTooltip().getText());
             assertTrue(pane.diffModeButton().getTooltip().getText().startsWith("Show search results as a tree view"));
             assertEquals("Switch between horizontal and vertical Layouts", pane.besideButton().getTooltip().getText());
-            assertEquals("Next Difference", pane.nextDifferenceButton().getTooltip().getText());
+            // With the keys of the diff tab, which do the same.
+            assertEquals("Next Difference (" + DiffPanel.nextKey().getDisplayText() + ")",
+                    pane.nextDifferenceButton().getTooltip().getText());
+            assertEquals("Previous Difference (" + DiffPanel.previousKey().getDisplayText() + ")",
+                    pane.previousDifferenceButton().getTooltip().getText());
+            assertEquals("Next Difference", pane.nextDifferenceButton().getAccessibleText());
             assertEquals("Shows all files affected in found revisions", pane.showAll().getTooltip().getText());
             assertNotNull(pane.option("message").getTooltip());
             assertNotNull(pane.option("branch").getTooltip());
@@ -2566,8 +2664,8 @@ public class GitHistoryPaneTest {
                     throw new IOException(diffFailure);
                 }
                 String name = change.path().substring(change.path().lastIndexOf('/') + 1);
-                return new DiffPair(DiffSource.of(name, name, "one\ntwo\n"),
-                        DiffSource.of(name + " (" + commit.shortId() + ")", name, "one\n2\n"));
+                return new DiffPair(DiffSource.of(name, name, diffSides[0]),
+                        DiffSource.of(name + " (" + commit.shortId() + ")", name, diffSides[1]));
             }
 
             @Override

@@ -205,6 +205,13 @@
     -fx-padding: 0 3 0 3;
 }
 
+/* The dots in place of the folders left out: a link to the menu of them, read as what parts. */
+.git-history-path-way .git-history-path-more {
+    -fx-text-fill: -nbfx-text-muted;
+    -fx-padding: 0 3 0 3;
+    -fx-underline: false;
+}
+
 .git-history-path-way .git-history-path-name {
     -fx-text-fill: -nbfx-text-muted;
 }

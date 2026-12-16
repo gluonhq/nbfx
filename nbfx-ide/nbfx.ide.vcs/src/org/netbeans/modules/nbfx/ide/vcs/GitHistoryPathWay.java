@@ -26,6 +26,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import javafx.geometry.HPos;
+import javafx.geometry.Side;
 import javafx.geometry.VPos;
 import javafx.scene.Node;
 import javafx.scene.control.ContextMenu;
@@ -54,8 +55,11 @@ final class GitHistoryPathWay extends Pane {
     /** The most the name at the end asks for when the bar has not the room for all of it. */
     static final double NAME_MIN_WIDTH = 120;
 
-    /** Said in place of the folders left out. */
-    private final Label more = new Label("…");
+    /**
+     * Said in place of the folders left out, and what opens the menu of them: a link as the
+     * folders are, gone to with the keyboard and chosen with it.
+     */
+    private final Hyperlink more = new Hyperlink("…");
     /** A link and what parts it from the next, for each folder, and the name at the end. */
     private final List<Node> parts = new ArrayList<>();
     private final List<Hyperlink> links = new ArrayList<>();
@@ -85,7 +89,12 @@ final class GitHistoryPathWay extends Pane {
         this.opener = Objects.requireNonNull(opener);
         this.repository = repository;
         getStyleClass().add("git-history-path-way");
-        more.getStyleClass().add("git-history-path-separator");
+        more.getStyleClass().add("git-history-path-more");
+        more.setOnAction(event -> {
+            // Chosen once, it is not shown as a link followed.
+            more.setVisited(false);
+            showLeftOut(more, Side.BOTTOM, 0, 0);
+        });
         // Until the way is laid out with less room than it is long, nothing is left out.
         more.setVisible(false);
         List<String> names = new ArrayList<>();
@@ -117,20 +126,40 @@ final class GitHistoryPathWay extends Pane {
         // The folders that have no link in the way - left out of it, or with no room - are one
         // step away all the same: in the menu of the way.
         setOnContextMenuRequested(event -> {
-            List<String> hidden = notShown();
-            if (hidden.isEmpty()) {
-                return;
+            if (fillLeftOut()) {
+                leftOut.show(this, event.getScreenX(), event.getScreenY());
+                event.consume();
             }
-            leftOut.getItems().setAll(hidden.stream().map(folder -> {
-                MenuItem item = new MenuItem(NbBundle.getMessage(GitHistoryPathWay.class, "Git.history.path.open",
-                        folder.isEmpty() ? this.repository : folder));
-                item.setMnemonicParsing(false);
-                item.setOnAction(chosen -> this.opener.accept(folder));
-                return item;
-            }).toList());
-            leftOut.show(this, event.getScreenX(), event.getScreenY());
-            event.consume();
         });
+    }
+
+    /** Puts in the menu the folders that no link in sight opens; false with none. */
+    private boolean fillLeftOut() {
+        List<String> hidden = notShown();
+        leftOut.getItems().setAll(hidden.stream().map(folder -> {
+            MenuItem item = new MenuItem(NbBundle.getMessage(GitHistoryPathWay.class, "Git.history.path.open",
+                    folder.isEmpty() ? this.repository : folder));
+            item.setMnemonicParsing(false);
+            item.setOnAction(chosen -> this.opener.accept(folder));
+            return item;
+        }).toList());
+        return !hidden.isEmpty();
+    }
+
+    private void showLeftOut(Node anchor, Side side, double dx, double dy) {
+        if (fillLeftOut()) {
+            leftOut.show(anchor, side, dx, dy);
+        }
+    }
+
+    /** The dots: there, and gone to with the keyboard, while folders are left out. For tests. */
+    Hyperlink dots() {
+        return more;
+    }
+
+    /** The menu of the folders left out. For tests. */
+    ContextMenu leftOutMenu() {
+        return leftOut;
     }
 
     /** The folders on the way that no link in sight opens, from the repository on. */
