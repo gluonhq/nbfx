@@ -262,6 +262,16 @@ public final class ShellRegionHostImpl implements ShellRegionHost, AutoCloseable
         }
     }
 
+    private static ActionContextMetadata positionMetadata(Lookup selection, Lookup shell) {
+        if (selection != null) {
+            ActionContextMetadata metadata = selection.lookup(ActionContextMetadata.class);
+            if (metadata != null) {
+                return metadata;
+            }
+        }
+        return shell.lookup(ActionContextMetadata.class);
+    }
+
     private List<OrderedNode> actionNodes(Mount mount, ShellRegionContext regionContext,
             int sequenceStart) {
         FileObject folder = folderSupplier.apply(mount.spec.id());
@@ -270,8 +280,9 @@ public final class ShellRegionHostImpl implements ShellRegionHost, AutoCloseable
         }
         Lookup shellLookup = regionContext.shell().lookup();
         Lookup selectionLookup = regionContext.shell().actionContext();
-        Lookup actionContext = selectionLookup == null ? shellLookup : selectionLookup;
-        ActionContextMetadata existing = actionContext.lookup(ActionContextMetadata.class);
+        Lookup actionContext = selectionLookup == null
+                ? shellLookup : new ProxyLookup(selectionLookup, shellLookup);
+        ActionContextMetadata existing = positionMetadata(selectionLookup, shellLookup);
         ActionContextMetadata merged = new ActionContextMetadata(
                 existing == null ? null : existing.contextType(),
                 existing == null ? null : existing.mimeType(),

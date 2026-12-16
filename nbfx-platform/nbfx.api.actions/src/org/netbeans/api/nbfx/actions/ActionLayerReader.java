@@ -189,7 +189,8 @@ public final class ActionLayerReader {
     }
 
     private static boolean matchesProfiles(Set<String> declared, String query) {
-        return declared.isEmpty() || query == null || query.isBlank() || declared.contains(query);
+        return declared.isEmpty() || query == null || query.isBlank()
+                || "all".equals(query) || declared.contains(query);
     }
 
     private static String stringAttribute(FileObject file, String name, String fallback) {

@@ -92,7 +92,7 @@ public class ContextSensitiveCommandTest {
     }
 
     @Test
-    public void scopedRunBindsTheExplicitContextForRunOverrides() {
+    public void scopedRunUsesTheExplicitContext() {
         InstanceContent scopedContent = new InstanceContent();
         scopedContent.add("scoped");
         RecordingCommand base = new RecordingCommand();
@@ -190,7 +190,12 @@ public class ContextSensitiveCommandTest {
 
         @Override
         public void run() {
-            seen = context() == null ? null : context().lookup(String.class);
+            run(context());
+        }
+
+        @Override
+        protected void run(ActionContext context) {
+            seen = context == null ? null : context.lookup(String.class);
         }
     }
 

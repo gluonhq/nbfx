@@ -48,8 +48,6 @@ import org.openide.util.LookupListener;
  */
 public abstract class ContextSensitiveCommand extends AbstractCommand {
 
-    private static final ThreadLocal<ActionContext> CURRENT_CONTEXT = new ThreadLocal<>();
-
     private final List<Lookup.Result<?>> results = new ArrayList<>();
     private final LookupListener listener = this::onContextChanged;
     private final Class<?>[] observedTypes;
@@ -97,8 +95,7 @@ public abstract class ContextSensitiveCommand extends AbstractCommand {
      * @return the context, or {@code null}
      */
     protected final ActionContext context() {
-        ActionContext scoped = CURRENT_CONTEXT.get();
-        return scoped != null ? scoped : ActionContext.getDefault();
+        return ActionContext.getDefault();
     }
 
     /**
@@ -141,10 +138,9 @@ public abstract class ContextSensitiveCommand extends AbstractCommand {
     }
 
     /**
-     * Executes in an explicit context. The default delegates to {@link #run()} with
-     * {@link #context()} temporarily bound to {@code context}, so a subclass that reads the context
-     * through {@link #context()} sees the same selection that enabled the scoped command.
-     * Subclasses that own state outside the lookup should override this method instead.
+     * Executes in an explicit context. The default delegates to {@link #run()}; subclasses whose
+     * run needs the context that enabled the scoped command must override this method and read
+     * {@code context} directly, not {@link #context()}, which remains the global context.
      *
      * @param context the explicit context, never {@code null}
      */
@@ -221,17 +217,7 @@ public abstract class ContextSensitiveCommand extends AbstractCommand {
             if (isDisabled()) {
                 return;
             }
-            ActionContext previous = CURRENT_CONTEXT.get();
-            CURRENT_CONTEXT.set(context);
-            try {
-                base.run(context);
-            } finally {
-                if (previous == null) {
-                    CURRENT_CONTEXT.remove();
-                } else {
-                    CURRENT_CONTEXT.set(previous);
-                }
-            }
+            base.run(context);
         }
 
         @Override

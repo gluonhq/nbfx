@@ -170,7 +170,7 @@ public final class ShellContributionRegistry {
     }
 
     private static boolean matches(ShellContributionSpec spec, String profileId) {
-        return profileId == null || profileId.isBlank()
+        return profileId == null || profileId.isBlank() || "all".equals(profileId)
                 || spec.profiles().isEmpty() || spec.profiles().contains(profileId);
     }
 

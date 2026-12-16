@@ -44,7 +44,7 @@ public record ProductIdentity(
     public ProductIdentity {
         id = ProductValues.requiredId(id, "id");
         name = ProductValues.requiredText(name, "name");
-        version = ProductValues.requiredId(version, "version");
+        version = ProductValues.requiredText(version, "version");
         vendor = ProductValues.optionalText(vendor, "vendor");
         license = ProductValues.optionalText(license, "license");
         website = ProductValues.absoluteUri(website, "website");

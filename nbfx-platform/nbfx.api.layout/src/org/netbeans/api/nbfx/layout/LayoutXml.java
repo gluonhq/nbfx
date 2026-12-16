@@ -761,7 +761,8 @@ public final class LayoutXml {
             return parser.get();
         } catch (IllegalArgumentException ex) {
             String message = ex.getMessage();
-            if (message != null && message.startsWith(path + ":")) {
+            if (message != null && (message.startsWith(path + ":")
+                    || message.startsWith(path + "/@"))) {
                 throw ex;
             }
             throw error(path, message);

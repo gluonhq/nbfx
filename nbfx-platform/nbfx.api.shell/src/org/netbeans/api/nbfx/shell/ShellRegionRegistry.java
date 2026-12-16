@@ -69,7 +69,7 @@ public final class ShellRegionRegistry {
     /** Reads profile-filtered regions below {@code folder}; package-visible for tests. */
     static List<ShellRegionSpec> forProfile(FileObject folder, String profileId) {
         List<ShellRegionSpec> regions = read(folder);
-        if (profileId == null || profileId.isBlank()) {
+        if (profileId == null || profileId.isBlank() || "all".equals(profileId)) {
             return regions;
         }
         return regions.stream()
