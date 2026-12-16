@@ -260,6 +260,23 @@
     -fx-text-fill: -nbfx-editor-text-error;
 }
 
+/* On the row selected while the table does not have the focus: the colours that read on its bar. */
+.diff-files .tree-table-row-cell:selected:filled > .diff-file-cell.diff-file-modified {
+    -fx-text-fill: -nbfx-neutral-modified;
+}
+
+.diff-files .tree-table-row-cell:selected:filled > .diff-file-cell.diff-file-added {
+    -fx-text-fill: -nbfx-neutral-added;
+}
+
+.diff-files .tree-table-row-cell:selected:filled > .diff-file-cell.diff-file-deleted {
+    -fx-text-fill: -nbfx-neutral-deleted;
+}
+
+.diff-files .tree-table-row-cell:selected:filled > .diff-file-cell.diff-file-conflicted {
+    -fx-text-fill: -nbfx-neutral-conflicted;
+}
+
 .diff-files:focused > .virtual-flow > .clipped-container > .sheet > .tree-table-row-cell:selected:filled > .diff-file-cell {
     -fx-text-fill: -nbfx-on-accent;
 }
@@ -324,7 +341,7 @@
 
 .diff-pane:focus-within .diff-view-tab:selected,
 .diff-browser:focus-within .diff-pane .diff-view-tab:selected {
-    -fx-background-color: -nbfx-accent-hover, -nbfx-chrome, -nbfx-canvas;
+    -fx-background-color: -nbfx-accent, -nbfx-chrome, -nbfx-canvas;
     -fx-background-insets: 0, 3 0 1 0, 3 1 0 1;
 }
 

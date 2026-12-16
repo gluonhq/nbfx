@@ -101,7 +101,7 @@ final class GitStatusPane extends BorderPane {
         }
     }
 
-    private static final List<PseudoClass> KIND_STATES = List.of(
+    static final List<PseudoClass> KIND_STATES = List.of(
             PseudoClass.getPseudoClass("vcs-added"), PseudoClass.getPseudoClass("vcs-modified"),
             PseudoClass.getPseudoClass("vcs-deleted"), PseudoClass.getPseudoClass("vcs-conflicted"));
 
@@ -565,7 +565,7 @@ final class GitStatusPane extends BorderPane {
     }
 
     /** The CSS state of a file name: the colour NetBeans gives its change. */
-    private static String state(VcsChangeKind kind) {
+    static String state(VcsChangeKind kind) {
         return switch (kind) {
             case ADDED, COPIED, UNTRACKED -> "vcs-added";
             case MODIFIED, RENAMED, TYPE_CHANGED -> "vcs-modified";

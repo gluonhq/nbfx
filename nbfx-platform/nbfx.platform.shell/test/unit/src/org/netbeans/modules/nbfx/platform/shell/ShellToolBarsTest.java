@@ -256,6 +256,52 @@ public class ShellToolBarsTest {
         });
     }
 
+    @Test
+    public void aCommandThatTogglesIsAButtonShownAsPressedWhileItIsOn() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            FileObject root = FileUtil.getConfigRoot();
+            FileObject folder = createFolder(root, "NbFx/Toolbars/togglebar");
+            try {
+                createRef(folder, "action.ref", "test.toggle");
+                javafx.beans.property.SimpleBooleanProperty on = new javafx.beans.property.SimpleBooleanProperty(true);
+                // One that refuses to be turned off while it is locked, as a command may.
+                boolean[] locked = {false};
+                Command toggle = new RunnableCommand("test.toggle", "Toggle", null, () -> {
+                    if (!locked[0]) {
+                        on.set(!on.get());
+                    }
+                }) {
+                    @Override
+                    public javafx.beans.value.ObservableValue<Boolean> selectedProperty() {
+                        return on;
+                    }
+                };
+                ShellToolBars bars = new ShellToolBars(new ShellContext(
+                        Lookups.fixed((ShellCommandResolver) id -> "test.toggle".equals(id) ? toggle : null)));
+                ToolBar bar = bars.container().getToolBars().stream()
+                        .filter(candidate -> "togglebar".equals(candidate.getId())).findFirst().orElseThrow();
+                javafx.scene.control.ToggleButton button = (javafx.scene.control.ToggleButton) bar.getItems().get(1);
+
+                assertTrue("on as the command is", button.isSelected());
+                // Pressed, it runs the command.
+                button.fire();
+                assertFalse(on.get());
+                assertFalse(button.isSelected());
+                // Turned on elsewhere - from the menu - the button follows.
+                on.set(true);
+                assertTrue(button.isSelected());
+                // What the command says, and not what the press made of the button.
+                locked[0] = true;
+                button.fire();
+                assertTrue(on.get());
+                assertTrue(button.isSelected());
+            } finally {
+                deleteTree(folder);
+            }
+            return null;
+        });
+    }
+
     private static boolean within(Node node, Node ancestor) {
         for (Node current = node; current != null; current = current.getParent()) {
             if (current == ancestor) {

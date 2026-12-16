@@ -71,10 +71,15 @@ public class GitToolBarTest {
         MockServices.setServices(Selected.class, OpenProjectsStub.class);
         OpenProjectsStub.reset();
         Selected.CONTENT.set(List.of(), null);
+        INFOS.clear();
+        READ.clear();
     }
 
     @After
     public void cleanUp() throws Exception {
+        for (GitSelection selection : selections) {
+            JavaFxTestSupport.onFx(selection::dispose);
+        }
         Selected.CONTENT.set(List.of(), null);
         JavaFxTestSupport.onFx(() -> { });
         OpenProjectsStub.reset();
@@ -86,12 +91,13 @@ public class GitToolBarTest {
         List<Command> commands = JavaFxTestSupport.onFx(
                 () -> List.copyOf(new GitCommandsProvider().createCommands()));
 
-        assertEquals(List.of("selectGit", GitCommand.ANNOTATIONS, GitCommand.SHOW_HISTORY, GitCommand.REVERT,
-                GitCommand.COMMIT, GitCommand.SHOW_CHANGES, GitCommand.DIFF, GitCommand.CREATE_BRANCH,
-                GitCommand.SWITCH_BRANCH, GitCommand.FETCH, GitCommand.PULL, GitCommand.PUSH),
+        // Without what is not done yet: a button that is disabled has no tooltip to say why.
+        assertEquals(List.of("selectGit", GitCommand.SHOW_HISTORY, GitCommand.REVERT, GitCommand.COMMIT, GitCommand.ADD,
+                GitCommand.SHOW_CHANGES, GitCommand.DIFF, GitCommand.CREATE_BRANCH, GitCommand.SWITCH_BRANCH,
+                GitCommand.FETCH, GitCommand.PULL, GitCommand.PUSH),
                 commands.stream().map(Command::getId).toList());
-        assertEquals(List.of("Show Annotations", "Show History", "Revert Modifications...", "Commit All...",
-                "Show Changes", "Diff", "Create Branch...", "Switch To Branch...", "Fetch", "Pull...", "Push..."),
+        assertEquals(List.of("Show History", "Revert Modifications...", "Commit...", "Add", "Show Changes", "Diff To HEAD", "Create Branch...",
+                "Switch To Branch...", "Fetch from All Remotes", "Pull from Upstream", "Push to Upstream"),
                 commands.stream().skip(1).map(Command::getText).toList());
         for (Command command : commands.subList(1, commands.size())) {
             ImageView icon = JavaFxTestSupport.onFx(() -> (ImageView) command.getIcon());
@@ -200,8 +206,6 @@ public class GitToolBarTest {
         List<String> ran = new java.util.ArrayList<>();
         GitCommand diff = JavaFxTestSupport.onFx(() -> new GitCommand(GitCommand.DIFF, "Git.diff", GitIcons.DIFF,
                 () -> ran.add("diff"), disabled));
-        GitCommand annotations = JavaFxTestSupport.onFx(() -> new GitCommand(GitCommand.ANNOTATIONS,
-                "Git.menu.annotations", GitIcons.ANNOTATE, null, null));
 
         // Disabled: run by its id - a key, a script - it does nothing, as its button does.
         assertTrue(diff.isDisabled());
@@ -219,48 +223,287 @@ public class GitToolBarTest {
         JavaFxTestSupport.onFx(() -> disabled.set(true));
         JavaFxTestSupport.onFx(diff::run);
         assertEquals(List.of("diff", "diff"), ran);
-
-        // One that is not done yet has nothing to run, and does not fail for it.
-        assertTrue(annotations.isDisabled());
-        JavaFxTestSupport.onFx(annotations::run);
-        assertEquals(List.of("diff", "diff"), ran);
     }
 
     @Test
-    public void theCommandsAreOfARepositoryAndWhatIsNotDoneYetIsNeverEnabled() throws Exception {
-        Path repository = temp.newFolder("repo").toPath().toRealPath();
-        // Told from its .git entry, as the menus do: git is not run to find it.
-        Files.createDirectories(repository.resolve(".git"));
+    public void theCommandsAreOfARepository() throws Exception {
+        Path repository = repository("repo");
         File inside = Files.writeString(repository.resolve("App.java"), "class App {}").toFile();
         Path plain = temp.newFolder("plain").toPath().toRealPath();
         File outside = Files.writeString(plain.resolve("notes.txt"), "notes").toFile();
 
-        GitSelection selection = JavaFxTestSupport.onFx(GitSelection::new);
-        GitCommand history = JavaFxTestSupport.onFx(() -> new GitCommand(GitCommand.SHOW_HISTORY,
-                "Git.history.menu", GitIcons.SHOW_HISTORY, () -> { }, selection.unversionedProperty()));
+        GitSelection selection = selection();
+        GitCommand history = history(selection);
         GitCommand diff = JavaFxTestSupport.onFx(() -> new GitCommand(GitCommand.DIFF, "Git.diff", GitIcons.DIFF,
                 () -> { }, selection.nothingToDiffProperty()));
-        GitCommand annotations = JavaFxTestSupport.onFx(() -> new GitCommand(GitCommand.ANNOTATIONS,
-                "Git.menu.annotations", GitIcons.ANNOTATE, null, null));
         JavaFxTestSupport.onFx(() -> { });
 
         assertTrue("nothing is selected", history.isDisabled());
         assertTrue(diff.isDisabled());
-        assertTrue(annotations.notYet());
-        assertTrue(annotations.isDisabled());
 
         // A file of a project in a working tree.
         JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(repository));
         select(FileUtil.toFileObject(inside));
         assertFalse(history.isDisabled());
         assertFalse(diff.isDisabled());
-        assertTrue("not done yet, whatever is selected", annotations.isDisabled());
 
         // And one of a project in none.
         JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(plain));
         select(FileUtil.toFileObject(outside));
         assertTrue(history.isDisabled());
         assertTrue(diff.isDisabled());
+    }
+
+    @Test
+    public void aFileOfNoOpenProjectIsAddedInTheWorkingTreeItIsIn() throws Exception {
+        org.junit.Assume.assumeTrue("git is not installed", GitRefsTest.gitAvailable());
+        Path repository = temp.newFolder("repo").toPath().toRealPath();
+        GitRefsTest.git(repository, "init", "--quiet");
+        File inside = Files.writeString(repository.resolve("App.java"), "class App {}").toFile();
+        select(FileUtil.toFileObject(inside));
+        List<Command> commands = JavaFxTestSupport.onFx(
+                () -> List.copyOf(new GitCommandsProvider().createCommands()));
+        // The selection of the bar is one for all the tests: it may be told a moment later.
+        for (String id : List.of(GitCommand.ADD, GitCommand.COMMIT, GitCommand.REVERT, GitCommand.DIFF)) {
+            await(id, () -> !find(commands, id).isDisabled());
+        }
+        assertTrue("there is no project to show the changes of", find(commands, GitCommand.SHOW_CHANGES).isDisabled());
+
+        JavaFxTestSupport.onFx(() -> find(commands, GitCommand.ADD).run());
+
+        await("staged", () -> {
+            try {
+                return GitClient.status(repository).files().stream()
+                        .anyMatch(file -> file.path().equals("App.java") && file.unstaged() == null);
+            } catch (java.io.IOException ex) {
+                throw new java.io.UncheckedIOException(ex);
+            }
+        });
+    }
+
+    private static Command find(List<Command> commands, String id) {
+        return commands.stream().filter(command -> command.getId().equals(id)).findFirst().orElseThrow();
+    }
+
+    @Test
+    public void aContextThatComesAfterTheCommandsAreMadeIsFollowed() throws Exception {
+        Path repository = repository("repo");
+        File inside = Files.writeString(repository.resolve("App.java"), "class App {}").toFile();
+        // The commands are made once, and here before there is a context to follow.
+        MockServices.setServices(OpenProjectsStub.class);
+        GitSelection selection = selection();
+        GitCommand history = history(selection);
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(history.isDisabled());
+
+        MockServices.setServices(Selected.class, OpenProjectsStub.class);
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(repository));
+        select(FileUtil.toFileObject(inside));
+
+        await("followed from when it came", () -> !history.isDisabled());
+        Selected.CONTENT.set(List.of(), null);
+        await("and from then on", history::isDisabled);
+    }
+
+    @Test
+    public void aProjectOpenedOrClosedIsSeenWithNoChangeOfTheFileSelected() throws Exception {
+        Path repository = repository("repo");
+        File inside = Files.writeString(repository.resolve("App.java"), "class App {}").toFile();
+        GitSelection selection = selection();
+        GitCommand history = history(selection);
+
+        // A file of a working tree, and of no project: there is none selected.
+        select(FileUtil.toFileObject(inside));
+        assertTrue(history.isDisabled());
+
+        // Its project is opened: whose the file is changes, and not the file.
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.PROJECTS.add(OpenProjectsStub.project(repository)));
+        await("the project that was opened", () -> !history.isDisabled());
+
+        JavaFxTestSupport.onFx(OpenProjectsStub.PROJECTS::clear);
+        await("and closed", history::isDisabled);
+    }
+
+    @Test
+    public void aRepositoryMadeOrRemovedOutsideTheIdeIsSeenWhenAWindowOfItIsFocused() throws Exception {
+        Path folder = temp.newFolder("plain").toPath().toRealPath();
+        File inside = Files.writeString(folder.resolve("App.java"), "class App {}").toFile();
+        GitSelection selection = selection();
+        GitCommand history = history(selection);
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(folder));
+        select(FileUtil.toFileObject(inside));
+        assertTrue("in no working tree", history.isDisabled());
+
+        // git init in a terminal: nothing tells the IDE, and nothing selected changes.
+        Files.createDirectories(folder.resolve(".git"));
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue("not seen yet", history.isDisabled());
+        // Back in the IDE.
+        javafx.stage.Stage window = JavaFxTestSupport.onFx(() -> {
+            javafx.stage.Stage stage = new javafx.stage.Stage();
+            stage.setScene(new javafx.scene.Scene(new javafx.scene.layout.Pane(), 100, 100));
+            stage.show();
+            stage.requestFocus();
+            return stage;
+        });
+        try {
+            await("seen when a window is focused", () -> !history.isDisabled());
+
+            // And the .git removed there, with the IDE left and come back to.
+            Files.delete(folder.resolve(".git"));
+            javafx.stage.Stage other = JavaFxTestSupport.onFx(() -> {
+                javafx.stage.Stage stage = new javafx.stage.Stage();
+                stage.setScene(new javafx.scene.Scene(new javafx.scene.layout.Pane(), 100, 100));
+                stage.show();
+                stage.requestFocus();
+                return stage;
+            });
+            try {
+                await("no repository any more", history::isDisabled);
+            } finally {
+                JavaFxTestSupport.onFx(other::hide);
+            }
+        } finally {
+            JavaFxTestSupport.onFx(window::hide);
+        }
+    }
+
+    @Test
+    public void aCommandThatNeedsWhatTheRepositoryHasNotIsDisabledAsInTheRepositoryBrowser() throws Exception {
+        Path repository = repository("repo");
+        File inside = Files.writeString(repository.resolve("App.java"), "class App {}").toFile();
+        // On no branch, and with no remote.
+        INFOS.put(repository, info(repository, null, null, false));
+        GitSelection selection = selection();
+        GitCommand history = history(selection);
+        GitCommand create = command(GitCommand.CREATE_BRANCH, selection.noBranchProperty());
+        GitCommand fetch = command(GitCommand.FETCH, selection.noRemoteProperty());
+        GitCommand push = command(GitCommand.PUSH, selection.notTrackingProperty());
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue("in no working tree", create.isDisabled() && fetch.isDisabled() && push.isDisabled());
+
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(repository));
+        select(FileUtil.toFileObject(inside));
+        await("read", () -> create.isDisabled() && fetch.isDisabled() && push.isDisabled());
+        assertFalse("what needs none of it", history.isDisabled());
+        assertEquals("one read for all the commands", List.of(repository), READ);
+
+        // A branch is checked out, which tracks none; and a remote is added.
+        INFOS.put(repository, info(repository, "main", null, true));
+        selection.reread();
+        await("a branch and a remote", () -> !create.isDisabled() && !fetch.isDisabled());
+        assertTrue("nothing to push to", push.isDisabled());
+
+        INFOS.put(repository, info(repository, "main", "origin/main", true));
+        selection.reread();
+        await("tracking", () -> !push.isDisabled());
+
+        // Another file of the same repository: what was read of it stands, and is not read again.
+        int reads = READ.size();
+        File other = Files.writeString(repository.resolve("Other.java"), "class Other {}").toFile();
+        select(FileUtil.toFileObject(other));
+        assertFalse(push.isDisabled());
+        assertEquals(reads, READ.size());
+    }
+
+    @Test
+    public void inARepositoryThatCannotBeReadTheCommandsAreAsInAnyAndSayWhatIsMissingWhenChosen() throws Exception {
+        // A .git entry and nothing in it: nothing is read of it.
+        Path repository = repository("repo");
+        File inside = Files.writeString(repository.resolve("App.java"), "class App {}").toFile();
+        GitSelection selection = selection();
+        GitCommand create = command(GitCommand.CREATE_BRANCH, selection.noBranchProperty());
+        GitCommand push = command(GitCommand.PUSH, selection.notTrackingProperty());
+
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(repository));
+        select(FileUtil.toFileObject(inside));
+        await("asked", () -> READ.contains(repository));
+        JavaFxTestSupport.onFx(() -> { });
+
+        assertFalse(create.isDisabled());
+        assertFalse(push.isDisabled());
+    }
+
+    @Test
+    public void aSelectionThatIsLetGoOfTellsNoMore() throws Exception {
+        Path repository = repository("repo");
+        File inside = Files.writeString(repository.resolve("App.java"), "class App {}").toFile();
+        GitSelection selection = selection();
+        GitCommand history = history(selection);
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(repository));
+        select(FileUtil.toFileObject(inside));
+        assertFalse(history.isDisabled());
+
+        JavaFxTestSupport.onFx(selection::dispose);
+        Selected.CONTENT.set(List.of(), null);
+        JavaFxTestSupport.onFx(OpenProjectsStub.PROJECTS::clear);
+        selection.reread();
+        JavaFxTestSupport.onFx(() -> { });
+        JavaFxTestSupport.onFx(() -> { });
+
+        assertFalse("as it was when it was let go of", history.isDisabled());
+    }
+
+    /** What the repositories of a test are read to have; one that is not here cannot be read. */
+    private static final java.util.Map<Path, GitRepositoryInfo> INFOS = new java.util.concurrent.ConcurrentHashMap<>();
+    /** The repositories read, in the order they were. */
+    private static final List<Path> READ = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final List<GitSelection> selections = new java.util.ArrayList<>();
+
+    /** A selection of its own, which reads {@link #INFOS}; let go of after the test. */
+    private GitSelection selection() throws InterruptedException {
+        GitSelection selection = JavaFxTestSupport.onFx(() -> new GitSelection(new GitRepositoryReads(root -> {
+            READ.add(root);
+            GitRepositoryInfo info = INFOS.get(root);
+            if (info == null) {
+                throw new java.io.IOException("not a git repository");
+            }
+            return info;
+        })));
+        selections.add(selection);
+        return selection;
+    }
+
+    private static GitCommand history(GitSelection selection) throws InterruptedException {
+        return command(GitCommand.SHOW_HISTORY, selection.unversionedProperty());
+    }
+
+    private static GitCommand command(String id, javafx.beans.value.ObservableValue<Boolean> disabled)
+            throws InterruptedException {
+        return JavaFxTestSupport.onFx(() -> new GitCommand(id, "Git.history.menu", GitIcons.SHOW_HISTORY,
+                () -> { }, disabled));
+    }
+
+    /** A folder told to be a working tree from its .git entry, as the menus do: git is not run to find it. */
+    private Path repository(String name) throws Exception {
+        Path repository = temp.newFolder(name).toPath().toRealPath();
+        Files.createDirectories(repository.resolve(".git"));
+        return repository;
+    }
+
+    /**
+     * What is read of a repository.
+     *
+     * @param branch the branch checked out, or {@code null} on none
+     * @param upstream the branch it tracks, or {@code null}
+     */
+    static GitRepositoryInfo info(Path root, String branch, String upstream, boolean remote) {
+        List<GitRepositoryInfo.Branch> local = new java.util.ArrayList<>();
+        local.add(new GitRepositoryInfo.Branch("other", "1234567", false, false, null, 0, 0));
+        if (branch != null) {
+            local.add(new GitRepositoryInfo.Branch(branch, "1234567", false, true, upstream, 0, 0));
+        }
+        return new GitRepositoryInfo(root, branch == null ? "1234567" : branch, local, List.of(), List.of(), List.of(),
+                remote ? List.of(new GitRepositoryInfo.Remote("origin", List.of("url"), List.of("url"))) : List.of());
+    }
+
+    /** Waits for what is told on the FX thread after a read off it. */
+    static void await(String what, java.util.function.BooleanSupplier holds) throws InterruptedException {
+        for (long end = System.currentTimeMillis() + 5000; System.currentTimeMillis() < end && !holds.getAsBoolean();) {
+            Thread.sleep(20);
+            JavaFxTestSupport.onFx(() -> { });
+        }
+        assertTrue(what, holds.getAsBoolean());
     }
 
     /** Selects {@code file}, and lets the selection be told on the FX thread. */

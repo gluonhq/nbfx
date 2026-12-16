@@ -152,6 +152,64 @@
     -fx-background-color: -nbfx-accent;
 }
 
+/*
+ * The headers of the columns: flat and of the theme, in every table and tree table - the canvas
+ * the panels are on, a line of the border under them and between them, and the plain text.
+ */
+.table-view > .column-header-background,
+.tree-table-view > .column-header-background {
+    -fx-background-color: -nbfx-border, -nbfx-canvas;
+    -fx-background-insets: 0, 0 0 1 0;
+}
+
+.table-view .column-header,
+.tree-table-view .column-header,
+.table-view .filler,
+.tree-table-view .filler,
+.table-view > .column-header-background > .show-hide-columns-button,
+.tree-table-view > .column-header-background > .show-hide-columns-button {
+    -fx-background-color: -nbfx-border, -nbfx-canvas;
+    -fx-background-insets: 0, 0 1 1 0;
+    -fx-font-weight: normal;
+    -fx-text-fill: -nbfx-text;
+}
+
+/* The one a sort is asked of, as the mouse is over it. */
+.table-view .column-header:hover,
+.tree-table-view .column-header:hover {
+    -fx-background-color: -nbfx-border, -nbfx-hover;
+}
+
+/* The header of a group of columns is the room of those under it: theirs is what is drawn. */
+.table-view .nested-column-header,
+.tree-table-view .nested-column-header {
+    -fx-background-color: transparent;
+}
+
+.table-view .column-header .label,
+.tree-table-view .column-header .label {
+    -fx-text-fill: -nbfx-text;
+    -fx-font-weight: normal;
+}
+
+.table-view .column-header .arrow,
+.tree-table-view .column-header .arrow,
+.table-view .column-header .sort-order-dot,
+.tree-table-view .column-header .sort-order-dot,
+.table-view .show-hide-column-image,
+.tree-table-view .show-hide-column-image {
+    -fx-background-color: -nbfx-icon;
+}
+
+.table-view .column-header .sort-order {
+    -fx-text-fill: -nbfx-text;
+}
+
+.table-view .column-resize-line,
+.tree-table-view .column-resize-line {
+    -fx-background-color: -nbfx-accent;
+}
+
 /* ScrollBars in TreeView, ComboBox, ... and in TextArea */
 
 .virtual-flow > .scroll-bar:vertical,
@@ -602,7 +660,7 @@
 }
 .nbfx-tab-pane:active > .tab-header-area > .headers-region > .tab:top:selected,
 .nbfx-tab-pane:focused > .tab-header-area > .headers-region > .tab:top:selected {
-    -fx-background-color: -nbfx-accent-hover, -nbfx-chrome, -nbfx-canvas;
+    -fx-background-color: -nbfx-accent, -nbfx-chrome, -nbfx-canvas;
     -fx-background-insets: 0, 3 0 1 0, 3 1 0 1;
 }
 .nbfx-tab-pane > .tab-header-area > .headers-region > .tab > .tab-container > .tab-label {

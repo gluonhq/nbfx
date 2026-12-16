@@ -126,7 +126,8 @@ public class GitHistoryElementTest {
             assertSame(element.getToolBar(), element.getToolBar());
             // A tool bar, which sends what does not fit beside the buttons to its menu.
             javafx.scene.control.ToolBar tools = (javafx.scene.control.ToolBar) element.getToolBar();
-            assertTrue(tools.getItems().contains(pane.compareBox()));
+            // What is compared with, in one item with what names it.
+            assertTrue(tools.getItems().contains(pane.compareBox().getParent()));
             assertEquals(0, tools.getMinWidth(), 0);
             assertTrue(element.getToolBar().getStyleClass().contains("git-history-bar-embedded"));
             // Of the file alone: its commits over the diff, as the History of an editor is.

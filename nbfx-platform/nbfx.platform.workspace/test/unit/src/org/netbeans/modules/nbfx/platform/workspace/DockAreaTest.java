@@ -164,6 +164,13 @@ public class DockAreaTest {
             assertEquals(200, f.main.getWidth(), 0.5);
             assertEquals(100, f.main.getHeight(), 0.5);
             assertEquals(150, below.getHeight(), 0.5);
+            // From the top left of the area: what is cut is at its right and at its bottom, as
+            // in NetBeans, and not at its left and its top as well, as of panes centred in it.
+            Bounds first = f.area.sceneToLocal(f.navigator.localToScene(f.navigator.getBoundsInLocal()));
+            assertEquals("not cut at the left", 0, first.getMinX(), 0.5);
+            assertEquals("not cut at the top", 0, first.getMinY(), 0.5);
+            assertTrue(first.getMaxX() + "", first.getMaxX() > 250);
+            assertTrue(first.getMaxY() + "", first.getMaxY() > 125);
             // What does not fit is cut at the edge of the area: nothing is drawn past it.
             Bounds cut = f.area.getClip().getBoundsInLocal();
             assertEquals(250, cut.getWidth(), 0.5);

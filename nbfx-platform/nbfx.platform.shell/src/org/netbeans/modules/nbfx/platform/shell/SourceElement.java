@@ -31,11 +31,16 @@ import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToolBar;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.StackPane;
+import javafx.util.Subscription;
 import org.netbeans.api.nbfx.icons.ToolIcons;
 import org.openide.util.NbBundle;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.spi.nbfx.multiview.MultiViewElement;
 import org.netbeans.spi.nbfx.multiview.MultiViewElementRegistration;
+import org.netbeans.api.nbfx.actions.ActionIds;
+import org.netbeans.api.nbfx.actions.ActionRegistry;
+import org.netbeans.api.nbfx.actions.Command;
+import javafx.scene.input.KeyCombination;
 import org.openide.util.Lookup;
 
 /**
@@ -53,6 +58,9 @@ import org.openide.util.Lookup;
  * and uncomments them. The buttons do not take the keyboard from the editor they act on: with
  * the keyboard each is reached from the Edit menu, by its shortcut where it has one. In a tab
  * that is split they act on the half that has the keyboard, as the menu does.
+ * <p>
+ * Its registration names no icon, on purpose: the button that picks an element reads its name,
+ * as the Source, History and Design buttons of a NetBeans editor do.
  */
 @MultiViewElementRegistration(mimeType = "", id = SourceElement.ID,
         displayName = "#MultiView.source", position = SourceElement.POSITION)
@@ -74,6 +82,10 @@ public final class SourceElement implements MultiViewElement {
     private BooleanProperty highlightOf;
     private Button comment;
     private Button uncomment;
+    private Button shiftLeft;
+    private Button shiftRight;
+    /** What follows the mouse over the bar, until the tab is closed. */
+    private Subscription overBar = Subscription.EMPTY;
 
     /**
      * @param context the context of the tab, with its {@link EditorDocument}
@@ -101,17 +113,18 @@ public final class SourceElement implements MultiViewElement {
     }
 
     private ToolBar createToolBar() {
-        Button findSelection = button(ToolIcons.FIND_SELECTION, "findSelection", EditorDocument::findSelection);
-        Button findPrevious = button(ToolIcons.FIND_PREVIOUS, "findPrevious", EditorDocument::findPrevious);
-        Button findNext = button(ToolIcons.FIND_NEXT, "findNext", EditorDocument::findNext);
+        Button findSelection = button(ToolIcons.FIND_SELECTION, "findSelection", ActionIds.FIND_SELECTION, EditorDocument::findSelection);
+        Button findPrevious = button(ToolIcons.FIND_PREVIOUS, "findPrevious", ActionIds.FIND_PREVIOUS, EditorDocument::findPrevious);
+        Button findNext = button(ToolIcons.FIND_NEXT, "findNext", ActionIds.FIND_NEXT, EditorDocument::findNext);
         highlight = new ToggleButton();
-        describe(highlight, ToolIcons.TOGGLE_HIGHLIGHT, "highlight");
+        describe(highlight, ToolIcons.TOGGLE_HIGHLIGHT, "highlight", ActionIds.TOGGLE_SEARCH_HIGHLIGHT);
         highlightOf = document.searchHighlightProperty();
         highlight.selectedProperty().bindBidirectional(highlightOf);
-        Button shiftLeft = button(ToolIcons.SHIFT_LINE_LEFT, "shiftLeft", EditorDocument::shiftLeft);
-        Button shiftRight = button(ToolIcons.SHIFT_LINE_RIGHT, "shiftRight", EditorDocument::shiftRight);
-        comment = button(ToolIcons.COMMENT, "comment", EditorDocument::comment);
-        uncomment = button(ToolIcons.UNCOMMENT, "uncomment", EditorDocument::uncomment);
+        shiftLeft = button(ToolIcons.SHIFT_LINE_LEFT, "shiftLeft", ActionIds.SHIFT_LINE_LEFT, EditorDocument::shiftLeft);
+        shiftRight = button(ToolIcons.SHIFT_LINE_RIGHT, "shiftRight", ActionIds.SHIFT_LINE_RIGHT,
+                EditorDocument::shiftRight);
+        comment = button(ToolIcons.COMMENT, "comment", ActionIds.COMMENT_LINES, EditorDocument::comment);
+        uncomment = button(ToolIcons.UNCOMMENT, "uncomment", ActionIds.UNCOMMENT_LINES, EditorDocument::uncomment);
         // Of a text that takes edits; and, to comment it, of a language that has a comment.
         for (Button edits : new Button[] {shiftLeft, shiftRight}) {
             edits.disableProperty().bind(document.editableProperty().not());
@@ -125,7 +138,7 @@ public final class SourceElement implements MultiViewElement {
         bar.setMinWidth(0);
         bar.getStyleClass().add("multiview-source-tool-bar");
         // And as the mouse comes to the bar, for a bar that stays in sight all along.
-        bar.hoverProperty().subscribe(over -> {
+        overBar = bar.hoverProperty().subscribe(over -> {
             if (over) {
                 commentsAsNow();
             }
@@ -152,20 +165,26 @@ public final class SourceElement implements MultiViewElement {
         }
     }
 
-    /** The tab is closed: the bar lets go of the document. */
+    /**
+     * The tab is closed: the bar lets go of the document - of its highlight, of whether it takes
+     * edits, for every button that follows it, and of asking it for its comment as the mouse
+     * comes over.
+     */
     @Override
     public void componentClosed() {
         if (highlight != null) {
             highlight.selectedProperty().unbindBidirectional(highlightOf);
-            for (Button edits : new Button[] {comment, uncomment}) {
+            for (Button edits : new Button[] {shiftLeft, shiftRight, comment, uncomment}) {
                 edits.disableProperty().unbind();
             }
+            overBar.unsubscribe();
+            overBar = Subscription.EMPTY;
         }
     }
 
-    private Button button(String icon, String key, Consumer<EditorDocument> action) {
+    private Button button(String icon, String key, String command, Consumer<EditorDocument> action) {
         Button button = new Button();
-        describe(button, icon, key);
+        describe(button, icon, key, command);
         button.setOnAction(event -> action.accept(acted()));
         return button;
     }
@@ -185,15 +204,30 @@ public final class SourceElement implements MultiViewElement {
         this.target = Objects.requireNonNull(target);
     }
 
-    private static void describe(ButtonBase button, String icon, String key) {
+    /**
+     * @param command the id of the command of the Edit menu that does the same: its keys are said
+     *        with what the button does, as NetBeans says them, to who points at it
+     */
+    private static void describe(ButtonBase button, String icon, String key, String command) {
         String text = NbBundle.getMessage(SourceElement.class, "MultiView.source." + key);
         button.setGraphic(ToolIcons.view(icon));
-        button.setTooltip(new Tooltip(text));
+        button.setTooltip(new Tooltip(withKeys(text, keysOf(command))));
         button.setAccessibleText(text);
         button.getStyleClass().add("multiview-tool-button");
         // The keyboard stays in the editor, with the selection the button acts on: pressed with
         // the mouse only, and reached with the keyboard from the Edit menu.
         button.setFocusTraversable(false);
+    }
+
+    /** The keys of the command {@code id}, or {@code null}: no such command here, or one with none. */
+    private static KeyCombination keysOf(String id) {
+        ActionRegistry registry = Lookup.getDefault().lookup(ActionRegistry.class);
+        return registry == null ? null : registry.find(id).map(Command::getAccelerator).orElse(null);
+    }
+
+    /** What a button tells who points at it: what it does and, in brackets, the keys that do the same. */
+    static String withKeys(String text, KeyCombination keys) {
+        return keys == null ? text : text + " (" + keys.getDisplayText() + ")";
     }
 
     /** Shows {@code node} for the document: its editor, or the two of a split. */
@@ -203,6 +237,7 @@ public final class SourceElement implements MultiViewElement {
 
     @Override
     public void requestFocus() {
-        document.requestFocus();
+        // Of a split, the half that has the keyboard, or had it last: not always the first.
+        acted().requestFocus();
     }
 }

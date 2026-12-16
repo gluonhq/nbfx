@@ -29,14 +29,17 @@
  *
  * Text should read at 4.5:1 (WCAG AA for normal text) on what it sits on: -nbfx-text-strong,
  * -nbfx-text, -nbfx-text-muted, -nbfx-text-faint, -nbfx-accent-text, -nbfx-danger and
- * -nbfx-output-success on -nbfx-surface, -nbfx-on-accent on -nbfx-accent, -nbfx-text and
- * -nbfx-text-strong on -nbfx-hover and -nbfx-text-strong on -nbfx-neutral, and
- * -nbfx-editor-text-error on -nbfx-editor-bg. The bundled themes are tested for it.
+ * -nbfx-output-success on -nbfx-surface, -nbfx-on-accent on -nbfx-accent and on
+ * -nbfx-accent-hover, -nbfx-text and -nbfx-text-strong on -nbfx-hover, -nbfx-text-strong on
+ * -nbfx-neutral, on -nbfx-canvas, on -nbfx-chrome-active, on -nbfx-chrome-hover and on
+ * -nbfx-pressed, and -nbfx-editor-text-error on -nbfx-editor-bg. So do the colours of a changed
+ * file (-nbfx-neutral-added, -modified, -deleted, -conflicted) on -nbfx-neutral, the row
+ * selected in a view that does not have the focus. The bundled themes are tested for it.
  *
- * Not held to it: the colours of a change (added, modified, deleted, in conflict) on
- * -nbfx-neutral, the row selected in a view that does not have the focus - the name of the row
- * is, and the colour says again what its icon and its state already say; and -nbfx-on-accent on
- * -nbfx-accent-hover, the accent as the mouse is over it.
+ * The marks of the strip at the edge of the editor are not text, and are not held to it: they
+ * are told apart by their hue, -nbfx-editor-stripe-occurrence from -nbfx-editor-search-match,
+ * -nbfx-editor-squiggle-warning and -nbfx-editor-squiggle-error. The bundled themes are tested
+ * for that too.
  *
  * Groups:
  *   -nbfx-accent..-nbfx-pressed     shell surfaces, text, icons, borders, scroll bars, danger
@@ -46,6 +49,10 @@
  *   -nbfx-output-*                  optional: Output window text by kind (text, error, warning,
  *                                   success, muted); they default to the tokens above, except
  *                                   -nbfx-output-success, a green a dark theme should set
+ *   -nbfx-neutral-*                 optional: the name of a changed file (added, modified,
+ *                                   deleted, conflicted) on -nbfx-neutral; they default to the
+ *                                   colours it has on the surface, which a theme sets apart
+ *                                   where those do not read on its neutral
  *   -nbfx-diff-*                    optional: the blocks a diff marks (added, deleted, changed);
  *                                   the outlines default to the tokens above, the fills
  *                                   (-nbfx-diff-*-bg) are translucent values a dark theme should set
@@ -63,7 +70,7 @@
      * the bundled themes to it.
      */
     -nbfx-accent: #2775BF;
-    -nbfx-accent-hover: #3C83C5;
+    -nbfx-accent-hover: #1F69B0;
     -nbfx-accent-tint: #2775BF50;
     -nbfx-on-accent: white;
     -nbfx-accent-text: -nbfx-accent;
@@ -131,6 +138,11 @@
     -nbfx-editor-separator: #9C9C9C;
     -nbfx-editor-crumb-hover: #E4E6EB;
     -nbfx-editor-button-selected-hover: #C4C4C4;
+
+    /* A changed file on the row selected in a view without the focus: darker, to read on -nbfx-neutral */
+    -nbfx-neutral-added: #136030;
+    -nbfx-neutral-modified: #19589A;
+    -nbfx-neutral-conflicted: #A51D1D;
 
     /* Syntax colors used by the code editor's token categories */
     -nbfx-code-keyword: #336BDD;

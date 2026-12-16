@@ -27,26 +27,39 @@
 /*
  * The files version control reports as changed, as in the Git status window. A selected row keeps
  * the colour while the tree is not focused - the theme would draw it in the strong text colour -
- * and gives it up for the one that reads on the selection bar while it is.
+ * as the one of that change that reads on its bar, and gives it up for the one that reads on the
+ * selection bar while it is.
  */
-.tree-cell:vcs-added,
-.tree-cell:filled:selected:vcs-added {
+.tree-cell:vcs-added {
     -fx-text-fill: -nbfx-output-success;
 }
 
-.tree-cell:vcs-modified,
-.tree-cell:filled:selected:vcs-modified {
+.tree-cell:vcs-modified {
     -fx-text-fill: -nbfx-accent-text;
 }
 
-.tree-cell:vcs-deleted,
-.tree-cell:filled:selected:vcs-deleted {
+.tree-cell:vcs-deleted {
     -fx-text-fill: -nbfx-text-faint;
 }
 
-.tree-cell:vcs-conflicted,
-.tree-cell:filled:selected:vcs-conflicted {
+.tree-cell:vcs-conflicted {
     -fx-text-fill: -nbfx-editor-text-error;
+}
+
+.tree-cell:filled:selected:vcs-added {
+    -fx-text-fill: -nbfx-neutral-added;
+}
+
+.tree-cell:filled:selected:vcs-modified {
+    -fx-text-fill: -nbfx-neutral-modified;
+}
+
+.tree-cell:filled:selected:vcs-deleted {
+    -fx-text-fill: -nbfx-neutral-deleted;
+}
+
+.tree-cell:filled:selected:vcs-conflicted {
+    -fx-text-fill: -nbfx-neutral-conflicted;
 }
 
 .tree-view:focused .tree-cell:filled:selected:vcs-added,
