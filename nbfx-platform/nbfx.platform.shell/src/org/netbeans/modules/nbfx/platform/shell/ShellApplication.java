@@ -403,7 +403,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         LifecycleManager.getDefault().exit();
     }
 
-    private void unbindContentLifecycles() {
+    void unbindContentLifecycles() {
         if (viewLifecycle != null) {
             NbfxTabPane.removeViewLifecycle(viewLifecycle);
             viewLifecycle = null;
@@ -697,18 +697,6 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             }
         };
         NbfxTabPane.addEditorLifecycle(editorLifecycle);
-    }
-
-    /** Removes the content lifecycles this shell registered. */
-    void unbindContentLifecycles() {
-        if (viewLifecycle != null) {
-            NbfxTabPane.removeViewLifecycle(viewLifecycle);
-            viewLifecycle = null;
-        }
-        if (editorLifecycle != null) {
-            NbfxTabPane.removeEditorLifecycle(editorLifecycle);
-            editorLifecycle = null;
-        }
     }
 
     /**
