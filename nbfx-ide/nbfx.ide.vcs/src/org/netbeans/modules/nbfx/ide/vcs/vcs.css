@@ -134,6 +134,23 @@
     -fx-text-fill: -nbfx-editor-text-error;
 }
 
+/* On the row selected while the table does not have the focus: the colours that read on its bar. */
+.git-status-table .tree-table-row-cell:selected:filled > .git-file-cell:vcs-modified {
+    -fx-text-fill: -nbfx-neutral-modified;
+}
+
+.git-status-table .tree-table-row-cell:selected:filled > .git-file-cell:vcs-added {
+    -fx-text-fill: -nbfx-neutral-added;
+}
+
+.git-status-table .tree-table-row-cell:selected:filled > .git-file-cell:vcs-deleted {
+    -fx-text-fill: -nbfx-neutral-deleted;
+}
+
+.git-status-table .tree-table-row-cell:selected:filled > .git-file-cell:vcs-conflicted {
+    -fx-text-fill: -nbfx-neutral-conflicted;
+}
+
 .git-status-table:focused > .virtual-flow > .clipped-container > .sheet > .tree-table-row-cell:selected:filled > .git-file-cell {
     -fx-text-fill: -nbfx-on-accent;
 }

@@ -30,11 +30,12 @@
      * Accent: selection, focus, drop targets. -nbfx-accent fills a selected row, and -nbfx-on-accent
      * is the text on it; -nbfx-accent-text is the accent as text on -nbfx-surface - a file
      * modified, a link - which a dark theme sets lighter than the fill, as one value cannot read
-     * both ways. Each pair reaches 4.5:1, the AA contrast of normal text; ThemeContrastTest holds
-     * the bundled themes to it.
+     * both ways. -nbfx-accent-hover is the fill as the mouse is over it, with the same text on it:
+     * darker than the accent where that text is light. Each pair reaches 4.5:1, the AA contrast
+     * of normal text; ThemeContrastTest holds the bundled themes to it.
      */
     -nbfx-accent: #2775BF;
-    -nbfx-accent-hover: #3C83C5;
+    -nbfx-accent-hover: #1F69B0;
     -nbfx-accent-tint: #2775BF50;
     -nbfx-on-accent: white;
     -nbfx-accent-text: -nbfx-accent;
@@ -140,6 +141,18 @@
     -nbfx-output-warning: -nbfx-editor-squiggle-warning;
     -nbfx-output-success: #1A7F3E;
     -nbfx-output-muted: -nbfx-text-faint;
+
+    /*
+     * The name of a changed file on -nbfx-neutral, the bar of the row selected in a view that
+     * does not have the focus: by change, as it is coloured on the surface. They follow the
+     * colours of the surface, and the plain text for a file deleted - the faint one is not for
+     * that bar; a theme whose colours of the surface do not read at 4.5:1 on its neutral sets
+     * them, darker on a light bar and lighter on a dark one.
+     */
+    -nbfx-neutral-added: -nbfx-output-success;
+    -nbfx-neutral-modified: -nbfx-accent-text;
+    -nbfx-neutral-deleted: -nbfx-text;
+    -nbfx-neutral-conflicted: -nbfx-editor-text-error;
 
     /*
      * The blocks a diff marks, by kind: the colour of their outline, which follows the theme

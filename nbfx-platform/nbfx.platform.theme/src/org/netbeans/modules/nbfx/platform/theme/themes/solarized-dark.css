@@ -30,7 +30,7 @@
  */
 .root {
     -nbfx-accent: #1E6FA8;
-    -nbfx-accent-hover: #2A7DB8;
+    -nbfx-accent-hover: #19639A;
     -nbfx-accent-tint: #1E6FA880;
     -nbfx-on-accent: #FDF6E3;
     -nbfx-accent-text: #52A9E2;
@@ -96,6 +96,10 @@
 
     /* Output window: the result of a build that passed; the other kinds follow the tokens above */
     -nbfx-output-success: #93A800;
+
+    /* A changed file on the row selected in a view without the focus: lighter, to read on -nbfx-neutral */
+    -nbfx-neutral-added: #9BB100;
+    -nbfx-neutral-conflicted: #F28582;
 
     /* Diff: the fill of a block, its outline colour let through; the outlines follow the tokens above */
     -nbfx-diff-added-bg: #93A8004D;
