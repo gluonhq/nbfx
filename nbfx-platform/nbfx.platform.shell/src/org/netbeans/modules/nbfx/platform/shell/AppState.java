@@ -446,19 +446,30 @@ public final class AppState {
                 livePayloadPrefixes.add(payloadPrefix);
                 liveLayoutPrefixes.add(layoutPrefix);
             }
+            // Collect descriptors written by a newer build before pruning anything: their id
+            // and chunk keys are enumerated in arbitrary order.
             for (String key : existingKeys) {
                 if (key.startsWith(CUSTOM_WINDOW_BOUNDS_PREFIX) && key.endsWith(".session")
                         && !liveKeys.contains(key)) {
                     String raw = getStrict(key, null);
                     if (raw != null && raw.startsWith("v") && !raw.startsWith("v1\t")) {
-                        // A descriptor from a newer build: keep it and its chunks untouched.
                         preservedBases.add(key.substring(0, key.length() - ".session".length()));
-                        continue;
                     }
-                    prefs.remove(key);
+                }
+            }
+            for (String key : existingKeys) {
+                if (key.startsWith(CUSTOM_WINDOW_BOUNDS_PREFIX) && key.endsWith(".session")
+                        && !liveKeys.contains(key)) {
+                    String base = key.substring(0, key.length() - ".session".length());
+                    if (!preservedBases.contains(base)) {
+                        prefs.remove(key);
+                    }
                 } else if (key.startsWith(CUSTOM_WINDOW_BOUNDS_PREFIX) && key.endsWith(".id")
                         && !liveIdKeys.contains(key)) {
-                    prefs.remove(key);
+                    String base = key.substring(0, key.length() - ".id".length());
+                    if (!preservedBases.contains(base)) {
+                        prefs.remove(key);
+                    }
                 } else if (key.startsWith(CUSTOM_WINDOW_BOUNDS_PREFIX) && key.contains(".payload.")
                         && livePayloadPrefixes.stream().noneMatch(key::startsWith)
                         && preservedBases.stream().noneMatch(base -> key.startsWith(base + ".payload."))) {
@@ -1641,7 +1652,13 @@ public final class AppState {
 
     private static PaneLayout.FloatingOptions parseFloatingOptions(String field) {
         String[] parts = field.split(TAB_SEP, -1);
-        int offset = parts.length > 1 && "v1".equals(parts[1]) ? 1 : 0;
+        int offset = 0;
+        if (parts.length > 1 && parts[1].matches("v\\d+")) {
+            if (!"v1".equals(parts[1])) {
+                return null;
+            }
+            offset = 1;
+        }
         String profileId = parts.length > 1 + offset ? validProfileId(parts[1 + offset]) : null;
         WindowDecoration decoration = parts.length > 2 + offset
                 ? parseEnum(WindowDecoration.class, parts[2 + offset]) : null;

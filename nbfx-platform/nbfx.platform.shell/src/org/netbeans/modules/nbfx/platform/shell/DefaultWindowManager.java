@@ -1090,7 +1090,9 @@ final class DefaultWindowManager implements WindowManager {
         double y = defaultFloatingY(options);
         WindowOptions effective = effectiveWindowOptions(options, content.lookup());
         AppState.CustomWindowState stored = appState == null ? null : appState.customWindowState(id);
-        boolean visible = stored == null || stored.visible();
+        // An explicit create always shows the window; session restore is the only path that
+        // preserves a stored hidden state.
+        boolean visible = true;
         if (effective.rememberBounds() && appState != null) {
             AppState.WindowBounds bounds = stored == null ? appState.customWindowBounds(id)
                     : stored.rememberBounds() ? stored.bounds() : null;
@@ -1439,10 +1441,9 @@ final class DefaultWindowManager implements WindowManager {
         WindowContent content = restoration.content();
         CustomWindow window = null;
         try {
+            // The provider's current options drive profile/hint/policy selection; a persisted
+            // profile id no longer overrides a changed product declaration.
             ShellChromeProfile profile = current.profile();
-            if (profile == null && state.profileId() != null) {
-                profile = ShellProfileRegistry.find(state.profileId()).orElse(null);
-            }
             double width = current.width();
             double height = current.height();
             double x = defaultFloatingX(current);

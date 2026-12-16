@@ -395,9 +395,9 @@ public final class SessionRestorer {
      * visibility. Files that no longer exist - typically those of a project that is no longer open -
      * are skipped. Safe to call on the FX thread once every project of the session has finished loading.
      *
-     * @param done run on the FX thread once the layout has been applied and focus resolved, with the
-     *             document of the tab that ended up focused ({@code null} when that is not an editor);
-     *             may be {@code null} itself
+     * @param done run on the FX thread once the layout has been applied, with the document of the
+     *             tab selected for focus ({@code null} when that is not an editor); focus settlement
+     *             remains a separate best-effort step and the callback may be {@code null}
      */
     public void restoreSession(Consumer<EditorDocument> done) {
         Layout layout = appState.getSessionLayout();
@@ -427,8 +427,7 @@ public final class SessionRestorer {
             // focuses the new tab, and the persisted active pane must win afterwards.
             openStartupViews();
             restoreCustomWindows();
-            // A persisted hidden window cannot take focus. Resolve the actual fallback and report
-            // its document only after that pane has been focused.
+            // Report completion as soon as the layout is applied; focus is requested separately.
             focusActivePane(focusPane, done);
         });
     }
@@ -440,7 +439,11 @@ public final class SessionRestorer {
 
     private static void runSafely(Consumer<EditorDocument> done, EditorDocument focused) {
         if (done != null) {
-            done.accept(focused);
+            try {
+                done.accept(focused);
+            } catch (RuntimeException ex) {
+                LOG.log(Level.WARNING, "Session restore completion callback failed", ex);
+            }
         }
     }
 

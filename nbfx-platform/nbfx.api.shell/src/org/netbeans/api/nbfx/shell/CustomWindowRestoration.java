@@ -26,7 +26,7 @@ import java.util.Objects;
  *
  * @param options current product defaults; kind must be {@link WindowKind#CUSTOM}
  * @param content freshly created, unattached product content
- * @since 1.19
+ * @since 1.20
  */
 public record CustomWindowRestoration(WindowOptions options, WindowContent content) {
 

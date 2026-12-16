@@ -23,7 +23,7 @@ package org.netbeans.api.nbfx.shell;
  * {@code Lookup} (for example with {@code @ServiceProvider}); at most one provider may support a given
  * {@link WindowId}. Methods are called on the JavaFX Application Thread.
  *
- * @since 1.19
+ * @since 1.20
  */
 public interface CustomWindowProvider {
 

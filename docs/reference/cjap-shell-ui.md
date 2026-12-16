@@ -801,9 +801,10 @@ capture and removed immediately on explicit close. Legacy bounds alone never res
 
 C3-3j adds `CustomWindowProvider` and `CustomWindowRestoration` for automatic content recreation. The
 product registers one provider per stable `WindowId`; the shell passes the opaque saved
-`WindowContentState.payload` and receives fresh unattached content plus current default options. Persisted
-profile id, title, decoration, close policy and resizability override those defaults when valid; icon,
-owner and modality remain product-owned. Exactly one provider must support an id. Missing or ambiguous
+`WindowContentState.payload` and receives fresh unattached content plus current options. The provider's
+current options own title, decoration, close policy, profile and resizability; persisted state supplies
+bounds and visibility. An explicit `createCustomWindow` always shows the window. Icon, owner and modality
+remain product-owned. Exactly one provider must support an id. Missing or ambiguous
 providers skip that window, and a product-created live window wins over automatic restore. Visible custom
 windows are shown without explicit front/focus requests, while hidden windows are never shown. Missing,
 ambiguous or failed restores keep their descriptors for a later launch; only explicit close or a
@@ -867,7 +868,7 @@ public record ShellProfileSpec(
     <attr name="windowKind" stringvalue="FLOATING"/>
     <attr name="regions" stringvalue="nbfx:toolbar,nbfx:dock,nbfx:status,nbfx:overlay"/>
     <attr name="decoration" stringvalue="NATIVE"/>
-    <attr name="systemMenuBar" boolvalue="false"/>
+    <attr name="systemMenuBar" boolvalue="true"/>
 </folder>
 ```
 
@@ -989,8 +990,9 @@ hashed keys with persisted monotonic generations below preference limits. Bounds
 identity with legacy-read fallback. A failed save preserves the last good payload, strict descriptor read
 failure prevents capture from pruning stored windows, and oversized payloads keep current metadata.
 Invalid custom `REDOCK` metadata falls back to the provider's close policy, and blank titles round-trip
-exactly. Restore asks the single supporting `CustomWindowProvider` for fresh content/current options,
-merges persisted values, and creates the stage without activation. Missing, ambiguous or failed restores
+exactly. Custom-window descriptors and detached `WINDOW_OPTIONS` carry a `v1` schema token; descriptors
+written by a newer schema are preserved untouched and are not rewritten as `v1`. Restore asks the single supporting `CustomWindowProvider` for fresh content/current options,
+applies persisted bounds and visibility, and creates the stage without activation. Missing, ambiguous or failed restores
 preserve their descriptors; already-live product ids win.
 
 C3-3k persists `WindowContentState.layout` as a generation-matched sidecar using the standalone

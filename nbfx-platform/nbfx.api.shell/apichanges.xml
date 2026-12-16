@@ -433,9 +433,11 @@
             <description>
                 Adds <code>CustomWindowProvider</code> and <code>CustomWindowRestoration</code>.
                 A product provider recreates fresh content from the stable <code>WindowId</code> and
-                opaque <code>WindowContentState</code>, and supplies current default options. The
-                shell merges persisted safe options and visibility; missing or ambiguous providers
-                skip the affected window without failing startup.
+                opaque <code>WindowContentState</code>, and supplies current options. The provider's
+                current options own title, decoration, close policy, profile and resizability;
+                persisted state supplies bounds and visibility on restore. An explicit
+                <code>createCustomWindow</code> always shows the window. Missing or ambiguous
+                providers skip the affected window without failing startup.
             </description>
             <class package="org.netbeans.api.nbfx.shell" name="CustomWindowProvider"/>
             <class package="org.netbeans.api.nbfx.shell" name="CustomWindowRestoration"/>
