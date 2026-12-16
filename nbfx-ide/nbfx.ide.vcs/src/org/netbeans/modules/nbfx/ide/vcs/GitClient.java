@@ -256,16 +256,40 @@ final class GitClient {
     /**
      * How git names {@code path}, a file or a folder of the working tree at {@code root}, from
      * there: with {@code /} between its folders, and {@code .} for the tree itself. As it is on
-     * disk, whatever links lead to it; {@code null} for one that is not in the tree.
+     * disk, whatever links lead to it; one that is a link itself is the link, which is what git
+     * keeps, and not what it leads to. {@code null} for one that is not in the tree.
      */
     static String named(Path root, Path path) {
         Path tree = real(root);
-        Path file = real(path);
+        Path file = entry(root, path);
         if (!file.startsWith(tree)) {
             return null;
         }
         String named = tree.relativize(file).toString().replace(java.io.File.separatorChar, '/');
         return named.isEmpty() ? "." : named;
+    }
+
+    /**
+     * Whether {@code path}, in the working tree at {@code root}, is a folder to git: not a link
+     * to one, which is a file to it.
+     */
+    static boolean isFolder(Path root, Path path) {
+        return java.nio.file.Files.isDirectory(entry(root, path), java.nio.file.LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /**
+     * {@code path} as it is on disk: a link in the tree at {@code root} as the link. A link from
+     * elsewhere to the tree or into it - a project opened through one - is what it leads to.
+     */
+    private static Path entry(Path root, Path path) {
+        Path absolute = path.toAbsolutePath().normalize();
+        if (java.nio.file.Files.isSymbolicLink(absolute) && !absolute.equals(root.toAbsolutePath().normalize())) {
+            Path link = real(absolute.getParent()).resolve(absolute.getFileName());
+            if (link.startsWith(real(root))) {
+                return link;
+            }
+        }
+        return real(absolute);
     }
 
     /** As it is on disk; of what is not there, as far up as it is. */

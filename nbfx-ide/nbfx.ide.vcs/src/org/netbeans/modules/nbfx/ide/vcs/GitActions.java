@@ -74,7 +74,8 @@ final class GitActions {
     private final Runnable showBrowser;
 
     /**
-     * @param root gives the working tree the actions of the repository are done in, when one is chosen
+     * @param root gives the working tree the actions of the repository are done in, when one is chosen;
+     *        those of a file or a folder are done in the one it is in
      * @param showChanges what Show Changes does
      * @param diffed gives what Diff compares, and what Add and Commit are of, when one is chosen
      * @param showHistory what Show History does
@@ -187,7 +188,7 @@ final class GitActions {
     void add() {
         Path selected = selected();
         if (selected != null) {
-            of((actions, read) -> actions.add(read, selected));
+            of(treeOf(selected), (actions, read) -> actions.add(read, selected));
         }
     }
 
@@ -201,7 +202,7 @@ final class GitActions {
         if (selected == null) {
             commitAll();
         } else {
-            of((actions, read) -> actions.commit(read, selected));
+            of(treeOf(selected), (actions, read) -> actions.commit(read, selected));
         }
     }
 
@@ -214,7 +215,7 @@ final class GitActions {
     void checkoutFiles() {
         Path selected = selected();
         if (selected != null) {
-            of((actions, read) -> actions.checkoutFiles(read, selected));
+            of(treeOf(selected), (actions, read) -> actions.checkoutFiles(read, selected));
         }
     }
 
@@ -222,7 +223,7 @@ final class GitActions {
     void revert() {
         Path selected = selected();
         if (selected != null) {
-            of((actions, read) -> actions.revert(read, selected));
+            of(treeOf(selected), (actions, read) -> actions.revert(read, selected));
         }
     }
 
@@ -230,7 +231,7 @@ final class GitActions {
     void ignore() {
         Path selected = selected();
         if (selected != null) {
-            of((actions, read) -> actions.ignore(read, selected));
+            of(treeOf(selected), (actions, read) -> actions.ignore(read, selected));
         }
     }
 
@@ -238,7 +239,7 @@ final class GitActions {
     void unignore() {
         Path selected = selected();
         if (selected != null) {
-            of((actions, read) -> actions.unignore(read, selected));
+            of(treeOf(selected), (actions, read) -> actions.unignore(read, selected));
         }
     }
 
@@ -247,9 +248,9 @@ final class GitActions {
      * tells {@code then}, unless they are of something else by then.
      */
     void readIgnore(Consumer<GitIgnore.State> then) {
-        Path tree = root.get();
         Path selected = selected();
-        if (tree != null && selected != null) {
+        Path tree = selected == null ? null : treeOf(selected);
+        if (tree != null) {
             GitIgnore.read(tree, selected, state -> {
                 if (selected.equals(selected())) {
                     then.accept(state);
@@ -267,6 +268,16 @@ final class GitActions {
         FileObject file = diffed.get();
         java.io.File onDisk = file == null ? null : org.openide.filesystems.FileUtil.toFile(file);
         return onDisk == null ? null : onDisk.toPath();
+    }
+
+    /**
+     * The working tree {@code selected} is in, which is where what is done to it is done: not
+     * always that of the selected project - the file of an editor may be of no open project, or
+     * in a repository of its own within one.
+     */
+    private Path treeOf(Path selected) {
+        Path own = GitMenus.workingTreeOf(selected.toFile());
+        return own != null ? own : root.get();
     }
 
     /** Commit All: every change of the repository, with the message asked for. */
@@ -388,7 +399,11 @@ final class GitActions {
      * action changed is looked at again by whoever shows the state of the files.
      */
     private void of(BiConsumer<GitBrowserActions, GitRepositoryInfo> action) {
-        Path tree = root.get();
+        of(root.get(), action);
+    }
+
+    /** As the other, with the repository of {@code tree}; nothing is done without one. */
+    private void of(Path tree, BiConsumer<GitBrowserActions, GitRepositoryInfo> action) {
         if (tree == null) {
             return;
         }

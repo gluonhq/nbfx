@@ -61,7 +61,7 @@ final class GitRevert {
      * @param branch the name of a branch to start, or {@code null}
      */
     static GitClient.Result checkoutRevision(Path root, String revision, String branch) {
-        if (!valid(revision) || branch != null && !valid(branch)) {
+        if (!valid(revision) || branch != null && !GitRemotes.validBranch(branch)) {
             return new GitClient.Result(1, NbBundle.getMessage(GitRevert.class, "Git.checkout.invalid",
                     valid(revision) ? branch : revision));
         }
@@ -120,6 +120,21 @@ final class GitRevert {
             done = git(root, "--literal-pathspecs", "clean", "--force", "-d", "--quiet", "--", named);
         }
         return done;
+    }
+
+    /**
+     * As {@link #checkoutFiles(Path, Path, String)}, of the files at {@code paths}: those chosen
+     * among the files of a folder that differ, each as git names it from {@code root}. The
+     * others of the folder stay as they are.
+     */
+    static GitClient.Result checkoutFiles(Path root, List<String> paths, String revision) {
+        if (revision == null) {
+            return GitClient.withPaths(root, paths, "checkout");
+        }
+        if (!valid(revision)) {
+            return new GitClient.Result(1, NbBundle.getMessage(GitRevert.class, "Git.checkout.invalid", revision));
+        }
+        return GitClient.withPaths(root, paths, "checkout", revision.strip());
     }
 
     /** How many paths a command is given on its line at once, where it reads them from nowhere else. */

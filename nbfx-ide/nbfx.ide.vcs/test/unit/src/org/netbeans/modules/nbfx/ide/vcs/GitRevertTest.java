@@ -226,6 +226,33 @@ public class GitRevertTest {
         assertEquals(Map.of("src/c.txt", VcsChangeKind.MODIFIED), changes(VcsCompareMode.HEAD_VS_INDEX));
     }
 
+    @Test
+    public void checkoutOfTheFilesChosenTakesThoseBackAndLeavesTheOthersOfTheFolder() throws Exception {
+        write("src/b.txt", "changed\n");
+        write("src/c.txt", "changed, and not chosen\n");
+        write("a.txt", "changed since v1, and chosen\n");
+
+        // From a revision: on disk and in the index.
+        GitClient.Result done = GitRevert.checkoutFiles(root, java.util.List.of("src/b.txt", "a.txt"), "v1");
+        assertEquals(done.output(), 0, done.exitCode());
+        assertEquals("first\n", read("src/b.txt"));
+        assertEquals("first\n", read("a.txt"));
+        assertEquals("changed, and not chosen\n", read("src/c.txt"));
+
+        // From the index: what is staged of the one chosen is the file again.
+        write("src/b.txt", "staged\n");
+        GitRefsTest.git(root, "add", "src/b.txt");
+        write("src/b.txt", "changed again\n");
+        done = GitRevert.checkoutFiles(root, java.util.List.of("src/b.txt"), null);
+        assertEquals(done.output(), 0, done.exitCode());
+        assertEquals("staged\n", read("src/b.txt"));
+        assertEquals("changed, and not chosen\n", read("src/c.txt"));
+
+        // Never given to git as an option.
+        assertFalse(GitRevert.checkoutFiles(root, java.util.List.of("src/b.txt"), "--force").exitCode() == 0);
+    }
+
+
     private GitClient.Result git(String... args) {
         return GitClient.result(root, Map.of(), args);
     }
@@ -236,6 +263,43 @@ public class GitRevertTest {
             changes.put(file.path(mode), file.change(mode).orElseThrow());
         }
         return changes;
+    }
+
+    @Test
+    public void aLinkIsRevertedAndCheckedOutItselfAndNotWhatItLeadsTo() throws Exception {
+        Path outside = temp.newFolder("elsewhere").toPath().toRealPath();
+        link("to-file", "a.txt");
+        link("to-folder", "src");
+        link("to-outside", outside.toString());
+        GitRefsTest.git(root, "add", "-A");
+        GitRefsTest.git(root, "commit", "--quiet", "-m", "links");
+        write("a.txt", "not committed\n");
+        write("src/b.txt", "not committed\n");
+
+        for (String name : java.util.List.of("to-file", "to-folder", "to-outside")) {
+            // Leads elsewhere than committed, and then taken back.
+            for (boolean revert : new boolean[] {true, false}) {
+                Files.delete(root.resolve(name));
+                link(name, "src/c.txt");
+                GitClient.Result done = revert
+                        ? GitRevert.revert(root, root.resolve(name), GitRevert.Kind.ALL, true)
+                        : GitRevert.checkoutFiles(root, root.resolve(name), "HEAD");
+                assertEquals(done.output(), 0, done.exitCode());
+                assertEquals(name.equals("to-file") ? "a.txt" : name.equals("to-folder") ? "src" : outside.toString(),
+                        Files.readSymbolicLink(root.resolve(name)).toString());
+            }
+        }
+
+        assertEquals("not committed\n", read("a.txt"));
+        assertEquals("not committed\n", read("src/b.txt"));
+    }
+
+    private void link(String name, String to) throws Exception {
+        try {
+            Files.createSymbolicLink(root.resolve(name), Path.of(to));
+        } catch (java.io.IOException | UnsupportedOperationException ex) {
+            Assume.assumeNoException("links cannot be made here", ex);
+        }
     }
 
     private String read(String name) throws Exception {

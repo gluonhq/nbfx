@@ -328,7 +328,7 @@ final class GitBrowserActions {
             } catch (IOException | RuntimeException ex) {
                 problem = ex.getMessage();
             }
-            boolean folder = java.nio.file.Files.isDirectory(selection);
+            boolean folder = GitClient.isFolder(root, selection);
             VcsStatus read = status;
             String said = problem;
             Platform.runLater(() -> {
@@ -486,7 +486,7 @@ final class GitBrowserActions {
         form.add(into);
         form.okText(message("Git.remote.pull.ok"));
         ObservableValue<String> typed = name.getEditor().textProperty().map(String::strip);
-        form.invalidWhen(typed.map(text -> !GitRevert.valid(text)));
+        form.invalidWhen(typed.map(text -> !GitRemotes.validBranch(text)));
         if (form.confirmed(name)) {
             Remote remote = remote(repository, from.getValue());
             String pulled = typed.getValue();
@@ -524,7 +524,7 @@ final class GitBrowserActions {
         form.add("Git.remote.branch", name);
         form.add(track);
         form.okText(message("Git.remote.push.ok"));
-        form.invalidWhen(name.textProperty().map(text -> !GitRevert.valid(text.strip())));
+        form.invalidWhen(name.textProperty().map(text -> !GitRemotes.validBranch(text.strip())));
         if (form.confirmed(name)) {
             Remote remote = remote(repository, to.getValue());
             String given = name.getText().strip();
@@ -852,7 +852,7 @@ final class GitBrowserActions {
         // The branch that is checked out is only checked out as another one.
         form.invalidWhen(Bindings.createBooleanBinding(
                 () -> !GitRevert.valid(typed.getValue())
-                        || (asNew.isSelected() ? !GitRevert.valid(name.getText())
+                        || (asNew.isSelected() ? !GitRemotes.validBranch(name.getText())
                                 : current != null && current.name().equals(typed.getValue())),
                 asNew.selectedProperty(), name.textProperty(), typed));
         if (form.confirmed(revision)) {
@@ -866,10 +866,14 @@ final class GitBrowserActions {
     /**
      * Checkout Files: takes {@code selection}, a file or a folder of the working tree, back to
      * what it is in a revision that is asked for, or in the index. Its changes since are lost,
-     * which is said before it is done.
+     * which is said before it is done. Of a folder, its files that differ from what is chosen are
+     * in a table to choose from, all of them at first, and read again when another revision is
+     * typed or the index chosen: with some left out, those ticked are taken back and no other.
      */
     void checkoutFiles(GitRepositoryInfo repository, Path selection) {
+        Path root = repository.root();
         String name = String.valueOf(selection.getFileName());
+        boolean folder = GitClient.isFolder(root, selection);
         ToggleGroup from = new ToggleGroup();
         RadioButton fromRevision = new RadioButton(message("Git.checkout.files.revision"));
         RadioButton fromIndex = new RadioButton(message("Git.checkout.files.index"));
@@ -886,18 +890,140 @@ final class GitBrowserActions {
         Form form = new Form("Git.checkout.files.title", null, null, null);
         form.add(new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.checkout.files.prompt", name)));
         form.add(fromRevision);
+        // The two choices are in from what asks for one of them; the revision, of the first of
+        // the two, is under it and further in.
+        GridPane.setMargin(fromRevision, new javafx.geometry.Insets(0, 0, 0, 16));
+        GridPane.setMargin(fromIndex, new javafx.geometry.Insets(0, 0, 0, 16));
+        GridPane.setMargin(revision, new javafx.geometry.Insets(0, 0, 0, 40));
         form.add(revision);
         form.add(fromIndex);
+        ObservableValue<String> typed = revision.getEditor().textProperty().map(String::strip);
+        // Of a folder, its files that differ from what is chosen, to choose from: read again as that changes.
+        FileList files = folder ? new FileList(4) : null;
+        javafx.beans.property.BooleanProperty reading = new javafx.beans.property.SimpleBooleanProperty();
+        if (files != null) {
+            // Headed, and set apart from the choice over it: the table is of either, not of the last one.
+            Label heading = new Label();
+            heading.setWrapText(true);
+            heading.getStyleClass().add("git-file-list-heading");
+            heading.textProperty().bind(Bindings.createStringBinding(() -> reading.get() || files.view().getItems().isEmpty()
+                    ? NbBundle.getMessage(GitBrowserActions.class, "Git.checkout.files.heading", name)
+                    : NbBundle.getMessage(GitBrowserActions.class, "Git.checkout.files.heading.some",
+                            files.chosen().getValue().intValue(), files.view().getItems().size(), name),
+                    reading, files.chosen(), files.view().getItems()));
+            heading.setLabelFor(files.view());
+            GridPane.setMargin(heading, new javafx.geometry.Insets(10, 0, 0, 0));
+            form.add(heading);
+            form.add(files.view());
+            int[] asked = {0};
+            Runnable read = () -> {
+                int mine = ++asked[0];
+                String chosen = fromRevision.isSelected() ? typed.getValue() : null;
+                files.set(List.of(), file -> "");
+                if (chosen != null && !GitRevert.valid(chosen)) {
+                    reading.set(false);
+                    files.say(NbBundle.getMessage(GitBrowserActions.class, "Git.checkout.invalid", chosen));
+                    return;
+                }
+                reading.set(true);
+                files.say(message("Git.revision.loading"));
+                RP.post(() -> {
+                    Differing differing = differing(root, selection, chosen);
+                    Platform.runLater(() -> {
+                        // Not what is asked for by now: another revision is typed, or the index chosen.
+                        if (mine == asked[0]) {
+                            reading.set(false);
+                            files.say(differing.problem() != null ? differing.problem()
+                                    : NbBundle.getMessage(GitBrowserActions.class, "Git.checkout.files.same", name));
+                            files.set(differing.files(), file -> GitStatusPane.label(
+                                    file.conflicted() ? VcsChangeKind.CONFLICTED : file.unstaged()));
+                            // Its conflict would be gone, and what was done of it: only when it is asked for.
+                            files.view().getItems().stream().filter(row -> row.file().conflicted())
+                                    .forEach(row -> row.chosen().set(false));
+                        }
+                    });
+                });
+            };
+            // Not at every letter: once what is typed has stood for a moment.
+            javafx.animation.PauseTransition typing = new javafx.animation.PauseTransition(javafx.util.Duration.millis(300));
+            typing.setOnFinished(event -> read.run());
+            typed.subscribe((before, now) -> typing.playFromStart());
+            fromRevision.selectedProperty().subscribe((before, now) -> {
+                typing.stop();
+                read.run();
+            });
+            read.run();
+        }
         form.add(lost);
         form.okText(message("Git.checkout"));
-        ObservableValue<String> typed = revision.getEditor().textProperty().map(String::strip);
-        form.invalidWhen(Bindings.createBooleanBinding(
-                () -> fromRevision.isSelected() && !GitRevert.valid(typed.getValue()),
-                fromRevision.selectedProperty(), typed));
+        form.invalidWhen(files == null
+                ? Bindings.createBooleanBinding(() -> fromRevision.isSelected() && !GitRevert.valid(typed.getValue()),
+                        fromRevision.selectedProperty(), typed)
+                // Nothing to check out while they are read, nor with none that differs or none chosen.
+                : Bindings.createBooleanBinding(() -> reading.get() || files.chosen().getValue().intValue() == 0
+                        || fromRevision.isSelected() && !GitRevert.valid(typed.getValue()),
+                        reading, files.chosen(), fromRevision.selectedProperty(), typed));
         if (form.confirmed(revision)) {
             String chosen = fromRevision.isSelected() ? typed.getValue() : null;
+            // Those ticked and no other, also with every one ticked: of the folder, git would take back
+            // what is not listed too - a change that is only staged, what was changed meanwhile.
+            List<String> listed = files == null ? null : files.paths();
             run("Git.checkout.files.title", repository, true,
-                    () -> GitRevert.checkoutFiles(repository.root(), selection, chosen));
+                    () -> listed == null ? GitRevert.checkoutFiles(root, selection, chosen)
+                            : GitRevert.checkoutFiles(root, listed, chosen));
+        }
+    }
+
+    /**
+     * What a checkout of files would change.
+     *
+     * @param files the files that differ, each with how the working tree has it changed
+     * @param problem why they could not be told, or {@code null}
+     */
+    record Differing(List<VcsFileStatus> files, String problem) {
+    }
+
+    /**
+     * The files of {@code selection}, a folder of the working tree at {@code root}, that a
+     * checkout from {@code revision} - from the index, for {@code null} - would change: those
+     * that differ from it and that it has. A file that is new since then is not among them: it
+     * stays. One in conflict is told as such from a revision, which would end its conflict, and
+     * left out from the index, which has no one state of it to give. Runs git: not for the FX thread.
+     */
+    static Differing differing(Path root, Path selection, String revision) {
+        String named = GitClient.named(root, selection);
+        if (named == null) {
+            return new Differing(List.of(), NbBundle.getMessage(GitBrowserActions.class, "Git.selection.outside", selection));
+        }
+        try {
+            String id = null;
+            if (revision != null) {
+                GitClient.Result resolved = GitRevisionDiff.resolve(root, revision);
+                if (resolved.exitCode() != 0) {
+                    return new Differing(List.of(), resolved.output().strip());
+                }
+                id = resolved.output();
+            }
+            // Asked for by itself: compared with a revision, git tells one in conflict as modified.
+            GitClient.Result unmerged = GitClient.result(root, java.util.Map.of(), "--literal-pathspecs",
+                    "diff", "--name-only", "-z", "--diff-filter=U", "--", named);
+            if (unmerged.exitCode() != 0) {
+                return new Differing(List.of(), unmerged.output().strip());
+            }
+            java.util.Set<String> conflicts = new java.util.HashSet<>(List.of(unmerged.output().split("\0")));
+            List<VcsFileStatus> files = new java.util.ArrayList<>();
+            for (GitRevisionDiff.Change change : GitRevisionDiff.changes(root, id, ".".equals(named) ? "" : named,
+                    () -> false)) {
+                // Not in what is checked out from: nothing of it is taken back.
+                boolean conflict = change.kind() == VcsChangeKind.CONFLICTED || conflicts.contains(change.path());
+                if (change.kind() != VcsChangeKind.ADDED && !(conflict && id == null)) {
+                    files.add(new VcsFileStatus(change.path(), null, null,
+                            conflict ? null : change.kind(), conflict));
+                }
+            }
+            return new Differing(files, null);
+        } catch (IOException | RuntimeException ex) {
+            return new Differing(List.of(), ex.getMessage() == null ? ex.toString() : ex.getMessage());
         }
     }
 
@@ -934,7 +1060,7 @@ final class GitBrowserActions {
                     if (changes.isEmpty()) {
                         inform("Git.revert.title", NbBundle.getMessage(GitBrowserActions.class, "Git.revert.nothing", name));
                     } else {
-                        askAndRevert(repository, selection, name, changes, java.nio.file.Files.isDirectory(selection));
+                        askAndRevert(repository, selection, name, changes, GitClient.isFolder(root, selection));
                     }
                 }
             });
@@ -1238,17 +1364,12 @@ final class GitBrowserActions {
     static final class FileList {
 
         /** A file, and whether it is chosen. */
-        record Row(VcsFileStatus file, javafx.beans.property.BooleanProperty chosen) {
+        record Row(VcsFileStatus file, String status, javafx.beans.property.BooleanProperty chosen) {
 
             /** The name of the file, without its folders. */
             String name() {
                 String path = file.path().endsWith("/") ? file.path().substring(0, file.path().length() - 1) : file.path();
                 return path.substring(path.lastIndexOf('/') + 1);
-            }
-
-            /** How it changed: in the index and in the working tree, as the Git window says it. */
-            String status() {
-                return GitDiff.statusText(file, VcsCompareMode.HEAD_VS_WORKING_TREE);
             }
 
             /** How it changed, as its name is coloured by. */
@@ -1267,13 +1388,44 @@ final class GitBrowserActions {
         /** Ticks all of them, or none: in the heading of the boxes. */
         private final CheckBox every = new CheckBox();
 
+        /**
+         * Of {@code files}, each said to have changed as the Git window says it: in the index and
+         * in the working tree.
+         */
         FileList(List<VcsFileStatus> files) {
+            this(files.size());
+            set(files, file -> GitDiff.statusText(file, VcsCompareMode.HEAD_VS_WORKING_TREE));
+        }
+
+        /**
+         * Shows {@code files} in the place of those it had, all ticked.
+         *
+         * @param status says how a file changed
+         */
+        void set(List<VcsFileStatus> files, java.util.function.Function<VcsFileStatus, String> status) {
+            List<Row> rows = new java.util.ArrayList<>();
             for (VcsFileStatus file : files) {
-                Row row = new Row(file, new javafx.beans.property.SimpleBooleanProperty(true));
+                Row row = new Row(file, status.apply(file), new javafx.beans.property.SimpleBooleanProperty(true));
                 row.chosen().subscribe(this::count);
-                view.getItems().add(row);
+                rows.add(row);
             }
+            view.getItems().setAll(rows);
             count();
+        }
+
+        /** Says {@code text} where the files are, while there is none: that they are read, or why there is none. */
+        void say(String text) {
+            Label said = new Label(text);
+            said.setWrapText(true);
+            view.setPlaceholder(said);
+        }
+
+        /**
+         * With no files yet: {@link #set} gives them.
+         *
+         * @param rows how many it has room for at first, of no more than {@link #ROWS}
+         */
+        FileList(int rows) {
             every.setAccessibleText(message("Git.files.all"));
             every.setOnAction(event -> {
                 boolean all = every.isSelected();
@@ -1312,8 +1464,8 @@ final class GitBrowserActions {
             view.setAccessibleText(message("Git.files.list"));
             view.setFixedCellSize(ROW_HEIGHT);
             // The rows, the heading of the columns and the border.
-            view.setPrefHeight((Math.min(files.size(), ROWS) + 1) * ROW_HEIGHT + 6);
-            view.setMinHeight((Math.min(files.size(), 3) + 1) * ROW_HEIGHT + 6);
+            view.setPrefHeight((Math.min(rows, ROWS) + 1) * ROW_HEIGHT + 6);
+            view.setMinHeight((Math.min(rows, 3) + 1) * ROW_HEIGHT + 6);
             view.setPrefWidth(520);
             GridPane.setVgrow(view, Priority.SOMETIMES);
             // Space ticks the row with the focus, or takes its tick away, as a click on its box does.
@@ -1397,7 +1549,8 @@ final class GitBrowserActions {
 
         private void count() {
             chosen.set((int) view.getItems().stream().filter(row -> row.chosen().get()).count());
-            every.setSelected(chosen.get() == view.getItems().size());
+            every.setSelected(chosen.get() > 0 && chosen.get() == view.getItems().size());
+            every.setDisable(view.getItems().isEmpty());
             every.setIndeterminate(chosen.get() > 0 && chosen.get() < view.getItems().size());
         }
 
