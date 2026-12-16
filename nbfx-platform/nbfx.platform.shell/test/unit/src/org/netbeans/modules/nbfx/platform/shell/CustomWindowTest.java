@@ -203,7 +203,7 @@ public class CustomWindowTest {
                 FakeContent secondContent = new FakeContent(id);
                 DockWindow restored = secondManager.createCustomWindow(id, options, secondContent);
                 Stage restoredStage = (Stage) restored.window();
-                assertFalse(restoredStage.isShowing());
+                assertTrue("an explicit create shows the window", restoredStage.isShowing());
                 assertSame(secondContent, restored.content());
                 assertEquals(50, restoredStage.getX(), 0.001);
                 assertEquals(60, restoredStage.getY(), 0.001);
@@ -258,7 +258,7 @@ public class CustomWindowTest {
                         .createCustomWindow(id, options, new FakeContent(id));
                 try {
                     Stage stage = (Stage) window.window();
-                    assertFalse(stage.isShowing());
+                    assertTrue(stage.isShowing());
                     assertEquals(320, stage.getWidth(), 0.001);
                     assertEquals(240, stage.getHeight(), 0.001);
                 } finally {
