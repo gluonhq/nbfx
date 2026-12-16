@@ -451,7 +451,7 @@ C6-2 lands, so custom shells do not reimplement default-shell behavior.
   transient. Slot ids are unique within the tree.
 - A group belongs to exactly one area; a `Slot` materializes a group in its declared area.
 - `ViewArea.defaultPresentation` is inherited by groups unless overridden.
-- Empty `DockPolicySpec` sets mean deny-all; an explicit wildcard/default policy means allow-all.
+- Empty `DockPolicySpec` sets are unrestricted; a restricted dimension lists its accepted values.
 - Group lifetime is `PERSISTENT`, `TRANSIENT` or `PINNED`; transient empty groups are normalized away.
 
 ### 18. Review resolution: compatibility and sequencing

@@ -276,7 +276,8 @@ public final class AppState {
                 hash.append(Character.forDigit((value >> 4) & 0xF, 16));
                 hash.append(Character.forDigit(value & 0xF, 16));
             }
-            return CUSTOM_WINDOW_BOUNDS_PREFIX + hash;
+            // Preferences keys are limited to 80 characters including ".height".
+            return CUSTOM_WINDOW_BOUNDS_PREFIX + hash.substring(0, 48);
         } catch (java.security.NoSuchAlgorithmException ex) {
             throw new IllegalStateException("SHA-256 is not available", ex);
         }

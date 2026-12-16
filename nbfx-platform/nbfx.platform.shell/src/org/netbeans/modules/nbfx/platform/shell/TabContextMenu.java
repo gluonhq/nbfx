@@ -488,6 +488,15 @@ public final class TabContextMenu {
         }
         TabPane home = homeOf(tab);
         if (home != null) {
+            WindowManager manager = Docking.windowManager();
+            Optional<ContentId> content = NbfxTabPane.contentIdForTab(tab);
+            if (manager != null && content.isPresent() && home instanceof NbfxTabPane target) {
+                manager.move(content.get(), target.groupId(), home.getTabs().size());
+                if (tab.getTabPane() == home) {
+                    NbfxTabPane.selectTabAndMoveToFront(tab);
+                }
+                return;
+            }
             NbfxTabPane.moveTab(home, tab, home.getTabs().size());
             NbfxTabPane.selectTabAndMoveToFront(tab);
         }

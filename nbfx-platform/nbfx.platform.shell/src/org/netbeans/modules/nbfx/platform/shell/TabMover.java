@@ -134,7 +134,8 @@ final class TabMover {
                     ? edgePlacement(candidate.side()) : splitPlacement(candidate.side());
             DockGroupId target = areaEdge ? null
                     : candidate.pane() instanceof NbfxTabPane nbfx ? nbfx.groupId() : null;
-            manager.dock(new DockRequest(contentId, source.groupId(), null, target,
+            manager.dock(new DockRequest(contentId, source.groupId(),
+                    areaEdge ? PaneRole.MAIN : null, target,
                     placement, TransferMode.MOVE, Set.of()));
         }
         manager.select(contentId);

@@ -70,7 +70,9 @@ public interface DockPolicy {
                 }
             }
             PaneRole targetArea = targetArea(request, groupAreas);
-            if (!spec.acceptedAreas().isEmpty()
+            boolean floating = request.placement() == DockPlacement.FLOAT
+                    || request.placement() == DockPlacement.NEW_WINDOW;
+            if (!spec.acceptedAreas().isEmpty() && !floating
                     && (targetArea == null || !spec.acceptedAreas().contains(targetArea))) {
                 return DockDecision.reject("dock.policy.area");
             }
@@ -82,7 +84,7 @@ public interface DockPolicy {
             }
             if (!spec.allowCrossArea() && request.sourceGroup() != null && targetArea != null) {
                 PaneRole sourceArea = resolve(groupAreas, request.sourceGroup());
-                if (sourceArea != null && !sourceArea.equals(targetArea)) {
+                if (sourceArea == null || !sourceArea.equals(targetArea)) {
                     return DockDecision.reject("dock.policy.cross-area");
                 }
             }

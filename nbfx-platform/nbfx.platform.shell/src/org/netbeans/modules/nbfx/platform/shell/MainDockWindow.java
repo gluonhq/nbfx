@@ -143,7 +143,8 @@ final class MainDockWindow implements DockWindow {
 
     @Override
     public void hide() {
-        stage.hide();
+        // Hiding the last showing stage ends the application, so it must take the close path.
+        close();
     }
 
     @Override

@@ -67,7 +67,8 @@ public interface WindowManager {
 
     /**
      * Moves {@code content} to position {@code index} of {@code target}, removing it from whichever
-     * group currently holds it. This neither selects the content nor fronts its window.
+     * group currently holds it. This neither selects the content nor fronts its window. The move is
+     * ignored when a registered {@link DockPolicy} rejects it.
      *
      * @param content the content to move
      * @param target  the destination group
@@ -90,7 +91,8 @@ public interface WindowManager {
 
     /**
      * Attaches {@code content} to {@code group} at {@code index}, selects it and fronts its window.
-     * A content id that is not open or a group that does not exist is ignored.
+     * A content id that is not open, a group that does not exist or a move refused by a registered
+     * {@link DockPolicy} is ignored.
      *
      * @param content the content to attach
      * @param group   the destination group
@@ -152,7 +154,8 @@ public interface WindowManager {
      * @param content the content to float
      * @param options initial window options
      * @return the floating window
-     * @throws IllegalArgumentException when the content is not docked or the options are invalid
+     * @throws IllegalArgumentException when the content is not docked, a registered
+     *                                  {@link DockPolicy} refuses the float or the options are invalid
      * @since 1.12
      */
     DockWindow floatContent(ContentId content, WindowOptions options);
@@ -163,7 +166,8 @@ public interface WindowManager {
      * @param group the group to float
      * @param options initial window options
      * @return the floating window
-     * @throws IllegalArgumentException when the group cannot be floated or the options are invalid
+     * @throws IllegalArgumentException when the group cannot be floated, a registered
+     *                                  {@link DockPolicy} refuses the float or the options are invalid
      * @since 1.12
      */
     DockWindow floatGroup(DockGroupId group, WindowOptions options);

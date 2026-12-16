@@ -102,6 +102,7 @@ public record WindowOptions(
         private boolean resizable = true;
         private boolean rememberBounds;
         private WindowDecoration decoration;
+        private WindowClosePolicy closePolicy = WindowClosePolicy.CLOSE_CONTENT;
 
         private Builder(WindowKind kind) {
             this.kind = Objects.requireNonNull(kind, "kind");
@@ -153,9 +154,14 @@ public record WindowOptions(
             return this;
         }
 
+        public Builder closePolicy(WindowClosePolicy closePolicy) {
+            this.closePolicy = Objects.requireNonNull(closePolicy, "closePolicy");
+            return this;
+        }
+
         public WindowOptions build() {
             return new WindowOptions(kind, profile, title, icon, owner, modal, width, height,
-                    resizable, rememberBounds, decoration);
+                    resizable, rememberBounds, decoration, closePolicy);
         }
     }
 }

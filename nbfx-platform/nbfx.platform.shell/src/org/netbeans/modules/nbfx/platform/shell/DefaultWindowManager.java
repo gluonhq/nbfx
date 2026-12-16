@@ -425,6 +425,12 @@ final class DefaultWindowManager implements WindowManager {
                 || pane == area.mainPane() || target == null || target.pane() == pane) {
             return false;
         }
+        for (Tab tab : groupTabs(pane)) {
+            Optional<ContentId> content = NbfxTabPane.contentIdForTab(tab);
+            if (content.isPresent() && !allowMove(content.get(), group)) {
+                return false;
+            }
+        }
         DockArea.Anchor<TabPane> anchor = area.currentAnchor(pane);
         if (anchor == null) {
             return false;
@@ -700,6 +706,7 @@ final class DefaultWindowManager implements WindowManager {
             }
         } catch (RuntimeException ex) {
             LOG.log(Level.WARNING, "Cannot undo a docking edit", ex);
+            undoStack.pop();
             return;
         }
         if (edit.selected() != null) {
@@ -725,6 +732,7 @@ final class DefaultWindowManager implements WindowManager {
             success = edit.redo().get();
         } catch (RuntimeException ex) {
             LOG.log(Level.WARNING, "Cannot redo a docking edit", ex);
+            redoStack.pop();
             return;
         }
         if (success) {
@@ -804,6 +812,9 @@ final class DefaultWindowManager implements WindowManager {
 
     @Override
     public DockWindow floatContent(ContentId content, WindowOptions options) {
+        if (!allowFloat(content)) {
+            throw new IllegalArgumentException("Floating is rejected by DockPolicy");
+        }
         WindowOptions checked = requireFloatingOptions(options);
         return floatContentRecorded(content, checked, defaultFloatingX(checked), defaultFloatingY(checked));
     }
@@ -866,6 +877,15 @@ final class DefaultWindowManager implements WindowManager {
 
     @Override
     public DockWindow floatGroup(DockGroupId group, WindowOptions options) {
+        TabPane pane = paneForGroup(group);
+        if (pane != null) {
+            for (Tab tab : groupTabs(pane)) {
+                Optional<ContentId> content = NbfxTabPane.contentIdForTab(tab);
+                if (content.isPresent() && !allowFloat(content.get())) {
+                    throw new IllegalArgumentException("Floating is rejected by DockPolicy");
+                }
+            }
+        }
         WindowOptions checked = requireFloatingOptions(options);
         return floatGroupRecorded(group, checked, defaultFloatingX(checked), defaultFloatingY(checked));
     }
@@ -901,6 +921,21 @@ final class DefaultWindowManager implements WindowManager {
             recordCustomEdit(() -> {
                 NbfxTabPane.closeFloatingPane(window.pane(), true);
                 Docking.area().reattach(window.pane(), anchor);
+            }, () -> {
+                floatGroupAt(group, options, x, y);
+                return true;
+            }, selected, () -> Docking.area() != null && paneForGroup(group) != null,
+                () -> Docking.area() != null && paneForGroup(group) != null);
+        } else if (pane instanceof NbfxTabPane main && main.role() == PaneRole.MAIN) {
+            List<Tab> tabs = List.copyOf(main.getTabs());
+            recordCustomEdit(() -> {
+                for (Tab tab : tabs) {
+                    NbfxTabPane.moveTab(main, tab, main.getTabs().size());
+                }
+                NbfxTabPane.closeFloatingPane(window.pane(), true);
+                NbfxTabPane.unregister(window.pane());
+                window.markClosed();
+                floating.remove(window.pane());
             }, () -> {
                 floatGroupAt(group, options, x, y);
                 return true;
@@ -1001,6 +1036,17 @@ final class DefaultWindowManager implements WindowManager {
         ContentId selected = NbfxTabPane.contentIdForTab(
                 floating.pane().getSelectionModel().getSelectedItem()).orElse(null);
         List<Tab> tabs = List.copyOf(floating.pane().getTabs());
+        for (Tab tab : tabs) {
+            Optional<ContentId> content = NbfxTabPane.contentIdForTab(tab);
+            if (content.isPresent() && contentManager.find(content.get()).isPresent()) {
+                DockDecision checked = canDock(new DockRequest(content.get(), request.sourceGroup(),
+                        request.targetArea(), request.targetGroup(), request.targetContent(),
+                        request.placement(), request.mode(), request.modifiers()));
+                if (!checked.allowed()) {
+                    return DockResult.rejected(checked);
+                }
+            }
+        }
         boolean unregisterPane = floating.pane().role() == PaneRole.DETACHED
                 || floating.pane().role() == PaneRole.DOCKED;
         DockResult result = redockWindow(floating, request);
@@ -1154,6 +1200,9 @@ final class DefaultWindowManager implements WindowManager {
     }
 
     private boolean allowMove(ContentId content, DockGroupId target) {
+        if (contentManager.find(content).isEmpty()) {
+            return true;
+        }
         Tab tab = findTab(content).orElse(null);
         TabPane source = logicalPane(tab);
         TabPane targetPane = paneForGroup(target);
@@ -1167,6 +1216,9 @@ final class DefaultWindowManager implements WindowManager {
     }
 
     private boolean allowFloat(ContentId content) {
+        if (contentManager.find(content).isEmpty()) {
+            return true;
+        }
         Tab tab = findTab(content).orElse(null);
         TabPane source = logicalPane(tab);
         DockGroupId sourceGroup = source instanceof NbfxTabPane nbfx ? nbfx.groupId() : null;
@@ -1202,12 +1254,17 @@ final class DefaultWindowManager implements WindowManager {
         FloatingWindow window = floating.get(pane);
         if (window != null) {
             redockFloatingOnClose(window);
+            undoStack.clear();
+            redoStack.clear();
         }
     }
 
     void disposeFloatingWindow(FloatingWindow window) {
         if (window.owner() != this) {
             throw new IllegalArgumentException("Window belongs to another manager");
+        }
+        if (!CloseConfirmation.confirmClose(NbfxTabPane.documentsOf(window.pane()))) {
+            return;
         }
         NbfxTabPane.closeFloatingPane(window.pane(), false);
         window.markClosed();
