@@ -41,22 +41,23 @@ public final class GitCommandsProvider implements CommandsProvider {
         GitSelection selection = GitSelection.getDefault();
         ObservableValue<Boolean> unversioned = selection.unversionedProperty();
         return List.of(new SelectGitCommand(),
-                // TODO(#231): Show Annotations, Revert Modifications and Switch To Branch are not
-                // done yet: on the bar with their icon, and never enabled.
-                new GitCommand(GitCommand.ANNOTATIONS, "Git.menu.annotations", GitIcons.ANNOTATE, null, null),
+                // TODO(#274, #275): Show Annotations before Show History, Revert Modifications
+                // after it and Switch To Branch after Create Branch, as NetBeans has them, once
+                // they are done: not on the bar until then.
                 new GitCommand(GitCommand.SHOW_HISTORY, "Git.history.menu", GitIcons.SHOW_HISTORY,
                         actions::showHistory, unversioned),
-                new GitCommand(GitCommand.REVERT, "Git.menu.revert", GitIcons.REVERT, null, null),
                 new GitCommand(GitCommand.COMMIT, "Git.commit.menu", GitIcons.COMMIT, actions::commitAll, unversioned),
                 new GitCommand(GitCommand.SHOW_CHANGES, "CTL_SelectGitCommand", GitIcons.SHOW_CHANGES,
                         actions::showChanges, unversioned),
                 new GitCommand(GitCommand.DIFF, "Git.diff", GitIcons.DIFF, actions::diff,
                         selection.nothingToDiffProperty()),
                 new GitCommand(GitCommand.CREATE_BRANCH, "Git.branch.create", GitIcons.CREATE_BRANCH,
-                        actions::createBranch, unversioned),
-                new GitCommand(GitCommand.SWITCH_BRANCH, "Git.toolbar.switch", GitIcons.SWITCH_BRANCH, null, null),
-                new GitCommand(GitCommand.FETCH, "Git.remote.fetch", GitIcons.FETCH, actions::fetch, unversioned),
-                new GitCommand(GitCommand.PULL, "Git.remote.pull", GitIcons.PULL, actions::pull, unversioned),
-                new GitCommand(GitCommand.PUSH, "Git.remote.push", GitIcons.PUSH, actions::push, unversioned));
+                        actions::createBranch, selection.noBranchProperty()),
+                new GitCommand(GitCommand.FETCH, "Git.remote.fetch", GitIcons.FETCH, actions::fetch,
+                        selection.noRemoteProperty()),
+                new GitCommand(GitCommand.PULL, "Git.remote.pull", GitIcons.PULL, actions::pull,
+                        selection.notTrackingProperty()),
+                new GitCommand(GitCommand.PUSH, "Git.remote.push", GitIcons.PUSH, actions::push,
+                        selection.notTrackingProperty()));
     }
 }

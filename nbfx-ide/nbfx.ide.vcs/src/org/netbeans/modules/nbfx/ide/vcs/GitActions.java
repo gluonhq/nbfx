@@ -18,11 +18,10 @@
  */
 package org.netbeans.modules.nbfx.ide.vcs;
 
-import java.io.IOException;
 import java.nio.file.Path;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
-import javafx.application.Platform;
 import org.netbeans.api.nbfx.actions.ActionContext;
 import org.netbeans.api.nbfx.dialogs.ErrorReporter;
 import org.netbeans.api.nbfx.editor.EditorDocument;
@@ -31,21 +30,43 @@ import org.netbeans.modules.nbfx.ide.vcs.GitRepositoryInfo.Branch;
 import org.netbeans.modules.nbfx.project.context.ProjectContext;
 import org.openide.filesystems.FileObject;
 import org.openide.util.NbBundle;
-import org.openide.util.RequestProcessor;
 
 /**
  * What the Git commands do, for what they are of: a file, a folder or a project of a menu, or
  * the selected project of the Team menu and of the Git tool bar. Show Changes, Diff and Show
  * History act on that; the others on the repository it is in, read when one is chosen and done as
  * the Repository Browser does them ({@link GitBrowserActions}). With no branch checked out, no
- * branch tracked or no remote, they say so. All on the JavaFX Application Thread.
+ * branch tracked or no remote, they say so - which is for a repository that changed since its
+ * entries were told apart ({@link Able}), where they are disabled as in that browser. The reads
+ * are those all the menus and the tool bar share ({@link GitRepositoryReads}). All on the JavaFX
+ * Application Thread.
  *
  * @since 1.2
  */
 final class GitActions {
 
-    private static final RequestProcessor RP = new RequestProcessor("nbfx-git-actions", 1);
+    /**
+     * What a repository has for its entries: a branch checked out, to start a branch or a tag
+     * from; a branch that one tracks, to pull from and push to; a remote, to fetch from. Each is
+     * what enables the entries that need it, here as in the Repository Browser.
+     */
+    record Able(boolean branch, boolean tracking, boolean remote) {
 
+        /** Of a repository that is not read: nothing is known to be missing. */
+        static final Able UNKNOWN = new Able(true, true, true);
+
+        /** Of {@code read}; of {@code null}, {@link #UNKNOWN}. */
+        static Able of(GitRepositoryInfo read) {
+            if (read == null) {
+                return UNKNOWN;
+            }
+            Branch current = GitBrowserActions.current(read);
+            return new Able(current != null, current != null && current.upstream() != null,
+                    !read.remotes().isEmpty());
+        }
+    }
+
+    private final GitRepositoryReads reads;
     private final Supplier<Path> root;
     private final Runnable showChanges;
     private final Supplier<FileObject> diffed;
@@ -61,6 +82,13 @@ final class GitActions {
      */
     GitActions(Supplier<Path> root, Runnable showChanges, Supplier<FileObject> diffed, Runnable showHistory,
             Runnable showBrowser) {
+        this(GitRepositoryReads.getDefault(), root, showChanges, diffed, showHistory, showBrowser);
+    }
+
+    /** As the other, with what reads the repository; for tests. */
+    GitActions(GitRepositoryReads reads, Supplier<Path> root, Runnable showChanges, Supplier<FileObject> diffed,
+            Runnable showHistory, Runnable showBrowser) {
+        this.reads = reads;
         this.root = root;
         this.showChanges = showChanges;
         this.diffed = diffed;
@@ -71,10 +99,7 @@ final class GitActions {
     /** Of the selected project, as it is when an action is chosen: the Team menu and the tool bar. */
     static GitActions ofTheSelectedProject() {
         return new GitActions(
-                () -> {
-                    Path folder = GitMenus.folderOf(ProjectContext.selectedProject());
-                    return folder == null ? null : GitMenus.workingTreeOf(folder.toFile());
-                },
+                GitActions::selectedTree,
                 () -> {
                     GitStatusViewProvider view = GitStatusViewProvider.instance();
                     if (view != null) {
@@ -93,8 +118,33 @@ final class GitActions {
 
     /** Whether the selected project is in a working tree. */
     static boolean selectedIsVersioned() {
+        return selectedTree() != null;
+    }
+
+    /** The working tree the selected project is in, or {@code null}: no project, or in none. */
+    static Path selectedTree() {
         Path folder = GitMenus.folderOf(ProjectContext.selectedProject());
-        return folder != null && GitMenus.inWorkingTree(folder.toFile());
+        return folder == null ? null : GitMenus.workingTreeOf(folder.toFile());
+    }
+
+    /** What the repository of these actions was last read to have; {@link Able#UNKNOWN} when not read. */
+    Able able() {
+        return Able.of(reads.last(root.get()));
+    }
+
+    /**
+     * Reads the repository of these actions, and tells {@code then} what it has, unless they are
+     * of another repository by then; nothing is told of what cannot be read.
+     */
+    void read(Consumer<Able> then) {
+        Path tree = root.get();
+        if (tree != null) {
+            reads.read(tree, read -> {
+                if (tree.equals(root.get())) {
+                    then.accept(Able.of(read));
+                }
+            }, failure -> { });
+        }
     }
 
     /**
@@ -193,7 +243,8 @@ final class GitActions {
 
     /**
      * Reads the repository of the working tree, off the FX thread, and does {@code action} with it
-     * on that thread: what the Repository Browser does with a repository it has read. What the
+     * on that thread: what the Repository Browser does with a repository it has read. Several
+     * chosen in a row do not wait for each other more than the reads they share do. What the
      * action changed is looked at again by whoever shows the state of the files.
      */
     private void of(BiConsumer<GitBrowserActions, GitRepositoryInfo> action) {
@@ -201,18 +252,14 @@ final class GitActions {
         if (tree == null) {
             return;
         }
-        RP.post(() -> {
-            GitRepositoryInfo read;
-            try {
-                read = GitRefs.read(tree);
-            } catch (IOException | RuntimeException ex) {
-                String said = ex.getMessage() == null ? ex.toString() : ex.getMessage();
-                Platform.runLater(() -> ErrorReporter.report(message("Git.menu"), message("Git.error"), said, null));
-                return;
-            }
-            Platform.runLater(() -> action.accept(
-                    new GitBrowserActions(() -> GitStatusCache.getDefault().refresh(tree)), read));
-        });
+        reads.read(tree,
+                read -> action.accept(new GitBrowserActions(() -> {
+                    GitStatusCache.getDefault().refresh(tree);
+                    // A branch made, checked out or tracked: what the bar enables may differ.
+                    GitSelection.getDefault().reread();
+                }), read),
+                failure -> ErrorReporter.report(message("Git.menu"), message("Git.error"),
+                        failure.getMessage() == null ? failure.toString() : failure.getMessage(), null));
     }
 
     /** Whether a branch is checked out, to start a branch or a tag from by its name: said when not. */

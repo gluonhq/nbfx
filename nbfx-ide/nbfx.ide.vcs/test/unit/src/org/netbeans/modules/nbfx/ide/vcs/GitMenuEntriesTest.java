@@ -122,11 +122,11 @@ public class GitMenuEntriesTest {
         FileObject file = FileUtil.toFileObject(source);
         GitMenuEntries entries = JavaFxTestSupport.onFx(() -> GitMenuContributor.entries(file));
 
-        assertEquals(java.util.Arrays.asList("Show Changes", "Diff", "Add", "Commit All...", "Checkout",
-                "Revert Modifications...", "Show Annotations", "Show History", "Resolve Conflicts", null,
+        // Without what is not done yet, which comes back where NetBeans has it.
+        assertEquals(java.util.Arrays.asList("Show Changes", "Diff", "Commit All...", "Show History", null,
                 "Branch/Tag", "Remote", null, "Repository", null, "Shelve Changes"),
                 entries.all().stream().map(item -> item instanceof SeparatorMenuItem ? null : item.getText()).toList());
-        for (MenuItem command : entries.all().subList(0, 9)) {
+        for (MenuItem command : entries.all().subList(0, 4)) {
             assertNotNull(command.getText() + " has an icon", command.getGraphic());
         }
         assertEquals(List.of("Create Branch...", "Create Tag..."), texts(entries.branches));
@@ -136,16 +136,125 @@ public class GitMenuEntriesTest {
     }
 
     @Test
-    public void whatIsNotDoneYetIsThereAndCannotBeChosen() throws Exception {
+    public void noEntryIsThereThatCannotBeChosenInAnyRepository() throws Exception {
         FileObject file = FileUtil.toFileObject(source);
         GitMenuEntries entries = JavaFxTestSupport.onFx(() -> GitMenuContributor.entries(file));
 
-        assertEquals(List.of("Add", "Checkout", "Revert Modifications...", "Show Annotations", "Resolve Conflicts"),
-                entries.notYet().stream().map(MenuItem::getText).toList());
+        // What is not done yet is not in the menu: disabled, it has nowhere to say why.
         for (MenuItem entry : entries.all()) {
-            if (!(entry instanceof SeparatorMenuItem)) {
-                assertEquals(entry.getText(), entries.notYet().contains(entry), entry.isDisable());
+            assertFalse(entry.getText(), entry.isDisable());
+            if (entry instanceof Menu menu) {
+                menu.getItems().forEach(item -> assertFalse(item.getText(), item.isDisable()));
             }
+        }
+    }
+
+    @Test
+    public void anEntryThatNeedsWhatTheRepositoryHasNotIsDisabledAsInTheRepositoryBrowser() throws Exception {
+        Path root = source.toPath().getParent().getParent().getParent();
+        List<Path> read = new java.util.concurrent.CopyOnWriteArrayList<>();
+        GitRepositoryInfo[] info = {GitToolBarTest.info(root, null, null, false)};
+        GitRepositoryReads reads = new GitRepositoryReads(asked -> {
+            read.add(asked);
+            return info[0];
+        });
+        GitMenuEntries entries = JavaFxTestSupport.onFx(() -> new GitMenuEntries(false,
+                new GitActions(reads, () -> root, () -> { }, () -> null, () -> { }, () -> { })));
+        List<MenuItem> ofARepository = List.of(entries.createBranch, entries.createTag, entries.fetch, entries.pull,
+                entries.push);
+        // Not read: all can be chosen, and say what is missing when they are.
+        assertTrue(ofARepository.stream().noneMatch(MenuItem::isDisable));
+
+        // The menu opens: on no branch, and with no remote.
+        JavaFxTestSupport.onFx(entries::lookAtTheRepository);
+        GitToolBarTest.await("read", () -> ofARepository.stream().allMatch(MenuItem::isDisable));
+        assertEquals("one read for all the entries", List.of(root), read);
+        // As the Repository Browser has them, which is asked for the same repository.
+        List<MenuItem> browser = new java.util.ArrayList<>();
+        for (MenuItem item : JavaFxTestSupport.onFx(() -> new GitBrowserActions(() -> { }).items(info[0]))) {
+            browser.add(item);
+            if (item instanceof Menu menu) {
+                browser.addAll(menu.getItems());
+            }
+        }
+        for (MenuItem entry : ofARepository) {
+            assertTrue(entry.getText(), browser.stream()
+                    .filter(item -> entry.getText().equals(item.getText())).findFirst().orElseThrow().isDisable());
+        }
+
+        // A branch that tracks none, and a remote: what was last read shows until it is read again.
+        info[0] = GitToolBarTest.info(root, "main", null, true);
+        JavaFxTestSupport.onFx(entries::lookAtTheRepository);
+        assertTrue("as last read", entries.createBranch.isDisable());
+        GitToolBarTest.await("read again", () -> !entries.createBranch.isDisable());
+        assertFalse(entries.createTag.isDisable());
+        assertFalse(entries.fetch.isDisable());
+        assertTrue(entries.pull.isDisable());
+        assertTrue(entries.push.isDisable());
+
+        info[0] = GitToolBarTest.info(root, "main", "origin/main", true);
+        JavaFxTestSupport.onFx(entries::lookAtTheRepository);
+        GitToolBarTest.await("tracking", () -> !entries.pull.isDisable() && !entries.push.isDisable());
+    }
+
+    @Test
+    public void theGitMenuOfAFileReadsItsRepositoryAsItOpensAndNotAsItIsBuilt() throws Exception {
+        FileObject file = FileUtil.toFileObject(source);
+        Menu git = JavaFxTestSupport.onFx(() -> (Menu) new GitMenuContributor().itemsFor(file).get(1));
+        assertNotNull("looked at when it shows", git.getOnShowing());
+    }
+
+    @Test
+    public void repositoryBrowserIsThereForAFileOfAProjectAndNotForOneOfNone() throws Exception {
+        MockServices.setServices(Elements.class, OpenProjectsStub.class);
+        OpenProjectsStub.reset();
+        try {
+            FileObject file = FileUtil.toFileObject(source);
+            // Of no project: the browser has the repositories of the open projects, and no other.
+            GitMenuEntries ofNone = JavaFxTestSupport.onFx(() -> GitMenuContributor.entries(file));
+            assertFalse(ofNone.browser.isVisible());
+            assertTrue("what is of the repository all the same", ofNone.repository.getItems().get(1).isVisible());
+
+            JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(source.toPath().getParent().getParent().getParent()));
+            GitMenuEntries ofAProject = JavaFxTestSupport.onFx(() -> GitMenuContributor.entries(file));
+            assertTrue(ofAProject.browser.isVisible());
+        } finally {
+            JavaFxTestSupport.onFx(OpenProjectsStub::reset);
+        }
+    }
+
+    @Test
+    public void aTeamMenuThatIsDisposedLooksAtNothingAgainAndFollowsNoMenu() throws Exception {
+        MockServices.setServices(Elements.class, GitToolBarTest.Selected.class, OpenProjectsStub.class);
+        OpenProjectsStub.reset();
+        try {
+            Path root = source.toPath().getParent().getParent().getParent();
+            JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(root));
+            GitToolBarTest.Selected.CONTENT.set(List.of(FileUtil.toFileObject(source)), null);
+            GitTeamMenuFactory.TeamMenu menu = JavaFxTestSupport.onFx(GitTeamMenuFactory.TeamMenu::new);
+            GitMenuEntries entries = menu.entries();
+            assertTrue("of a repository", entries.showHistory.isVisible());
+
+            // A change of the selection queues a look for later, and the menu is disposed before.
+            JavaFxTestSupport.onFx(() -> {
+                GitToolBarTest.Selected.CONTENT.set(List.of(), null);
+                menu.dispose();
+            });
+            JavaFxTestSupport.onFx(() -> { });
+            assertTrue("not looked at again", entries.showHistory.isVisible());
+            JavaFxTestSupport.onFx(menu::refresh);
+            assertTrue(entries.showHistory.isVisible());
+
+            // Nor is a menu its entries are put in later followed for when it opens.
+            JavaFxTestSupport.onFx(() -> {
+                Menu team = new Menu("Team");
+                team.getItems().setAll(entries.all());
+                javafx.event.Event.fireEvent(team, new javafx.event.Event(Menu.ON_SHOWING));
+            });
+            assertTrue(entries.showHistory.isVisible());
+        } finally {
+            GitToolBarTest.Selected.CONTENT.set(List.of(), null);
+            JavaFxTestSupport.onFx(OpenProjectsStub::reset);
         }
     }
 
@@ -154,7 +263,7 @@ public class GitMenuEntriesTest {
         GitTeamMenuFactory.TeamMenu menu = JavaFxTestSupport.onFx(GitTeamMenuFactory.TeamMenu::new);
         try {
             GitMenuEntries entries = menu.entries();
-            for (MenuItem command : entries.all().subList(0, 9)) {
+            for (MenuItem command : entries.all().subList(0, 4)) {
                 ImageView icon = (ImageView) command.getGraphic();
                 // Not scaled there: the image is as large as it is drawn.
                 assertEquals(command.getText(), 16, icon.getImage().getWidth(), 0);

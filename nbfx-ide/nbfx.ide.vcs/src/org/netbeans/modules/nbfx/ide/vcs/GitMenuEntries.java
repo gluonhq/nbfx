@@ -30,8 +30,13 @@ import org.openide.util.NbBundle;
  * The entries of a Git menu, in the order NetBeans has them: those of the Team menu and of the
  * Git submenu of a file, a folder or a project, which differ in what they are of and in nothing
  * else: what they do is of {@link GitActions}. What NetBeans has and is
- * not done yet is there with its icon, and cannot be chosen: Add, Checkout, Revert Modifications,
- * Show Annotations and Resolve Conflicts.
+ * not done yet is not in the menu until it is, as it is not on the Git tool bar: an entry that
+ * cannot be chosen has nowhere to say why, and reads as what does not apply to the file. Each
+ * comes back where NetBeans has it: Add after Diff; Checkout, Revert Modifications and Show
+ * Annotations, in that order, after Commit; Resolve Conflicts after Show History. Those that need what a repository
+ * may not have - a branch checked out, a branch it tracks, a remote - are disabled in one that
+ * has not, as in the Repository Browser, from one read of the repository for all of them
+ * ({@link #lookAtTheRepository()}).
  *
  * @since 1.2
  */
@@ -41,18 +46,20 @@ final class GitMenuEntries {
     final MenuItem showChanges;
     final MenuItem diff;
     final MenuItem showHistory;
-    /** Not done yet: there with their icon, and not to be chosen. */
-    final MenuItem add;
-    final MenuItem checkout;
-    final MenuItem revert;
-    final MenuItem annotations;
-    final MenuItem resolve;
     /** What is of the repository. */
     final MenuItem commit;
     final Menu branches;
     final Menu remote;
     final Menu repository;
     final Menu shelve;
+    /** Of the repository, and not in every one: see {@link #tell(GitActions.Able)}. */
+    final MenuItem createBranch;
+    final MenuItem createTag;
+    final MenuItem fetch;
+    final MenuItem pull;
+    final MenuItem push;
+    final MenuItem browser;
+    private final GitActions actions;
     private final List<MenuItem> all;
 
     /**
@@ -61,36 +68,34 @@ final class GitMenuEntries {
      * @param actions what the entries do, for what the menu is of
      */
     GitMenuEntries(boolean menuBar, GitActions actions) {
+        this.actions = actions;
         Function<String, Node> icon = menuBar ? GitIcons::menuView : GitIcons::view;
         this.showChanges = item("CTL_SelectGitCommand", icon.apply(GitIcons.SHOW_CHANGES), actions::showChanges);
         this.diff = item("Git.diff", icon.apply(GitIcons.DIFF), actions::diff);
-        // TODO(#231): Add - stage the files of the selection.
-        this.add = notYet("Git.menu.add", icon.apply(GitIcons.ADD));
+        // TODO(#274): Add, here - stage the files of the selection. Icon: GitIcons.ADD.
         this.commit = item("Git.commit.menu", icon.apply(GitIcons.COMMIT), actions::commitAll);
-        // TODO(#231): Checkout - Checkout Revision... and Checkout Files..., as a submenu.
-        this.checkout = notYet("Git.menu.checkout", icon.apply(GitIcons.CHECKOUT));
-        // TODO(#231): Revert Modifications... - of the selection, to the index or to HEAD.
-        this.revert = notYet("Git.menu.revert", icon.apply(GitIcons.REVERT));
-        // TODO(#231): Show Annotations - a toggle: who changed each line and in which commit,
-        // beside the line numbers of the Source. A feature of its own.
-        this.annotations = notYet("Git.menu.annotations", icon.apply(GitIcons.ANNOTATE));
+        // TODO(#274): Checkout, here - Checkout Revision... and Checkout Files..., as a submenu.
+        // Icon: GitIcons.CHECKOUT.
+        // TODO(#274): Revert Modifications..., next - of the selection, to the index or to HEAD.
+        // Icon: GitIcons.REVERT.
+        // TODO(#275): Show Annotations, next - a toggle: who changed each line and in which
+        // commit, beside the line numbers of the Source. Icon: GitIcons.ANNOTATE.
         this.showHistory = item("Git.history.menu", icon.apply(GitIcons.SHOW_HISTORY), actions::showHistory);
-        // TODO(#231): Resolve Conflicts - the merge editor on a file in conflict.
-        this.resolve = notYet("Git.menu.resolve", icon.apply(GitIcons.RESOLVE_CONFLICTS));
-        this.branches = new Menu(message("Git.menu.branches"), null,
-                item("Git.branch.create", null, actions::createBranch),
-                item("Git.branch.tag", null, actions::createTag));
-        this.remote = new Menu(message("Git.remote.menu"), null,
-                item("Git.remote.fetch", null, actions::fetch),
-                item("Git.remote.pull", null, actions::pull),
-                item("Git.remote.push", null, actions::push));
-        this.repository = new Menu(message("Git.repository.menu"), null,
-                item("Git.browser.menu", null, actions::showBrowser),
+        // TODO(#276): Resolve Conflicts, here - the merge editor on a file in conflict.
+        // Icon: GitIcons.RESOLVE_CONFLICTS.
+        this.createBranch = item("Git.branch.create", null, actions::createBranch);
+        this.createTag = item("Git.branch.tag", null, actions::createTag);
+        this.branches = new Menu(message("Git.menu.branches"), null, createBranch, createTag);
+        this.fetch = item("Git.remote.fetch", null, actions::fetch);
+        this.pull = item("Git.remote.pull", null, actions::pull);
+        this.push = item("Git.remote.push", null, actions::push);
+        this.remote = new Menu(message("Git.remote.menu"), null, fetch, pull, push);
+        this.browser = item("Git.browser.menu", null, actions::showBrowser);
+        this.repository = new Menu(message("Git.repository.menu"), null, browser,
                 item("Git.config.open", null, actions::openConfiguration));
         this.shelve = new Menu(message("Git.menu.shelve"), null,
                 item("Git.stash.save", null, actions::stash));
-        this.all = List.of(this.showChanges, diff, add, commit, checkout, revert, annotations, this.showHistory,
-                resolve, new SeparatorMenuItem(), branches, remote, new SeparatorMenuItem(), repository,
+        this.all = List.of(this.showChanges, diff, commit, this.showHistory, new SeparatorMenuItem(), branches, remote, new SeparatorMenuItem(), repository,
                 new SeparatorMenuItem(), shelve);
     }
 
@@ -104,20 +109,37 @@ final class GitMenuEntries {
         all.forEach(entry -> entry.setVisible(visible));
     }
 
-    /** The entries that are not done yet, for tests. */
-    List<MenuItem> notYet() {
-        return List.of(add, checkout, revert, annotations, resolve);
+    /**
+     * Tells the entries of the repository apart by what it has: without a branch checked out
+     * there is none to start a branch or a tag from, without one it tracks none to pull from or
+     * to push to, without a remote none to fetch from.
+     */
+    void tell(GitActions.Able able) {
+        createBranch.setDisable(!able.branch());
+        createTag.setDisable(!able.branch());
+        fetch.setDisable(!able.remote());
+        pull.setDisable(!able.tracking());
+        push.setDisable(!able.tracking());
+    }
+
+    /** What the repository of the entries was last read to have. */
+    GitActions.Able able() {
+        return actions.able();
+    }
+
+    /**
+     * Tells the entries apart by what the repository was last read to have, and reads it again,
+     * once for all of them: for a menu that is about to show. Until a repository is read its
+     * entries can all be chosen, and say what is missing when they are.
+     */
+    void lookAtTheRepository() {
+        tell(actions.able());
+        actions.read(this::tell);
     }
 
     private static MenuItem item(String key, Node icon, Runnable action) {
         MenuItem item = new MenuItem(message(key), icon);
         item.setOnAction(event -> action.run());
-        return item;
-    }
-
-    private static MenuItem notYet(String key, Node icon) {
-        MenuItem item = new MenuItem(message(key), icon);
-        item.setDisable(true);
         return item;
     }
 
