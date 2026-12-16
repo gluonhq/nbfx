@@ -24,6 +24,10 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import javafx.collections.ListChangeListener;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.ObservableValue;
+import javafx.beans.value.WeakChangeListener;
+import javafx.scene.control.CheckMenuItem;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
 import javafx.scene.control.MenuItem;
@@ -270,13 +274,36 @@ public final class ShellMenuBar {
         if (command == null) {
             return null;
         }
-        MenuItem item = new MenuItem(command.getText(),
-                context.icon(command, ShellIconProvider.MENU_SIZE));
+        // A command that toggles is a check item, which says whether it is on.
+        ObservableValue<Boolean> selected = command.selectedProperty();
+        MenuItem item = selected == null ? new MenuItem(command.getText()) : checkItem(command, selected);
+        item.setGraphic(context.icon(command, ShellIconProvider.MENU_SIZE));
         item.disableProperty().bind(command.disabledProperty());
-        item.setOnAction(event -> command.run());
+        if (selected == null) {
+            item.setOnAction(event -> command.run());
+        }
         if (command.getAccelerator() != null) {
             item.setAccelerator(command.getAccelerator());
         }
+        return item;
+    }
+
+    /**
+     * A check item for a command that toggles: checked while the command says it is on. Chosen,
+     * it runs the command, and shows what the command says then, not what the click made of it.
+     */
+    private static MenuItem checkItem(Command command, ObservableValue<Boolean> selected) {
+        CheckMenuItem item = new CheckMenuItem(command.getText());
+        item.setSelected(Boolean.TRUE.equals(selected.getValue()));
+        // Held by the item, and weakly by the command: an item that is let go of is not kept
+        // by a command that outlives it.
+        ChangeListener<Boolean> follow = (value, was, now) -> item.setSelected(Boolean.TRUE.equals(now));
+        item.getProperties().put(ChangeListener.class, follow);
+        selected.addListener(new WeakChangeListener<>(follow));
+        item.setOnAction(event -> {
+            command.run();
+            item.setSelected(Boolean.TRUE.equals(selected.getValue()));
+        });
         return item;
     }
 

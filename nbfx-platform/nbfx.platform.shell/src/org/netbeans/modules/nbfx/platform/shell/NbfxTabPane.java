@@ -65,6 +65,12 @@ import javafx.geometry.Pos;
 import javafx.geometry.Side;
 import javafx.geometry.Point2D;
 import javafx.scene.Node;
+import javafx.scene.control.TreeView;
+import javafx.scene.control.TreeTableView;
+import javafx.scene.control.TextArea;
+import javafx.scene.control.TableView;
+import javafx.scene.control.ListView;
+import javafx.scene.control.Control;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.SnapshotParameters;
@@ -223,6 +229,8 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
     /** What the editor pane shows while it holds no tab: an invitation to open a file; {@code null} on other panes. */
     private final Label placeholder;
 
+    /** In the properties of a scene: the pane of that window that last held the focus. */
+    private static final Object LAST_FOCUSED_KEY = new Object();
     /** The pane that last held focus, so the persisted layout can restore the active pane and window. */
     private static TabPane lastFocusedPane;
     /** The pane marked {@code :active}; see {@link #updateActivePane()}. */
@@ -999,20 +1007,55 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
                 .flatMap(Scene::windowProperty)
                 .flatMap(Window::focusedProperty)
                 .subscribe(focused -> {
-                    if (Boolean.TRUE.equals(focused)) {
+                    // Every pane of the window gets this callback: only one of them speaks for
+                    // it. Each saying that it is the active one, the last that subscribed would
+                    // be, wherever the keyboard is, and the Window menu would check its view.
+                    if (Boolean.TRUE.equals(focused) && speaksForItsWindow(tabPane)) {
                         Tab selectedTab = tabPane.getSelectionModel().getSelectedItem();
                         setComponentPane(tabPane);
                         notifyActiveTabChanged();
                         notifyActivePaneChanged(tabPane);
-                        // Only the pane that actually held focus restores it. Every pane of the
-                        // window gets this callback, so focusing unconditionally would hand focus
-                        // to whichever pane subscribed last (the main one, as it is built after the
-                        // navigator) on every activation, wherever the user had been working.
-                        if (!revealInProgress() && isLastFocused(tabPane)) {
+                        // The keyboard is given back where the window has it. A scene keeps its
+                        // focus owner while its window is not focused, and that owner may have
+                        // been asked for meanwhile: a view chosen from the menu bar of macOS,
+                        // which takes the focus from the window for a moment. The pane that had
+                        // the keyboard before is not to take it back then. Nor is a pane to take
+                        // it from what is in none of them: a field of a tool bar.
+                        Scene scene = tabPane.getScene();
+                        if (!revealInProgress() && (holdsFocusOwner(tabPane) || scene.getFocusOwner() == null)) {
                             focusDocument(selectedTab);
                         }
                     }
                 });
+    }
+
+    /**
+     * Whether {@code tabPane} is the pane that says what is active in its window when that is
+     * focused again: the one that holds its focus owner; with the keyboard in none of them, the
+     * last of this window that had it; and the first of them when none had.
+     */
+    private static boolean speaksForItsWindow(TabPane tabPane) {
+        Scene scene = tabPane.getScene();
+        if (scene == null) {
+            return false;
+        }
+        TabPane first = null;
+        for (TabPane pane : TAB_PANES) {
+            if (pane.getScene() != scene) {
+                continue;
+            }
+            if (holdsFocusOwner(pane)) {
+                return pane == tabPane;
+            }
+            if (first == null) {
+                first = pane;
+            }
+        }
+        Object last = scene.getProperties().get(LAST_FOCUSED_KEY);
+        if (last instanceof TabPane pane && pane.getScene() == scene && TAB_PANES.contains(pane)) {
+            return pane == tabPane;
+        }
+        return first == tabPane;
     }
 
     static void setActiveDocument(EditorDocument document) {
@@ -1148,14 +1191,56 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
                 }
             });
         } else if (pane != null && !pane.isFocusWithin()) {
-            // A view root is usually a plain layout container. Focus the pane only when focus is
-            // outside it: queueing another request from the pane's own focus-gain listener would
-            // let two panes steal focus from each other on every pulse.
+            // A view root is usually a plain layout container. The keyboard goes to what the
+            // view shows - its tree, its table, its text - and not to the pane, with that one
+            // Tab away; to the pane for a view that has nothing to take it. Only when focus is
+            // outside the pane: queueing another request from the pane's own focus-gain listener
+            // would let two panes steal focus from each other on every pulse.
             Platform.runLater(() -> {
                 if (!pane.isFocusWithin()) {
-                    pane.requestFocus();
+                    Node target = pane.getScene() == null ? null : keyboardTargetOf(content);
+                    (target == null ? pane : target).requestFocus();
                 }
             });
+        }
+    }
+
+    /**
+     * What takes the keyboard in a view whose root does not: its first tree, table, list or text
+     * area, which is what the view is for and what its keys act on; without one, the first thing
+     * in it that takes the keyboard, a field or a button. {@code null} with nothing that does.
+     */
+    static Node keyboardTargetOf(Node content) {
+        // What a control is made of is there once its skin is: before the first layout too.
+        content.applyCss();
+        Node[] found = new Node[2];
+        findKeyboardTarget(content, found);
+        return found[0] != null ? found[0] : found[1];
+    }
+
+    /** Depth first, in the order of the scene graph: {@code found[0]} the main one, {@code found[1]} the first of any. */
+    private static void findKeyboardTarget(Node node, Node[] found) {
+        if (found[0] != null || !node.isVisible() || node.isDisabled()) {
+            return;
+        }
+        if (node.isFocusTraversable()) {
+            if (node instanceof TreeView || node instanceof TableView || node instanceof TreeTableView
+                    || node instanceof ListView || node instanceof TextArea) {
+                found[0] = node;
+                return;
+            }
+            if (found[1] == null) {
+                found[1] = node;
+            }
+            // What is in a control is its own: the cells of a list, the field of a combo box.
+            if (node instanceof Control) {
+                return;
+            }
+        }
+        if (node instanceof Parent parent) {
+            for (Node child : parent.getChildrenUnmodifiable()) {
+                findKeyboardTarget(child, found);
+            }
         }
     }
 
@@ -1915,6 +2000,9 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         tabPane.focusWithinProperty().subscribe(focused -> {
             if (focused) {
                 lastFocusedPane = tabPane;
+                if (tabPane.getScene() != null) {
+                    tabPane.getScene().getProperties().put(LAST_FOCUSED_KEY, tabPane);
+                }
                 setComponentPane(tabPane);
                 notifyActiveTabChanged();
                 notifyActivePaneChanged(tabPane);

@@ -366,6 +366,32 @@ public class GitStatusViewTest {
     }
 
     @Test
+    public void theRowsAreReadAgainWhenTheStateOfTheFilesIsFoundChanged() throws Exception {
+        write(first, "a.txt", "changed\n");
+        GitStatusView view = view();
+        JavaFxTestSupport.onFx(() -> view.show(first, "First"));
+        await(() -> rows(view).equals(List.of("a.txt")));
+        // What marks the files in the trees keeps the state of the repository once asked about it.
+        GitStatusCache cache = GitStatusCache.getDefault();
+        Path root = GitStatusCache.findRoot(first).orElseThrow();
+        cache.statusOf(root.resolve("a.txt"));
+        await(() -> cache.isTracked(root));
+        cache.read(root);
+
+        // Changed by an action of the Git menus, or outside the view: read as those do when done.
+        write(first, "b.txt", "changed\n");
+        cache.read(root);
+        await(() -> rows(view).equals(List.of("a.txt", "b.txt")));
+
+        // A view let go of reads no more.
+        JavaFxTestSupport.onFx(view::dispose);
+        git(first, "checkout", "--quiet", "--", "b.txt");
+        cache.read(root);
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(List.of("a.txt", "b.txt"), JavaFxTestSupport.onFx(() -> rows(view)));
+    }
+
+    @Test
     public void showsTheFolderItIsOpenedForAndThenAnother() throws Exception {
         write(first, "a.txt", "changed\n");
         write(second, "new.txt", "new\n");

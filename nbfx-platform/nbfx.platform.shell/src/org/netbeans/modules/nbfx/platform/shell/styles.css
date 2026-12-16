@@ -425,12 +425,14 @@
 
 /*
  * One height, whichever element is shown: with a tool bar or with none, and with one that would
- * be taller. What is under the bar does not move from one element to the other.
+ * be taller. What is under the bar does not move from one element to the other. Of the font,
+ * and not of so many pixels: 30 at the 13px of the default one, and more at a larger font or
+ * scale, where a row of buttons is higher too.
  */
 .multiview-bar {
-    -fx-min-height: 30;
-    -fx-pref-height: 30;
-    -fx-max-height: 30;
+    -fx-min-height: 2.308em;
+    -fx-pref-height: 2.308em;
+    -fx-max-height: 2.308em;
 }
 
 /* The bar of an element that is a tool bar: in the bar of the tab, which has the edge and the room. */

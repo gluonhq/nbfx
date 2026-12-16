@@ -284,7 +284,184 @@ public class GitClientStatusTest {
         assertTrue(GitClient.status(root).isClean());
     }
 
+    @Test
+    public void addStagesTheFileOrTheFolderSelectedAsItIsOnDiskAndNoOther() throws Exception {
+        write("modified.txt", "changed on disk\n");
+        write("staged.txt", "changed too\n");
+        write("folder/new.txt", "new\n");
+        write("folder/deep/other.txt", "new\n");
+        Files.delete(root.resolve("deleted.txt"));
+
+        // A file: that one, and no other.
+        GitClient.Result add = GitClient.add(root, root.resolve("modified.txt"));
+        assertEquals(add.output(), 0, add.exitCode());
+        assertEquals(Map.of("modified.txt", VcsChangeKind.MODIFIED),
+                changes(GitClient.status(root), VcsCompareMode.HEAD_VS_INDEX));
+
+        // A folder: all that is in it, what is new as well.
+        add = GitClient.add(root, root.resolve("folder"));
+        assertEquals(add.output(), 0, add.exitCode());
+        assertEquals(Map.of("modified.txt", VcsChangeKind.MODIFIED, "folder/new.txt", VcsChangeKind.ADDED,
+                "folder/deep/other.txt", VcsChangeKind.ADDED),
+                changes(GitClient.status(root), VcsCompareMode.HEAD_VS_INDEX));
+
+        // A file that is gone: that it is.
+        add = GitClient.add(root, root.resolve("deleted.txt"));
+        assertEquals(add.output(), 0, add.exitCode());
+        assertEquals(VcsChangeKind.DELETED,
+                changes(GitClient.status(root), VcsCompareMode.HEAD_VS_INDEX).get("deleted.txt"));
+        // Nothing where nothing changed, and no failure.
+        add = GitClient.add(root, root.resolve("renamed.txt"));
+        assertEquals(add.output(), 0, add.exitCode());
+        assertFalse(changes(GitClient.status(root), VcsCompareMode.HEAD_VS_INDEX).containsKey("staged.txt"));
+
+        // What is not in the tree is said, and git is not asked.
+        add = GitClient.add(root, root.getParent().resolve("elsewhere.txt"));
+        assertTrue(add.exitCode() != 0);
+        assertTrue(add.output(), add.output().endsWith("is not in the working tree."));
+    }
+
+    @Test
+    public void aFileIsAddedByItsNameAsItIsWrittenWhateverCharactersItHas() throws Exception {
+        // To git a name with a star is a pattern, unless it is told to take it as written.
+        write("a[1]*.txt", "new\n");
+        write("a1x.txt", "new\n");
+        write("a[1]b.txt", "new\n");
+
+        GitClient.Result add = GitClient.add(root, root.resolve("a[1]*.txt"));
+        assertEquals(add.output(), 0, add.exitCode());
+        assertEquals(Map.of("a[1]*.txt", VcsChangeKind.ADDED),
+                changes(GitClient.status(root), VcsCompareMode.HEAD_VS_INDEX));
+
+        GitClient.Result commit = GitClient.commitOf(root, root.resolve("a[1]*.txt"), "one file");
+        assertEquals(commit.output(), 0, commit.exitCode());
+        assertEquals(List.of("a[1]*.txt"), committedPaths());
+    }
+
+    @Test
+    public void commitOfAFileCommitsItsChangesAndLeavesTheOthersAsTheyWere() throws Exception {
+        write("modified.txt", "changed on disk\n");
+        write("staged.txt", "changed and staged\n");
+        git("add", "staged.txt");
+        write("untracked.txt", "new\n");
+
+        GitClient.Result commit = GitClient.commitOf(root, root.resolve("modified.txt"), "one file");
+        assertEquals(commit.output(), 0, commit.exitCode());
+        assertEquals(List.of("modified.txt"), committedPaths());
+        // What was staged elsewhere is still staged, and what was not is not.
+        VcsStatus left = GitClient.status(root);
+        assertEquals(Map.of("staged.txt", VcsChangeKind.MODIFIED), changes(left, VcsCompareMode.HEAD_VS_INDEX));
+        assertEquals(Map.of("untracked.txt", VcsChangeKind.UNTRACKED),
+                changes(left, VcsCompareMode.INDEX_VS_WORKING_TREE));
+
+        // A new file, which git does not keep yet; one that is gone.
+        commit = GitClient.commitOf(root, root.resolve("untracked.txt"), "a new file");
+        assertEquals(commit.output(), 0, commit.exitCode());
+        assertEquals(List.of("untracked.txt"), committedPaths());
+        Files.delete(root.resolve("deleted.txt"));
+        commit = GitClient.commitOf(root, root.resolve("deleted.txt"), "a file that is gone");
+        assertEquals(commit.output(), 0, commit.exitCode());
+        assertEquals(List.of("deleted.txt"), committedPaths());
+
+        // Nothing where nothing changed: no commit, and no failure.
+        String head = head();
+        commit = GitClient.commitOf(root, root.resolve("renamed.txt"), "nothing");
+        assertEquals(commit.output(), 0, commit.exitCode());
+        assertEquals(head, head());
+    }
+
+    @Test
+    public void commitOfAFolderCommitsAllThatChangedInItAndOfTheTreeEveryChange() throws Exception {
+        write("folder/kept.txt", "kept\n");
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "a folder");
+        write("folder/kept.txt", "changed\n");
+        write("folder/deep/new.txt", "new\n");
+        write("modified.txt", "changed on disk\n");
+
+        GitClient.Result commit = GitClient.commitOf(root, root.resolve("folder"), "the folder");
+        assertEquals(commit.output(), 0, commit.exitCode());
+        assertEquals(List.of("folder/deep/new.txt", "folder/kept.txt"), committedPaths());
+        assertEquals(Map.of("modified.txt", VcsChangeKind.MODIFIED),
+                changes(GitClient.status(root), VcsCompareMode.HEAD_VS_WORKING_TREE));
+
+        // The tree itself: Commit All.
+        commit = GitClient.commitOf(root, root, "the rest");
+        assertEquals(commit.output(), 0, commit.exitCode());
+        assertTrue(GitClient.status(root).isClean());
+    }
+
+    @Test
+    public void commitOfASelectionIsRefusedWithAConflictInItAndWhileAMergeIsNotFinished() throws Exception {
+        git("checkout", "--quiet", "-b", "feature");
+        write("both.txt", "theirs\n");
+        git("commit", "--quiet", "-am", "theirs");
+        git("checkout", "--quiet", "-");
+        write("both.txt", "ours\n");
+        git("commit", "--quiet", "-am", "ours");
+        assertTrue(gitFails("merge", "--quiet", "feature"));
+        write("modified.txt", "another change\n");
+        VcsStatus before = GitClient.status(root);
+        String head = head();
+
+        // The file in conflict: staging it would call the conflict resolved.
+        GitClient.Result commit = GitClient.commitOf(root, root.resolve("both.txt"), "would resolve it");
+        assertTrue(commit.exitCode() != 0);
+        assertEquals("Resolve the conflicted files before committing", commit.output());
+        // Another file: git commits a merge as a whole, so nothing is staged for a part of it.
+        commit = GitClient.commitOf(root, root.resolve("modified.txt"), "a part of a merge");
+        assertTrue(commit.exitCode() != 0);
+        assertTrue(commit.output(), commit.output().startsWith("A merge is not finished"));
+        assertEquals("no commit was made", head, head());
+        assertEquals(before, GitClient.status(root));
+    }
+
     /** The paths the last commit changed, in order. */
+    @Test
+    public void commitOfTheFilesChosenCommitsThoseAndLeavesTheOthersAsTheyWere() throws Exception {
+        write("src/kept.txt", "first\n");
+        write("src/moved.txt", "moved, with a text long enough for git to know it again\n");
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "a folder");
+        write("src/kept.txt", "changed\n");
+        write("src/we[i]rd *.txt", "new, and named as no pattern\n");
+        write("src/left.txt", "new, and not chosen\n");
+        write("modified.txt", "changed and staged, elsewhere\n");
+        git("add", "modified.txt");
+        git("mv", "src/moved.txt", "src/renamed.txt");
+
+        // A file that was moved goes with where it was: that it is gone from there is of the same change.
+        GitClient.Result commit = GitClient.commitOf(root,
+                List.of("src/kept.txt", "src/we[i]rd *.txt", "src/renamed.txt", "src/moved.txt"), "some of them");
+
+        assertEquals(commit.output(), 0, commit.exitCode());
+        // The file that was moved is told once, where it is now.
+        assertEquals(List.of("src/kept.txt", "src/renamed.txt", "src/we[i]rd *.txt"),
+                committedPaths().stream().sorted().toList());
+        // Nothing of it is left staged: that it is gone from where it was is committed too.
+        VcsStatus left = GitClient.status(root);
+        assertEquals(Map.of("modified.txt", VcsChangeKind.MODIFIED), changes(left, VcsCompareMode.HEAD_VS_INDEX));
+        assertEquals(Map.of("src/left.txt", VcsChangeKind.UNTRACKED), changes(left, VcsCompareMode.INDEX_VS_WORKING_TREE));
+    }
+
+    @Test
+    public void moreFilesThanACommandLineHasRoomForAreCommittedAsAFew() throws Exception {
+        List<String> chosen = new java.util.ArrayList<>();
+        for (int i = 0; i < 1500; i++) {
+            String path = "many/a-folder-with-a-name-long-enough-to-count/and-another-below-it/file-number-" + i + ".txt";
+            write(path, "one of many\n");
+            chosen.add(path);
+        }
+        write("many/left.txt", "not chosen\n");
+
+        GitClient.Result commit = GitClient.commitOf(root, chosen, "many");
+
+        assertEquals(commit.output(), 0, commit.exitCode());
+        assertEquals(1500, committedPaths().size());
+        assertEquals(Map.of("many/left.txt", VcsChangeKind.UNTRACKED),
+                changes(GitClient.status(root), VcsCompareMode.HEAD_VS_WORKING_TREE));
+    }
+
     private List<String> committedPaths() {
         GitClient.Result names = GitClient.result(root, Map.of(), "diff", "--name-only", "HEAD~1", "HEAD");
         assertEquals(names.output(), 0, names.exitCode());

@@ -448,7 +448,8 @@ public class GitBranchesTest {
                 "Remote", null, "Open Configuration"), ofRepository.stream().map(MenuItem::getText).toList());
         assertFalse(ofRepository.stream().anyMatch(MenuItem::isDisable));
         List<MenuItem> ofRemotes = ((javafx.scene.control.Menu) ofRepository.get(7)).getItems();
-        assertEquals(List.of("Fetch", "Pull...", "Push..."), ofRemotes.stream().map(MenuItem::getText).toList());
+        assertEquals(List.of("Fetch from All Remotes", "Pull from Upstream", "Push to Upstream"),
+                ofRemotes.stream().map(MenuItem::getText).toList());
         assertFalse(ofRemotes.stream().anyMatch(MenuItem::isDisable));
         assertTrue(Files.isSameFile(root.resolve(".git/config"), GitRefs.configFile(root)));
 

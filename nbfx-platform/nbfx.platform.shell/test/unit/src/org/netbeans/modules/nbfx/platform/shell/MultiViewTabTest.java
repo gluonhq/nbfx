@@ -159,6 +159,14 @@ public class MultiViewTabTest {
             assertEquals(List.of("Find Selection", "Find Previous Occurrence", "Find Next Occurrence",
                     "Toggle Highlight Search", "Shift Line Left", "Shift Line Right", "Comment", "Uncomment"),
                     buttons.stream().map(button -> button.getTooltip().getText()).toList());
+            // With the keys of the command that does the same, as NetBeans says them, when it has
+            // some; said to who sees the button, and not to who has it read.
+            javafx.scene.input.KeyCombination keys = new javafx.scene.input.KeyCodeCombination(
+                    javafx.scene.input.KeyCode.G, javafx.scene.input.KeyCombination.SHORTCUT_DOWN);
+            assertEquals("Find Next Occurrence (" + keys.getDisplayText() + ")",
+                    SourceElement.withKeys("Find Next Occurrence", keys));
+            assertEquals("Find Next Occurrence", SourceElement.withKeys("Find Next Occurrence", null));
+            assertEquals("Shift Line Left", buttons.get(4).getAccessibleText());
             // In three groups, each after a separator, as NetBeans' editor tool bar.
             assertEquals(List.of(0, 5, 8), java.util.stream.IntStream.range(0, bar.getItems().size())
                     .filter(i -> bar.getItems().get(i) instanceof javafx.scene.control.Separator).boxed().toList());
@@ -406,6 +414,54 @@ public class MultiViewTabTest {
     }
 
     @Test
+    public void theSourceAskedForTheKeyboardGivesItToTheHalfOfASplitThatHadIt() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            Document document = new Document(file("A.txt"));
+            Tab tab = new Tab();
+            NbfxTabPane.setDocument(tab, document);
+            SourceElement[] source = new SourceElement[1];
+            MultiViewTab elements = MultiViewTab.install(tab, document, List.of(description(SourceElement.ID, context -> {
+                source[0] = new SourceElement(context);
+                return source[0];
+            }), demo("history")), null);
+            javafx.scene.Parent host = (javafx.scene.Parent) tab.getContent();
+            javafx.stage.Stage stage = new javafx.stage.Stage();
+            stage.setScene(new javafx.scene.Scene(host, 800, 400));
+            stage.show();
+            // Not split: the document of the tab.
+            source[0].requestFocus();
+            assertEquals(List.of("focus"), document.did);
+            document.did.clear();
+
+            EditorSplit.split(tab, Orientation.VERTICAL);
+            host.applyCss();
+            host.layout();
+            Document clone = document.clones.get(0);
+            document.getNode().setFocusTraversable(true);
+            clone.getNode().setFocusTraversable(true);
+            clone.getNode().requestFocus();
+
+            // The History and back: asked of the element itself, as of the tab, the keyboard is
+            // for the half that had it, and not always for the first.
+            assertTrue(elements.select("history"));
+            assertTrue(elements.select("source"));
+            source[0].requestFocus();
+            assertEquals(List.of("focus"), clone.did);
+            assertEquals(List.of(), document.did);
+
+            // And for the first half, when that was the one.
+            clone.did.clear();
+            host.applyCss();
+            host.layout();
+            document.getNode().requestFocus();
+            source[0].requestFocus();
+            assertEquals(List.of("focus"), document.did);
+            assertEquals(List.of(), clone.did);
+            stage.hide();
+        });
+    }
+
+    @Test
     public void backFromAnotherElementASplitHasTheKeyboardInTheHalfThatHadIt() throws Exception {
         JavaFxTestSupport.onFx(() -> {
             Document document = new Document(file("A.txt"));
@@ -531,7 +587,23 @@ public class MultiViewTabTest {
                     heights.add(bar.getHeight());
                 }
                 assertEquals("at " + width + ": " + heights, 1, heights.stream().distinct().count());
-                assertEquals(30, heights.get(0), 0.5);
+                // Of the font: 30 at the 13px of the default one.
+                double font = javafx.scene.text.Font.getDefault().getSize();
+                assertEquals(30 * font / 13, heights.get(0), 0.6);
+
+                // And higher with a larger font, where a row of buttons is higher too: one
+                // height still, whichever element is shown, and what is higher is cut to it.
+                room.setStyle("-fx-font-size: 26px;");
+                List<Double> large = new ArrayList<>();
+                for (String id : List.of("source", "history", "plain")) {
+                    assertTrue(elements.select(id));
+                    room.applyCss();
+                    host.layout();
+                    large.add(bar.getHeight());
+                }
+                assertEquals("at " + width + ": " + large, 1, large.stream().distinct().count());
+                assertEquals(60, large.get(0), 0.6);
+                room.setStyle(null);
                 room.getChildren().clear();
             }
         });
@@ -729,6 +801,72 @@ public class MultiViewTabTest {
     }
 
     @Test
+    public void whoAsksForAnElementIsToldWhetherItIsShownAlsoOfATabThatIsMadeLater() throws Exception {
+        ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
+        registerHistory();
+        FileObject file = file("Answered.txt");
+        FileObject noTab = file("AnsweredNoTab.txt");
+        List<String> told = new ArrayList<>();
+        Thread.UncaughtExceptionHandler handler = JavaFxTestSupport.onFx(
+                () -> Thread.currentThread().getUncaughtExceptionHandler());
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                // One the tab would not have: known at once, and nothing is on its way.
+                service.openElement(file, "nope", shown -> told.add("nope " + shown));
+                assertEquals(List.of("nope false"), told);
+                told.clear();
+
+                // A tab that is not open yet: asked for, and not told before it is there.
+                service.openElement(file, "demo-history", shown -> told.add("history " + shown));
+                // Asked meanwhile to show another: the first is told that it does not show its own.
+                service.openElement(file, "source", shown -> told.add("source " + shown));
+                assertEquals("not known yet", List.of(), told);
+            });
+            JavaFxTestSupport.onFx(() -> {
+                assertEquals(1, tabsOf(service, file).size());
+                assertEquals(List.of("history false", "source true"), told);
+                told.clear();
+
+                // Open already: told before the call returns.
+                service.openElement(file, "demo-history", shown -> told.add("history " + shown));
+                assertEquals(List.of("history true"), told);
+                assertEquals("demo-history", MultiViewTab.of(tabsOf(service, file).get(0)).selectedId());
+                service.openElement(file, "nope", shown -> told.add("nope " + shown));
+                assertEquals(List.of("history true", "nope false"), told);
+                told.clear();
+            });
+
+            // The step that makes the tab fails: who asked is told, and can show it another way.
+            JavaFxTestSupport.onFx(() -> Thread.currentThread().setUncaughtExceptionHandler((thread, thrown) -> { }));
+            Document.untitled = noTab;
+            JavaFxTestSupport.onFx(() -> {
+                service.openElement(noTab, "demo-history", shown -> told.add("history " + shown));
+                assertEquals(List.of(), told);
+            });
+            JavaFxTestSupport.onFx(() -> { });
+            JavaFxTestSupport.onFx(() -> {
+                assertEquals(0, tabsOf(service, noTab).size());
+                assertEquals(List.of("history false"), told);
+                told.clear();
+            });
+
+            // And one that fails when told does not keep the others from being told.
+            Document.untitled = null;
+            JavaFxTestSupport.onFx(() -> {
+                service.openElement(noTab, "demo-history", shown -> {
+                    throw new IllegalStateException("told");
+                });
+                service.openElement(noTab, "demo-history", shown -> told.add("history " + shown));
+            });
+            JavaFxTestSupport.onFx(() -> { });
+            JavaFxTestSupport.onFx(() -> assertEquals(List.of("history true"), told));
+        } finally {
+            Document.untitled = null;
+            JavaFxTestSupport.onFx(() -> Thread.currentThread().setUncaughtExceptionHandler(handler));
+        }
+    }
+
+    @Test
     public void aFileAskedForTwiceBeforeItsTabIsThereIsOpenedOnceOnTheElementAskedForLast() throws Exception {
         ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
         registerHistory();
@@ -862,6 +1000,193 @@ public class MultiViewTabTest {
             Tab opened = tabsOf(service, file).get(0);
             assertNotSame(closing, opened);
             assertEquals("demo-history", MultiViewTab.of(opened).selectedId());
+        });
+    }
+
+    @Test
+    public void aFileOpenedWhileItsTabIsBeingClosedHasATabOfItsOwn() throws Exception {
+        ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
+        registerHistory();
+        for (boolean atAPlace : new boolean[] {false, true}) {
+            FileObject file = file(atAPlace ? "ClosingAtAPlace.txt" : "ClosingOpened.txt");
+            JavaFxTestSupport.onFx(() -> service.openFile(file, null));
+            Tab closing = JavaFxTestSupport.onFx(() -> NbfxTabPane.findTab(file).orElseThrow());
+
+            JavaFxTestSupport.onFx(() -> {
+                NbfxTabPane.closeTab(closing);
+                // Still in its pane until the step that takes it out: not the one brought to the
+                // front, which would be gone with it and leave the file with no tab.
+                assertTrue(NbfxTabPane.isClosing(closing));
+                assertSame(closing, NbfxTabPane.findTab(file).orElseThrow());
+                if (atAPlace) {
+                    service.openFile(file, 1, 2);
+                } else {
+                    service.openFile(file, null);
+                }
+            });
+            JavaFxTestSupport.onFx(() -> { });
+            JavaFxTestSupport.onFx(() -> {
+                assertNull(closing.getTabPane());
+                assertEquals("a tab of its own", 1, tabsOf(service, file).size());
+                Tab opened = tabsOf(service, file).get(0);
+                assertNotSame(closing, opened);
+                Document document = (Document) NbfxTabPane.documentOf(opened);
+                assertNotSame(NbfxTabPane.documentOf(closing), document);
+                // The place asked for is selected in the tab that stays, not in the one that went.
+                assertEquals(atAPlace ? List.of("1-2") : List.of(), document.selected);
+                assertEquals(List.of(), ((Document) NbfxTabPane.documentOf(closing)).selected);
+            });
+        }
+    }
+
+    @Test
+    public void aFileOnItsWayKeepsTheElementAskedForUnlessAPlaceInItsTextIsAskedFor() throws Exception {
+        ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
+        registerHistory();
+        FileObject opened = file("OnItsWayOpened.txt");
+        FileObject atAPlace = file("OnItsWayAtAPlace.txt");
+
+        JavaFxTestSupport.onFx(() -> {
+            // Opened as a file while on its way to an element: left to arrive on it, as a tab
+            // that is there is left showing what it shows.
+            assertTrue(service.openElement(opened, "demo-history"));
+            service.openFile(opened, null);
+            // A place in its text asked for: that is in the Source, which is what it arrives on.
+            assertTrue(service.openElement(atAPlace, "demo-history"));
+            service.openFile(atAPlace, 3, 4);
+            assertTrue(NbfxTabPane.findTab(opened).isEmpty());
+            assertTrue(NbfxTabPane.findTab(atAPlace).isEmpty());
+        });
+        JavaFxTestSupport.onFx(() -> { });
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals(1, tabsOf(service, opened).size());
+            assertEquals("demo-history", MultiViewTab.of(tabsOf(service, opened).get(0)).selectedId());
+            assertEquals(1, tabsOf(service, atAPlace).size());
+            Tab tab = tabsOf(service, atAPlace).get(0);
+            assertEquals("source", MultiViewTab.of(tab).selectedId());
+            assertEquals(List.of("3-4"), ((Document) NbfxTabPane.documentOf(tab)).selected);
+        });
+    }
+
+    @Test
+    public void aPlaceAskedForInAFileThatIsOpenShowsItsSource() throws Exception {
+        ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
+        registerHistory();
+        FileObject file = file("OpenAtAPlace.txt");
+        JavaFxTestSupport.onFx(() -> assertTrue(service.openElement(file, "demo-history")));
+        JavaFxTestSupport.onFx(() -> { });
+        JavaFxTestSupport.onFx(() -> {
+            Tab tab = tabsOf(service, file).get(0);
+            MultiViewTab elements = MultiViewTab.of(tab);
+            assertEquals("demo-history", elements.selectedId());
+            // Opened as a file, the tab is left showing what it shows.
+            service.openFile(file, null);
+            assertEquals("demo-history", elements.selectedId());
+            // A place in its text is in the Source: shown, with the place selected.
+            service.openFile(file, 5, 6);
+            assertEquals("source", elements.selectedId());
+            assertEquals(List.of("5-6"), ((Document) NbfxTabPane.documentOf(tab)).selected);
+            assertEquals(1, tabsOf(service, file).size());
+        });
+    }
+
+    @Test
+    public void anIconThatIsNotFoundIsLookedForAndSaidToBeMissingOnce() throws Exception {
+        String missing = "org/netbeans/modules/nbfx/platform/shell/missing-once.png";
+        List<String> said = new ArrayList<>();
+        java.util.logging.Handler handler = new java.util.logging.Handler() {
+            @Override
+            public void publish(java.util.logging.LogRecord record) {
+                if (String.valueOf(record.getMessage()).contains(missing)) {
+                    said.add(record.getMessage());
+                }
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        java.util.logging.Logger log = java.util.logging.Logger.getLogger(MultiViewTab.class.getName());
+        log.addHandler(handler);
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                MultiViewDescription lost = new MultiViewDescription() {
+                    @Override
+                    public String getId() {
+                        return "lost";
+                    }
+
+                    @Override
+                    public String getDisplayName() {
+                        return "Lost";
+                    }
+
+                    @Override
+                    public String getIconBase() {
+                        return missing;
+                    }
+
+                    @Override
+                    public MultiViewElement createElement(Lookup context) {
+                        return new Demo("lost", context);
+                    }
+                };
+                // A tab and another, each with a button for it.
+                for (String name : List.of("A.txt", "B.txt", "C.txt")) {
+                    Tab tab = new Tab();
+                    MultiViewTab.install(tab, new Document(file(name)), List.of(source(), lost), null);
+                    assertNull(buttons(tab).get(1).getGraphic());
+                    MultiViewTab.dispose(tab);
+                }
+            });
+        } finally {
+            log.removeHandler(handler);
+        }
+        assertEquals("said once: " + said, 1, said.size());
+    }
+
+    @Test
+    public void theSourceOfATabThatIsClosedLetsGoOfItsDocument() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            Document document = new Document(file("A.txt"));
+            document.comments = true;
+            SourceElement source = new SourceElement(org.openide.util.lookup.Lookups.fixed(document));
+            javafx.scene.control.ToolBar bar = (javafx.scene.control.ToolBar) source.getToolBar();
+            List<javafx.scene.control.ButtonBase> buttons = bar.getItems().stream()
+                    .filter(javafx.scene.control.ButtonBase.class::isInstance)
+                    .map(javafx.scene.control.ButtonBase.class::cast).toList();
+            javafx.scene.control.ToggleButton highlight = (javafx.scene.control.ToggleButton) buttons.get(3);
+            int[] edits = {4, 5, 6, 7};
+
+            // While the tab is open, what edits the text follows whether the document takes edits.
+            document.editable.set(false);
+            for (int i : edits) {
+                assertTrue(buttons.get(i).isDisabled());
+            }
+            document.editable.set(true);
+            for (int i : edits) {
+                assertFalse(buttons.get(i).isDisabled());
+            }
+
+            source.componentClosed();
+            // Closed, none of them follows it any more: shift left and right as comment and uncomment.
+            for (int i : edits) {
+                assertFalse("button " + i, buttons.get(i).disableProperty().isBound());
+            }
+            document.editable.set(false);
+            for (int i : edits) {
+                assertFalse("button " + i, buttons.get(i).isDisabled());
+            }
+            // Nor its highlight.
+            boolean was = highlight.isSelected();
+            document.highlight.set(!was);
+            assertEquals(was, highlight.isSelected());
+            // Closed again, as a tab disposed of twice: nothing to let go of, and nothing thrown.
+            source.componentClosed();
         });
     }
 
@@ -1140,6 +1465,7 @@ public class MultiViewTabTest {
         private final Region node = new Region();
         final ReadOnlyBooleanWrapper modified = new ReadOnlyBooleanWrapper(false);
         private final ReadOnlyBooleanWrapper always = new ReadOnlyBooleanWrapper(true);
+        final ReadOnlyBooleanWrapper editable = new ReadOnlyBooleanWrapper(true);
         private final ObservableValue<CaretInfo> caret = new SimpleObjectProperty<>();
         private final ObservableValue<String> separator = new SimpleObjectProperty<>("\n");
         final List<Document> clones = new ArrayList<>();
@@ -1162,6 +1488,11 @@ public class MultiViewTabTest {
         @Override
         public Node getNode() {
             return node;
+        }
+
+        @Override
+        public void requestFocus() {
+            did.add("focus");
         }
 
         @Override
@@ -1280,7 +1611,7 @@ public class MultiViewTabTest {
 
         @Override
         public ReadOnlyBooleanProperty editableProperty() {
-            return always.getReadOnlyProperty();
+            return editable.getReadOnlyProperty();
         }
 
         @Override

@@ -18,6 +18,7 @@
  */
 package org.netbeans.api.nbfx.editor;
 
+import java.util.function.Consumer;
 import java.util.List;
 import javafx.beans.value.ObservableValue;
 import javafx.scene.Node;
@@ -39,6 +40,9 @@ public interface ContentManager {
      * Opens {@code file} as {@link #openFile(FileObject, Node)} does (with the registered icon),
      * then {@linkplain EditorDocument#selectRange selects} the range {@code [start, end)} of its
      * content in the shown document and focuses it - the way a usage or a search result is shown.
+     * What is selected is in the editor of the file: a tab that shows another of its elements, or
+     * is on its way to, shows the editor instead. {@link #openFile(FileObject, Node)} leaves the
+     * tab showing what it shows, or is on its way to.
      *
      * @param file  the file to open
      * @param start the offset of the first character to select
@@ -56,8 +60,10 @@ public interface ContentManager {
      * cannot be created, or this editor area shows no elements. Who asks then shows what it has
      * another way. A tab that is not open yet is made in a later step, and {@code true}
      * says that it was asked for, not that it is there: a tab that cannot be made then fails
-     * as any step of the application does, and who asked is not told. Must be called on the
-     * JavaFX Application Thread. The default does nothing and returns {@code false}.
+     * as any step of the application does, and who asked is not told - who has another way to
+     * show what it has asks with {@link #openElement(FileObject, String, Consumer)}, which
+     * answers once that is known. Must be called on the JavaFX Application Thread. The default
+     * does nothing and returns {@code false}.
      *
      * @param file the file to open
      * @param elementId the {@linkplain org.netbeans.spi.nbfx.multiview.MultiViewDescription#getId()
@@ -67,6 +73,27 @@ public interface ContentManager {
      */
     default boolean openElement(FileObject file, String elementId) {
         return false;
+    }
+
+    /**
+     * As {@link #openElement(FileObject, String)}, with the answer when it is known: {@code shown}
+     * is told, once, whether the tab of the file is there and shows that element. At once, for a
+     * tab that is open already and for one that has no such element; in the later step that
+     * makes it, for a tab that is not open yet - {@code false} then where the tab could not be
+     * made, or was asked meanwhile to show another element. So who asks can show what it has
+     * another way, a History in a tab of its own, also when the tab fails to come. What fails
+     * while the tab is made fails as before; {@code shown} is told all the same. Must be called
+     * on the JavaFX Application Thread, where {@code shown} is told. By default it is told what
+     * {@link #openElement(FileObject, String)} answers.
+     *
+     * @param file the file to open
+     * @param elementId the {@linkplain org.netbeans.spi.nbfx.multiview.MultiViewDescription#getId()
+     *        id} of the element to show
+     * @param shown told whether the tab of the file shows that element, never {@code null}
+     * @since 1.13
+     */
+    default void openElement(FileObject file, String elementId, Consumer<Boolean> shown) {
+        shown.accept(openElement(file, elementId));
     }
 
     /**

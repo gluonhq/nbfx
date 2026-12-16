@@ -172,11 +172,14 @@ final class GitStatusView extends BorderPane {
         if (projects != null) {
             projects.addListener(projectsListener);
         }
+        // What the trees mark is found changed - a file saved, an action of the Git menus or of
+        // the tool bar done (Add, Commit, Ignore), the IDE come back to: the rows are of then too.
+        GitStatusCache.getDefault().addChangeListener(statusListener);
         reload();
     }
 
     /**
-     * Takes back what the view listens to - the open projects, what is selected - and reads no
+     * Takes back what the view listens to - the open projects, what is selected, the state of the files - and reads no
      * more: for a view that is let go of, which the list of the open projects would keep
      * otherwise. Must run on the JavaFX Application Thread.
      */
@@ -189,12 +192,15 @@ final class GitStatusView extends BorderPane {
             result.removeLookupListener(contextListener);
         }
         contextResults.clear();
+        GitStatusCache.getDefault().removeChangeListener(statusListener);
         request = null;
         reads.incrementAndGet();
         reader.cancel();
     }
 
     private volatile boolean disposed;
+    /** Told off the FX thread, when the state of the files of a repository is read and has changed. */
+    private final Runnable statusListener = () -> Platform.runLater(this::reload);
 
     /**
      * The open projects changed. With the project shown among them no more, the view moves to the
