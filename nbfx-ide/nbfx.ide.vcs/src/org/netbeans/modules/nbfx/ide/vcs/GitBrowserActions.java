@@ -486,7 +486,7 @@ final class GitBrowserActions {
         form.add(into);
         form.okText(message("Git.remote.pull.ok"));
         ObservableValue<String> typed = name.getEditor().textProperty().map(String::strip);
-        form.invalidWhen(typed.map(text -> !GitRevert.valid(text)));
+        form.invalidWhen(typed.map(text -> !GitRemotes.validBranch(text)));
         if (form.confirmed(name)) {
             Remote remote = remote(repository, from.getValue());
             String pulled = typed.getValue();
@@ -524,7 +524,7 @@ final class GitBrowserActions {
         form.add("Git.remote.branch", name);
         form.add(track);
         form.okText(message("Git.remote.push.ok"));
-        form.invalidWhen(name.textProperty().map(text -> !GitRevert.valid(text.strip())));
+        form.invalidWhen(name.textProperty().map(text -> !GitRemotes.validBranch(text.strip())));
         if (form.confirmed(name)) {
             Remote remote = remote(repository, to.getValue());
             String given = name.getText().strip();
@@ -852,7 +852,7 @@ final class GitBrowserActions {
         // The branch that is checked out is only checked out as another one.
         form.invalidWhen(Bindings.createBooleanBinding(
                 () -> !GitRevert.valid(typed.getValue())
-                        || (asNew.isSelected() ? !GitRevert.valid(name.getText())
+                        || (asNew.isSelected() ? !GitRemotes.validBranch(name.getText())
                                 : current != null && current.name().equals(typed.getValue())),
                 asNew.selectedProperty(), name.textProperty(), typed));
         if (form.confirmed(revision)) {
@@ -935,7 +935,11 @@ final class GitBrowserActions {
                             reading.set(false);
                             files.say(differing.problem() != null ? differing.problem()
                                     : NbBundle.getMessage(GitBrowserActions.class, "Git.checkout.files.same", name));
-                            files.set(differing.files(), file -> GitStatusPane.label(file.unstaged()));
+                            files.set(differing.files(), file -> GitStatusPane.label(
+                                    file.conflicted() ? VcsChangeKind.CONFLICTED : file.unstaged()));
+                            // Its conflict would be gone, and what was done of it: only when it is asked for.
+                            files.view().getItems().stream().filter(row -> row.file().conflicted())
+                                    .forEach(row -> row.chosen().set(false));
                         }
                     });
                 });
@@ -961,10 +965,12 @@ final class GitBrowserActions {
                         reading, files.chosen(), fromRevision.selectedProperty(), typed));
         if (form.confirmed(revision)) {
             String chosen = fromRevision.isSelected() ? typed.getValue() : null;
-            List<String> some = files == null || files.all() ? null : files.paths();
+            // Those ticked and no other, also with every one ticked: of the folder, git would take back
+            // what is not listed too - a change that is only staged, what was changed meanwhile.
+            List<String> listed = files == null ? null : files.paths();
             run("Git.checkout.files.title", repository, true,
-                    () -> some == null ? GitRevert.checkoutFiles(root, selection, chosen)
-                            : GitRevert.checkoutFiles(root, some, chosen));
+                    () -> listed == null ? GitRevert.checkoutFiles(root, selection, chosen)
+                            : GitRevert.checkoutFiles(root, listed, chosen));
         }
     }
 
@@ -981,7 +987,8 @@ final class GitBrowserActions {
      * The files of {@code selection}, a folder of the working tree at {@code root}, that a
      * checkout from {@code revision} - from the index, for {@code null} - would change: those
      * that differ from it and that it has. A file that is new since then is not among them: it
-     * stays. Runs git: not for the FX thread.
+     * stays. One in conflict is told as such from a revision, which would end its conflict, and
+     * left out from the index, which has no one state of it to give. Runs git: not for the FX thread.
      */
     static Differing differing(Path root, Path selection, String revision) {
         String named = GitClient.named(root, selection);
@@ -997,12 +1004,21 @@ final class GitBrowserActions {
                 }
                 id = resolved.output();
             }
+            // Asked for by itself: compared with a revision, git tells one in conflict as modified.
+            GitClient.Result unmerged = GitClient.result(root, java.util.Map.of(), "--literal-pathspecs",
+                    "diff", "--name-only", "-z", "--diff-filter=U", "--", named);
+            if (unmerged.exitCode() != 0) {
+                return new Differing(List.of(), unmerged.output().strip());
+            }
+            java.util.Set<String> conflicts = new java.util.HashSet<>(List.of(unmerged.output().split("\0")));
             List<VcsFileStatus> files = new java.util.ArrayList<>();
             for (GitRevisionDiff.Change change : GitRevisionDiff.changes(root, id, ".".equals(named) ? "" : named,
                     () -> false)) {
                 // Not in what is checked out from: nothing of it is taken back.
-                if (change.kind() != VcsChangeKind.ADDED && change.kind() != VcsChangeKind.CONFLICTED) {
-                    files.add(new VcsFileStatus(change.path(), null, null, change.kind(), false));
+                boolean conflict = change.kind() == VcsChangeKind.CONFLICTED || conflicts.contains(change.path());
+                if (change.kind() != VcsChangeKind.ADDED && !(conflict && id == null)) {
+                    files.add(new VcsFileStatus(change.path(), null, null,
+                            conflict ? null : change.kind(), conflict));
                 }
             }
             return new Differing(files, null);

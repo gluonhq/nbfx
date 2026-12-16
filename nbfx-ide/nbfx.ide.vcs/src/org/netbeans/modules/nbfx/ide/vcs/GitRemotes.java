@@ -20,6 +20,7 @@ package org.netbeans.modules.nbfx.ide.vcs;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.openide.util.NbBundle;
@@ -110,6 +111,28 @@ final class GitRemotes {
     }
 
     /**
+     * Whether {@code name} can be the name of a branch, as git has it ({@code git check-ref-format}).
+     * Not the same as a revision: of {@code main:refs/heads/other} a pull would make a branch
+     * {@code other} here, and a push one there.
+     */
+    static boolean validBranch(String name) {
+        if (!GitRevert.valid(name)) {
+            return false;
+        }
+        String named = name.strip();
+        return !named.equals("@") && !named.equals("HEAD")
+                && named.chars().noneMatch(c -> ":?*[\\^~".indexOf(c) >= 0)
+                && !named.contains("..") && !named.contains("@{") && !named.endsWith(".")
+                // Each of its parts is something, starts with no dot and is no lock of git.
+                && Arrays.stream(named.split("/", -1))
+                        .noneMatch(part -> part.isEmpty() || part.startsWith(".") || part.endsWith(".lock"));
+    }
+
+    private static GitClient.Result invalid(String name) {
+        return new GitClient.Result(1, NbBundle.getMessage(GitRemotes.class, "Git.checkout.invalid", name));
+    }
+
+    /**
      * Whether the configuration of git - of the repository, the user or the machine - says how
      * branches that both have commits the other has not are brought together by a pull.
      */
@@ -165,6 +188,9 @@ final class GitRemotes {
      * @param from the name the branch has in the remote: {@code main}
      */
     static GitClient.Result pull(Path root, Remote remote, String from, Branch branch) {
+        if (!validBranch(from)) {
+            return invalid(from);
+        }
         GitClient.Result changed = changed(root, branch);
         if (changed != null) {
             return changed;
@@ -182,6 +208,9 @@ final class GitRemotes {
      * @param track whether {@code branch} tracks that one from then on
      */
     static GitClient.Result push(Path root, Remote remote, Branch branch, String to, boolean track) {
+        if (!validBranch(to)) {
+            return invalid(to);
+        }
         GitClient.Result changed = changed(root, branch);
         if (changed != null) {
             return changed;

@@ -61,7 +61,7 @@ final class GitRevert {
      * @param branch the name of a branch to start, or {@code null}
      */
     static GitClient.Result checkoutRevision(Path root, String revision, String branch) {
-        if (!valid(revision) || branch != null && !valid(branch)) {
+        if (!valid(revision) || branch != null && !GitRemotes.validBranch(branch)) {
             return new GitClient.Result(1, NbBundle.getMessage(GitRevert.class, "Git.checkout.invalid",
                     valid(revision) ? branch : revision));
         }

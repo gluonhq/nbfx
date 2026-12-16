@@ -37,6 +37,7 @@ import org.netbeans.modules.nbfx.ide.vcs.GitRepositoryInfo.Remote;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -649,6 +650,105 @@ public class GitBrowserActionsTest {
         GitBrowserActions.Differing ofNone = GitBrowserActions.differing(root, root.resolve("src"), "no-such-branch");
         assertTrue(ofNone.files().isEmpty());
         assertEquals("\"no-such-branch\" names no revision or branch.", ofNone.problem());
+    }
+
+    @Test
+    public void aFileInConflictIsToldAsSuchFromARevisionAndIsNotOfACheckoutFromTheIndex() throws Exception {
+        aConflict();
+        Files.writeString(root.resolve("src/c.txt"), "changed\n", StandardCharsets.UTF_8);
+
+        assertEquals(null, GitBrowserActions.differing(root, root.resolve("src"), "HEAD").problem());
+        assertEquals(List.of("src/b.txt null true", "src/c.txt MODIFIED false"),
+                GitBrowserActions.differing(root, root.resolve("src"), "HEAD").files().stream()
+                        .map(file -> file.path() + " " + file.unstaged() + " " + file.conflicted()).toList());
+        assertEquals(List.of("src/c.txt"), GitBrowserActions.differing(root, root.resolve("src"), null).files().stream()
+                .map(org.netbeans.modules.nbfx.ide.vcs.model.VcsFileStatus::path).toList());
+    }
+
+    @Test
+    public void checkoutFilesOfAFolderAsProposedKeepsAConflictAndWhatIsOnlyStaged() throws Exception {
+        aConflict();
+        Files.writeString(root.resolve("src/c.txt"), "changed\n", StandardCharsets.UTF_8);
+        // Staged, and on disk as in the last commit: it does not differ, and is not listed.
+        Files.writeString(root.resolve("src/d.txt"), "only staged\n", StandardCharsets.UTF_8);
+        GitRefsTest.git(root, "add", "src/d.txt");
+        Files.writeString(root.resolve("src/d.txt"), "first\n", StandardCharsets.UTF_8);
+        String conflict = Files.readString(root.resolve("src/b.txt"));
+
+        assertEquals(List.of("src/b.txt Conflicted false", "src/c.txt Modified true"), checkOutAsProposed(false));
+
+        assertEquals("first\n", Files.readString(root.resolve("src/c.txt")));
+        assertEquals(conflict, Files.readString(root.resolve("src/b.txt")));
+        assertTrue(GitClient.status(root).files().stream()
+                .anyMatch(file -> file.path().equals("src/b.txt") && file.conflicted()));
+        assertEquals("only staged", GitClient.result(root, java.util.Map.of(), "show", ":src/d.txt").output().strip());
+    }
+
+    @Test
+    public void checkoutFilesWithEveryFileTickedKeepsWhatIsOnlyStaged() throws Exception {
+        aFolder();
+        Files.writeString(root.resolve("src/c.txt"), "changed\n", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("src/d.txt"), "only staged\n", StandardCharsets.UTF_8);
+        GitRefsTest.git(root, "add", "src/d.txt");
+        Files.writeString(root.resolve("src/d.txt"), "first\n", StandardCharsets.UTF_8);
+
+        assertEquals(List.of("src/c.txt Modified true"), checkOutAsProposed(true));
+
+        assertEquals("first\n", Files.readString(root.resolve("src/c.txt")));
+        assertEquals("only staged", GitClient.result(root, java.util.Map.of(), "show", ":src/d.txt").output().strip());
+    }
+
+    /** A folder with three files, committed. */
+    private void aFolder() throws Exception {
+        Files.createDirectories(root.resolve("src"));
+        for (String name : List.of("b.txt", "c.txt", "d.txt")) {
+            Files.writeString(root.resolve("src").resolve(name), "first\n", StandardCharsets.UTF_8);
+        }
+        GitRefsTest.git(root, "add", "-A");
+        GitRefsTest.git(root, "commit", "--quiet", "-m", "a folder");
+    }
+
+    /** {@link #aFolder()}, with {@code src/b.txt} in conflict. */
+    private void aConflict() throws Exception {
+        aFolder();
+        String here = GitClient.result(root, java.util.Map.of(), "symbolic-ref", "--short", "HEAD").output().strip();
+        GitRefsTest.git(root, "checkout", "--quiet", "-b", "theirs");
+        Files.writeString(root.resolve("src/b.txt"), "theirs\n", StandardCharsets.UTF_8);
+        GitRefsTest.git(root, "commit", "--quiet", "-am", "theirs");
+        GitRefsTest.git(root, "checkout", "--quiet", here);
+        Files.writeString(root.resolve("src/b.txt"), "ours\n", StandardCharsets.UTF_8);
+        GitRefsTest.git(root, "commit", "--quiet", "-am", "ours");
+        assertFalse("no conflict", GitClient.result(root, java.util.Map.of(), "merge", "theirs").exitCode() == 0);
+    }
+
+    /** Checkout Files of {@code src} from HEAD, with the files ticked that are so at first: each, and whether it is. */
+    private List<String> checkOutAsProposed(boolean every) throws Exception {
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> told = new CopyOnWriteArrayList<>();
+        Thread answers = answer(pane -> {
+            @SuppressWarnings("unchecked")
+            javafx.scene.control.TableView<GitBrowserActions.FileList.Row> files =
+                    (javafx.scene.control.TableView<GitBrowserActions.FileList.Row>) pane.lookup(".git-file-list");
+            javafx.scene.control.Button ok = (javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK);
+            Runnable check = () -> {
+                if (told.isEmpty() && !files.getItems().isEmpty()) {
+                    files.getItems().forEach(row -> told.add(row.file().path() + " " + row.status() + " "
+                            + row.chosen().get()));
+                    assertEquals(every, ((javafx.scene.control.CheckBox) files.getColumns().get(0).getGraphic()).isSelected());
+                    ok.fire();
+                }
+            };
+            // The files are read off this thread: answered once they are there, and ticked as they will be.
+            files.getItems().addListener((javafx.beans.InvalidationListener) items ->
+                    javafx.application.Platform.runLater(check));
+            javafx.application.Platform.runLater(check);
+        });
+        JavaFxTestSupport.onFx(() -> actions.checkoutFiles(repository, root.resolve("src")));
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        answers.interrupt();
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+        return told;
     }
 
     @Test

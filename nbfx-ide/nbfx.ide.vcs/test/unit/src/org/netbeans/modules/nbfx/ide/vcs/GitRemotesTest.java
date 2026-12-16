@@ -21,6 +21,7 @@ package org.netbeans.modules.nbfx.ide.vcs;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Rule;
@@ -30,7 +31,9 @@ import org.netbeans.modules.nbfx.ide.vcs.GitRepositoryInfo.Branch;
 import org.netbeans.modules.nbfx.ide.vcs.GitRepositoryInfo.Remote;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 /**
  * Push and Pull of a branch of a remote that is asked for: to and from that branch, whatever the
@@ -99,6 +102,33 @@ public class GitRemotesTest {
         assertEquals(pulled.output(), 0, pulled.exitCode());
         assertEquals("theirs\n", Files.readString(root.resolve("b.txt")));
         assertEquals("origin/main", GitBrowserActions.current(GitRefs.read(root)).upstream());
+    }
+
+    @Test
+    public void whatIsNoNameOfABranchIsNeitherPulledNorPushedTo() throws Exception {
+        GitRepositoryInfo read = GitRefs.read(root);
+        Remote origin = read.remotes().get(0);
+        Branch main = GitBrowserActions.current(read);
+        GitRemotes.push(root, origin, main, "main", false);
+        for (String name : List.of("main:refs/heads/other", "a..b", "a@{1}", "/", "a/", "/a", "a//b", "a.", ".a",
+                "a/.b", "a.lock", "a.lock/b", "a b", "-a", "a~1", "a^", "a?", "a*", "a[b", "a\\b", "HEAD", "")) {
+            assertFalse(name, GitRemotes.validBranch(name));
+            assertEquals(name, 1, GitRemotes.pull(root, origin, name, main).exitCode());
+            assertEquals(name, 1, GitRemotes.push(root, origin, main, name, false).exitCode());
+            assertFalse("git takes it: " + name, GitClient.result(root, java.util.Map.of(), "check-ref-format", "--branch", name).exitCode() == 0);
+        }
+        // Git takes this one, for the one checked out.
+        assertFalse(GitRemotes.validBranch("@"));
+        // Nothing was made, here or there.
+        assertEquals(List.of("main"), GitRefs.read(root).localBranches().stream().map(Branch::name).toList());
+        assertEquals("main", GitClient.result(shared, java.util.Map.of(), "for-each-ref", "--format=%(refname:short)").output().strip());
+
+        for (String name : List.of("main", "feature/one", "274.5-git-actions5", "a@b", "a.b", "\u00f1and\u00fa")) {
+            assertTrue(name, GitRemotes.validBranch(name));
+            assertEquals(name, 0, GitClient.result(root, java.util.Map.of(), "check-ref-format", "--branch", name).exitCode());
+        }
+        GitClient.Result pushed = GitRemotes.push(root, origin, main, "feature/one", false);
+        assertEquals(pushed.output(), 0, pushed.exitCode());
     }
 
     private Path create(String name) throws Exception {
