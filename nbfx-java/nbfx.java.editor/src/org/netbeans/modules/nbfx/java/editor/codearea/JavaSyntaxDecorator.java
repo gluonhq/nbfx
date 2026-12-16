@@ -48,6 +48,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.netbeans.api.java.source.SourceUtils;
@@ -76,6 +77,18 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
 
     /** Delay (ms) before re-running analysis without editing-line suppression. */
     private static final long DIAGNOSTIC_DELAY_MS = 1500;
+
+    /** What analyses a snapshot of the text: the Java processor, or what a test puts in its place. */
+    @FunctionalInterface
+    interface Analysis {
+
+        /**
+         * @param snapshot the text to analyse, never {@code null}
+         * @param editLine 0-based line being edited, or -1
+         * @return what is found, when it is
+         */
+        CompletableFuture<List<TextPosResult>> process(JavaSourceContext.Snapshot snapshot, int editLine);
+    }
 
     /** Threads debouncing the analyses of the open documents, whatever project they belong to. */
     private static final int SCHEDULER_THREADS =
@@ -106,7 +119,10 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
      */
     private final boolean analyzable;
     private final JavaSourceContext context;
-    private final JavaFileProcessor javaProcessor;
+    private final Analysis analysis;
+    /** Whether the java indexer is scanning: what is found meanwhile is of a class path that is not whole. */
+    private final BooleanSupplier scanInProgress;
+    private final long diagnosticDelayMs;
     private final MarkOccurrencesProcessor occurrencesProcessor;
 
     private List<MarkedDecoration> javaDecorations = List.of();
@@ -154,13 +170,36 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
     /** Pending delayed re-analysis without suppression, reset on each keystroke. */
     private ScheduledFuture<?> delayedAnalysis;
 
+    /** How many delayed re-analyses have been asked for: each has its number. */
+    private final AtomicInteger delayedAsked = new AtomicInteger();
+
+    /**
+     * The number of the delayed re-analysis that is still to start, {@code 0} when none is: until
+     * it has started, the end of an analysis is not the end of what the marks wait for. Taken
+     * back by the re-analysis itself as it starts, and not read from its {@link ScheduledFuture},
+     * which is not done until it has returned - after an end it has asked for may be looked at.
+     */
+    private final AtomicInteger delayedPending = new AtomicInteger();
+
     /** How many analyses have been asked for: the last one is the one whose end counts. */
     private final AtomicInteger analysisRuns = new AtomicInteger();
 
     public JavaSyntaxDecorator(FileObject fo) {
+        this(fo, null, SourceUtils::isScanInProgress, DIAGNOSTIC_DELAY_MS);
+    }
+
+    /**
+     * @param fo the file
+     * @param analysis what analyses the text; {@code null} for the Java processor
+     * @param scanInProgress whether the java indexer is scanning
+     * @param diagnosticDelayMs how long after an edit the text is analysed again, the line typed in included
+     */
+    JavaSyntaxDecorator(FileObject fo, Analysis analysis, BooleanSupplier scanInProgress, long diagnosticDelayMs) {
         super(fo);
         this.context = (JavaSourceContext) lexProcessor.context();
-        this.javaProcessor = new JavaFileProcessor(context);
+        this.analysis = analysis != null ? analysis : new JavaFileProcessor(context)::process;
+        this.scanInProgress = scanInProgress;
+        this.diagnosticDelayMs = diagnosticDelayMs;
         this.occurrencesProcessor = new MarkOccurrencesProcessor();
         this.analyzable = FileUtil.toFile(fo) != null || FileUtil.getArchiveFile(fo) != null;
     }
@@ -296,8 +335,6 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
             return;
         }
         int editLine = lastEditLine;
-        restartJavaAnalysis(model, editLine);
-
         // After a typing pause, re-run analysis without suppression so that
         // real errors on the edited line become visible.
         if (editLine >= 0) {
@@ -305,37 +342,62 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
             if (prev != null) {
                 prev.cancel(false);
             }
+            // Said before the analysis of now is asked for: its end is not the last word.
+            final int delayed = delayedAsked.incrementAndGet();
+            delayedPending.set(delayed);
             delayedAnalysis = SCHEDULED_EXECUTOR.schedule(() -> {
                 lastEditLine = -1;
+                // Started: from here on the end that counts is that of the analysis it asks for.
+                delayedPending.compareAndSet(delayed, 0);
                 restartJavaAnalysis(model, -1);
-            }, DIAGNOSTIC_DELAY_MS, TimeUnit.MILLISECONDS);
+            }, diagnosticDelayMs, TimeUnit.MILLISECONDS);
         }
+        restartJavaAnalysis(model, editLine);
     }
 
     private synchronized void restartJavaAnalysis(CodeTextModel model, int editLine) {
-        ensureSource(model);
-        JavaSourceContext.Snapshot snapshot = context.snapshot();
-        if (snapshot == null) {
-            // Nothing to analyse: if this was the analysis the marks were waiting for, they wait no more.
-            FX_EXECUTOR.execute(() -> analysisEnded(analysisRuns.get()));
-            return;
-        }
+        // What is under way is of the text as it was: given up, and its end counts for nothing.
         if (javaAnalysisFuture != null && !javaAnalysisFuture.isDone()) {
             javaAnalysisFuture.cancel(true);
         }
-        final int expectedLineCount = model.size();
-        // The marks say that the text is being analysed until the last analysis asked for ends.
+        // The marks say that the text is being analysed until the last analysis asked for ends:
+        // each has its number, also one that has nothing to analyse or fails to start.
         final int run = analysisRuns.incrementAndGet();
-        onFx(() -> setAnalyzing(true));
+        CompletableFuture<List<TextPosResult>> started;
+        final int expectedLineCount;
+        try {
+            ensureSource(model);
+            JavaSourceContext.Snapshot snapshot = context.snapshot();
+            if (snapshot == null) {
+                // Nothing to analyse, and nothing wrong in it: what was found before is of a text that is gone.
+                FX_EXECUTOR.execute(() -> {
+                    if (run == analysisRuns.get() && !javaDecorations.isEmpty()) {
+                        javaDecorations = List.of();
+                        applyDiagnostics(List.of());
+                    }
+                    analysisEnded(run);
+                });
+                return;
+            }
+            expectedLineCount = model.size();
+            onFx(() -> setAnalyzing(true));
 
-        // Diagnostics computed while the java indexer is still scanning see an incomplete
-        // classpath and report spurious "cannot find symbol" errors: re-run once the scan ends.
-        rerunWhenScanFinishes(model);
+            // Diagnostics computed while the java indexer is still scanning see an incomplete
+            // classpath and report spurious "cannot find symbol" errors: re-run once the scan ends.
+            rerunWhenScanFinishes(model);
 
-        javaAnalysisFuture = javaProcessor.process(snapshot, editLine)
+            started = analysis.process(snapshot, editLine);
+        } catch (RuntimeException | LinkageError ex) {
+            // It never started: it has ended all the same, or the marks would wait for it for good.
+            LOG.log(Level.WARNING, "Could not start the java analysis of " + context.fileObject().getNameExt(), ex);
+            FX_EXECUTOR.execute(() -> analysisEnded(run));
+            return;
+        }
+
+        javaAnalysisFuture = started
                 .thenAcceptAsync(analysisResults -> {
-                    // Discard stale results if the model changed since analysis started
-                    if (model.size() != expectedLineCount) {
+                    // Discard stale results: another analysis has been asked for since, or the model changed
+                    if (run != analysisRuns.get() || model.size() != expectedLineCount) {
                         return;
                     }
                     List<MarkedDecoration> newDecorations = TextPosResult.toMarkedDecorations(analysisResults, model);
@@ -359,8 +421,7 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
      * then leaves out the line being typed in, and is not what the text has.
      */
     private void analysisEnded(int run) {
-        ScheduledFuture<?> delayed = delayedAnalysis;
-        if (run == analysisRuns.get() && (delayed == null || delayed.isDone())) {
+        if (run == analysisRuns.get() && delayedPending.get() == 0) {
             setAnalyzing(false);
         }
     }
@@ -380,18 +441,18 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
      */
     private void rerunWhenScanFinishes(CodeTextModel model) {
         boolean first = firstAnalysis.compareAndSet(true, false);
-        if (!first && !SourceUtils.isScanInProgress()) {
+        if (!first && !scanInProgress.getAsBoolean()) {
             return; // after the initial open, only re-run when a scan is actually running
         }
         if (!rescanScheduled.compareAndSet(false, true)) {
             return;
         }
-        pollScanState(model, SourceUtils.isScanInProgress(), 0);
+        pollScanState(model, scanInProgress.getAsBoolean(), 0);
     }
 
     private void pollScanState(CodeTextModel model, boolean scanSeen, int polls) {
         SCHEDULED_EXECUTOR.schedule(() -> {
-            if (SourceUtils.isScanInProgress()) {
+            if (scanInProgress.getAsBoolean()) {
                 pollScanState(model, true, polls + 1);
             } else if (scanSeen) {
                 // The scan just finished: rebuild the classpath (the project is now fully

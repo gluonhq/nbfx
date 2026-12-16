@@ -43,13 +43,17 @@ import org.openide.util.NbBundle;
  * folder the history is of, which is no link - it is the one shown. Folders may be left out of
  * it: those between a project and its sources, which every file of the project is under.
  * <p>
- * It takes the room that is left in the bar, down to none. With less room than the way is long,
- * the folders give way from the repository on, whole ones, and what is left out is said by three
- * dots before the rest: the folders next to what is shown are the ones gone to most. The name at
- * its end is the last to give way, and is cut when it has not the room of its own.
+ * It takes the room that is left in the bar, down to its {@linkplain #computeMinWidth least}:
+ * the dots and the name at its end, or what there is of a long name. With less room than the way
+ * is long, the folders give way from the repository on, whole ones, and what is left out is said
+ * by three dots before the rest: the folders next to what is shown are the ones gone to most.
+ * The name at its end is the last to give way, and is cut when it has not the room of its own.
  * Must be made and used on the JavaFX Application Thread.
  */
 final class GitHistoryPathWay extends Pane {
+
+    /** The most the name at the end asks for when the bar has not the room for all of it. */
+    static final double NAME_MIN_WIDTH = 120;
 
     /**
      * Said in place of the folders left out, and what opens the menu of them: a link as the
@@ -206,9 +210,21 @@ final class GitHistoryPathWay extends Pane {
         return String.join(" ", texts);
     }
 
+    /**
+     * The least it is given in a bar that has less room than its items ask for: the dots that
+     * say folders are left out and the name at its end - what the history is of, which the bar
+     * would otherwise leave no room at all while the filter beside it still has its own. A long
+     * name asks for no more than {@link #NAME_MIN_WIDTH}, and is cut; a way with nothing to
+     * leave out asks for no dots.
+     */
     @Override
     protected double computeMinWidth(double height) {
-        return 0;
+        if (parts.isEmpty()) {
+            return 0;
+        }
+        double name = Math.min(widthOf(parts.get(parts.size() - 1)), NAME_MIN_WIDTH);
+        double dots = parts.size() > 1 ? widthOf(more) : 0;
+        return snappedLeftInset() + dots + name + snappedRightInset();
     }
 
     @Override

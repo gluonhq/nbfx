@@ -253,6 +253,180 @@ final class GitClient {
         return commit(dir, message);
     }
 
+    /**
+     * How git names {@code path}, a file or a folder of the working tree at {@code root}, from
+     * there: with {@code /} between its folders, and {@code .} for the tree itself. As it is on
+     * disk, whatever links lead to it; one that is a link itself is the link, which is what git
+     * keeps, and not what it leads to. {@code null} for one that is not in the tree.
+     */
+    static String named(Path root, Path path) {
+        Path tree = real(root);
+        Path file = entry(root, path);
+        if (!file.startsWith(tree)) {
+            return null;
+        }
+        String named = tree.relativize(file).toString().replace(java.io.File.separatorChar, '/');
+        return named.isEmpty() ? "." : named;
+    }
+
+    /**
+     * Whether {@code path}, in the working tree at {@code root}, is a folder to git: not a link
+     * to one, which is a file to it.
+     */
+    static boolean isFolder(Path root, Path path) {
+        return java.nio.file.Files.isDirectory(entry(root, path), java.nio.file.LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /**
+     * {@code path} as it is on disk: a link in the tree at {@code root} as the link. A link from
+     * elsewhere to the tree or into it - a project opened through one - is what it leads to.
+     */
+    private static Path entry(Path root, Path path) {
+        Path absolute = path.toAbsolutePath().normalize();
+        if (java.nio.file.Files.isSymbolicLink(absolute) && !absolute.equals(root.toAbsolutePath().normalize())) {
+            Path link = real(absolute.getParent()).resolve(absolute.getFileName());
+            if (link.startsWith(real(root))) {
+                return link;
+            }
+        }
+        return real(absolute);
+    }
+
+    /** As it is on disk; of what is not there, as far up as it is. */
+    private static Path real(Path path) {
+        Path absolute = path.toAbsolutePath().normalize();
+        try {
+            return absolute.toRealPath();
+        } catch (IOException gone) {
+            Path parent = absolute.getParent();
+            return parent == null ? absolute : real(parent).resolve(absolute.getFileName());
+        }
+    }
+
+    /** Whether {@code file} is {@code named}, or in it: what git names with {@code /}. */
+    static boolean within(String named, String file) {
+        return file != null && (".".equals(named) || file.equals(named) || file.startsWith(named + "/"));
+    }
+
+    /**
+     * Stages {@code path}, a file or a folder of the working tree at {@code root}, as it is on
+     * disk: what changed in it, what is new and what is gone. Of a file in conflict it says the
+     * conflict is resolved, as {@code git add} does. Its name is taken as it is written, whatever
+     * characters it has.
+     */
+    static Result add(Path root, Path path) {
+        String named = named(root, path);
+        if (named == null) {
+            return new Result(1, NbBundle.getMessage(GitClient.class, "Git.selection.outside", path));
+        }
+        return result(root, "--literal-pathspecs", "add", "-A", "--", named);
+    }
+
+    /**
+     * Commits the changes of {@code path}, a file or a folder of the working tree at
+     * {@code root}, as the working tree has them, the untracked files as well, and no other
+     * change: what is staged elsewhere stays staged. Of the tree itself it is
+     * {@link #commitAll(Path, String)}.
+     *
+     * <p>Nothing is staged or committed while a file of {@code path} is conflicted, nor while a
+     * merge is not finished: git commits a merge as a whole. A file that was moved is committed
+     * where it is; that it is gone from where it was is a change of that place.
+     *
+     * @return the result of the command that failed, or of the commit
+     */
+    static Result commitOf(Path root, Path path, String message) {
+        String named = named(root, path);
+        if (named == null) {
+            return new Result(1, NbBundle.getMessage(GitClient.class, "Git.selection.outside", path));
+        }
+        if (".".equals(named)) {
+            return commitAll(root, message);
+        }
+        try {
+            if (status(root).files().stream().anyMatch(file -> file.conflicted() && within(named, file.path()))) {
+                return new Result(1, NbBundle.getMessage(GitClient.class, "Git.commit.conflicts"));
+            }
+        } catch (IOException ex) {
+            return new Result(1, ex.getMessage());
+        }
+        if (isMerging(root)) {
+            return new Result(1, NbBundle.getMessage(GitClient.class, "Git.commit.merging"));
+        }
+        Result add = add(root, path);
+        if (add.exitCode() != 0) {
+            return add;
+        }
+        if (result(root, "--literal-pathspecs", "diff", "--cached", "--quiet", "--", named).exitCode() == 0) {
+            return new Result(0, "");
+        }
+        return result(root, "--literal-pathspecs", "commit", "-m", message, "--", named);
+    }
+
+    /**
+     * As {@link #commitOf(Path, Path, String)}, of the files at {@code paths}: those chosen among
+     * the changes of a folder, each as git names it from {@code root}, with where it was for one
+     * that was moved. The other changes of the folder stay as they are, staged or not.
+     */
+    static Result commitOf(Path root, List<String> paths, String message) {
+        try {
+            if (status(root).files().stream().anyMatch(file -> file.conflicted() && paths.contains(file.path()))) {
+                return new Result(1, NbBundle.getMessage(GitClient.class, "Git.commit.conflicts"));
+            }
+        } catch (IOException ex) {
+            return new Result(1, ex.getMessage());
+        }
+        if (isMerging(root)) {
+            return new Result(1, NbBundle.getMessage(GitClient.class, "Git.commit.merging"));
+        }
+        // What is neither on disk nor in the index has nothing left to stage - where a file was
+        // before it was moved with git, say - and git would call staging it a failure.
+        List<String> gone = paths.stream()
+                .filter(path -> !java.nio.file.Files.exists(root.resolve(path), java.nio.file.LinkOption.NOFOLLOW_LINKS))
+                .toList();
+        List<String> staged = paths;
+        if (!gone.isEmpty()) {
+            Result index = result(root, "ls-files", "-z");
+            if (index.exitCode() != 0) {
+                return index;
+            }
+            java.util.Set<String> kept = java.util.Set.of(index.output().split("\0"));
+            staged = paths.stream().filter(path -> !gone.contains(path) || kept.contains(path)).toList();
+        }
+        Result add = staged.isEmpty() ? new Result(0, "") : withPaths(root, staged, "add", "-A");
+        return add.exitCode() != 0 ? add : withPaths(root, paths, "commit", "-m", message);
+    }
+
+    /**
+     * Runs the git command {@code args} in {@code root} on the files at {@code paths}, however
+     * many they are: they are given to it in a file, each as it is written, and not on its
+     * command line, which has room for so many and no more. For the commands that read their
+     * paths so ({@code --pathspec-from-file}): add, commit, reset and checkout, of a git no
+     * older than 2.26.
+     */
+    static Result withPaths(Path root, List<String> paths, String... args) {
+        java.nio.file.Path list = null;
+        try {
+            list = java.nio.file.Files.createTempFile("nbfx-git-paths", ".txt");
+            // Each ended by a NUL: a path may hold any other character, a line break too.
+            java.nio.file.Files.writeString(list, String.join("\0", paths) + "\0", StandardCharsets.UTF_8);
+            List<String> command = new java.util.ArrayList<>(List.of("--literal-pathspecs"));
+            command.addAll(List.of(args));
+            command.add("--pathspec-from-file=" + list);
+            command.add("--pathspec-file-nul");
+            return result(root, Map.of("LC_ALL", "C"), command.toArray(String[]::new));
+        } catch (IOException ex) {
+            return new Result(1, ex.getMessage() == null ? ex.toString() : ex.getMessage());
+        } finally {
+            if (list != null) {
+                try {
+                    java.nio.file.Files.deleteIfExists(list);
+                } catch (IOException ex) {
+                    LOG.log(java.util.logging.Level.FINE, "The list of paths was not deleted", ex);
+                }
+            }
+        }
+    }
+
     /** Stages every change in {@code dir} and under it. */
     static Result addAll(Path dir) {
         return result(dir, "add", "-A", "--", ".");

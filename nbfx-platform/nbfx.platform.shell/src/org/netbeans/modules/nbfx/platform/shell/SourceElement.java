@@ -31,6 +31,7 @@ import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToolBar;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.StackPane;
+import javafx.util.Subscription;
 import org.netbeans.api.nbfx.icons.ToolIcons;
 import org.openide.util.NbBundle;
 import org.netbeans.api.nbfx.editor.EditorDocument;
@@ -57,6 +58,9 @@ import org.openide.util.Lookup;
  * and uncomments them. The buttons do not take the keyboard from the editor they act on: with
  * the keyboard each is reached from the Edit menu, by its shortcut where it has one. In a tab
  * that is split they act on the half that has the keyboard, as the menu does.
+ * <p>
+ * Its registration names no icon, on purpose: the button that picks an element reads its name,
+ * as the Source, History and Design buttons of a NetBeans editor do.
  */
 @MultiViewElementRegistration(mimeType = "", id = SourceElement.ID,
         displayName = "#MultiView.source", position = SourceElement.POSITION)
@@ -78,6 +82,10 @@ public final class SourceElement implements MultiViewElement {
     private BooleanProperty highlightOf;
     private Button comment;
     private Button uncomment;
+    private Button shiftLeft;
+    private Button shiftRight;
+    /** What follows the mouse over the bar, until the tab is closed. */
+    private Subscription overBar = Subscription.EMPTY;
 
     /**
      * @param context the context of the tab, with its {@link EditorDocument}
@@ -112,8 +120,8 @@ public final class SourceElement implements MultiViewElement {
         describe(highlight, ToolIcons.TOGGLE_HIGHLIGHT, "highlight", ActionIds.TOGGLE_SEARCH_HIGHLIGHT);
         highlightOf = document.searchHighlightProperty();
         highlight.selectedProperty().bindBidirectional(highlightOf);
-        Button shiftLeft = button(ToolIcons.SHIFT_LINE_LEFT, "shiftLeft", ActionIds.SHIFT_LINE_LEFT, EditorDocument::shiftLeft);
-        Button shiftRight = button(ToolIcons.SHIFT_LINE_RIGHT, "shiftRight", ActionIds.SHIFT_LINE_RIGHT,
+        shiftLeft = button(ToolIcons.SHIFT_LINE_LEFT, "shiftLeft", ActionIds.SHIFT_LINE_LEFT, EditorDocument::shiftLeft);
+        shiftRight = button(ToolIcons.SHIFT_LINE_RIGHT, "shiftRight", ActionIds.SHIFT_LINE_RIGHT,
                 EditorDocument::shiftRight);
         comment = button(ToolIcons.COMMENT, "comment", ActionIds.COMMENT_LINES, EditorDocument::comment);
         uncomment = button(ToolIcons.UNCOMMENT, "uncomment", ActionIds.UNCOMMENT_LINES, EditorDocument::uncomment);
@@ -130,7 +138,7 @@ public final class SourceElement implements MultiViewElement {
         bar.setMinWidth(0);
         bar.getStyleClass().add("multiview-source-tool-bar");
         // And as the mouse comes to the bar, for a bar that stays in sight all along.
-        bar.hoverProperty().subscribe(over -> {
+        overBar = bar.hoverProperty().subscribe(over -> {
             if (over) {
                 commentsAsNow();
             }
@@ -157,14 +165,20 @@ public final class SourceElement implements MultiViewElement {
         }
     }
 
-    /** The tab is closed: the bar lets go of the document. */
+    /**
+     * The tab is closed: the bar lets go of the document - of its highlight, of whether it takes
+     * edits, for every button that follows it, and of asking it for its comment as the mouse
+     * comes over.
+     */
     @Override
     public void componentClosed() {
         if (highlight != null) {
             highlight.selectedProperty().unbindBidirectional(highlightOf);
-            for (Button edits : new Button[] {comment, uncomment}) {
+            for (Button edits : new Button[] {shiftLeft, shiftRight, comment, uncomment}) {
                 edits.disableProperty().unbind();
             }
+            overBar.unsubscribe();
+            overBar = Subscription.EMPTY;
         }
     }
 

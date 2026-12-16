@@ -1042,16 +1042,27 @@ final class GitHistoryPane extends BorderPane {
         // The history of a file is in the tab of the file: no path to say there.
         // Beside the buttons of a tab there is often not the room for all of it: a tool bar
         // there, whose controls that do not fit are in the menu at its end - reached from it,
-        // and no stop of the keyboard out of sight.
+        // and no stop of the keyboard out of sight. What names a field is one item with it: the
+        // bar sends to its menu every item from the first that does not fit, and a name would
+        // stay behind without its field at the width where it fits and the field does not.
         Region bar = ofFile
                 ? fileBar(nextDifference, previousDifference, new Separator(Orientation.VERTICAL), revertAll,
-                        refresh, new Separator(Orientation.VERTICAL), filter, field, containsLabel, contains,
-                        compareLabel, compare, gap, searchHistory)
+                        refresh, new Separator(Orientation.VERTICAL), named(filter, field),
+                        named(containsLabel, contains), named(compareLabel, compare), gap, searchHistory)
                 : new HBox(summaryMode, diffMode, new Separator(Orientation.VERTICAL), nextDifference,
                         previousDifference, new Separator(Orientation.VERTICAL), beside, showAll, pathsNote, gap,
                         filter, field, containsLabel, contains);
         bar.getStyleClass().add("git-history-bar");
         return bar;
+    }
+
+    /** A control of the tool bar with what names it, as one item of the bar. */
+    private static HBox named(Label name, Region control) {
+        HBox both = new HBox(name, control);
+        both.getStyleClass().add("git-history-named");
+        // In the bar or in its menu, whole: the bar is what gives way, not what is in it.
+        both.setMinWidth(Region.USE_PREF_SIZE);
+        return both;
     }
 
     private static ToolBar fileBar(Node... items) {

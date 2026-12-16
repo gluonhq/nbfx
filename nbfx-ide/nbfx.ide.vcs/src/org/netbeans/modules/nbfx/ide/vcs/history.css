@@ -39,6 +39,12 @@
     -fx-background-insets: 0;
 }
 
+/* A field of that tool bar with its name: one item, as far apart as the items are. */
+.git-history-bar .git-history-named {
+    -fx-spacing: 6;
+    -fx-alignment: center-left;
+}
+
 .git-history-list {
     -fx-background-insets: 0;
     -fx-padding: 0;

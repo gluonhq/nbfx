@@ -23,6 +23,7 @@ import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
@@ -134,8 +135,8 @@ final class MultiViewTab {
         }
     }
 
-    /** The icons of the elements, by their resource: read once. */
-    private static final Map<String, Image> ICONS = new ConcurrentHashMap<>();
+    /** The icons of the elements, by their resource: read once, also one that is not found. */
+    private static final Map<String, Optional<Image>> ICONS = new ConcurrentHashMap<>();
 
     private final Tab tab;
     /** The buttons that pick the element: one of them is the one chosen. */
@@ -370,16 +371,18 @@ final class MultiViewTab {
         if (base == null || base.isEmpty()) {
             return null;
         }
-        Image image = ICONS.computeIfAbsent(base, name -> {
+        // Kept when it is not found too: looked for, and said to be missing, once and not at
+        // every tab and button.
+        Optional<Image> image = ICONS.computeIfAbsent(base, name -> {
             ClassLoader loader = Lookup.getDefault().lookup(ClassLoader.class);
             URL url = loader == null ? null : loader.getResource(name);
             if (url == null) {
                 LOG.warning("Icon resource not found: " + name);
-                return null;
+                return Optional.empty();
             }
-            return new Image(url.toExternalForm());
+            return Optional.of(new Image(url.toExternalForm()));
         });
-        return image == null ? null : new ImageView(image);
+        return image.map(ImageView::new).orElse(null);
     }
 
     private boolean create(Entry entry) {
