@@ -92,10 +92,10 @@ public class GitToolBarTest {
                 () -> List.copyOf(new GitCommandsProvider().createCommands()));
 
         // Without what is not done yet: a button that is disabled has no tooltip to say why.
-        assertEquals(List.of("selectGit", GitCommand.SHOW_HISTORY, GitCommand.COMMIT, GitCommand.ADD,
+        assertEquals(List.of("selectGit", GitCommand.SHOW_HISTORY, GitCommand.REVERT, GitCommand.COMMIT, GitCommand.ADD,
                 GitCommand.SHOW_CHANGES, GitCommand.DIFF, GitCommand.CREATE_BRANCH, GitCommand.FETCH, GitCommand.PULL, GitCommand.PUSH),
                 commands.stream().map(Command::getId).toList());
-        assertEquals(List.of("Show History", "Commit...", "Add", "Show Changes", "Diff", "Create Branch...",
+        assertEquals(List.of("Show History", "Revert Modifications...", "Commit...", "Add", "Show Changes", "Diff", "Create Branch...",
                 "Fetch", "Pull...", "Push..."),
                 commands.stream().skip(1).map(Command::getText).toList());
         for (Command command : commands.subList(1, commands.size())) {

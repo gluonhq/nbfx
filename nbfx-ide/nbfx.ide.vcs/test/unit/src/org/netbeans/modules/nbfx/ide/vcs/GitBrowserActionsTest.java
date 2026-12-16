@@ -239,6 +239,127 @@ public class GitBrowserActionsTest {
         assertEquals("no command was run", 1, done.getCount());
     }
 
+    @Test
+    public void revertModificationsSaysWhatItRevertsAndRevertsAsIsChosen() throws Exception {
+        Files.writeString(root.resolve("a.txt"), "staged\n", StandardCharsets.UTF_8);
+        GitRefsTest.git(root, "add", "a.txt");
+        Files.writeString(root.resolve("a.txt"), "changed again\n", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("b.txt"), "new\n", StandardCharsets.UTF_8);
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> told = new CopyOnWriteArrayList<>();
+        Thread answers = answer(pane -> {
+            told.add(((javafx.scene.control.Label) pane.lookup(".git-commit-scope")).getText());
+            List<javafx.scene.control.RadioButton> kinds = pane.lookupAll(".radio-button").stream()
+                    .map(node -> (javafx.scene.control.RadioButton) node).toList();
+            kinds.forEach(kind -> told.add(kind.getText() + (kind.isSelected() ? ", chosen" : "")));
+            javafx.scene.control.CheckBox removeNew = (javafx.scene.control.CheckBox) pane.lookup(".check-box");
+            // What only takes back what is staged removes nothing.
+            kinds.get(2).setSelected(true);
+            told.add(removeNew.getText() + (removeNew.isDisable() ? ", disabled" : ""));
+            kinds.get(1).setSelected(true);
+            javafx.scene.control.Button ok = (javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK);
+            told.add(ok.getText());
+            ok.fire();
+        });
+
+        JavaFxTestSupport.onFx(() -> actions.revert(repository, root.resolve("a.txt")));
+
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        answers.interrupt();
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+        assertEquals(List.of("Reverts the changes that are not committed in a.txt: 1 file. They are lost.",
+                "Revert all uncommitted changes in Working Tree and Index, chosen",
+                "Revert uncommitted changes in Working Tree to the state in Index",
+                "Revert only uncommitted changes in Index to HEAD",
+                "Remove also new files and folders, disabled", "Revert"), told);
+        // To the index, as was chosen: what was staged is the file, and the new file is left.
+        assertEquals("staged\n", Files.readString(root.resolve("a.txt")));
+        assertTrue(Files.exists(root.resolve("b.txt")));
+    }
+
+    @Test
+    public void revertModificationsOfASelectionWithNoChangesSaysSoAndAsksNothing() throws Exception {
+        Files.writeString(root.resolve("b.txt"), "new\n", StandardCharsets.UTF_8);
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> told = new CopyOnWriteArrayList<>();
+        CountDownLatch said = new CountDownLatch(1);
+        Thread answers = answer(pane -> {
+            told.add(pane.getContentText());
+            ((javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK)).fire();
+            said.countDown();
+        });
+
+        JavaFxTestSupport.onFx(() -> actions.revert(repository, root.resolve("a.txt")));
+
+        assertTrue("nothing was said", said.await(10, TimeUnit.SECONDS));
+        answers.interrupt();
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(List.of("There are no changes in a.txt to revert."), told);
+        assertEquals("no command was run", 1, done.getCount());
+    }
+
+    @Test
+    public void checkoutRevisionOffersTheRevisionsOfTheRepositoryAndChecksOutWhatIsTyped() throws Exception {
+        GitRefsTest.git(root, "branch", "feature");
+        GitRefsTest.git(root, "tag", "v1");
+        GitRepositoryInfo repository = GitRefs.read(root);
+        String current = GitClient.branch(root);
+        List<String> told = new CopyOnWriteArrayList<>();
+        Thread answers = answer(pane -> {
+            @SuppressWarnings("unchecked")
+            javafx.scene.control.ComboBox<String> revision = (javafx.scene.control.ComboBox<String>) pane.lookup(".combo-box");
+            javafx.scene.control.Button ok = (javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK);
+            told.add(String.join(" ", revision.getItems()));
+            // Nothing typed, an option, and the branch that is checked out: none to check out.
+            told.add("nothing: " + ok.isDisable());
+            revision.getEditor().setText("--force");
+            told.add("an option: " + ok.isDisable());
+            revision.getEditor().setText(current);
+            told.add("the one checked out: " + ok.isDisable());
+            // A tag is checked out on no branch, which is said.
+            javafx.scene.Node detached = pane.lookup(".git-commit-scope");
+            revision.getEditor().setText("v1");
+            told.add("a tag: " + ok.isDisable() + ", on no branch said: " + detached.isVisible());
+            revision.getEditor().setText("feature");
+            told.add("a branch: " + ok.isDisable() + ", on no branch said: " + detached.isVisible());
+            ok.fire();
+        });
+
+        JavaFxTestSupport.onFx(() -> actions.checkoutRevision(repository));
+
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        answers.interrupt();
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+        assertEquals(List.of("feature v1", "nothing: true", "an option: true", "the one checked out: true",
+                "a tag: false, on no branch said: true", "a branch: false, on no branch said: false"), told);
+        assertEquals("feature", GitClient.branch(root));
+    }
+
+    @Test
+    public void checkoutFilesTakesTheFileBackToTheRevisionProposedAndSaysWhatIsLost() throws Exception {
+        Files.writeString(root.resolve("a.txt"), "changed\n", StandardCharsets.UTF_8);
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> told = new CopyOnWriteArrayList<>();
+        Thread answers = answer(pane -> {
+            @SuppressWarnings("unchecked")
+            javafx.scene.control.ComboBox<String> revision = (javafx.scene.control.ComboBox<String>) pane.lookup(".combo-box");
+            told.add(revision.getEditor().getText());
+            told.add(((javafx.scene.control.Label) pane.lookup(".git-commit-scope")).getText());
+            ((javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK)).fire();
+        });
+
+        JavaFxTestSupport.onFx(() -> actions.checkoutFiles(repository, root.resolve("a.txt")));
+
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        answers.interrupt();
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+        assertEquals(List.of("HEAD", "The changes of a.txt since then are lost, those that are not committed as well."), told);
+        assertEquals("first\n", Files.readString(root.resolve("a.txt")));
+    }
+
     /**
      * Answers the next dialog that shows, once: it is waited for on the JavaFX thread, which a
      * dialog that waits for its answer keeps running.
