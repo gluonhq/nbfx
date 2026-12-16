@@ -45,10 +45,12 @@ public final class GitCommandsProvider implements CommandsProvider {
                 // is done: not on the bar until then.
                 new GitCommand(GitCommand.SHOW_HISTORY, "Git.history.menu", GitIcons.SHOW_HISTORY,
                         actions::showHistory, unversioned),
+                // These, Add and Diff are of what Diff compares, and there while there is that: the
+                // file or the folder selected, also one of no open project.
                 new GitCommand(GitCommand.REVERT, "Git.revert", GitIcons.REVERT, actions::revert,
                         selection.nothingToDiffProperty()),
-                new GitCommand(GitCommand.COMMIT, "Git.commit.selection", GitIcons.COMMIT, actions::commit, unversioned),
-                // Of what Diff compares, and there while there is that: the file or the folder selected.
+                new GitCommand(GitCommand.COMMIT, "Git.commit.selection", GitIcons.COMMIT, actions::commit,
+                        selection.nothingToDiffProperty()),
                 new GitCommand(GitCommand.ADD, "Git.add", GitIcons.ADD, actions::add,
                         selection.nothingToDiffProperty()),
                 new GitCommand(GitCommand.SHOW_CHANGES, "CTL_SelectGitCommand", GitIcons.SHOW_CHANGES,

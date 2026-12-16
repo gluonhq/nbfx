@@ -328,7 +328,7 @@ final class GitBrowserActions {
             } catch (IOException | RuntimeException ex) {
                 problem = ex.getMessage();
             }
-            boolean folder = java.nio.file.Files.isDirectory(selection);
+            boolean folder = GitClient.isFolder(root, selection);
             VcsStatus read = status;
             String said = problem;
             Platform.runLater(() -> {
@@ -873,7 +873,7 @@ final class GitBrowserActions {
     void checkoutFiles(GitRepositoryInfo repository, Path selection) {
         Path root = repository.root();
         String name = String.valueOf(selection.getFileName());
-        boolean folder = java.nio.file.Files.isDirectory(selection);
+        boolean folder = GitClient.isFolder(root, selection);
         ToggleGroup from = new ToggleGroup();
         RadioButton fromRevision = new RadioButton(message("Git.checkout.files.revision"));
         RadioButton fromIndex = new RadioButton(message("Git.checkout.files.index"));
@@ -1060,7 +1060,7 @@ final class GitBrowserActions {
                     if (changes.isEmpty()) {
                         inform("Git.revert.title", NbBundle.getMessage(GitBrowserActions.class, "Git.revert.nothing", name));
                     } else {
-                        askAndRevert(repository, selection, name, changes, java.nio.file.Files.isDirectory(selection));
+                        askAndRevert(repository, selection, name, changes, GitClient.isFolder(root, selection));
                     }
                 }
             });

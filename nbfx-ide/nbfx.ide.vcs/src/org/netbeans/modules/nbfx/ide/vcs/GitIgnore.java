@@ -68,13 +68,13 @@ final class GitIgnore {
         for (int i = 0; i < named.length(); i++) {
             char c = named.charAt(i);
             // A space at the end of a line is not of the name, unless it is said to be.
-            boolean lastSpace = c == ' ' && i == named.length() - 1 && !Files.isDirectory(path);
+            boolean lastSpace = c == ' ' && i == named.length() - 1 && !GitClient.isFolder(root, path);
             if (c == '\\' || c == '*' || c == '?' || c == '[' || lastSpace) {
                 pattern.append('\\');
             }
             pattern.append(c);
         }
-        return Files.isDirectory(path) ? pattern.append('/').toString() : pattern.toString();
+        return GitClient.isFolder(root, path) ? pattern.append('/').toString() : pattern.toString();
     }
 
     /** What can be done with {@code path}; runs git. */
@@ -167,7 +167,7 @@ final class GitIgnore {
 
     /** Whether git keeps the file; a folder is not kept, whatever it keeps of what is in it. */
     private static boolean kept(Path root, Path path, String named) {
-        return !Files.isDirectory(path) && GitClient.result(root, Map.of(), "--literal-pathspecs", "ls-files",
+        return !GitClient.isFolder(root, path) && GitClient.result(root, Map.of(), "--literal-pathspecs", "ls-files",
                 "--error-unmatch", "--", named).exitCode() == 0;
     }
 

@@ -192,6 +192,48 @@ public class GitIgnoreTest {
         return GitClient.status(root).files().stream().map(VcsFileStatus::path).sorted().toList();
     }
 
+    @Test
+    public void aLinkIsNamedAddedCommittedAndIgnoredItselfAndNotWhatItLeadsTo() throws Exception {
+        Path outside = temp.newFolder("elsewhere").toPath().toRealPath();
+        write("docs/guide.txt", "mine\n");
+        Path throughLink = temp.getRoot().toPath().toRealPath().resolve("project");
+        try {
+            Files.createSymbolicLink(root.resolve("to-file"), Path.of("pom.xml"));
+            Files.createSymbolicLink(root.resolve("to-folder"), Path.of("docs"));
+            Files.createSymbolicLink(root.resolve("to-outside"), outside);
+            Files.createSymbolicLink(throughLink, root);
+        } catch (java.io.IOException | UnsupportedOperationException ex) {
+            Assume.assumeNoException("links cannot be made here", ex);
+        }
+        // What is reached through a link is where it is on disk, and so is the tree.
+        assertEquals("docs/guide.txt", GitClient.named(root, root.resolve("to-folder/guide.txt")));
+        assertEquals(".", GitClient.named(root, throughLink));
+        assertEquals(".", GitClient.named(throughLink, throughLink));
+        assertEquals("to-file", GitClient.named(throughLink, throughLink.resolve("to-file")));
+        assertTrue(GitClient.isFolder(throughLink, throughLink));
+
+        for (String name : List.of("to-file", "to-folder", "to-outside")) {
+            Path link = root.resolve(name);
+            assertEquals(name, GitClient.named(root, link));
+            assertFalse(name, GitClient.isFolder(root, link));
+            // A link to a folder is a file to git: a rule with a / at its end is not of it.
+            assertEquals("/" + name, GitIgnore.pattern(root, link));
+            GitClient.Result done = GitIgnore.ignore(root, link);
+            assertEquals(done.output(), 0, done.exitCode());
+            assertEquals(name, new GitIgnore.State(false, true), GitIgnore.state(root, link));
+            done = GitIgnore.unignore(root, link);
+            assertEquals(done.output(), 0, done.exitCode());
+            assertTrue(changed().contains(name));
+
+            write("pom.xml", "<project>" + name + "</project>\n");
+            done = GitClient.commitOf(root, link, "the link " + name);
+            assertEquals(done.output(), 0, done.exitCode());
+            assertFalse(changed().contains(name));
+            assertTrue("what it leads to is not committed", changed().contains("pom.xml"));
+        }
+        assertTrue(changed().stream().anyMatch(path -> path.startsWith("docs")));
+    }
+
     private void write(String name, String content) throws Exception {
         Path file = root.resolve(name);
         Files.createDirectories(file.getParent());

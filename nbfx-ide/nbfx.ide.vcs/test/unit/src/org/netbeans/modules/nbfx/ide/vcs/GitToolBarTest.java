@@ -162,6 +162,37 @@ public class GitToolBarTest {
     }
 
     @Test
+    public void aFileOfNoOpenProjectIsAddedInTheWorkingTreeItIsIn() throws Exception {
+        org.junit.Assume.assumeTrue("git is not installed", GitRefsTest.gitAvailable());
+        Path repository = temp.newFolder("repo").toPath().toRealPath();
+        GitRefsTest.git(repository, "init", "--quiet");
+        File inside = Files.writeString(repository.resolve("App.java"), "class App {}").toFile();
+        select(FileUtil.toFileObject(inside));
+        List<Command> commands = JavaFxTestSupport.onFx(
+                () -> List.copyOf(new GitCommandsProvider().createCommands()));
+        // The selection of the bar is one for all the tests: it may be told a moment later.
+        for (String id : List.of(GitCommand.ADD, GitCommand.COMMIT, GitCommand.REVERT, GitCommand.DIFF)) {
+            await(id, () -> !find(commands, id).isDisabled());
+        }
+        assertTrue("there is no project to show the changes of", find(commands, GitCommand.SHOW_CHANGES).isDisabled());
+
+        JavaFxTestSupport.onFx(() -> find(commands, GitCommand.ADD).run());
+
+        await("staged", () -> {
+            try {
+                return GitClient.status(repository).files().stream()
+                        .anyMatch(file -> file.path().equals("App.java") && file.unstaged() == null);
+            } catch (java.io.IOException ex) {
+                throw new java.io.UncheckedIOException(ex);
+            }
+        });
+    }
+
+    private static Command find(List<Command> commands, String id) {
+        return commands.stream().filter(command -> command.getId().equals(id)).findFirst().orElseThrow();
+    }
+
+    @Test
     public void aContextThatComesAfterTheCommandsAreMadeIsFollowed() throws Exception {
         Path repository = repository("repo");
         File inside = Files.writeString(repository.resolve("App.java"), "class App {}").toFile();

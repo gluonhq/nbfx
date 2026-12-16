@@ -265,6 +265,43 @@ public class GitRevertTest {
         return changes;
     }
 
+    @Test
+    public void aLinkIsRevertedAndCheckedOutItselfAndNotWhatItLeadsTo() throws Exception {
+        Path outside = temp.newFolder("elsewhere").toPath().toRealPath();
+        link("to-file", "a.txt");
+        link("to-folder", "src");
+        link("to-outside", outside.toString());
+        GitRefsTest.git(root, "add", "-A");
+        GitRefsTest.git(root, "commit", "--quiet", "-m", "links");
+        write("a.txt", "not committed\n");
+        write("src/b.txt", "not committed\n");
+
+        for (String name : java.util.List.of("to-file", "to-folder", "to-outside")) {
+            // Leads elsewhere than committed, and then taken back.
+            for (boolean revert : new boolean[] {true, false}) {
+                Files.delete(root.resolve(name));
+                link(name, "src/c.txt");
+                GitClient.Result done = revert
+                        ? GitRevert.revert(root, root.resolve(name), GitRevert.Kind.ALL, true)
+                        : GitRevert.checkoutFiles(root, root.resolve(name), "HEAD");
+                assertEquals(done.output(), 0, done.exitCode());
+                assertEquals(name.equals("to-file") ? "a.txt" : name.equals("to-folder") ? "src" : outside.toString(),
+                        Files.readSymbolicLink(root.resolve(name)).toString());
+            }
+        }
+
+        assertEquals("not committed\n", read("a.txt"));
+        assertEquals("not committed\n", read("src/b.txt"));
+    }
+
+    private void link(String name, String to) throws Exception {
+        try {
+            Files.createSymbolicLink(root.resolve(name), Path.of(to));
+        } catch (java.io.IOException | UnsupportedOperationException ex) {
+            Assume.assumeNoException("links cannot be made here", ex);
+        }
+    }
+
     private String read(String name) throws Exception {
         return Files.readString(root.resolve(name), StandardCharsets.UTF_8);
     }
