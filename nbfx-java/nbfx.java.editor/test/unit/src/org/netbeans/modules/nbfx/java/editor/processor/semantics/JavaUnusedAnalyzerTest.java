@@ -149,6 +149,40 @@ public class JavaUnusedAnalyzerTest {
     }
 
     @Test
+    public void theParametersOfAPrivateMethodThatIsReferredToAreThoseOfItsFunctionAndNotToldOf() throws Exception {
+        // onClick and Item(String) are given where a function is asked for: their parameters
+        // are those of the function. direct is only called, and its parameter is its own;
+        // both is called and referred to, and has the parameters of its function all the same.
+        assertEquals(List.of("12:28-34 Variable unused is never read"), warnings("""
+                import java.util.function.Consumer;
+                import java.util.function.Function;
+                class A {
+                    private static final class Item {
+                        private Item(String name) {
+                        }
+                    }
+                    private void onClick(String event) {
+                    }
+                    private static int both(String text) {
+                        return 0;
+                    }
+                    private void direct(int unused) {
+                    }
+                    void open() {
+                        Consumer<String> listener = this::onClick;
+                        Function<String, Item> maker = Item::new;
+                        Function<String, Integer> measure = A::both;
+                        listener.accept("");
+                        maker.apply("");
+                        measure.apply("");
+                        both("");
+                        direct(1);
+                    }
+                }
+                """));
+    }
+
+    @Test
     public void aPrivateMethodNeverUsedIsToldOf() throws Exception {
         assertEquals(List.of(
                 "1:17-23 unused is never used",

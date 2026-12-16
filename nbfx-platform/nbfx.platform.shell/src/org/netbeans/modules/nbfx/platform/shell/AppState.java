@@ -69,6 +69,7 @@ public final class AppState {
     private static final String TOOLBARS_HIDDEN = "toolbars.hidden";
     private static final String VIEW_SHOW_LINE_NUMBERS = "view.showLineNumbers";
     private static final String VIEW_SHOW_BREADCRUMBS = "view.showBreadcrumbs";
+    private static final String EDITOR_INDENTATION = "editor.indentation";
     /** The default views the user has been shown once; see {@link #getIntroducedViews()}. */
     private static final String VIEWS_INTRODUCED = "views.introduced";
     private static final String LAYOUT_NODE = "layout";
@@ -115,6 +116,7 @@ public final class AppState {
     private volatile String toolbarHidden = null;
     private volatile boolean showLineNumbers = true;
     private volatile boolean showBreadcrumbs = true;
+    private volatile int indentation = EditorSettings.DEFAULT_INDENTATION;
     private final AtomicBoolean saved = new AtomicBoolean();
 
     /**
@@ -160,7 +162,7 @@ public final class AppState {
     }
 
     /**
-     * Restores the persisted View settings into the shared {@link EditorSettings} (before editors
+     * Restores the persisted View settings and the indentation into the shared {@link EditorSettings} (before editors
      * are opened, so they pick up the stored value) and starts tracking further changes into the
      * snapshot. A {@code null} settings instance (none registered) is ignored.
      */
@@ -174,6 +176,10 @@ public final class AppState {
         settings.showBreadcrumbs().set(getBoolean(VIEW_SHOW_BREADCRUMBS, true));
         showBreadcrumbs = settings.showBreadcrumbs().get();
         settings.showBreadcrumbs().subscribe(nv -> showBreadcrumbs = nv);
+        // What was kept is brought within what it can be by the settings themselves.
+        settings.indentation().set(getInt(EDITOR_INDENTATION, EditorSettings.DEFAULT_INDENTATION));
+        indentation = settings.indentation().get();
+        settings.indentation().subscribe(nv -> indentation = nv.intValue());
     }
 
     /**
@@ -198,6 +204,7 @@ public final class AppState {
             }
             prefs.putBoolean(VIEW_SHOW_LINE_NUMBERS, showLineNumbers);
             prefs.putBoolean(VIEW_SHOW_BREADCRUMBS, showBreadcrumbs);
+            prefs.putInt(EDITOR_INDENTATION, indentation);
             flush();
         } catch (RuntimeException ex) {
             LOG.log(Level.WARNING, "Failed to persist application state", ex);
@@ -267,6 +274,14 @@ public final class AppState {
     private String get(String key, String def) {
         try {
             return prefs.get(key, def);
+        } catch (RuntimeException ex) {
+            return def;
+        }
+    }
+
+    private int getInt(String key, int def) {
+        try {
+            return prefs.getInt(key, def);
         } catch (RuntimeException ex) {
             return def;
         }

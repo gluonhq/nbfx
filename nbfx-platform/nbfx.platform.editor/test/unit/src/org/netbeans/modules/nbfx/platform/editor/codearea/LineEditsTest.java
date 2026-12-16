@@ -63,4 +63,41 @@ public class LineEditsTest {
         assertEquals(List.of(" x", "  y"), LineEdits.uncomment(List.of("// x", "  //y"), "//", ""));
         assertEquals(List.of("// x"), LineEdits.comment(List.of(" x"), "//", ""));
     }
+
+    @Test
+    public void theStepIsThatOfTheTextAndFourOfATextThatDoesNotTell() {
+        // By two, by four, by three: how much further in a line is than the one before it.
+        assertEquals(2, LineEdits.stepOf(List.of("a:", "  b:", "    c: 1", "  d: 2")));
+        assertEquals(4, LineEdits.stepOf(List.of("class A {", "    void a() {", "        b();", "    }", "}")));
+        assertEquals(3, LineEdits.stepOf(List.of("if a", "   b", "      c")));
+        // A line that goes on from the one before is further in by more, and there are fewer.
+        assertEquals(2, LineEdits.stepOf(List.of("a {", "  b(c,", "      d);", "  e {", "    f();", "  }", "}")));
+        // As often one as the other: the least.
+        assertEquals(2, LineEdits.stepOf(List.of("a", "    b", "c", "  d")));
+        // The lines of a comment are one space in from where it starts, and say nothing.
+        assertEquals(4, LineEdits.stepOf(List.of("/**", " * A.", " */", "class A {", "    /**", "     * b.",
+                "     */", "    int b;", "}")));
+        // Nor do lines indented with tabs, blank lines, or one space.
+        assertEquals(LineEdits.STEP, LineEdits.stepOf(List.of("a", "\tb", "\t\tc", "", " d")));
+        assertEquals(LineEdits.STEP, LineEdits.stepOf(List.of()));
+        assertEquals(LineEdits.STEP, LineEdits.stepOf(List.of("a", "b")));
+    }
+
+    @Test
+    public void linesAreShiftedByTheStepTheyAreGiven() {
+        assertEquals(List.of("  a", "", "    b"), LineEdits.shiftRight(List.of("a", "", "  b"), 2));
+        assertEquals(List.of("a", "  b", " c", "d"), LineEdits.shiftLeft(List.of("  a", "    b", "   c", " d"), 2));
+        // A tab is a tab, whatever the step.
+        assertEquals(List.of("\t\ta", "\tb"), LineEdits.shiftRight(List.of("\ta", "b"), 2));
+        assertEquals(List.of("a"), LineEdits.shiftLeft(List.of("\ta"), 2));
+    }
+
+    @Test
+    public void aTextThatDoesNotTellItsStepTakesTheOneSetInTheEditor() {
+        assertEquals(2, LineEdits.stepOf(List.of("a", "b"), 2));
+        assertEquals(8, LineEdits.stepOf(List.of(), 8));
+        // One that tells keeps its own, whatever is set.
+        assertEquals(4, LineEdits.stepOf(List.of("a {", "    b", "}"), 2));
+        assertEquals(2, LineEdits.stepOf(List.of("a:", "  b: 1"), 8));
+    }
 }

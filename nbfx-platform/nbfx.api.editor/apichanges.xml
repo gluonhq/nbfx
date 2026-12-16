@@ -26,6 +26,24 @@
         <apidef name="netbeansfx_editor">NetBeansFX Editor API</apidef>
     </apidefs>
     <changes>
+        <change id="editor.settings.indentation">
+            <api name="netbeansfx_editor"/>
+            <summary>A setting for the indentation of a text that does not tell its own.</summary>
+            <version major="1" minor="14"/>
+            <date day="14" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>EditorSettings.indentation()</code>, with
+                <code>DEFAULT_INDENTATION</code>, <code>MIN_INDENTATION</code> and
+                <code>MAX_INDENTATION</code>: the step, in spaces, that the lines of a text are
+                shifted by where the text does not tell its own - no line of it is further in
+                than the one before it. A text that is indented is shifted by its own step. It
+                is a default method, four spaces, so an implementation needs no change; one
+                that keeps the setting gives the same property on every call.
+            </description>
+            <class package="org.netbeans.api.nbfx.editor" name="EditorSettings"/>
+        </change>
         <change id="content.manager.open.element.answer">
             <api name="netbeansfx_editor"/>
             <summary>Who asks for an element of the tab of a file is told whether it is shown, also for a tab that is made later.</summary>

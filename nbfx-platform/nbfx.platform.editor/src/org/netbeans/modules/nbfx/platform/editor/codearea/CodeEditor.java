@@ -678,12 +678,34 @@ public class CodeEditor implements EditorDocument {
 
     @Override
     public void shiftLeft() {
-        editLines(LineEdits::shiftLeft);
+        int step = indentationStep();
+        editLines(lines -> LineEdits.shiftLeft(lines, step));
     }
 
     @Override
     public void shiftRight() {
-        editLines(LineEdits::shiftRight);
+        int step = indentationStep();
+        editLines(lines -> LineEdits.shiftRight(lines, step));
+    }
+
+    /**
+     * The step the text is indented with, as the text itself tells it: lines are shifted by the
+     * indentation of their file, and by the one set in the editor only where the file does not
+     * tell its own.
+     */
+    private int indentationStep() {
+        int set = editorSettings == null ? LineEdits.STEP : editorSettings.indentation().get();
+        return LineEdits.stepOf(new java.util.AbstractList<String>() {
+            @Override
+            public String get(int index) {
+                return buffer.model.getPlainText(index);
+            }
+
+            @Override
+            public int size() {
+                return buffer.model.size();
+            }
+        }, Math.max(EditorSettings.MIN_INDENTATION, Math.min(EditorSettings.MAX_INDENTATION, set)));
     }
 
     @Override
