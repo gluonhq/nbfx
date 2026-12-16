@@ -69,6 +69,10 @@ public interface MultiViewElement extends Lookup.Provider {
      * the controls that do not fit to the menu at its end, where they are still reached, and
      * are no stop of the keyboard out of sight. Of any other node what does not fit is not
      * drawn, and is still a stop.
+     * <p>
+     * The bar has one height whichever element is shown, so that what is under it does not move
+     * from one element to the other: that of a row of buttons at the font of the tab, which it
+     * scales with. An element fits its controls to it; one that is higher is cut to it.
      *
      * @return the tool bar content of the element, or {@code null}
      */

@@ -29,7 +29,7 @@
         <change id="editor.settings.indentation">
             <api name="netbeansfx_editor"/>
             <summary>A setting for the indentation of a text that does not tell its own.</summary>
-            <version major="1" minor="13"/>
+            <version major="1" minor="14"/>
             <date day="14" month="12" year="2026"/>
             <author login="jpereda"/>
             <compatibility addition="yes" semantic="compatible"/>
@@ -43,6 +43,63 @@
                 that keeps the setting gives the same property on every call.
             </description>
             <class package="org.netbeans.api.nbfx.editor" name="EditorSettings"/>
+        </change>
+        <change id="content.manager.open.element.answer">
+            <api name="netbeansfx_editor"/>
+            <summary>Who asks for an element of the tab of a file is told whether it is shown, also for a tab that is made later.</summary>
+            <version major="1" minor="13"/>
+            <date day="13" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ContentManager.openElement(FileObject, String, Consumer)</code>.
+                <code>openElement(FileObject, String)</code> answers <code>true</code> once a
+                tab that is not open yet is asked for, a step before it is made, and says nothing
+                of one that cannot be made then. The new method tells its consumer, once and on
+                the JavaFX Application Thread, whether the tab is there and shows the element:
+                at once where that is known, and in the step that makes the tab otherwise. By
+                default it is told what the method of two arguments answers, so an
+                implementation needs no change.
+            </description>
+            <class package="org.netbeans.api.nbfx.editor" name="ContentManager"/>
+        </change>
+        <change id="multiview.element.tool.bar">
+            <api name="netbeansfx_editor"/>
+            <summary>The tool bar of a multiview element gives way in a narrow tab, and fits the bar of the tab.</summary>
+            <version major="1" minor="13"/>
+            <date day="13" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility semantic="incompatible"/>
+            <description>
+                No signature changes; what is done with the node of
+                <code>MultiViewElement.getToolBar()</code> does. In a tab too narrow for it the
+                buttons that pick the element keep their room and the tool bar of the element
+                gives way: a <code>ToolBar</code> with a least width of zero sends what does not
+                fit to the menu at its end, where it is still reached; of any other node, an
+                <code>HBox</code> say, what does not fit is not drawn and is still a stop of the
+                keyboard. An element that gave another node gives a <code>ToolBar</code> to keep
+                its controls reachable. The bar of the tab has one height whichever element is
+                shown, that of a row of buttons at the font of the tab, and a tool bar that
+                is higher is cut to it: it scales with the font, and can be styled
+                (<code>.multiview-bar</code>).
+            </description>
+            <class package="org.netbeans.spi.nbfx.multiview" name="MultiViewElement"/>
+        </change>
+        <change id="multiview.registration.mime.types">
+            <api name="netbeansfx_editor"/>
+            <summary>The registration of a multiview element refuses what is not a MIME type.</summary>
+            <version major="1" minor="13"/>
+            <date day="13" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility semantic="incompatible"/>
+            <description>
+                The processor of <code>MultiViewElementRegistration</code> fails the build for a
+                <code>mimeType</code> that is not of the form <code>type/subtype</code>, as it
+                does for none at all; it was taken as it was written before. The empty string,
+                for every type, is still taken. A registration with a mistyped MIME type has to
+                be corrected to compile.
+            </description>
+            <class package="org.netbeans.spi.nbfx.multiview" name="MultiViewElementRegistration"/>
         </change>
         <change id="editor.marks.analyzing">
             <api name="netbeansfx_editor"/>

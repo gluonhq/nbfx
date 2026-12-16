@@ -398,6 +398,75 @@ public class JavaUnusedAnalyzerTest {
     }
 
     @Test
+    public void anAnnotationThatSaysNothingOfWhoUsesAMemberDoesNotKeepItFromBeingToldOf() throws Exception {
+        assertEquals(List.of(
+                "5:19-25 Variable unused is never read",
+                "7:19-23 Variable kept is never read",
+                "11:17-22 spare is never used",
+                "11:33-37 Variable none is never read"), warnings("""
+                import org.jetbrains.annotations.Nullable;
+                import jakarta.annotation.Nonnull;
+                import jakarta.validation.constraints.NotNull;
+                class A {
+                    @Nullable
+                    private Object unused;
+                    @Nonnull
+                    private Object kept = "";
+                    @NotNull
+                    private Object validated = "";
+                    @SafeVarargs
+                    private void spare(Object... none) {
+                    }
+                }
+                """, """
+                package org.jetbrains.annotations;
+                public @interface Nullable {
+                }
+                """, """
+                package jakarta.annotation;
+                public @interface Nonnull {
+                }
+                """, """
+                package jakarta.validation.constraints;
+                public @interface NotNull {
+                }
+                """));
+    }
+
+    @Test
+    public void theMembersOfAClassAskedForAllOfThemAreNotToldOf() throws Exception {
+        // Its fields, and its methods: not its constructor, which is asked for by itself.
+        assertEquals(List.of("5:12-13 Constructor is never used"), warnings("""
+                class A {
+                    private int field;
+                    private static int constant = 1;
+                    private void method() {
+                    }
+                    private A(int made) {
+                        field = made;
+                    }
+                    Object all() {
+                        return java.util.List.of(A.class.getDeclaredFields(), A.class.getDeclaredMethods());
+                    }
+                }
+                """));
+        // Those of another class say nothing of this one; of a class that is not named, of any.
+        assertEquals(List.of("1:16-21 Variable field is never read"), warnings("""
+                class A {
+                    private int field = 1;
+                    private void method() {
+                    }
+                    private A() {
+                    }
+                    Object all(Object o) {
+                        return java.util.List.of(String.class.getDeclaredFields(), o.getClass().getMethods(),
+                                A.class.getDeclaredConstructors());
+                    }
+                }
+                """));
+    }
+
+    @Test
     public void whatIsAskedOfAClassByItsNameIsNotToldOf() throws Exception {
         assertEquals(List.of(
                 "3:16-21 Variable other is never read",

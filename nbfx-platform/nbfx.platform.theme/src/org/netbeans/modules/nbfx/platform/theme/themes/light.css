@@ -25,7 +25,7 @@
 .root {
     /* Accent: selection, focus, drop targets */
     -nbfx-accent: #2775BF;
-    -nbfx-accent-hover: #3C83C5;
+    -nbfx-accent-hover: #1F69B0;
     -nbfx-accent-tint: #2775BF50;
     -nbfx-on-accent: white;
     -nbfx-accent-text: -nbfx-accent;
@@ -93,6 +93,11 @@
     -nbfx-editor-separator: #9C9C9C;
     -nbfx-editor-crumb-hover: #E4E6EB;
     -nbfx-editor-button-selected-hover: #C4C4C4;
+
+    /* A changed file on the row selected in a view without the focus: darker, to read on -nbfx-neutral */
+    -nbfx-neutral-added: #136030;
+    -nbfx-neutral-modified: #19589A;
+    -nbfx-neutral-conflicted: #A51D1D;
 
     /* Syntax colors used by the code editor's token categories */
     -nbfx-code-keyword: #336BDD;

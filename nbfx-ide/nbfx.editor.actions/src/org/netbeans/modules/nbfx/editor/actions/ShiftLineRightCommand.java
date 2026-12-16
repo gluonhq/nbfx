@@ -22,12 +22,10 @@ import org.netbeans.api.nbfx.actions.ActionIds;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import javafx.beans.value.ObservableValue;
 import javafx.scene.input.KeyCode;
-import javafx.scene.input.KeyCodeCombination;
-import javafx.scene.input.KeyCombination;
 import org.openide.util.NbBundle;
 
 /**
- * Edit ▸ Shift Line Right (Shortcut+]): moves the lines selected in the active editor document,
+ * Edit ▸ Shift Line Right (Alt+Shift+Right as in NetBeans, Control+Shift+Right on macOS): moves the lines selected in the active editor document,
  * or the line of its caret, one indentation step to the right. Enabled while the document takes
  * edits.
  */
@@ -36,7 +34,7 @@ class ShiftLineRightCommand extends ActiveDocumentCommand {
     ShiftLineRightCommand(ObservableValue<EditorDocument> activeDocument) {
         super(ActionIds.SHIFT_LINE_RIGHT,
                 NbBundle.getMessage(ShiftLineRightCommand.class, "CTL_ShiftLineRightCommand"),
-                new KeyCodeCombination(KeyCode.CLOSE_BRACKET, KeyCombination.SHORTCUT_DOWN),
+                EditorKeys.altShift(KeyCode.RIGHT),
                 activeDocument, EditorDocument::editableProperty, EditorDocument::shiftRight);
     }
 }

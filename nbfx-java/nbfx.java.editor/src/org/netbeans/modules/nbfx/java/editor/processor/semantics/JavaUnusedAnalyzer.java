@@ -76,16 +76,23 @@ import org.openide.util.NbBundle;
  * Apart from NetBeans, nothing is said of:
  * <ul>
  * <li>what is under a {@code @SuppressWarnings("unused")}, its own or of what it is declared in;</li>
- * <li>a member that has an annotation, other than {@code @SuppressWarnings} and
- * {@code @Deprecated}: an annotation is how a member is given to what uses it from outside the
- * code - {@code @FXML} for the FXML file of a controller, {@code @Inject}, {@code @Autowired} or
- * {@code @Resource} for what injects it, {@code @PostConstruct} for what calls it, those of an
- * entity for what stores it - and which ones do is not for this to list; nor of the parameters
- * of a method or constructor that has one;</li>
+ * <li>a member that has an annotation: an annotation is how a member is given to what uses it
+ * from outside the code - {@code @FXML} for the FXML file of a controller, {@code @Inject},
+ * {@code @Autowired} or {@code @Resource} for what injects it, {@code @PostConstruct} for what
+ * calls it, those of an entity for what stores it - and which ones do is not for this to list;
+ * nor of the parameters of a method or constructor that has one. Listed instead are the few that
+ * are known to say nothing of who uses a member, and so do not keep it from being told of:
+ * {@code @SuppressWarnings}, {@code @Deprecated}, {@code @SafeVarargs}, and those that say
+ * whether it can be {@code null} - {@code @Nullable}, {@code @NonNull} and their like, of the
+ * {@linkplain #NULLNESS_PACKAGES packages} that are known to have them;</li>
  * <li>a member looked up by its name with {@code Class.getDeclaredField}, {@code getField},
  * {@code getDeclaredMethod}, {@code getMethod}, {@code getDeclaredConstructor} or
  * {@code getConstructor}, as one looked up with {@code MethodHandles.Lookup} is in NetBeans: in
  * the class named, or in any when it is not named as {@code X.class};</li>
+ * <li>the fields, the methods or the constructors of a class that is asked for all of them, with
+ * {@code Class.getDeclaredFields}, {@code getFields}, {@code getDeclaredMethods},
+ * {@code getMethods}, {@code getDeclaredConstructors} or {@code getConstructors}: each is
+ * looked up, as if by its name, in the class named or in any;</li>
  * <li>the parameters of a private method or constructor that is referred to
  * ({@code this::onClick}, {@code Item::new}): it is given where a function is asked for, and has
  * the parameters of that function whether it uses them or not - they cannot be taken out of it.
@@ -126,7 +133,25 @@ final class JavaUnusedAnalyzer {
 
     /** The annotations that say nothing of who uses what they are on. */
     private static final Set<String> SILENT_ANNOTATIONS = Set.of(
-            SuppressWarnings.class.getName(), Deprecated.class.getName());
+            SuppressWarnings.class.getName(), Deprecated.class.getName(), SafeVarargs.class.getName());
+
+    /**
+     * The names of the annotations that say whether what they are on can be {@code null}, which
+     * says nothing of who uses it: in one of the {@link #NULLNESS_PACKAGES}.
+     */
+    private static final Set<String> NULLNESS_ANNOTATIONS = Set.of(
+            "Nullable", "NonNull", "Nonnull", "NotNull", "CheckForNull", "NullAllowed", "NullUnknown");
+
+    /**
+     * The packages whose {@link #NULLNESS_ANNOTATIONS} are those of the nullness of a value. By
+     * name alone they are not known: {@code @NotNull} of {@code jakarta.validation.constraints}
+     * is a rule that a validator reads off the field, and does give it to something.
+     */
+    private static final Set<String> NULLNESS_PACKAGES = Set.of(
+            "javax.annotation", "jakarta.annotation", "org.jetbrains.annotations", "org.jspecify.annotations",
+            "org.checkerframework.checker.nullness.qual", "edu.umd.cs.findbugs.annotations",
+            "org.eclipse.jdt.annotation", "org.springframework.lang", "androidx.annotation",
+            "org.netbeans.api.annotations.common");
 
     private static final Set<ElementKind> MEMBERS = EnumSet.of(
             ElementKind.FIELD, ElementKind.ENUM_CONSTANT, ElementKind.METHOD, ElementKind.CONSTRUCTOR,
@@ -356,7 +381,7 @@ final class JavaUnusedAnalyzer {
         Element member = element.getKind() == ElementKind.PARAMETER ? element.getEnclosingElement() : element;
         if (member != null && MEMBERS.contains(member.getKind())) {
             for (AnnotationMirror annotation : member.getAnnotationMirrors()) {
-                if (SILENT_ANNOTATIONS.stream().noneMatch(silent -> isAnnotation(annotation, silent))) {
+                if (!isSilent(annotation)) {
                     return true;
                 }
             }
@@ -369,6 +394,20 @@ final class JavaUnusedAnalyzer {
             }
         }
         return false;
+    }
+
+    /** Whether {@code annotation} is one that says nothing of who uses what it is on. */
+    private static boolean isSilent(AnnotationMirror annotation) {
+        if (!(annotation.getAnnotationType().asElement() instanceof TypeElement type)) {
+            return false;
+        }
+        String name = type.getQualifiedName().toString();
+        if (SILENT_ANNOTATIONS.contains(name)) {
+            return true;
+        }
+        int dot = name.lastIndexOf('.');
+        return dot > 0 && NULLNESS_ANNOTATIONS.contains(name.substring(dot + 1))
+                && NULLNESS_PACKAGES.contains(name.substring(0, dot));
     }
 
     private static boolean isAnnotation(AnnotationMirror annotation, String type) {
@@ -445,6 +484,9 @@ final class JavaUnusedAnalyzer {
         /** The names looked up reflectively with {@link MethodHandles.Lookup}, by the type they are looked up in. */
         private final Map<Element, Set<String>> lookedUpMethods = new HashMap<>();
         private final Map<Element, Set<String>> lookedUpFields = new HashMap<>();
+        /** The types asked for all their methods, and for all their fields; {@code null} among them for a type not named. */
+        private final Set<Element> allMethodsOf = new HashSet<>();
+        private final Set<Element> allFieldsOf = new HashSet<>();
         private final Set<String> stringLiterals = new HashSet<>();
         /** The methods and constructors referred to, as {@code this::run} and {@code A::new}. */
         private final Set<Element> references = new HashSet<>();
@@ -466,7 +508,13 @@ final class JavaUnusedAnalyzer {
 
         boolean isLookedUp(Element element, Map<Element, Set<String>> lookedUp) {
             String name = element.getKind() == ElementKind.CONSTRUCTOR ? "<init>" : element.getSimpleName().toString();
-            return isLookedUp(element.getEnclosingElement(), name, lookedUp) || isLookedUp(null, name, lookedUp);
+            if (isLookedUp(element.getEnclosingElement(), name, lookedUp) || isLookedUp(null, name, lookedUp)) {
+                return true;
+            }
+            // Its class asked for all there is of its kind: the constructors are asked for by themselves.
+            Set<Element> all = element.getKind().isField() ? allFieldsOf
+                    : element.getKind() == ElementKind.METHOD ? allMethodsOf : null;
+            return all != null && (all.contains(element.getEnclosingElement()) || all.contains(null));
         }
 
         private boolean isLookedUp(Element owner, String name, Map<Element, Set<String>> lookedUp) {
@@ -671,12 +719,17 @@ final class JavaUnusedAnalyzer {
         /**
          * A member asked of a {@code Class} by its name: looked up in the class that is named as
          * {@code X.class}, and in any class when it is another expression - {@code getClass()},
-         * a variable - that this cannot tell the class of.
+         * a variable - that this cannot tell the class of. A class asked for all its fields,
+         * methods or constructors has each of them looked up.
          */
         private void handleReflection(MethodInvocationTree node, String method) {
-            Map<Element, Set<String>> lookedUp;
-            boolean named;
+            Map<Element, Set<String>> lookedUp = null;
+            Set<Element> all = null;
+            boolean named = false;
             switch (method) {
+                case "getDeclaredFields", "getFields" -> all = allFieldsOf;
+                case "getDeclaredMethods", "getMethods" -> all = allMethodsOf;
+                case "getDeclaredConstructors", "getConstructors" -> lookedUp = lookedUpMethods;
                 case "getDeclaredField", "getField" -> {
                     lookedUp = lookedUpFields;
                     named = true;
@@ -685,10 +738,7 @@ final class JavaUnusedAnalyzer {
                     lookedUp = lookedUpMethods;
                     named = true;
                 }
-                case "getDeclaredConstructor", "getConstructor" -> {
-                    lookedUp = lookedUpMethods;
-                    named = false;
-                }
+                case "getDeclaredConstructor", "getConstructor" -> lookedUp = lookedUpMethods;
                 default -> {
                     return;
                 }
@@ -699,6 +749,10 @@ final class JavaUnusedAnalyzer {
                     && type.getIdentifier().contentEquals("class")) {
                 TreePath selectPath = new TreePath(getCurrentPath(), select);
                 lookedUpIn = trees.getElement(new TreePath(new TreePath(selectPath, type), type.getExpression()));
+            }
+            if (all != null) {
+                all.add(lookedUpIn);
+                return;
             }
             String name = "<init>";
             if (named) {

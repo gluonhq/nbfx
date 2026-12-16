@@ -128,14 +128,8 @@ public final class NbfxTheme {
         while (change.next()) {
             if (change.wasAdded()) {
                 for (Window window : change.getAddedSubList()) {
-                    try {
-                        applyToWindow(window);
-                    } catch (RuntimeException | LinkageError | AssertionError ex) {
-                        // An Error of a stylesheet or of a class that is not there, as a failure
-                        // of any other kind: the list goes on telling its other listeners. Not
-                        // one of the machine itself - no memory, no stack - which is not caught.
-                        LOG.log(Level.WARNING, "Cannot theme the window " + window + "; the others are themed", ex);
-                    }
+                    // Each apart from the others, and the list goes on telling its other listeners.
+                    themeApart(window);
                 }
             }
         }
@@ -149,7 +143,11 @@ public final class NbfxTheme {
      * are; idempotent. Asked for again from within - a scene applied to under a theme that
      * follows the system - it returns at once.
      * <p>
-     * On the FX thread a failure leaves the theme not installed: the listeners are taken back,
+     * Each window is themed apart from the others, those there are as those shown later: one
+     * that cannot be themed is logged, the others are themed and the theme stays installed.
+     * <p>
+     * What fails otherwise - the scheme, or the windows that cannot be listened to or gone
+     * through - on the FX thread leaves the theme not installed: the listeners are taken back,
      * the windows reached before it keep the theme, and the next call installs again and themes
      * the others. Off it the windows are themed later, on the FX thread; a failure there is
      * logged, the theme stays installed, and the windows it did not reach are themed when the
@@ -192,7 +190,8 @@ public final class NbfxTheme {
                         }
                         try {
                             applyToWindows(windows);
-                        } catch (RuntimeException ex) {
+                        } catch (RuntimeException | LinkageError | AssertionError ex) {
+                            // Of the list, not of one window: those are caught each by itself.
                             LOG.log(Level.WARNING, "Cannot theme the windows there are; the theme stays"
                                     + " installed, and the windows not reached are themed when it is"
                                     + " next applied to them", ex);
@@ -212,7 +211,21 @@ public final class NbfxTheme {
         windows.addListener(WINDOWS);
         windowsListened = true;
         for (Window window : windows) {
+            themeApart(window);
+        }
+    }
+
+    /**
+     * Themes {@code window}, and logs what it fails with instead of throwing it: a window that
+     * cannot be themed does not keep the others from it, nor uninstalls the theme for them. An
+     * Error of a stylesheet or of a class that is not there is caught as a failure of any other
+     * kind; not one of the machine itself - no memory, no stack.
+     */
+    private static void themeApart(Window window) {
+        try {
             applyToWindow(window);
+        } catch (RuntimeException | LinkageError | AssertionError ex) {
+            LOG.log(Level.WARNING, "Cannot theme the window " + window + "; the others are themed", ex);
         }
     }
 

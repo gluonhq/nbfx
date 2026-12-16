@@ -47,7 +47,9 @@ import org.openide.util.NbBundle;
  * each error, warning, search match and occurrence of the document, placed by where its lines are
  * in the whole of the text, so that all are seen at once however long the text is; and on top a
  * square that says how the document is - with errors, with warnings, with neither, or not known
- * yet to have neither, while it is being analysed and nothing has been found. A text
+ * yet to have neither, while it is being analysed and nothing has been found. While a text with
+ * errors or warnings is analysed again the square keeps their colour and says, to who points at
+ * it or hears it, that they are being looked for again. A text
  * short enough to be seen whole has its marks beside their lines instead, as in NetBeans.
  * <p>
  * The strip is cut in places of the {@linkplain #MIN_MARK_HEIGHT least height} a mark can be seen
@@ -292,10 +294,9 @@ final class ErrorStripe extends VBox {
         int warnings = count(all, Kind.WARNING);
         status.getStyleClass().removeAll(STATES);
         // With nothing found, the text is clean only once it has been looked at: not while it is.
-        boolean analyzing = errors == 0 && warnings == 0 && marks.isAnalyzing();
+        boolean analyzing = marks.isAnalyzing();
         status.getStyleClass().add(errors > 0 ? STATES[0] : warnings > 0 ? STATES[1] : analyzing ? STATES[3] : STATES[2]);
-        String told = analyzing ? NbBundle.getMessage(ErrorStripe.class, "ErrorStripe.analyzing")
-                : describeStatus(errors, warnings);
+        String told = describeStatus(errors, warnings, analyzing);
         statusTooltip.setText(told);
         status.setAccessibleText(told);
     }
@@ -487,6 +488,20 @@ final class ErrorStripe extends VBox {
             }
         }
         return String.join(", ", counts);
+    }
+
+    /**
+     * What the square says of a text that may be being analysed: that it is being looked at when
+     * nothing has been found yet; and when something was found before, how many there are of
+     * each and that the text is being looked at again - the counts may be of the text as it was,
+     * and the colour of the square stays that of what they say.
+     */
+    static String describeStatus(int errors, int warnings, boolean analyzing) {
+        if (!analyzing) {
+            return describeStatus(errors, warnings);
+        }
+        return errors == 0 && warnings == 0 ? NbBundle.getMessage(ErrorStripe.class, "ErrorStripe.analyzing")
+                : NbBundle.getMessage(ErrorStripe.class, "ErrorStripe.analyzingAgain", describeStatus(errors, warnings));
     }
 
     /** What the square says: how many errors and warnings there are, or that there are none. */

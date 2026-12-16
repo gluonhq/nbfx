@@ -44,6 +44,7 @@ import org.openide.util.lookup.InstanceContent;
 import org.openide.util.test.MockLookup;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -72,6 +73,42 @@ public class LayerMenuBuilderTest {
     @After
     public void tearDown() {
         MockLookup.setInstances();
+    }
+
+    @Test
+    public void aCommandThatTogglesIsACheckItemThatSaysWhetherItIsOn() throws Exception {
+        FileObject menu = menuFolder();
+        addRef(menu, "wrap", "wrap", 10, false);
+        addRef(menu, "run", "run", 20, false);
+        javafx.beans.property.SimpleBooleanProperty on = new javafx.beans.property.SimpleBooleanProperty(false);
+        registry.commands.put("wrap", new RunnableCommand("wrap", "Wrap Lines", null, () -> on.set(!on.get())) {
+            @Override
+            public javafx.beans.value.ObservableValue<Boolean> selectedProperty() {
+                return on;
+            }
+        });
+        registry.command("run", "Run File");
+
+        List<MenuItem> items = onFxThread(() -> builder.build(menu));
+
+        // One that does not toggle is a plain item, as before.
+        assertFalse(items.get(1) instanceof javafx.scene.control.CheckMenuItem);
+        javafx.scene.control.CheckMenuItem wrap = (javafx.scene.control.CheckMenuItem) items.get(0);
+        assertEquals("Wrap Lines", wrap.getText());
+        assertFalse(wrap.isSelected());
+        // Chosen, it runs the command and shows what the command says then.
+        onFxThread(() -> {
+            wrap.fire();
+            return null;
+        });
+        assertTrue(on.get());
+        assertTrue(wrap.isSelected());
+        // Turned off elsewhere - a button of a tool bar - the item follows.
+        onFxThread(() -> {
+            on.set(false);
+            return null;
+        });
+        assertFalse(wrap.isSelected());
     }
 
     @Test

@@ -59,7 +59,7 @@ public interface EditorSettings {
      * {@link #DEFAULT_INDENTATION}: an implementation that keeps the setting gives the same one.
      *
      * @return the observable, writable "indentation" property
-     * @since 1.13
+     * @since 1.14
      */
     default IntegerProperty indentation() {
         return new SimpleIntegerProperty(this, "indentation", DEFAULT_INDENTATION);
