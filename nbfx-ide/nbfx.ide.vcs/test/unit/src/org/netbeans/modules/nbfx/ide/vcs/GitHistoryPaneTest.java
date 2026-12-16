@@ -2419,23 +2419,13 @@ public class GitHistoryPaneTest {
             });
             assertTrue(preferences.getBoolean("history.diff", false));
             assertFalse(preferences.getBoolean("history.diff.beside", false));
-            // The share as it is once the view has settled: with the editors of the editor
-            // module the diff is shown some steps after the layout asked for here, the view
-            // still open, and the share is written again then. Read once it stays as it is.
-            double kept = preferences.getDouble("history.diff.share", -1);
-            for (int same = 0, tries = 0; same < 6 && tries < 100; tries++) {
-                Thread.sleep(50);
-                JavaFxTestSupport.onFx(() -> {
-                    pane.applyCss();
-                    pane.layout();
-                });
-                double now = preferences.getDouble("history.diff.share", -1);
-                same = now == kept ? same + 1 : 0;
-                kept = now;
-            }
-
             // Closed with its tab: what happens to it afterwards is not the user laying it out.
+            // What was kept is read in the step that closes it: until then the view is open, and
+            // with the editors of the editor module it is laid out, and keeps its share, some
+            // steps after the diff is asked for.
+            double[] kept = new double[1];
             JavaFxTestSupport.onFx(() -> {
+                kept[0] = preferences.getDouble("history.diff.share", -1);
                 pane.dispose();
                 pane.setBeside(true);
                 ((javafx.scene.control.SplitPane) pane.getCenter()).setDividerPositions(0.8);
@@ -2444,7 +2434,7 @@ public class GitHistoryPaneTest {
             JavaFxTestSupport.onFx(() -> { });
             assertTrue(preferences.getBoolean("history.diff", false));
             assertFalse(preferences.getBoolean("history.diff.beside", false));
-            assertEquals(kept, preferences.getDouble("history.diff.share", -1), 0.0001);
+            assertEquals(kept[0], preferences.getDouble("history.diff.share", -1), 0.0001);
         } finally {
             JavaFxTestSupport.onFx(pane::dispose);
             JavaFxTestSupport.onFx(() -> { });
