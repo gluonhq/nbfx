@@ -173,7 +173,7 @@
         <change id="cjap.transfer.drop-handlers.path">
             <api name="netbeansfx_layer"/>
             <summary>Layer path for registered drop handlers.</summary>
-            <version major="1" minor="11"/>
+            <version major="1" minor="12"/>
             <date day="25" month="11" year="2026"/>
             <author login="svenreimers"/>
             <compatibility addition="yes" semantic="compatible"/>

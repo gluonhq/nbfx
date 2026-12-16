@@ -26,6 +26,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -220,6 +221,8 @@ public final class DockArea<N extends Node> extends StackPane {
      * a strong reference it would be collected and its subscribers never called again.
      */
     private final Map<N, ObservableValue<Boolean>> emptiness = new HashMap<>();
+    /** Panes removed by {@link #detach(Node)} and not yet redocked. */
+    private final Set<N> detached = new LinkedHashSet<>();
     /** Whether empty docked panes are kept until the initial layout has been filled. */
     private boolean retainEmptyDockedPanes;
 
@@ -377,7 +380,15 @@ public final class DockArea<N extends Node> extends StackPane {
      * A pane set aside by a maximized one is not hidden in this sense: it is still in the shape.
      */
     public boolean isPrimaryHidden(N primary) {
-        return isPrimary(primary) && root != primary && parentSplitOf(root, primary) == null && !isSetAside(primary);
+        return isPrimary(primary) && !detached.contains(primary) && root != primary
+                && parentSplitOf(root, primary) == null && !isSetAside(primary);
+    }
+
+    /** Forgets a pane that left the area for good, releasing its emptiness binding and anchors. */
+    public void forget(N pane) {
+        emptiness.remove(pane);
+        anchors.remove(pane);
+        detached.remove(pane);
     }
 
     /** Whether {@code pane} is in the shape a maximized pane set aside (see {@link #maximize}). */

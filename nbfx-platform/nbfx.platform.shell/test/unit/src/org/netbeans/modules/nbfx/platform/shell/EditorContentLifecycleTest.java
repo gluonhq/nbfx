@@ -33,9 +33,11 @@ import org.junit.Test;
 import org.netbeans.api.nbfx.editor.CaretInfo;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.shell.PaneRole;
+import org.netbeans.api.nbfx.content.ContentId;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import org.openide.filesystems.FileObject;
 
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /** An editor tab publishes its open and close to a bound lifecycle exactly once. */
@@ -90,6 +92,34 @@ public class EditorContentLifecycleTest {
         } finally {
             NbfxTabPane.removeEditorLifecycle(lifecycle);
         }
+    }
+
+    @Test
+    public void boundShellLifecycleKeepsAnArrivingDocumentOpen() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            ShellApplication application = new ShellApplication();
+            application.bindEditorContentLifecycle();
+            EditorDocument document = new FakeEditorDocument("Reopened");
+            ContentId id = new EditorContent(document).id();
+            try {
+                NbfxTabPane.notifyEditorOpened(document);
+                assertTrue(application.getContentManager().find(id).isPresent());
+
+                NbfxTabPane.arriving(document, true);
+                NbfxTabPane.notifyEditorClosed(document);
+                assertTrue("an arriving document keeps its content",
+                        application.getContentManager().find(id).isPresent());
+
+                NbfxTabPane.arriving(document, false);
+                NbfxTabPane.notifyEditorClosed(document);
+                assertFalse("a genuinely closed document releases content",
+                        application.getContentManager().find(id).isPresent());
+            } finally {
+                NbfxTabPane.arriving(document, false);
+                application.unbindContentLifecycles();
+            }
+            return null;
+        });
     }
 
     @Test

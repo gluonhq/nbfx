@@ -38,7 +38,7 @@ import org.openide.util.Lookup;
  * A view has no persisted payload of its own, so its {@linkplain #saveState() state} is an empty
  * payload under its identity and instance key.
  *
- * @since 1.10
+ * @since 1.12
  */
 public final class ViewContent implements Content {
 
@@ -120,8 +120,9 @@ public final class ViewContent implements Content {
     }
 
     /**
-     * The content identity for a view id. Characters outside the id grammar become {@code -}, so any
-     * view id maps deterministically to a valid namespaced content id.
+     * The content identity for a view id. Characters outside the id grammar and the escape prefix
+     * itself are encoded as {@code _} followed by the hexadecimal code point, so the mapping is
+     * injective and deterministic.
      *
      * @param viewId the view id
      * @return the content identity
@@ -132,7 +133,7 @@ public final class ViewContent implements Content {
             if ((codePoint >= 'A' && codePoint <= 'Z')
                     || (codePoint >= 'a' && codePoint <= 'z')
                     || (codePoint >= '0' && codePoint <= '9')
-                    || codePoint == '.' || codePoint == '_' || codePoint == '-') {
+                    || codePoint == '.' || codePoint == '-') {
                 name.appendCodePoint(codePoint);
             } else {
                 name.append('_').append(Integer.toHexString(codePoint));

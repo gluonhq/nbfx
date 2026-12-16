@@ -512,11 +512,14 @@ final class DefaultWindowManager implements WindowManager {
         if (content instanceof EditorContent editorContent) {
             return NbfxTabPane.findTab(editorContent.document());
         }
-        // Fallback: scan tabs by view id derived from content id convention.
-        String value = contentId.value();
-        if (value.startsWith("nbfx:view.")) {
-            String viewId = value.substring("nbfx:view.".length());
-            return NbfxTabPane.findViewTab(viewId);
+        // Fallback for content the manager does not hold: compare the encoded view identity.
+        for (TabPane pane : NbfxTabPane.tabPanes()) {
+            for (Tab tab : pane.getTabs()) {
+                String viewId = NbfxTabPane.viewId(tab);
+                if (viewId != null && ViewContent.contentId(viewId).equals(contentId)) {
+                    return Optional.of(tab);
+                }
+            }
         }
         return Optional.empty();
     }

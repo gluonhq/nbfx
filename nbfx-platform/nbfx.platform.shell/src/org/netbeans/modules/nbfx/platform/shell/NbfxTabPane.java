@@ -201,8 +201,6 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
     /** Listeners notified with the pane whose selection changed, for the shell's active-component bridge. */
     private static final List<Consumer<TabPane>> ACTIVE_PANE_LISTENERS = new ArrayList<>();
 
-    /** The shell content manager used for tab identity lookups; null until a shell starts. */
-    private static volatile org.netbeans.api.nbfx.content.ContentManager contentManager;
 
     /** Listeners notified when a view tab is attached, moved or closed. */
     private static final List<Runnable> VIEW_TABS_LISTENERS = new ArrayList<>();
@@ -1298,7 +1296,7 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
      * @return whether a lifecycle handled the close, so the caller can fall back to
      *         {@link EditorContext#unregister(EditorDocument)} when none did
      */
-    private static boolean notifyEditorClosed(EditorDocument document) {
+    static boolean notifyEditorClosed(EditorDocument document) {
         if (EDITOR_LIFECYCLES.isEmpty()) {
             return false;
         }
@@ -1785,20 +1783,8 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             return Optional.of(org.netbeans.api.nbfx.views.ViewContent.contentId(viewId));
         }
         EditorDocument doc = documentOf(tab);
-        org.netbeans.api.nbfx.content.ContentManager cm = contentManager;
-        if (doc != null && cm != null) {
-            for (org.netbeans.api.nbfx.content.Content content : cm.openContent()) {
-                if (content instanceof EditorContent ec && doc.equals(ec.document())) {
-                    return Optional.of(content.id());
-                }
-            }
-        }
-        return Optional.empty();
-    }
-
-    /** Publishes the shell content manager for tab identity lookups. */
-    static void setContentManager(org.netbeans.api.nbfx.content.ContentManager manager) {
-        contentManager = manager;
+        // EditorContent owns the stable per-document identity.
+        return doc == null ? Optional.empty() : Optional.of(new EditorContent(doc).id());
     }
 
     private static TransferMode[] toFxTransferMode(org.netbeans.api.nbfx.content.TransferMode mode) {
@@ -2303,6 +2289,11 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
      * no longer searched, persisted or restored focus to.
      */
     static void unregister(TabPane pane) {
+        DockArea<TabPane> dockArea = Docking.area();
+        if (dockArea != null && pane instanceof NbfxTabPane nbfx
+                && !dockArea.contains(nbfx) && !dockArea.isMinimized(nbfx)) {
+            dockArea.forget(nbfx);
+        }
         TAB_PANES.remove(pane);
         PANES_PENDING_CLOSE.remove(pane);
         if (lastFocusedPane == pane) {

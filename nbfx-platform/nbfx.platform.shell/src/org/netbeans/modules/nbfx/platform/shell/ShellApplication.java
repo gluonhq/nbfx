@@ -343,14 +343,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
 
     @Override
     public void stop() {
-        if (viewLifecycle != null) {
-            NbfxTabPane.removeViewLifecycle(viewLifecycle);
-            viewLifecycle = null;
-        }
-        if (editorLifecycle != null) {
-            NbfxTabPane.removeEditorLifecycle(editorLifecycle);
-            editorLifecycle = null;
-        }
+        unbindContentLifecycles();
         if (!stateCaptured) {
             captureSession();
         }
@@ -595,7 +588,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
      * lifecycle. A close without a matching open content falls back to the view's own
      * {@link ViewProvider#viewClosed()}.
      */
-    private void bindViewContentLifecycle() {
+    void bindViewContentLifecycle() {
         viewLifecycle = new NbfxTabPane.ViewLifecycle() {
             @Override
             public void viewOpened(ViewProvider view) {
@@ -629,7 +622,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
      * Binds editor tab open/close to this shell's content manager, so an editor and a view share one
      * lifecycle. A close without a matching open content falls back to unregistering the document.
      */
-    private void bindEditorContentLifecycle() {
+    void bindEditorContentLifecycle() {
         editorLifecycle = new NbfxTabPane.EditorLifecycle() {
             @Override
             public void editorOpened(EditorDocument document) {
@@ -666,6 +659,18 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             }
         };
         NbfxTabPane.addEditorLifecycle(editorLifecycle);
+    }
+
+    /** Removes the content lifecycles this shell registered. */
+    void unbindContentLifecycles() {
+        if (viewLifecycle != null) {
+            NbfxTabPane.removeViewLifecycle(viewLifecycle);
+            viewLifecycle = null;
+        }
+        if (editorLifecycle != null) {
+            NbfxTabPane.removeEditorLifecycle(editorLifecycle);
+            editorLifecycle = null;
+        }
     }
 
     /**
@@ -963,7 +968,6 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     private void activateContent(TabPane pane) {
         Tab tab = pane == null ? null : pane.getSelectionModel().getSelectedItem();
         if (tab == null) {
-            contentManager.activate(null);
             return;
         }
         NbfxTabPane.contentIdForTab(tab).ifPresent(contentManager::activate);
