@@ -33,7 +33,7 @@ import org.openide.util.NbBundle;
 
 /**
  * What the Git commands do, for what they are of: a file, a folder or a project of a menu, or
- * the selected project of the Team menu and of the Git tool bar. Show Changes, Diff, Add,
+ * the selected project of the Team menu and of the Git tool bar. Show Changes, the Diffs, Add,
  * Commit, Checkout Files, Revert Modifications, Show History, Ignore and Unignore act on that; the others on the repository it is in, read when one is chosen and done as
  * the Repository Browser does them ({@link GitBrowserActions}). With no branch checked out, no
  * branch tracked or no remote, they say so - which is for a repository that changed since its
@@ -319,6 +319,60 @@ final class GitActions {
         });
     }
 
+    /** Fetch, of a remote that is asked for. */
+    void fetchFrom() {
+        of((actions, read) -> {
+            if (read.remotes().isEmpty()) {
+                GitBrowserActions.inform("Git.remote.fetch.title", message("Git.menu.noRemote"));
+            } else {
+                actions.fetchFrom(read);
+            }
+        });
+    }
+
+    /** Pull, from a branch of a remote that is asked for, into the branch checked out. */
+    void pullFrom() {
+        of((actions, read) -> {
+            if (toOrFrom(read, "Git.remote.pull.title")) {
+                actions.pullFrom(read);
+            }
+        });
+    }
+
+    /** Push, of the branch checked out, to a branch of a remote that is asked for. */
+    void pushTo() {
+        of((actions, read) -> {
+            if (toOrFrom(read, "Git.remote.push.title")) {
+                actions.pushTo(read);
+            }
+        });
+    }
+
+    /** Switch To Branch: another branch of the repository, chosen among them, is checked out. */
+    void switchBranch() {
+        of((actions, read) -> actions.switchBranch(read));
+    }
+
+    /** Diff To Tracked: what the actions are of, as the branch that the one checked out tracks has it. */
+    void diffToTracked() {
+        FileObject file = diffed.get();
+        if (file != null) {
+            of((actions, read) -> {
+                if (tracking(read, "Git.diff.to.title")) {
+                    actions.diffToTracked(read, file);
+                }
+            });
+        }
+    }
+
+    /** Diff To...: what the actions are of, as a revision that is asked for has it. */
+    void diffTo() {
+        FileObject file = diffed.get();
+        if (file != null) {
+            of((actions, read) -> actions.diffTo(read, file));
+        }
+    }
+
     void openConfiguration() {
         of((actions, read) -> actions.openConfiguration(read));
     }
@@ -352,6 +406,19 @@ final class GitActions {
     private static boolean onABranch(GitRepositoryInfo read) {
         if (GitBrowserActions.current(read) == null) {
             GitBrowserActions.inform("Git.menu.branches", message("Git.menu.noBranch"));
+            return false;
+        }
+        return true;
+    }
+
+    /** Whether there is a remote, and a branch checked out to pull into or to push: said when not. */
+    private static boolean toOrFrom(GitRepositoryInfo read, String titleKey) {
+        if (read.remotes().isEmpty()) {
+            GitBrowserActions.inform(titleKey, message("Git.menu.noRemote.any"));
+            return false;
+        }
+        if (GitBrowserActions.current(read) == null) {
+            GitBrowserActions.inform(titleKey, message("Git.menu.noBranch.remote"));
             return false;
         }
         return true;

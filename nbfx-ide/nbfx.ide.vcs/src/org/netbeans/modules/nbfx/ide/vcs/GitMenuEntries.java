@@ -43,7 +43,11 @@ final class GitMenuEntries {
 
     /** What is of the file, the folder or the project the menu is of. */
     final MenuItem showChanges;
-    final MenuItem diff;
+    /** Diff To HEAD, Diff To Tracked and Diff To... */
+    final Menu diff;
+    final MenuItem diffToHead;
+    final MenuItem diffToTracked;
+    final MenuItem diffTo;
     final MenuItem add;
     final MenuItem commit;
     /** Checkout Revision, of the repository, and Checkout Files, of what the menu is of. */
@@ -63,9 +67,14 @@ final class GitMenuEntries {
     final Menu shelve;
     /** Of the repository, and not in every one: see {@link #tell(GitActions.Able)}. */
     final MenuItem createBranch;
+    final MenuItem switchBranch;
     final MenuItem createTag;
+    /** Fetch, Pull and Push that ask from where or to where first, and the three that do not. */
+    final MenuItem fetchFrom;
     final MenuItem fetch;
+    final MenuItem pullFrom;
     final MenuItem pull;
+    final MenuItem pushTo;
     final MenuItem push;
     final MenuItem browser;
     private final GitActions actions;
@@ -80,7 +89,10 @@ final class GitMenuEntries {
         this.actions = actions;
         Function<String, Node> icon = menuBar ? GitIcons::menuView : GitIcons::view;
         this.showChanges = item("CTL_SelectGitCommand", icon.apply(GitIcons.SHOW_CHANGES), actions::showChanges);
-        this.diff = item("Git.diff", icon.apply(GitIcons.DIFF), actions::diff);
+        this.diffToHead = item("Git.diff.toHead", null, actions::diff);
+        this.diffToTracked = item("Git.diff.toTracked", null, actions::diffToTracked);
+        this.diffTo = item("Git.diff.to", null, actions::diffTo);
+        this.diff = new Menu(message("Git.diff"), icon.apply(GitIcons.DIFF), diffToHead, diffToTracked, diffTo);
         this.add = item("Git.add", icon.apply(GitIcons.ADD), actions::add);
         this.commit = item("Git.commit.selection", icon.apply(GitIcons.COMMIT), actions::commit);
         this.checkoutRevision = item("Git.branch.checkout", null, actions::checkoutRevision);
@@ -98,11 +110,15 @@ final class GitMenuEntries {
         this.ignore = new Menu(message("Git.ignore.menu"), null, ignoreIt, unignoreIt);
         this.createBranch = item("Git.branch.create", null, actions::createBranch);
         this.createTag = item("Git.branch.tag", null, actions::createTag);
-        this.branches = new Menu(message("Git.menu.branches"), null, createBranch, createTag);
-        this.fetch = item("Git.remote.fetch", null, actions::fetch);
-        this.pull = item("Git.remote.pull", null, actions::pull);
-        this.push = item("Git.remote.push", null, actions::push);
-        this.remote = new Menu(message("Git.remote.menu"), null, fetch, pull, push);
+        this.switchBranch = item("Git.branch.switch", null, actions::switchBranch);
+        this.branches = new Menu(message("Git.menu.branches"), null, createBranch, switchBranch, createTag);
+        this.fetchFrom = item("Git.remote.fetch.from", null, actions::fetchFrom);
+        this.fetch = item("Git.remote.fetch.all", null, actions::fetch);
+        this.pullFrom = item("Git.remote.pull", null, actions::pullFrom);
+        this.pull = item("Git.remote.pull.upstream", null, actions::pull);
+        this.pushTo = item("Git.remote.push", null, actions::pushTo);
+        this.push = item("Git.remote.push.upstream", null, actions::push);
+        this.remote = new Menu(message("Git.remote.menu"), null, fetchFrom, fetch, pullFrom, pull, pushTo, push);
         this.browser = item("Git.browser.menu", null, actions::showBrowser);
         this.repository = new Menu(message("Git.repository.menu"), null, browser,
                 item("Git.config.open", null, actions::openConfiguration));
@@ -124,14 +140,19 @@ final class GitMenuEntries {
 
     /**
      * Tells the entries of the repository apart by what it has: without a branch checked out
-     * there is none to start a branch or a tag from, without one it tracks none to pull from or
-     * to push to, without a remote none to fetch from.
+     * there is none to start a branch or a tag from, nor to pull into or to push; without one it
+     * tracks none to compare with, to pull from or to push to unasked; without a remote none to
+     * fetch from.
      */
     void tell(GitActions.Able able) {
         createBranch.setDisable(!able.branch());
         createTag.setDisable(!able.branch());
+        diffToTracked.setDisable(!able.tracking());
+        fetchFrom.setDisable(!able.remote());
         fetch.setDisable(!able.remote());
+        pullFrom.setDisable(!able.remote() || !able.branch());
         pull.setDisable(!able.tracking());
+        pushTo.setDisable(!able.remote() || !able.branch());
         push.setDisable(!able.tracking());
     }
 

@@ -360,6 +360,179 @@ public class GitBrowserActionsTest {
         assertEquals("first\n", Files.readString(root.resolve("a.txt")));
     }
 
+    @Test
+    public void switchToBranchOffersTheOtherBranchesAndChecksOutTheOneChosen() throws Exception {
+        GitRefsTest.git(root, "branch", "feature");
+        GitRefsTest.git(root, "branch", "fix");
+        GitRepositoryInfo repository = GitRefs.read(root);
+        String current = GitClient.branch(root);
+        List<String> told = new CopyOnWriteArrayList<>();
+        Thread answers = answer(pane -> {
+            @SuppressWarnings("unchecked")
+            javafx.scene.control.ComboBox<String> to = (javafx.scene.control.ComboBox<String>) pane.lookup(".combo-box");
+            told.add(String.join(" ", to.getItems()));
+            told.add("the one checked out among them: " + to.getItems().contains(current));
+            told.add("a branch is started: " + pane.lookup(".git-commit-scope").isVisible());
+            to.setValue("fix");
+            ((javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK)).fire();
+        });
+
+        JavaFxTestSupport.onFx(() -> actions.switchBranch(repository));
+
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        answers.interrupt();
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+        assertEquals(List.of("feature fix", "the one checked out among them: false", "a branch is started: false"), told);
+        assertEquals("fix", GitClient.branch(root));
+    }
+
+    @Test
+    public void switchToABranchOfARemoteStartsOneOfItsNameThatTracksItWhichIsSaid() throws Exception {
+        Path shared = temp.newFolder("shared.git").toPath();
+        GitRefsTest.git(shared, "init", "--quiet", "--bare");
+        GitRefsTest.git(root, "remote", "add", "origin", shared.toString());
+        String current = GitClient.branch(root);
+        GitRefsTest.git(root, "push", "--quiet", "origin", current + ":" + current, current + ":theirs");
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> told = new CopyOnWriteArrayList<>();
+        Thread answers = answer(pane -> {
+            @SuppressWarnings("unchecked")
+            javafx.scene.control.ComboBox<String> to = (javafx.scene.control.ComboBox<String>) pane.lookup(".combo-box");
+            // That of the remote the repository has one of the name of is that one, and not offered.
+            told.add(String.join(" ", to.getItems()));
+            told.add(((javafx.scene.control.Label) pane.lookup(".git-commit-scope")).getText());
+            ((javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK)).fire();
+        });
+
+        JavaFxTestSupport.onFx(() -> actions.switchBranch(repository));
+
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        answers.interrupt();
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+        assertEquals(List.of("origin/theirs",
+                "A branch theirs is started from origin/theirs and checked out; it tracks that one."), told);
+        assertEquals("theirs", GitClient.branch(root));
+        assertEquals("origin/theirs", GitBrowserActions.current(GitRefs.read(root)).upstream());
+    }
+
+    @Test
+    public void switchToBranchWithNoOtherBranchSaysSoAndAsksNothing() throws Exception {
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> told = new CopyOnWriteArrayList<>();
+        CountDownLatch said = new CountDownLatch(1);
+        Thread answers = answer(pane -> {
+            told.add(pane.getContentText());
+            ((javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK)).fire();
+            said.countDown();
+        });
+
+        JavaFxTestSupport.onFx(() -> actions.switchBranch(repository));
+
+        assertTrue("nothing was said", said.await(10, TimeUnit.SECONDS));
+        answers.interrupt();
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(List.of("The repository has no other branch to switch to."), told);
+        assertEquals("no command was run", 1, done.getCount());
+    }
+
+    @Test
+    public void pushAsksForTheRemoteAndTheBranchAndProposesToTrackItForABranchThatTracksNone() throws Exception {
+        Path shared = temp.newFolder("shared.git").toPath();
+        GitRefsTest.git(shared, "init", "--quiet", "--bare");
+        GitRefsTest.git(root, "remote", "add", "origin", shared.toString());
+        GitRepositoryInfo repository = GitRefs.read(root);
+        String current = GitClient.branch(root);
+        List<String> told = new CopyOnWriteArrayList<>();
+        Thread answers = answer(pane -> {
+            @SuppressWarnings("unchecked")
+            javafx.scene.control.ComboBox<String> to = (javafx.scene.control.ComboBox<String>) pane.lookup(".combo-box");
+            javafx.scene.control.TextField name = (javafx.scene.control.TextField) pane.lookup(".text-field");
+            javafx.scene.control.CheckBox track = (javafx.scene.control.CheckBox) pane.lookup(".check-box");
+            javafx.scene.control.Button ok = (javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK);
+            told.add(to.getValue() + " " + name.getText().equals(current) + " " + track.isSelected());
+            name.setText("");
+            told.add("no name: " + ok.isDisable());
+            name.setText("--delete");
+            told.add("an option: " + ok.isDisable());
+            name.setText(current);
+            ok.fire();
+        });
+
+        JavaFxTestSupport.onFx(() -> actions.pushTo(repository));
+
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        answers.interrupt();
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+        assertEquals(List.of("origin true true", "no name: true", "an option: true"), told);
+        assertEquals(GitRefsTest.git(root, "rev-parse", "HEAD"), GitRefsTest.git(shared, "rev-parse", current));
+        assertEquals("origin/" + current, GitBrowserActions.current(GitRefs.read(root)).upstream());
+    }
+
+    @Test
+    public void pullAsksForTheRemoteAndProposesItsBranchesTheOneTrackedFirst() throws Exception {
+        Path shared = temp.newFolder("shared.git").toPath();
+        GitRefsTest.git(shared, "init", "--quiet", "--bare");
+        GitRefsTest.git(root, "remote", "add", "origin", shared.toString());
+        String current = GitClient.branch(root);
+        GitRefsTest.git(root, "push", "--quiet", "--set-upstream", "origin", current + ":" + current);
+        GitRefsTest.git(root, "push", "--quiet", "origin", current + ":theirs");
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> told = new CopyOnWriteArrayList<>();
+        Thread answers = answer(pane -> {
+            java.util.List<javafx.scene.Node> combos = List.copyOf(pane.lookupAll(".combo-box"));
+            @SuppressWarnings("unchecked")
+            javafx.scene.control.ComboBox<String> name = (javafx.scene.control.ComboBox<String>) combos.stream()
+                    .filter(combo -> ((javafx.scene.control.ComboBox<?>) combo).isEditable()).findFirst().orElseThrow();
+            told.add(String.valueOf(name.getItems().contains("theirs") && name.getItems().contains(current)));
+            told.add(String.valueOf(name.getEditor().getText().equals(current)));
+            told.add(String.valueOf(((javafx.scene.control.Label) pane.lookup(".git-commit-scope")).getText()
+                    .equals("Brought into " + current + ", the branch that is checked out.")));
+            ((javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK)).fire();
+        });
+
+        JavaFxTestSupport.onFx(() -> actions.pullFrom(repository));
+
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        answers.interrupt();
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+        assertEquals(List.of("true", "true", "true"), told);
+    }
+
+    @Test
+    public void diffToARevisionThatNamesNoCommitIsSaidAndNoDiffIsOpened() throws Exception {
+        GitRepositoryInfo repository = GitRefs.read(root);
+        org.openide.filesystems.FileObject file = org.openide.filesystems.FileUtil.toFileObject(root.resolve("a.txt").toFile());
+        List<String> told = new CopyOnWriteArrayList<>();
+        CountDownLatch answered = new CountDownLatch(1);
+        Thread answers = answer(pane -> {
+            @SuppressWarnings("unchecked")
+            javafx.scene.control.ComboBox<String> revision = (javafx.scene.control.ComboBox<String>) pane.lookup(".combo-box");
+            javafx.scene.control.Button ok = (javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK);
+            told.add("nothing: " + ok.isDisable());
+            revision.getEditor().setText("--all");
+            told.add("an option: " + ok.isDisable());
+            revision.getEditor().setText("no-such-branch");
+            told.add("a name: " + ok.isDisable());
+            ok.fire();
+            answered.countDown();
+        });
+
+        JavaFxTestSupport.onFx(() -> actions.diffTo(repository, file));
+
+        assertTrue("nothing was asked", answered.await(10, TimeUnit.SECONDS));
+        answers.interrupt();
+        for (int i = 0; i < 100 && failures.isEmpty(); i++) {
+            Thread.sleep(50);
+            JavaFxTestSupport.onFx(() -> { });
+        }
+        assertEquals(List.of("nothing: true", "an option: true", "a name: false"), told);
+        assertEquals(List.of("Diff To: \"no-such-branch\" names no revision or branch."), List.copyOf(failures));
+    }
+
     /**
      * Answers the next dialog that shows, once: it is waited for on the JavaFX thread, which a
      * dialog that waits for its answer keeps running.
