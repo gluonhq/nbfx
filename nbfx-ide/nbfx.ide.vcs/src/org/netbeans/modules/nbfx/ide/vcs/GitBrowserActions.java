@@ -63,6 +63,7 @@ import javafx.stage.Window;
 import org.netbeans.api.nbfx.dialogs.ErrorReporter;
 import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.modules.nbfx.ide.vcs.GitRepositoryInfo.Branch;
+import org.netbeans.modules.nbfx.ide.vcs.model.VcsChangeKind;
 import org.netbeans.modules.nbfx.ide.vcs.model.VcsCompareMode;
 import org.netbeans.modules.nbfx.ide.vcs.model.VcsFileStatus;
 import org.netbeans.modules.nbfx.ide.vcs.model.VcsStatus;
@@ -282,7 +283,8 @@ final class GitBrowserActions {
                 } else if (read.files(VcsCompareMode.HEAD_VS_WORKING_TREE).isEmpty()) {
                     inform("Git.commit.title", message("Git.status.clean.HEAD_VS_WORKING_TREE"));
                 } else {
-                    askAndCommit(repository, read.files(VcsCompareMode.HEAD_VS_WORKING_TREE).size());
+                    askAndCommit(repository, repository.name(), read.files(VcsCompareMode.HEAD_VS_WORKING_TREE),
+                            "Git.commit.all", said2 -> GitClient.commitAll(root, said2));
                 }
             });
         });
@@ -346,9 +348,7 @@ final class GitBrowserActions {
                     } else if (changes.isEmpty()) {
                         inform("Git.commit.title", NbBundle.getMessage(GitBrowserActions.class, "Git.commit.nothing", name));
                     } else {
-                        askAndCommit(repository, folder
-                                ? NbBundle.getMessage(GitBrowserActions.class, "Git.commit.scope", changes.size(), name)
-                                : NbBundle.getMessage(GitBrowserActions.class, "Git.commit.scope.file", name),
+                        askAndCommit(repository, name, folder ? changes : null,
                                 "Git.commit.title", said2 -> GitClient.commitOf(root, selection, said2));
                     }
                 }
@@ -356,22 +356,24 @@ final class GitBrowserActions {
         });
     }
 
-    /** Asks for the message of a commit of {@code changes} files, and commits them. */
-    private void askAndCommit(GitRepositoryInfo repository, int changes) {
-        askAndCommit(repository,
-                NbBundle.getMessage(GitBrowserActions.class, "Git.commit.scope", changes, repository.name()),
-                "Git.commit.all", said -> GitClient.commitAll(repository.root(), said));
-    }
-
     /**
-     * Asks for the message of a commit, and commits with it.
+     * Asks for the message of a commit, and commits with it. Of a folder, its files that
+     * changed are listed to choose from, all of them at first: with some left out, those chosen
+     * are committed and no other.
      *
-     * @param told what is committed, said over the message
+     * @param name the file or the folder that is committed, as it is said over the message
+     * @param changes the files of a folder that changed, or {@code null} for a commit of one file
      * @param okKey what the button that commits says
+     * @param commit commits all of it
      */
-    private void askAndCommit(GitRepositoryInfo repository, String told, String okKey,
+    private void askAndCommit(GitRepositoryInfo repository, String name, List<VcsFileStatus> changes, String okKey,
             java.util.function.Function<String, GitClient.Result> commit) {
-        Label scope = new Label(told);
+        FileList files = changes == null ? null : new FileList(changes);
+        Label scope = new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.commit.scope.file", name));
+        if (files != null) {
+            scope.textProperty().bind(files.chosen().map(chosen -> NbBundle.getMessage(GitBrowserActions.class,
+                    files.all() ? "Git.commit.scope" : "Git.commit.scope.some", chosen.intValue(), name, changes.size())));
+        }
         scope.setWrapText(true);
         scope.getStyleClass().add("git-commit-scope");
         TextArea text = new TextArea();
@@ -382,14 +384,21 @@ final class GitBrowserActions {
         GridPane.setVgrow(text, Priority.ALWAYS);
         Form form = new Form("Git.commit.title", null, null, null);
         form.add(scope);
+        if (files != null) {
+            form.add(files.view());
+        }
         form.add(text);
         form.okText(message(okKey));
-        // Nothing to commit without a message.
-        form.invalidWhen(text.textProperty().map(String::isBlank));
+        // Nothing to commit without a message, nor with no file chosen.
+        form.invalidWhen(files == null ? text.textProperty().map(String::isBlank) : Bindings.createBooleanBinding(
+                () -> text.getText().isBlank() || files.chosen().getValue().intValue() == 0,
+                text.textProperty(), files.chosen()));
         if (form.confirmed(text)) {
             String said = text.getText().strip();
+            List<String> some = files == null || files.all() ? null : files.paths();
             // Read again by the commit: the changes may hold a conflict by now.
-            run("Git.commit.title", repository, false, () -> commit.apply(said));
+            run("Git.commit.title", repository, false, () -> some == null ? commit.apply(said)
+                    : GitClient.commitOf(repository.root(), some, said));
         }
     }
 
@@ -920,18 +929,25 @@ final class GitBrowserActions {
                 } else if (read == null) {
                     ErrorReporter.report(message("Git.revert.title"), message("Git.error"), said, null);
                 } else {
-                    long changes = read.files().stream().filter(file -> GitClient.within(named, file.path())).count();
-                    if (changes == 0) {
+                    List<VcsFileStatus> changes = read.files().stream()
+                            .filter(file -> GitClient.within(named, file.path())).toList();
+                    if (changes.isEmpty()) {
                         inform("Git.revert.title", NbBundle.getMessage(GitBrowserActions.class, "Git.revert.nothing", name));
                     } else {
-                        askAndRevert(repository, selection, name, (int) changes);
+                        askAndRevert(repository, selection, name, changes, java.nio.file.Files.isDirectory(selection));
                     }
                 }
             });
         });
     }
 
-    private void askAndRevert(GitRepositoryInfo repository, Path selection, String name, int changes) {
+    /**
+     * Asks what to revert of {@code changes}, and reverts it. Of a folder, they are listed to
+     * choose from, all of them at first: with some left out, those chosen are reverted and no other.
+     */
+    private void askAndRevert(GitRepositoryInfo repository, Path selection, String name, List<VcsFileStatus> changes,
+            boolean folder) {
+        FileList files = folder ? new FileList(changes) : null;
         ToggleGroup kinds = new ToggleGroup();
         RadioButton all = new RadioButton(message("Git.revert.all"));
         RadioButton workingTree = new RadioButton(message("Git.revert.workingTree"));
@@ -943,22 +959,32 @@ final class GitBrowserActions {
         CheckBox removeNew = new CheckBox(message("Git.revert.removeNew"));
         // Nothing on disk is changed by what only takes back what is staged.
         removeNew.disableProperty().bind(index.selectedProperty());
-        Label scope = new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.revert.scope", changes, name));
+        Label scope = new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.revert.scope", changes.size(), name));
+        if (files != null) {
+            scope.textProperty().bind(files.chosen().map(chosen -> NbBundle.getMessage(GitBrowserActions.class,
+                    files.all() ? "Git.revert.scope" : "Git.revert.scope.some", chosen.intValue(), name, changes.size())));
+        }
         scope.setWrapText(true);
         scope.getStyleClass().add("git-commit-scope");
         Form form = new Form("Git.revert.title", null, null, null);
         form.add(scope);
+        if (files != null) {
+            form.add(files.view());
+            form.invalidWhen(files.chosen().map(chosen -> chosen.intValue() == 0));
+        }
         form.add(all);
         form.add(workingTree);
         form.add(index);
         form.add(removeNew);
         form.okText(message("Git.revert.ok"));
         if (form.confirmed(all)) {
+            List<String> some = files == null || files.all() ? null : files.paths();
             GitRevert.Kind kind = index.isSelected() ? GitRevert.Kind.INDEX
                     : workingTree.isSelected() ? GitRevert.Kind.WORKING_TREE : GitRevert.Kind.ALL;
             boolean remove = removeNew.isSelected() && kind != GitRevert.Kind.INDEX;
             run("Git.revert.title", repository, true,
-                    () -> GitRevert.revert(repository.root(), selection, kind, remove));
+                    () -> some == null ? GitRevert.revert(repository.root(), selection, kind, remove)
+                            : GitRevert.revert(repository.root(), some, kind, remove));
         }
     }
 
@@ -1201,6 +1227,212 @@ final class GitBrowserActions {
 
     private static String message(String key) {
         return NbBundle.getMessage(GitBrowserActions.class, key);
+    }
+
+    /**
+     * The files of a folder that changed, in a dialog, to choose from, in a table as NetBeans has
+     * them: a box that is ticked at first, the name of the file, how it changed, and its path in
+     * the repository. The columns share the width there is, so that nothing scrolls sideways: a
+     * path that has no room is cut at its start, where it says least.
+     */
+    static final class FileList {
+
+        /** A file, and whether it is chosen. */
+        record Row(VcsFileStatus file, javafx.beans.property.BooleanProperty chosen) {
+
+            /** The name of the file, without its folders. */
+            String name() {
+                String path = file.path().endsWith("/") ? file.path().substring(0, file.path().length() - 1) : file.path();
+                return path.substring(path.lastIndexOf('/') + 1);
+            }
+
+            /** How it changed: in the index and in the working tree, as the Git window says it. */
+            String status() {
+                return GitDiff.statusText(file, VcsCompareMode.HEAD_VS_WORKING_TREE);
+            }
+
+            /** How it changed, as its name is coloured by. */
+            VcsChangeKind kind() {
+                return file.conflicted() ? VcsChangeKind.CONFLICTED : file.unstaged() != null ? file.unstaged() : file.staged();
+            }
+        }
+
+        /** How many rows show before the table scrolls. */
+        private static final int ROWS = 8;
+        private static final double ROW_HEIGHT = 24;
+        private static final javafx.css.PseudoClass LEFT_OUT = javafx.css.PseudoClass.getPseudoClass("left-out");
+
+        private final javafx.scene.control.TableView<Row> view = new javafx.scene.control.TableView<>();
+        private final javafx.beans.property.ReadOnlyIntegerWrapper chosen = new javafx.beans.property.ReadOnlyIntegerWrapper();
+        /** Ticks all of them, or none: in the heading of the boxes. */
+        private final CheckBox every = new CheckBox();
+
+        FileList(List<VcsFileStatus> files) {
+            for (VcsFileStatus file : files) {
+                Row row = new Row(file, new javafx.beans.property.SimpleBooleanProperty(true));
+                row.chosen().subscribe(this::count);
+                view.getItems().add(row);
+            }
+            count();
+            every.setAccessibleText(message("Git.files.all"));
+            every.setOnAction(event -> {
+                boolean all = every.isSelected();
+                view.getItems().forEach(row -> row.chosen().set(all));
+            });
+
+            javafx.scene.control.TableColumn<Row, Boolean> ticked = new javafx.scene.control.TableColumn<>();
+            ticked.setGraphic(every);
+            ticked.setCellValueFactory(cell -> cell.getValue().chosen());
+            ticked.setCellFactory(javafx.scene.control.cell.CheckBoxTableCell.forTableColumn(ticked));
+            ticked.setSortable(false);
+            ticked.setReorderable(false);
+            ticked.setResizable(false);
+            ticked.setMinWidth(32);
+            ticked.setPrefWidth(32);
+            ticked.setMaxWidth(32);
+
+            javafx.scene.control.TableColumn<Row, Row> name = column("Git.files.file", 150);
+            name.setCellFactory(column -> new NameCell());
+            name.setComparator(java.util.Comparator.comparing(Row::name, String.CASE_INSENSITIVE_ORDER));
+            javafx.scene.control.TableColumn<Row, Row> status = column("Git.files.status", 100);
+            status.setCellFactory(column -> new TextCell(Row::status, false));
+            status.setComparator(java.util.Comparator.comparing(Row::status));
+            javafx.scene.control.TableColumn<Row, Row> path = column("Git.files.path", 220);
+            path.setCellFactory(column -> new TextCell(row -> row.file().path(), true));
+            path.setComparator(java.util.Comparator.comparing(row -> row.file().path()));
+
+            view.getColumns().add(ticked);
+            view.getColumns().add(name);
+            view.getColumns().add(status);
+            view.getColumns().add(path);
+            // The widths of the columns are shared out: nothing to scroll sideways.
+            view.setColumnResizePolicy(javafx.scene.control.TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+            view.setEditable(true);
+            view.getStyleClass().add("git-file-list");
+            view.setAccessibleText(message("Git.files.list"));
+            view.setFixedCellSize(ROW_HEIGHT);
+            // The rows, the heading of the columns and the border.
+            view.setPrefHeight((Math.min(files.size(), ROWS) + 1) * ROW_HEIGHT + 6);
+            view.setMinHeight((Math.min(files.size(), 3) + 1) * ROW_HEIGHT + 6);
+            view.setPrefWidth(520);
+            GridPane.setVgrow(view, Priority.SOMETIMES);
+            // Space ticks the row with the focus, or takes its tick away, as a click on its box does.
+            view.setOnKeyPressed(event -> {
+                Row row = view.getSelectionModel().getSelectedItem();
+                if (event.getCode() == javafx.scene.input.KeyCode.SPACE && row != null) {
+                    row.chosen().set(!row.chosen().get());
+                    event.consume();
+                }
+            });
+        }
+
+        private static javafx.scene.control.TableColumn<Row, Row> column(String key, double width) {
+            javafx.scene.control.TableColumn<Row, Row> column = new javafx.scene.control.TableColumn<>(message(key));
+            column.setCellValueFactory(cell -> new javafx.beans.property.ReadOnlyObjectWrapper<>(cell.getValue()));
+            column.setReorderable(false);
+            column.setPrefWidth(width);
+            return column;
+        }
+
+        /** A row as it reads to who does not see the table: the path, and how the file changed. */
+        static String text(VcsFileStatus file) {
+            VcsChangeKind kind = file.conflicted() ? VcsChangeKind.CONFLICTED
+                    : file.unstaged() != null ? file.unstaged() : file.staged();
+            return kind == null ? file.path()
+                    : NbBundle.getMessage(GitBrowserActions.class, "Git.files.row", file.path(), GitStatusPane.label(kind));
+        }
+
+        /** The name of the file, coloured by its change as in the Git window; struck out when left out. */
+        private static final class NameCell extends javafx.scene.control.TableCell<Row, Row> {
+
+            private javafx.util.Subscription follows = javafx.util.Subscription.EMPTY;
+
+            NameCell() {
+                getStyleClass().add("git-file-cell");
+            }
+
+            @Override
+            protected void updateItem(Row row, boolean empty) {
+                super.updateItem(row, empty);
+                follows.unsubscribe();
+                follows = javafx.util.Subscription.EMPTY;
+                String state = empty || row == null || row.kind() == null ? null : GitStatusPane.state(row.kind());
+                for (javafx.css.PseudoClass kind : GitStatusPane.KIND_STATES) {
+                    pseudoClassStateChanged(kind, kind.getPseudoClassName().equals(state));
+                }
+                if (empty || row == null) {
+                    setText(null);
+                    setTooltip(null);
+                    pseudoClassStateChanged(LEFT_OUT, false);
+                } else {
+                    setText(row.name());
+                    setTooltip(new javafx.scene.control.Tooltip(text(row.file())));
+                    setAccessibleText(text(row.file()));
+                    follows = row.chosen().subscribe(ticked -> pseudoClassStateChanged(LEFT_OUT, !ticked));
+                }
+            }
+        }
+
+        /** A text of the row; a path is cut at its start when it has no room, and told whole in a tooltip. */
+        private static final class TextCell extends javafx.scene.control.TableCell<Row, Row> {
+
+            private final java.util.function.Function<Row, String> text;
+            private final boolean path;
+
+            TextCell(java.util.function.Function<Row, String> text, boolean path) {
+                this.text = text;
+                this.path = path;
+                if (path) {
+                    setTextOverrun(javafx.scene.control.OverrunStyle.LEADING_ELLIPSIS);
+                }
+            }
+
+            @Override
+            protected void updateItem(Row row, boolean empty) {
+                super.updateItem(row, empty);
+                setText(empty || row == null ? null : text.apply(row));
+                setTooltip(path && !empty && row != null ? new javafx.scene.control.Tooltip(row.file().path()) : null);
+            }
+        }
+
+        private void count() {
+            chosen.set((int) view.getItems().stream().filter(row -> row.chosen().get()).count());
+            every.setSelected(chosen.get() == view.getItems().size());
+            every.setIndeterminate(chosen.get() > 0 && chosen.get() < view.getItems().size());
+        }
+
+        javafx.scene.control.TableView<Row> view() {
+            return view;
+        }
+
+        /** How many of the files are chosen. */
+        ObservableValue<Number> chosen() {
+            return chosen.getReadOnlyProperty();
+        }
+
+        /** Whether every file is chosen: the action is then of the folder, as without a list. */
+        boolean all() {
+            return chosen.get() == view.getItems().size();
+        }
+
+        /**
+         * The files chosen, as git names them; with where it was, for one that was moved: that
+         * it is gone from there is of the same change.
+         */
+        List<String> paths() {
+            List<String> paths = new java.util.ArrayList<>();
+            for (Row row : view.getItems()) {
+                if (row.chosen().get()) {
+                    VcsFileStatus file = row.file();
+                    paths.add(file.path());
+                    boolean renamed = file.staged() == VcsChangeKind.RENAMED || file.unstaged() == VcsChangeKind.RENAMED;
+                    if (renamed && file.originalPath() != null) {
+                        paths.add(file.originalPath());
+                    }
+                }
+            }
+            return paths;
+        }
     }
 
     /**

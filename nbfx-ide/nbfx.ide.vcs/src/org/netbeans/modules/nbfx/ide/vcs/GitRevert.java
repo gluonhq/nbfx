@@ -19,6 +19,8 @@
 package org.netbeans.modules.nbfx.ide.vcs;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import org.openide.util.NbBundle;
 
@@ -118,6 +120,63 @@ final class GitRevert {
             done = git(root, "--literal-pathspecs", "clean", "--force", "-d", "--quiet", "--", named);
         }
         return done;
+    }
+
+    /** How many paths a command is given on its line at once, where it reads them from nowhere else. */
+    private static final int AT_ONCE = 100;
+
+    /**
+     * As {@link #revert(Path, Path, Kind, boolean)}, of the files at {@code paths}: those chosen
+     * among the changes of a folder, each as git names it from {@code root}, with where it was
+     * for one that was moved. The other changes of the folder stay.
+     */
+    static GitClient.Result revert(Path root, List<String> paths, Kind kind, boolean removeNew) {
+        GitClient.Result done = new GitClient.Result(0, "");
+        if (kind != Kind.WORKING_TREE) {
+            done = GitClient.withPaths(root, paths, "reset", "--quiet", "HEAD");
+        }
+        if (done.exitCode() == 0 && kind != Kind.INDEX) {
+            // Only what the index has of them: of a path it has nothing of, git would call it a failure.
+            List<String> kept = new ArrayList<>();
+            for (List<String> some : some(paths)) {
+                GitClient.Result listed = git(root, with(some, "--literal-pathspecs", "ls-files", "-z", "--"));
+                if (listed.exitCode() != 0) {
+                    return listed;
+                }
+                for (String file : listed.output().split("\0")) {
+                    if (!file.isEmpty()) {
+                        kept.add(file);
+                    }
+                }
+            }
+            if (!kept.isEmpty()) {
+                done = GitClient.withPaths(root, kept, "checkout");
+            }
+        }
+        if (done.exitCode() == 0 && kind != Kind.INDEX && removeNew) {
+            for (List<String> some : some(paths)) {
+                done = git(root, with(some, "--literal-pathspecs", "clean", "--force", "-d", "--quiet", "--"));
+                if (done.exitCode() != 0) {
+                    break;
+                }
+            }
+        }
+        return done;
+    }
+
+    /** {@code paths}, no more than {@link #AT_ONCE} at a time. */
+    private static List<List<String>> some(List<String> paths) {
+        List<List<String>> some = new ArrayList<>();
+        for (int from = 0; from < paths.size(); from += AT_ONCE) {
+            some.add(paths.subList(from, Math.min(paths.size(), from + AT_ONCE)));
+        }
+        return some;
+    }
+
+    private static String[] with(List<String> paths, String... args) {
+        List<String> command = new ArrayList<>(List.of(args));
+        command.addAll(paths);
+        return command.toArray(String[]::new);
     }
 
     private static GitClient.Result outside(Path path) {
