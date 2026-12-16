@@ -23,6 +23,7 @@ import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.property.ReadOnlyStringProperty;
 import javafx.beans.property.ReadOnlyStringWrapper;
+import javafx.scene.input.KeyCombination;
 import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.layout.StackPane;
@@ -147,6 +148,19 @@ public final class DiffPanel {
         placeholder.setText(message == null ? "" : message);
         placeholder.setVisible(message != null);
         placeholder.setManaged(message != null);
+    }
+
+    /**
+     * The keys of {@link #next()}, wherever in the diff the keyboard is: for who shows the panel
+     * to have them outside it too - in the list the diff is of - and to say them on its buttons.
+     */
+    public static KeyCombination nextKey() {
+        return DiffPane.NEXT_KEY;
+    }
+
+    /** The keys of {@link #previous()}; see {@link #nextKey()}. */
+    public static KeyCombination previousKey() {
+        return DiffPane.PREVIOUS_KEY;
     }
 
     /** Goes to the next difference of the diff shown, if there is one. */

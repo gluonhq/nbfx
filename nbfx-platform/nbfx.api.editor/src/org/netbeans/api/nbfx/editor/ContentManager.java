@@ -40,6 +40,9 @@ public interface ContentManager {
      * Opens {@code file} as {@link #openFile(FileObject, Node)} does (with the registered icon),
      * then {@linkplain EditorDocument#selectRange selects} the range {@code [start, end)} of its
      * content in the shown document and focuses it - the way a usage or a search result is shown.
+     * What is selected is in the editor of the file: a tab that shows another of its elements, or
+     * is on its way to, shows the editor instead. {@link #openFile(FileObject, Node)} leaves the
+     * tab showing what it shows, or is on its way to.
      *
      * @param file  the file to open
      * @param start the offset of the first character to select

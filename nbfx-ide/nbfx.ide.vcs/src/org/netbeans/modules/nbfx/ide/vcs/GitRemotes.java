@@ -20,6 +20,7 @@ package org.netbeans.modules.nbfx.ide.vcs;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.openide.util.NbBundle;
@@ -110,6 +111,28 @@ final class GitRemotes {
     }
 
     /**
+     * Whether {@code name} can be the name of a branch, as git has it ({@code git check-ref-format}).
+     * Not the same as a revision: of {@code main:refs/heads/other} a pull would make a branch
+     * {@code other} here, and a push one there.
+     */
+    static boolean validBranch(String name) {
+        if (!GitRevert.valid(name)) {
+            return false;
+        }
+        String named = name.strip();
+        return !named.equals("@") && !named.equals("HEAD")
+                && named.chars().noneMatch(c -> ":?*[\\^~".indexOf(c) >= 0)
+                && !named.contains("..") && !named.contains("@{") && !named.endsWith(".")
+                // Each of its parts is something, starts with no dot and is no lock of git.
+                && Arrays.stream(named.split("/", -1))
+                        .noneMatch(part -> part.isEmpty() || part.startsWith(".") || part.endsWith(".lock"));
+    }
+
+    private static GitClient.Result invalid(String name) {
+        return new GitClient.Result(1, NbBundle.getMessage(GitRemotes.class, "Git.checkout.invalid", name));
+    }
+
+    /**
      * Whether the configuration of git - of the repository, the user or the machine - says how
      * branches that both have commits the other has not are brought together by a pull.
      */
@@ -156,6 +179,57 @@ final class GitRemotes {
         }
         args.addAll(List.of("--", remote.name(), branch.ref() + ":" + branch.ref()));
         return git(root, args.toArray(String[]::new));
+    }
+
+    /**
+     * Fetches the branch {@code from} of {@code remote} and brings it into {@code branch}, the
+     * branch that is checked out, whatever that one tracks; as the other pulls otherwise.
+     *
+     * @param from the name the branch has in the remote: {@code main}
+     */
+    static GitClient.Result pull(Path root, Remote remote, String from, Branch branch) {
+        if (!validBranch(from)) {
+            return invalid(from);
+        }
+        GitClient.Result changed = changed(root, branch);
+        if (changed != null) {
+            return changed;
+        }
+        List<String> args = new ArrayList<>(List.of(pullArguments(reconciles(root), remote)));
+        args.add("refs/heads/" + from);
+        return git(root, args.toArray(String[]::new));
+    }
+
+    /**
+     * Pushes {@code branch}, the branch that is checked out, to the branch {@code to} of
+     * {@code remote}, which is made there when it has none of that name.
+     *
+     * @param to the name of the branch in the remote: {@code main}
+     * @param track whether {@code branch} tracks that one from then on
+     */
+    static GitClient.Result push(Path root, Remote remote, Branch branch, String to, boolean track) {
+        if (!validBranch(to)) {
+            return invalid(to);
+        }
+        GitClient.Result changed = changed(root, branch);
+        if (changed != null) {
+            return changed;
+        }
+        List<String> args = new ArrayList<>(List.of("push"));
+        if (track) {
+            args.add("--set-upstream");
+        }
+        args.addAll(List.of("--", remote.name(), branch.ref() + ":refs/heads/" + to));
+        return git(root, args.toArray(String[]::new));
+    }
+
+    /**
+     * The name {@code branch} has in {@code remote} when it tracks a branch of it - {@code main}
+     * for one that tracks {@code origin/main} - or {@code null}.
+     */
+    static String trackedIn(Branch branch, Remote remote) {
+        return branch != null && tracks(branch, remote) ? branch.upstream().substring(remote.name().length() + 1)
+                : null;
     }
 
     /** Whether {@code branch} tracks a branch of {@code remote}. */

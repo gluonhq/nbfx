@@ -28,6 +28,7 @@ import org.netbeans.api.nbfx.multiview.MultiViews;
 import org.netbeans.spi.nbfx.multiview.MultiViewDescription;
 import java.io.IOException;
 import java.util.Map;
+import java.util.Optional;
 import java.util.HashMap;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -98,14 +99,17 @@ public class ContentManagerService implements ContentManager {
         if (file == null || !file.isData()) {
             return;
         }
-        // Search across all TabPanes (main + detached windows) for an existing tab.
-        Tab existing = NbfxTabPane.findTab(file).orElse(null);
+        // Search across all TabPanes (main + detached windows) for an existing tab. One that is
+        // being closed is not one to bring to the front: it is gone in a step, and the file is
+        // then opened in a tab of its own, as one that had none.
+        Tab existing = openTabOf(file);
         if (existing != null) {
             NbfxTabPane.selectTabAndMoveToFront(existing);
             return;
         }
         // Its tab is attached in a later step: asked for again before that, the file is on its
-        // way already, and a second tab would be of the same file.
+        // way already, and a second tab would be of the same file. The one on its way shows the
+        // element it was asked for with, as a tab that is there is left showing what it shows.
         if (ARRIVING_FILES.containsKey(file)) {
             return;
         }
@@ -137,13 +141,23 @@ public class ContentManagerService implements ContentManager {
         }
     }
 
+    /** The tab of {@code file} that is there to stay: not one that is being closed; {@code null} with none. */
+    private static Tab openTabOf(FileObject file) {
+        return NbfxTabPane.findTab(file).filter(tab -> !NbfxTabPane.isClosing(tab)).orElse(null);
+    }
+
     @Override
     public void openFile(FileObject file, int start, int end) {
         if (file == null || !file.isData()) {
             return;
         }
-        Tab existing = NbfxTabPane.findTab(file).orElse(null);
+        Tab existing = openTabOf(file);
         if (existing != null) {
+            // What is selected is in the Source: shown, where the tab was showing another element.
+            MultiViewTab elements = MultiViewTab.of(existing);
+            if (elements != null) {
+                elements.selectSource();
+            }
             NbfxTabPane.selectTabAndMoveToFront(existing);
             EditorDocument document = NbfxTabPane.documentOf(existing);
             if (document != null) {
@@ -152,8 +166,10 @@ public class ContentManagerService implements ContentManager {
             return;
         }
         if (ARRIVING_FILES.containsKey(file)) {
-            // On its way already: selected in the tab it gets, once that is there.
-            Platform.runLater(() -> NbfxTabPane.findTab(file).map(NbfxTabPane::documentOf)
+            // On its way already: selected in the tab it gets, once that is there - and in the
+            // Source, whatever element that tab was asked for with before.
+            ARRIVING_FILES.put(file, SourceElement.ID);
+            Platform.runLater(() -> Optional.ofNullable(openTabOf(file)).map(NbfxTabPane::documentOf)
                     .ifPresent(arrived -> arrived.selectRange(start, end)));
             return;
         }
@@ -162,7 +178,7 @@ public class ContentManagerService implements ContentManager {
             LOG.warning("No EditorService found; cannot open " + file);
             return;
         }
-        EditorDocument document = attachTabOf(file, null, editorService, null);
+        EditorDocument document = attachTabOf(file, SourceElement.ID, editorService, null);
         // After the tab is attached (same deferred step), so the selection scrolls into view
         Platform.runLater(() -> document.selectRange(start, end));
     }
@@ -209,7 +225,7 @@ public class ContentManagerService implements ContentManager {
         }
         // A tab that is being closed is not one to show an element in: it is gone in a step, and
         // the file is then opened in a tab of its own, as one that had none.
-        Tab existing = NbfxTabPane.findTab(file).filter(tab -> !NbfxTabPane.isClosing(tab)).orElse(null);
+        Tab existing = openTabOf(file);
         if (existing != null) {
             // The tab as it was opened: one without that element is left as it is.
             MultiViewTab elements = MultiViewTab.of(existing);

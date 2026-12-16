@@ -41,6 +41,9 @@ import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.RadioButton;
+import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Control;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.DialogPane;
@@ -60,7 +63,9 @@ import javafx.stage.Window;
 import org.netbeans.api.nbfx.dialogs.ErrorReporter;
 import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.modules.nbfx.ide.vcs.GitRepositoryInfo.Branch;
+import org.netbeans.modules.nbfx.ide.vcs.model.VcsChangeKind;
 import org.netbeans.modules.nbfx.ide.vcs.model.VcsCompareMode;
+import org.netbeans.modules.nbfx.ide.vcs.model.VcsFileStatus;
 import org.netbeans.modules.nbfx.ide.vcs.model.VcsStatus;
 import org.netbeans.modules.nbfx.ide.vcs.GitRepositoryInfo.Remote;
 import org.netbeans.modules.nbfx.ide.vcs.GitRepositoryInfo.Revision;
@@ -227,11 +232,12 @@ final class GitBrowserActions {
         create.setDisable(branch == null);
         MenuItem tag = item("Git.branch.tag", () -> tag(repository, branch));
         tag.setDisable(branch == null);
-        MenuItem fetch = item("Git.remote.fetch", () -> fetch(repository));
+        // Named as in the Git menus, which have beside them those that ask from where or to where.
+        MenuItem fetch = item("Git.remote.fetch.all", () -> fetch(repository));
         fetch.setDisable(repository.remotes().isEmpty());
-        MenuItem pull = item("Git.remote.pull", () -> pull(repository));
+        MenuItem pull = item("Git.remote.pull.upstream", () -> pull(repository));
         pull.setDisable(!tracking);
-        MenuItem push = item("Git.remote.push", () -> push(repository));
+        MenuItem push = item("Git.remote.push.upstream", () -> push(repository));
         push.setDisable(!tracking);
         MenuItem showChanges = item("CTL_SelectGitCommand", () -> showChanges(repository));
         showChanges.setGraphic(GitIcons.view(GitIcons.SHOW_CHANGES));
@@ -277,15 +283,97 @@ final class GitBrowserActions {
                 } else if (read.files(VcsCompareMode.HEAD_VS_WORKING_TREE).isEmpty()) {
                     inform("Git.commit.title", message("Git.status.clean.HEAD_VS_WORKING_TREE"));
                 } else {
-                    askAndCommit(repository, read.files(VcsCompareMode.HEAD_VS_WORKING_TREE).size());
+                    askAndCommit(repository, repository.name(), read.files(VcsCompareMode.HEAD_VS_WORKING_TREE),
+                            "Git.commit.all", said2 -> GitClient.commitAll(root, said2));
                 }
             });
         });
     }
 
-    /** Asks for the message of a commit of {@code changes} files, and commits them. */
-    private void askAndCommit(GitRepositoryInfo repository, int changes) {
-        Label scope = new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.commit.scope", changes, repository.name()));
+    /**
+     * Add: stages {@code selection}, a file or a folder of the working tree, as it is on disk.
+     * Nothing is said where nothing changed in it.
+     */
+    void add(GitRepositoryInfo repository, Path selection) {
+        run("Git.add", repository, false, () -> GitClient.add(repository.root(), selection));
+    }
+
+    /** Ignore: writes {@code selection} to the {@code .gitignore} of the working tree ({@link GitIgnore}). */
+    void ignore(GitRepositoryInfo repository, Path selection) {
+        run("Git.ignore", repository, true, () -> GitIgnore.ignore(repository.root(), selection));
+    }
+
+    /** Unignore: takes {@code selection} out of the {@code .gitignore} of the working tree. */
+    void unignore(GitRepositoryInfo repository, Path selection) {
+        run("Git.unignore", repository, true, () -> GitIgnore.unignore(repository.root(), selection));
+    }
+
+    /**
+     * Commit: commits the changes of {@code selection}, a file or a folder of the working tree,
+     * and no other, with the message asked for; of the tree itself it is
+     * {@link #commitAll(GitRepositoryInfo)}. It reads the changes first, off the FX thread, as
+     * that does: with none in the selection there is nothing to commit, and with a conflicted
+     * file there nothing is.
+     */
+    void commit(GitRepositoryInfo repository, Path selection) {
+        Path root = repository.root();
+        RP.post(() -> {
+            String named = GitClient.named(root, selection);
+            VcsStatus status = null;
+            String problem = null;
+            try {
+                if (named != null && !".".equals(named)) {
+                    status = GitClient.status(root);
+                }
+            } catch (IOException | RuntimeException ex) {
+                problem = ex.getMessage();
+            }
+            boolean folder = GitClient.isFolder(root, selection);
+            VcsStatus read = status;
+            String said = problem;
+            Platform.runLater(() -> {
+                String name = String.valueOf(selection.getFileName());
+                if (named == null) {
+                    inform("Git.commit.title", NbBundle.getMessage(GitBrowserActions.class, "Git.selection.outside", selection));
+                } else if (".".equals(named)) {
+                    commitAll(repository);
+                } else if (read == null) {
+                    ErrorReporter.report(message("Git.commit.title"), message("Git.error"), said, null);
+                } else {
+                    List<VcsFileStatus> changes = read.files(VcsCompareMode.HEAD_VS_WORKING_TREE).stream()
+                            .filter(file -> GitClient.within(named, file.path(VcsCompareMode.HEAD_VS_WORKING_TREE)))
+                            .toList();
+                    if (changes.stream().anyMatch(VcsFileStatus::conflicted)) {
+                        inform("Git.commit.title", message("Git.commit.conflicts"));
+                    } else if (changes.isEmpty()) {
+                        inform("Git.commit.title", NbBundle.getMessage(GitBrowserActions.class, "Git.commit.nothing", name));
+                    } else {
+                        askAndCommit(repository, name, folder ? changes : null,
+                                "Git.commit.title", said2 -> GitClient.commitOf(root, selection, said2));
+                    }
+                }
+            });
+        });
+    }
+
+    /**
+     * Asks for the message of a commit, and commits with it. Of a folder, its files that
+     * changed are listed to choose from, all of them at first: with some left out, those chosen
+     * are committed and no other.
+     *
+     * @param name the file or the folder that is committed, as it is said over the message
+     * @param changes the files of a folder that changed, or {@code null} for a commit of one file
+     * @param okKey what the button that commits says
+     * @param commit commits all of it
+     */
+    private void askAndCommit(GitRepositoryInfo repository, String name, List<VcsFileStatus> changes, String okKey,
+            java.util.function.Function<String, GitClient.Result> commit) {
+        FileList files = changes == null ? null : new FileList(changes);
+        Label scope = new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.commit.scope.file", name));
+        if (files != null) {
+            scope.textProperty().bind(files.chosen().map(chosen -> NbBundle.getMessage(GitBrowserActions.class,
+                    files.all() ? "Git.commit.scope" : "Git.commit.scope.some", chosen.intValue(), name, changes.size())));
+        }
         scope.setWrapText(true);
         scope.getStyleClass().add("git-commit-scope");
         TextArea text = new TextArea();
@@ -296,14 +384,21 @@ final class GitBrowserActions {
         GridPane.setVgrow(text, Priority.ALWAYS);
         Form form = new Form("Git.commit.title", null, null, null);
         form.add(scope);
+        if (files != null) {
+            form.add(files.view());
+        }
         form.add(text);
-        form.okText(message("Git.commit.all"));
-        // Nothing to commit without a message.
-        form.invalidWhen(text.textProperty().map(String::isBlank));
+        form.okText(message(okKey));
+        // Nothing to commit without a message, nor with no file chosen.
+        form.invalidWhen(files == null ? text.textProperty().map(String::isBlank) : Bindings.createBooleanBinding(
+                () -> text.getText().isBlank() || files.chosen().getValue().intValue() == 0,
+                text.textProperty(), files.chosen()));
         if (form.confirmed(text)) {
             String said = text.getText().strip();
+            List<String> some = files == null || files.all() ? null : files.paths();
             // Read again by the commit: the changes may hold a conflict by now.
-            run("Git.commit.title", repository, false, () -> GitClient.commitAll(repository.root(), said));
+            run("Git.commit.title", repository, false, () -> some == null ? commit.apply(said)
+                    : GitClient.commitOf(repository.root(), some, said));
         }
     }
 
@@ -338,6 +433,226 @@ final class GitBrowserActions {
             runRemote("Git.remote.push.title", "Git.remote.pushing", "Git.remote.pushed", repository, branch.upstream(), false,
                     () -> GitRemotes.push(repository.root(), branch));
         }
+    }
+
+    /**
+     * Fetch, of a remote that is asked for: the one the branch checked out tracks a branch of at
+     * first, or the first of the repository.
+     */
+    void fetchFrom(GitRepositoryInfo repository) {
+        ComboBox<String> from = remotes(repository);
+        Form form = new Form("Git.remote.fetch.title", null, null, null);
+        form.add("Git.remote.name", from);
+        form.okText(message("Git.remote.fetch"));
+        if (form.confirmed(from)) {
+            Remote remote = remote(repository, from.getValue());
+            if (remote != null) {
+                fetch(repository, remote);
+            }
+        }
+    }
+
+    /**
+     * Pull, from a branch of a remote that is asked for, into the branch that is checked out: the
+     * branch it tracks at first, or the one of its name. The branches the repository knows of
+     * the remote are there to choose from, and another can be typed.
+     */
+    void pullFrom(GitRepositoryInfo repository) {
+        Branch branch = current(repository);
+        if (branch == null || repository.remotes().isEmpty()) {
+            return;
+        }
+        ComboBox<String> from = remotes(repository);
+        ComboBox<String> name = new ComboBox<>();
+        name.setEditable(true);
+        name.setMaxWidth(Double.MAX_VALUE);
+        Runnable propose = () -> {
+            Remote remote = remote(repository, from.getValue());
+            List<String> known = remote == null ? List.of() : repository.remoteBranches().stream()
+                    .filter(theirs -> theirs.name().startsWith(remote.name() + "/")).map(Branch::localName)
+                    .filter(theirs -> !"HEAD".equals(theirs)).toList();
+            name.getItems().setAll(known);
+            String tracked = GitRemotes.trackedIn(branch, remote);
+            name.getEditor().setText(tracked != null ? tracked : known.contains(branch.name()) || known.isEmpty()
+                    ? branch.name() : known.get(0));
+        };
+        from(from, propose);
+        Label into = new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.remote.pull.into", branch.name()));
+        into.setWrapText(true);
+        into.getStyleClass().add("git-commit-scope");
+        Form form = new Form("Git.remote.pull.title", null, null, null);
+        form.add("Git.remote.name", from);
+        form.add("Git.remote.branch", name);
+        form.add(into);
+        form.okText(message("Git.remote.pull.ok"));
+        ObservableValue<String> typed = name.getEditor().textProperty().map(String::strip);
+        form.invalidWhen(typed.map(text -> !GitRemotes.validBranch(text)));
+        if (form.confirmed(name)) {
+            Remote remote = remote(repository, from.getValue());
+            String pulled = typed.getValue();
+            if (remote != null) {
+                runRemote("Git.remote.pull.title", "Git.remote.pulling", "Git.remote.pulled", repository,
+                        remote.name() + "/" + pulled, true, () -> GitRemotes.pull(repository.root(), remote, pulled, branch));
+            }
+        }
+    }
+
+    /**
+     * Push, of the branch that is checked out, to a branch of a remote that is asked for: the
+     * branch it tracks at first, or one of its name, which the remote is given when it has none.
+     * It tracks that one from then on when asked to, which is proposed for a branch that tracks none.
+     */
+    void pushTo(GitRepositoryInfo repository) {
+        Branch branch = current(repository);
+        if (branch == null || repository.remotes().isEmpty()) {
+            return;
+        }
+        ComboBox<String> to = remotes(repository);
+        TextField name = nameField("");
+        from(to, () -> {
+            String tracked = GitRemotes.trackedIn(branch, remote(repository, to.getValue()));
+            name.setText(tracked != null ? tracked : branch.name());
+        });
+        CheckBox track = new CheckBox(message("Git.remote.push.track"));
+        track.setSelected(branch.upstream() == null);
+        Label pushed = new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.remote.push.of", branch.name()));
+        pushed.setWrapText(true);
+        pushed.getStyleClass().add("git-commit-scope");
+        Form form = new Form("Git.remote.push.title", null, null, null);
+        form.add(pushed);
+        form.add("Git.remote.name", to);
+        form.add("Git.remote.branch", name);
+        form.add(track);
+        form.okText(message("Git.remote.push.ok"));
+        form.invalidWhen(name.textProperty().map(text -> !GitRemotes.validBranch(text.strip())));
+        if (form.confirmed(name)) {
+            Remote remote = remote(repository, to.getValue());
+            String given = name.getText().strip();
+            boolean tracked = track.isSelected();
+            if (remote != null) {
+                runRemote("Git.remote.push.title", "Git.remote.pushing", "Git.remote.pushed", repository,
+                        remote.name() + "/" + given, false,
+                        () -> GitRemotes.push(repository.root(), remote, branch, given, tracked));
+            }
+        }
+    }
+
+    /** Does {@code propose} now and whenever another remote is chosen. */
+    private static void from(ComboBox<String> remotes, Runnable propose) {
+        remotes.valueProperty().subscribe(chosen -> propose.run());
+    }
+
+    /**
+     * The remotes of {@code repository} to choose one from: at first the one the branch checked
+     * out tracks a branch of, or the first.
+     */
+    private static ComboBox<String> remotes(GitRepositoryInfo repository) {
+        ComboBox<String> remotes = new ComboBox<>();
+        repository.remotes().forEach(remote -> remotes.getItems().add(remote.name()));
+        Branch branch = current(repository);
+        remotes.setValue(repository.remotes().stream().filter(remote -> GitRemotes.trackedIn(branch, remote) != null)
+                .map(Remote::name).findFirst()
+                .orElse(remotes.getItems().isEmpty() ? null : remotes.getItems().get(0)));
+        remotes.setMaxWidth(Double.MAX_VALUE);
+        return remotes;
+    }
+
+    private static Remote remote(GitRepositoryInfo repository, String name) {
+        return repository.remotes().stream().filter(remote -> remote.name().equals(name)).findFirst().orElse(null);
+    }
+
+    /**
+     * Switch To Branch: checks out another branch of the repository, chosen among them. A branch
+     * of a remote that the repository has none of the name of is there too: a branch of its name
+     * is started from it and checked out, which tracks it, and that is said before it is done.
+     * With no other branch that is said, and nothing asked.
+     */
+    void switchBranch(GitRepositoryInfo repository) {
+        List<Branch> others = new java.util.ArrayList<>(repository.localBranches().stream()
+                .filter(branch -> !branch.active()).toList());
+        repository.remoteBranches().stream()
+                .filter(branch -> !"HEAD".equals(branch.localName()) && !hasLocal(repository, branch.localName()))
+                .forEach(others::add);
+        if (others.isEmpty()) {
+            inform("Git.branch.switch.title", message("Git.branch.switch.none"));
+            return;
+        }
+        ComboBox<String> to = new ComboBox<>();
+        others.forEach(branch -> to.getItems().add(branch.name()));
+        to.setValue(others.get(0).name());
+        to.setMaxWidth(Double.MAX_VALUE);
+        ObservableValue<Branch> chosen = to.valueProperty().map(name -> others.stream()
+                .filter(branch -> branch.name().equals(name)).findFirst().orElse(null));
+        Label started = new Label();
+        started.setWrapText(true);
+        started.getStyleClass().add("git-commit-scope");
+        started.textProperty().bind(chosen.map(branch -> branch.remote() ? NbBundle.getMessage(
+                GitBrowserActions.class, "Git.branch.switch.started", branch.localName(), branch.name()) : ""));
+        started.visibleProperty().bind(started.textProperty().isNotEmpty());
+        started.managedProperty().bind(started.visibleProperty());
+        Form form = new Form("Git.branch.switch.title", null, null, null);
+        form.add("Git.branch.switch.to", to);
+        form.add(started);
+        form.okText(message("Git.branch.switch.ok"));
+        if (form.confirmed(to)) {
+            Branch branch = chosen.getValue();
+            if (branch != null) {
+                run("Git.branch.switch.title", repository, true, () -> branch.remote()
+                        ? GitBranches.create(repository.root(), branch.localName(), branch, true)
+                        : GitBranches.checkout(repository.root(), branch));
+            }
+        }
+    }
+
+    /**
+     * Diff To Tracked: what differs in {@code file}, a file or a folder of the working tree,
+     * between the branch that the one checked out tracks and the working tree.
+     */
+    void diffToTracked(GitRepositoryInfo repository, FileObject file) {
+        Branch branch = current(repository);
+        if (branch != null && branch.upstream() != null) {
+            diffTo(repository, file, branch.upstream(), "refs/remotes/" + branch.upstream());
+        }
+    }
+
+    /**
+     * Diff To...: what differs in {@code file} between a revision that is asked for - a branch, a
+     * tag, or whatever names a commit - and the working tree.
+     */
+    void diffTo(GitRepositoryInfo repository, FileObject file) {
+        ComboBox<String> revision = revisions(repository, true);
+        Form form = new Form("Git.diff.to.title", null, null, "Git.diff.to.prompt");
+        form.add("Git.branch.revision", revision);
+        form.okText(message("Git.diff"));
+        ObservableValue<String> typed = revision.getEditor().textProperty().map(String::strip);
+        form.invalidWhen(typed.map(text -> !GitRevert.valid(text)));
+        if (form.confirmed(revision)) {
+            diffTo(repository, file, typed.getValue(), typed.getValue());
+        }
+    }
+
+    /**
+     * Opens the diff of {@code file} between {@code revision} and the working tree, once the
+     * commit it names is known; what names none is said, as a failure.
+     *
+     * @param shown the revision as the diff names it
+     * @param revision the revision as git is asked for it
+     */
+    private void diffTo(GitRepositoryInfo repository, FileObject file, String shown, String revision) {
+        GitDiff.Target target = GitDiff.target(file);
+        if (target == null) {
+            return;
+        }
+        RP.post(() -> {
+            GitClient.Result id = attempt(() -> GitRevisionDiff.resolve(target.root(), revision));
+            Platform.runLater(() -> {
+                if (id.exitCode() != 0) {
+                    failed.accept(message("Git.diff.to.title"), id.output().strip());
+                } else {
+                    GitRevisionDiff.open(target.root(), target.path(), target.single(), target.name(), shown, id.output());
+                }
+            });
+        });
     }
 
     /** Open Configuration: opens the configuration file of the repository in the editor. */
@@ -506,6 +821,318 @@ final class GitBrowserActions {
                     ? GitBranches.create(repository.root(), created, revision, true)
                     : GitBranches.checkout(repository.root(), revision));
         }
+    }
+
+    /**
+     * Checkout Revision, of the repository and of no revision yet: asks for one - a branch, a
+     * tag, or whatever names a commit - and checks it out, or a new branch started from it. What
+     * is no branch of the repository is checked out on no branch, which is said before it is done.
+     */
+    void checkoutRevision(GitRepositoryInfo repository) {
+        Branch current = current(repository);
+        List<String> local = repository.localBranches().stream().map(Branch::name).toList();
+        ComboBox<String> revision = revisions(repository, false);
+        CheckBox asNew = new CheckBox(message("Git.branch.checkout.asNew"));
+        TextField name = nameField("");
+        name.disableProperty().bind(asNew.selectedProperty().not());
+        Label detached = new Label(message("Git.commit.checkout.detached"));
+        detached.setWrapText(true);
+        detached.getStyleClass().add("git-commit-scope");
+        ObservableValue<String> typed = revision.getEditor().textProperty().map(String::strip);
+        detached.visibleProperty().bind(Bindings.createBooleanBinding(
+                () -> !asNew.isSelected() && GitRevert.valid(typed.getValue()) && !local.contains(typed.getValue()),
+                asNew.selectedProperty(), typed));
+        detached.managedProperty().bind(detached.visibleProperty());
+        Form form = new Form("Git.branch.checkout.title", null, null, "Git.branch.checkout.prompt");
+        form.add("Git.branch.revision", revision);
+        form.add(asNew);
+        form.add("Git.branch.name", name);
+        form.add(detached);
+        form.okText(message("Git.checkout"));
+        // The branch that is checked out is only checked out as another one.
+        form.invalidWhen(Bindings.createBooleanBinding(
+                () -> !GitRevert.valid(typed.getValue())
+                        || (asNew.isSelected() ? !GitRemotes.validBranch(name.getText())
+                                : current != null && current.name().equals(typed.getValue())),
+                asNew.selectedProperty(), name.textProperty(), typed));
+        if (form.confirmed(revision)) {
+            String chosen = typed.getValue();
+            String created = asNew.isSelected() ? name.getText().strip() : null;
+            run("Git.branch.checkout.title", repository, true,
+                    () -> GitRevert.checkoutRevision(repository.root(), chosen, created));
+        }
+    }
+
+    /**
+     * Checkout Files: takes {@code selection}, a file or a folder of the working tree, back to
+     * what it is in a revision that is asked for, or in the index. Its changes since are lost,
+     * which is said before it is done. Of a folder, its files that differ from what is chosen are
+     * in a table to choose from, all of them at first, and read again when another revision is
+     * typed or the index chosen: with some left out, those ticked are taken back and no other.
+     */
+    void checkoutFiles(GitRepositoryInfo repository, Path selection) {
+        Path root = repository.root();
+        String name = String.valueOf(selection.getFileName());
+        boolean folder = GitClient.isFolder(root, selection);
+        ToggleGroup from = new ToggleGroup();
+        RadioButton fromRevision = new RadioButton(message("Git.checkout.files.revision"));
+        RadioButton fromIndex = new RadioButton(message("Git.checkout.files.index"));
+        fromRevision.setToggleGroup(from);
+        fromIndex.setToggleGroup(from);
+        fromRevision.setSelected(true);
+        ComboBox<String> revision = revisions(repository, true);
+        revision.getEditor().setText("HEAD");
+        revision.setAccessibleText(message("Git.checkout.files.revision"));
+        revision.disableProperty().bind(fromRevision.selectedProperty().not());
+        Label lost = new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.checkout.files.lost", name));
+        lost.setWrapText(true);
+        lost.getStyleClass().add("git-commit-scope");
+        Form form = new Form("Git.checkout.files.title", null, null, null);
+        form.add(new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.checkout.files.prompt", name)));
+        form.add(fromRevision);
+        // The two choices are in from what asks for one of them; the revision, of the first of
+        // the two, is under it and further in.
+        GridPane.setMargin(fromRevision, new javafx.geometry.Insets(0, 0, 0, 16));
+        GridPane.setMargin(fromIndex, new javafx.geometry.Insets(0, 0, 0, 16));
+        GridPane.setMargin(revision, new javafx.geometry.Insets(0, 0, 0, 40));
+        form.add(revision);
+        form.add(fromIndex);
+        ObservableValue<String> typed = revision.getEditor().textProperty().map(String::strip);
+        // Of a folder, its files that differ from what is chosen, to choose from: read again as that changes.
+        FileList files = folder ? new FileList(4) : null;
+        javafx.beans.property.BooleanProperty reading = new javafx.beans.property.SimpleBooleanProperty();
+        if (files != null) {
+            // Headed, and set apart from the choice over it: the table is of either, not of the last one.
+            Label heading = new Label();
+            heading.setWrapText(true);
+            heading.getStyleClass().add("git-file-list-heading");
+            heading.textProperty().bind(Bindings.createStringBinding(() -> reading.get() || files.view().getItems().isEmpty()
+                    ? NbBundle.getMessage(GitBrowserActions.class, "Git.checkout.files.heading", name)
+                    : NbBundle.getMessage(GitBrowserActions.class, "Git.checkout.files.heading.some",
+                            files.chosen().getValue().intValue(), files.view().getItems().size(), name),
+                    reading, files.chosen(), files.view().getItems()));
+            heading.setLabelFor(files.view());
+            GridPane.setMargin(heading, new javafx.geometry.Insets(10, 0, 0, 0));
+            form.add(heading);
+            form.add(files.view());
+            int[] asked = {0};
+            Runnable read = () -> {
+                int mine = ++asked[0];
+                String chosen = fromRevision.isSelected() ? typed.getValue() : null;
+                files.set(List.of(), file -> "");
+                if (chosen != null && !GitRevert.valid(chosen)) {
+                    reading.set(false);
+                    files.say(NbBundle.getMessage(GitBrowserActions.class, "Git.checkout.invalid", chosen));
+                    return;
+                }
+                reading.set(true);
+                files.say(message("Git.revision.loading"));
+                RP.post(() -> {
+                    Differing differing = differing(root, selection, chosen);
+                    Platform.runLater(() -> {
+                        // Not what is asked for by now: another revision is typed, or the index chosen.
+                        if (mine == asked[0]) {
+                            reading.set(false);
+                            files.say(differing.problem() != null ? differing.problem()
+                                    : NbBundle.getMessage(GitBrowserActions.class, "Git.checkout.files.same", name));
+                            files.set(differing.files(), file -> GitStatusPane.label(
+                                    file.conflicted() ? VcsChangeKind.CONFLICTED : file.unstaged()));
+                            // Its conflict would be gone, and what was done of it: only when it is asked for.
+                            files.view().getItems().stream().filter(row -> row.file().conflicted())
+                                    .forEach(row -> row.chosen().set(false));
+                        }
+                    });
+                });
+            };
+            // Not at every letter: once what is typed has stood for a moment.
+            javafx.animation.PauseTransition typing = new javafx.animation.PauseTransition(javafx.util.Duration.millis(300));
+            typing.setOnFinished(event -> read.run());
+            typed.subscribe((before, now) -> typing.playFromStart());
+            fromRevision.selectedProperty().subscribe((before, now) -> {
+                typing.stop();
+                read.run();
+            });
+            read.run();
+        }
+        form.add(lost);
+        form.okText(message("Git.checkout"));
+        form.invalidWhen(files == null
+                ? Bindings.createBooleanBinding(() -> fromRevision.isSelected() && !GitRevert.valid(typed.getValue()),
+                        fromRevision.selectedProperty(), typed)
+                // Nothing to check out while they are read, nor with none that differs or none chosen.
+                : Bindings.createBooleanBinding(() -> reading.get() || files.chosen().getValue().intValue() == 0
+                        || fromRevision.isSelected() && !GitRevert.valid(typed.getValue()),
+                        reading, files.chosen(), fromRevision.selectedProperty(), typed));
+        if (form.confirmed(revision)) {
+            String chosen = fromRevision.isSelected() ? typed.getValue() : null;
+            // Those ticked and no other, also with every one ticked: of the folder, git would take back
+            // what is not listed too - a change that is only staged, what was changed meanwhile.
+            List<String> listed = files == null ? null : files.paths();
+            run("Git.checkout.files.title", repository, true,
+                    () -> listed == null ? GitRevert.checkoutFiles(root, selection, chosen)
+                            : GitRevert.checkoutFiles(root, listed, chosen));
+        }
+    }
+
+    /**
+     * What a checkout of files would change.
+     *
+     * @param files the files that differ, each with how the working tree has it changed
+     * @param problem why they could not be told, or {@code null}
+     */
+    record Differing(List<VcsFileStatus> files, String problem) {
+    }
+
+    /**
+     * The files of {@code selection}, a folder of the working tree at {@code root}, that a
+     * checkout from {@code revision} - from the index, for {@code null} - would change: those
+     * that differ from it and that it has. A file that is new since then is not among them: it
+     * stays. One in conflict is told as such from a revision, which would end its conflict, and
+     * left out from the index, which has no one state of it to give. Runs git: not for the FX thread.
+     */
+    static Differing differing(Path root, Path selection, String revision) {
+        String named = GitClient.named(root, selection);
+        if (named == null) {
+            return new Differing(List.of(), NbBundle.getMessage(GitBrowserActions.class, "Git.selection.outside", selection));
+        }
+        try {
+            String id = null;
+            if (revision != null) {
+                GitClient.Result resolved = GitRevisionDiff.resolve(root, revision);
+                if (resolved.exitCode() != 0) {
+                    return new Differing(List.of(), resolved.output().strip());
+                }
+                id = resolved.output();
+            }
+            // Asked for by itself: compared with a revision, git tells one in conflict as modified.
+            GitClient.Result unmerged = GitClient.result(root, java.util.Map.of(), "--literal-pathspecs",
+                    "diff", "--name-only", "-z", "--diff-filter=U", "--", named);
+            if (unmerged.exitCode() != 0) {
+                return new Differing(List.of(), unmerged.output().strip());
+            }
+            java.util.Set<String> conflicts = new java.util.HashSet<>(List.of(unmerged.output().split("\0")));
+            List<VcsFileStatus> files = new java.util.ArrayList<>();
+            for (GitRevisionDiff.Change change : GitRevisionDiff.changes(root, id, ".".equals(named) ? "" : named,
+                    () -> false)) {
+                // Not in what is checked out from: nothing of it is taken back.
+                boolean conflict = change.kind() == VcsChangeKind.CONFLICTED || conflicts.contains(change.path());
+                if (change.kind() != VcsChangeKind.ADDED && !(conflict && id == null)) {
+                    files.add(new VcsFileStatus(change.path(), null, null,
+                            conflict ? null : change.kind(), conflict));
+                }
+            }
+            return new Differing(files, null);
+        } catch (IOException | RuntimeException ex) {
+            return new Differing(List.of(), ex.getMessage() == null ? ex.toString() : ex.getMessage());
+        }
+    }
+
+    /**
+     * Revert Modifications: undoes the changes of {@code selection}, a file or a folder of the
+     * working tree, that are not committed - all of them, those of the working tree, or those of
+     * the index, as is chosen - and deletes its new files as well when asked to. It reads the
+     * changes first, off the FX thread: with none there, that is said and nothing asked.
+     */
+    void revert(GitRepositoryInfo repository, Path selection) {
+        Path root = repository.root();
+        RP.post(() -> {
+            String named = GitClient.named(root, selection);
+            VcsStatus status = null;
+            String problem = null;
+            try {
+                if (named != null) {
+                    status = GitClient.status(root);
+                }
+            } catch (IOException | RuntimeException ex) {
+                problem = ex.getMessage();
+            }
+            VcsStatus read = status;
+            String said = problem;
+            Platform.runLater(() -> {
+                String name = ".".equals(named) ? repository.name() : String.valueOf(selection.getFileName());
+                if (named == null) {
+                    inform("Git.revert.title", NbBundle.getMessage(GitBrowserActions.class, "Git.selection.outside", selection));
+                } else if (read == null) {
+                    ErrorReporter.report(message("Git.revert.title"), message("Git.error"), said, null);
+                } else {
+                    List<VcsFileStatus> changes = read.files().stream()
+                            .filter(file -> GitClient.within(named, file.path())).toList();
+                    if (changes.isEmpty()) {
+                        inform("Git.revert.title", NbBundle.getMessage(GitBrowserActions.class, "Git.revert.nothing", name));
+                    } else {
+                        askAndRevert(repository, selection, name, changes, GitClient.isFolder(root, selection));
+                    }
+                }
+            });
+        });
+    }
+
+    /**
+     * Asks what to revert of {@code changes}, and reverts it. Of a folder, they are listed to
+     * choose from, all of them at first: with some left out, those chosen are reverted and no other.
+     */
+    private void askAndRevert(GitRepositoryInfo repository, Path selection, String name, List<VcsFileStatus> changes,
+            boolean folder) {
+        FileList files = folder ? new FileList(changes) : null;
+        ToggleGroup kinds = new ToggleGroup();
+        RadioButton all = new RadioButton(message("Git.revert.all"));
+        RadioButton workingTree = new RadioButton(message("Git.revert.workingTree"));
+        RadioButton index = new RadioButton(message("Git.revert.index"));
+        for (RadioButton kind : List.of(all, workingTree, index)) {
+            kind.setToggleGroup(kinds);
+        }
+        all.setSelected(true);
+        CheckBox removeNew = new CheckBox(message("Git.revert.removeNew"));
+        // Nothing on disk is changed by what only takes back what is staged.
+        removeNew.disableProperty().bind(index.selectedProperty());
+        Label scope = new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.revert.scope", changes.size(), name));
+        if (files != null) {
+            scope.textProperty().bind(files.chosen().map(chosen -> NbBundle.getMessage(GitBrowserActions.class,
+                    files.all() ? "Git.revert.scope" : "Git.revert.scope.some", chosen.intValue(), name, changes.size())));
+        }
+        scope.setWrapText(true);
+        scope.getStyleClass().add("git-commit-scope");
+        Form form = new Form("Git.revert.title", null, null, null);
+        form.add(scope);
+        if (files != null) {
+            form.add(files.view());
+            form.invalidWhen(files.chosen().map(chosen -> chosen.intValue() == 0));
+        }
+        form.add(all);
+        form.add(workingTree);
+        form.add(index);
+        form.add(removeNew);
+        form.okText(message("Git.revert.ok"));
+        if (form.confirmed(all)) {
+            List<String> some = files == null || files.all() ? null : files.paths();
+            GitRevert.Kind kind = index.isSelected() ? GitRevert.Kind.INDEX
+                    : workingTree.isSelected() ? GitRevert.Kind.WORKING_TREE : GitRevert.Kind.ALL;
+            boolean remove = removeNew.isSelected() && kind != GitRevert.Kind.INDEX;
+            run("Git.revert.title", repository, true,
+                    () -> some == null ? GitRevert.revert(repository.root(), selection, kind, remove)
+                            : GitRevert.revert(repository.root(), some, kind, remove));
+        }
+    }
+
+    /**
+     * A field for a revision, with those the repository names to choose from - its branches,
+     * those of its remotes, its tags - and whatever else is typed: a commit, {@code HEAD~2}.
+     *
+     * @param withCurrent whether the branch checked out is among them: files can be taken from
+     *        it, and it cannot be checked out again
+     */
+    private static ComboBox<String> revisions(GitRepositoryInfo repository, boolean withCurrent) {
+        ComboBox<String> revision = new ComboBox<>();
+        revision.setEditable(true);
+        for (Branch branch : repository.localBranches()) {
+            if (withCurrent || !branch.active()) {
+                revision.getItems().add(branch.name());
+            }
+        }
+        repository.remoteBranches().forEach(branch -> revision.getItems().add(branch.name()));
+        repository.tags().forEach(tag -> revision.getItems().add(tag.name()));
+        revision.setMaxWidth(Double.MAX_VALUE);
+        return revision;
     }
 
     /** Create Branch: starts a branch where the branch or the tag is, and checks it out if asked to. */
@@ -726,6 +1353,239 @@ final class GitBrowserActions {
 
     private static String message(String key) {
         return NbBundle.getMessage(GitBrowserActions.class, key);
+    }
+
+    /**
+     * The files of a folder that changed, in a dialog, to choose from, in a table as NetBeans has
+     * them: a box that is ticked at first, the name of the file, how it changed, and its path in
+     * the repository. The columns share the width there is, so that nothing scrolls sideways: a
+     * path that has no room is cut at its start, where it says least.
+     */
+    static final class FileList {
+
+        /** A file, and whether it is chosen. */
+        record Row(VcsFileStatus file, String status, javafx.beans.property.BooleanProperty chosen) {
+
+            /** The name of the file, without its folders. */
+            String name() {
+                String path = file.path().endsWith("/") ? file.path().substring(0, file.path().length() - 1) : file.path();
+                return path.substring(path.lastIndexOf('/') + 1);
+            }
+
+            /** How it changed, as its name is coloured by. */
+            VcsChangeKind kind() {
+                return file.conflicted() ? VcsChangeKind.CONFLICTED : file.unstaged() != null ? file.unstaged() : file.staged();
+            }
+        }
+
+        /** How many rows show before the table scrolls. */
+        private static final int ROWS = 8;
+        private static final double ROW_HEIGHT = 24;
+        private static final javafx.css.PseudoClass LEFT_OUT = javafx.css.PseudoClass.getPseudoClass("left-out");
+
+        private final javafx.scene.control.TableView<Row> view = new javafx.scene.control.TableView<>();
+        private final javafx.beans.property.ReadOnlyIntegerWrapper chosen = new javafx.beans.property.ReadOnlyIntegerWrapper();
+        /** Ticks all of them, or none: in the heading of the boxes. */
+        private final CheckBox every = new CheckBox();
+
+        /**
+         * Of {@code files}, each said to have changed as the Git window says it: in the index and
+         * in the working tree.
+         */
+        FileList(List<VcsFileStatus> files) {
+            this(files.size());
+            set(files, file -> GitDiff.statusText(file, VcsCompareMode.HEAD_VS_WORKING_TREE));
+        }
+
+        /**
+         * Shows {@code files} in the place of those it had, all ticked.
+         *
+         * @param status says how a file changed
+         */
+        void set(List<VcsFileStatus> files, java.util.function.Function<VcsFileStatus, String> status) {
+            List<Row> rows = new java.util.ArrayList<>();
+            for (VcsFileStatus file : files) {
+                Row row = new Row(file, status.apply(file), new javafx.beans.property.SimpleBooleanProperty(true));
+                row.chosen().subscribe(this::count);
+                rows.add(row);
+            }
+            view.getItems().setAll(rows);
+            count();
+        }
+
+        /** Says {@code text} where the files are, while there is none: that they are read, or why there is none. */
+        void say(String text) {
+            Label said = new Label(text);
+            said.setWrapText(true);
+            view.setPlaceholder(said);
+        }
+
+        /**
+         * With no files yet: {@link #set} gives them.
+         *
+         * @param rows how many it has room for at first, of no more than {@link #ROWS}
+         */
+        FileList(int rows) {
+            every.setAccessibleText(message("Git.files.all"));
+            every.setOnAction(event -> {
+                boolean all = every.isSelected();
+                view.getItems().forEach(row -> row.chosen().set(all));
+            });
+
+            javafx.scene.control.TableColumn<Row, Boolean> ticked = new javafx.scene.control.TableColumn<>();
+            ticked.setGraphic(every);
+            ticked.setCellValueFactory(cell -> cell.getValue().chosen());
+            ticked.setCellFactory(javafx.scene.control.cell.CheckBoxTableCell.forTableColumn(ticked));
+            ticked.setSortable(false);
+            ticked.setReorderable(false);
+            ticked.setResizable(false);
+            ticked.setMinWidth(32);
+            ticked.setPrefWidth(32);
+            ticked.setMaxWidth(32);
+
+            javafx.scene.control.TableColumn<Row, Row> name = column("Git.files.file", 150);
+            name.setCellFactory(column -> new NameCell());
+            name.setComparator(java.util.Comparator.comparing(Row::name, String.CASE_INSENSITIVE_ORDER));
+            javafx.scene.control.TableColumn<Row, Row> status = column("Git.files.status", 100);
+            status.setCellFactory(column -> new TextCell(Row::status, false));
+            status.setComparator(java.util.Comparator.comparing(Row::status));
+            javafx.scene.control.TableColumn<Row, Row> path = column("Git.files.path", 220);
+            path.setCellFactory(column -> new TextCell(row -> row.file().path(), true));
+            path.setComparator(java.util.Comparator.comparing(row -> row.file().path()));
+
+            view.getColumns().add(ticked);
+            view.getColumns().add(name);
+            view.getColumns().add(status);
+            view.getColumns().add(path);
+            // The widths of the columns are shared out: nothing to scroll sideways.
+            view.setColumnResizePolicy(javafx.scene.control.TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+            view.setEditable(true);
+            view.getStyleClass().add("git-file-list");
+            view.setAccessibleText(message("Git.files.list"));
+            view.setFixedCellSize(ROW_HEIGHT);
+            // The rows, the heading of the columns and the border.
+            view.setPrefHeight((Math.min(rows, ROWS) + 1) * ROW_HEIGHT + 6);
+            view.setMinHeight((Math.min(rows, 3) + 1) * ROW_HEIGHT + 6);
+            view.setPrefWidth(520);
+            GridPane.setVgrow(view, Priority.SOMETIMES);
+            // Space ticks the row with the focus, or takes its tick away, as a click on its box does.
+            view.setOnKeyPressed(event -> {
+                Row row = view.getSelectionModel().getSelectedItem();
+                if (event.getCode() == javafx.scene.input.KeyCode.SPACE && row != null) {
+                    row.chosen().set(!row.chosen().get());
+                    event.consume();
+                }
+            });
+        }
+
+        private static javafx.scene.control.TableColumn<Row, Row> column(String key, double width) {
+            javafx.scene.control.TableColumn<Row, Row> column = new javafx.scene.control.TableColumn<>(message(key));
+            column.setCellValueFactory(cell -> new javafx.beans.property.ReadOnlyObjectWrapper<>(cell.getValue()));
+            column.setReorderable(false);
+            column.setPrefWidth(width);
+            return column;
+        }
+
+        /** A row as it reads to who does not see the table: the path, and how the file changed. */
+        static String text(VcsFileStatus file) {
+            VcsChangeKind kind = file.conflicted() ? VcsChangeKind.CONFLICTED
+                    : file.unstaged() != null ? file.unstaged() : file.staged();
+            return kind == null ? file.path()
+                    : NbBundle.getMessage(GitBrowserActions.class, "Git.files.row", file.path(), GitStatusPane.label(kind));
+        }
+
+        /** The name of the file, coloured by its change as in the Git window; struck out when left out. */
+        private static final class NameCell extends javafx.scene.control.TableCell<Row, Row> {
+
+            private javafx.util.Subscription follows = javafx.util.Subscription.EMPTY;
+
+            NameCell() {
+                getStyleClass().add("git-file-cell");
+            }
+
+            @Override
+            protected void updateItem(Row row, boolean empty) {
+                super.updateItem(row, empty);
+                follows.unsubscribe();
+                follows = javafx.util.Subscription.EMPTY;
+                String state = empty || row == null || row.kind() == null ? null : GitStatusPane.state(row.kind());
+                for (javafx.css.PseudoClass kind : GitStatusPane.KIND_STATES) {
+                    pseudoClassStateChanged(kind, kind.getPseudoClassName().equals(state));
+                }
+                if (empty || row == null) {
+                    setText(null);
+                    setTooltip(null);
+                    pseudoClassStateChanged(LEFT_OUT, false);
+                } else {
+                    setText(row.name());
+                    setTooltip(new javafx.scene.control.Tooltip(text(row.file())));
+                    setAccessibleText(text(row.file()));
+                    follows = row.chosen().subscribe(ticked -> pseudoClassStateChanged(LEFT_OUT, !ticked));
+                }
+            }
+        }
+
+        /** A text of the row; a path is cut at its start when it has no room, and told whole in a tooltip. */
+        private static final class TextCell extends javafx.scene.control.TableCell<Row, Row> {
+
+            private final java.util.function.Function<Row, String> text;
+            private final boolean path;
+
+            TextCell(java.util.function.Function<Row, String> text, boolean path) {
+                this.text = text;
+                this.path = path;
+                if (path) {
+                    setTextOverrun(javafx.scene.control.OverrunStyle.LEADING_ELLIPSIS);
+                }
+            }
+
+            @Override
+            protected void updateItem(Row row, boolean empty) {
+                super.updateItem(row, empty);
+                setText(empty || row == null ? null : text.apply(row));
+                setTooltip(path && !empty && row != null ? new javafx.scene.control.Tooltip(row.file().path()) : null);
+            }
+        }
+
+        private void count() {
+            chosen.set((int) view.getItems().stream().filter(row -> row.chosen().get()).count());
+            every.setSelected(chosen.get() > 0 && chosen.get() == view.getItems().size());
+            every.setDisable(view.getItems().isEmpty());
+            every.setIndeterminate(chosen.get() > 0 && chosen.get() < view.getItems().size());
+        }
+
+        javafx.scene.control.TableView<Row> view() {
+            return view;
+        }
+
+        /** How many of the files are chosen. */
+        ObservableValue<Number> chosen() {
+            return chosen.getReadOnlyProperty();
+        }
+
+        /** Whether every file is chosen: the action is then of the folder, as without a list. */
+        boolean all() {
+            return chosen.get() == view.getItems().size();
+        }
+
+        /**
+         * The files chosen, as git names them; with where it was, for one that was moved: that
+         * it is gone from there is of the same change.
+         */
+        List<String> paths() {
+            List<String> paths = new java.util.ArrayList<>();
+            for (Row row : view.getItems()) {
+                if (row.chosen().get()) {
+                    VcsFileStatus file = row.file();
+                    paths.add(file.path());
+                    boolean renamed = file.staged() == VcsChangeKind.RENAMED || file.unstaged() == VcsChangeKind.RENAMED;
+                    if (renamed && file.originalPath() != null) {
+                        paths.add(file.originalPath());
+                    }
+                }
+            }
+            return paths;
+        }
     }
 
     /**

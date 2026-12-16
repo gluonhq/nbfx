@@ -138,6 +138,51 @@
     -fx-text-fill: -nbfx-on-accent;
 }
 
+/* The files of a dialog to choose from: bordered as its text area, by the accent with the focus. */
+.git-commit .git-file-list {
+    -fx-background-color: -nbfx-border, -nbfx-surface;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 0;
+    -fx-padding: 1;
+}
+
+.git-commit .git-file-list:focused {
+    -fx-background-color: -nbfx-accent, -nbfx-surface;
+}
+
+.git-file-list .table-cell {
+    -fx-padding: 1 4 1 4;
+}
+
+.git-file-list .check-box-table-cell {
+    -fx-alignment: center;
+}
+
+/* File names by change, as in the Git window; one that is left out is struck out, as NetBeans has it. */
+.git-file-list .git-file-cell:vcs-modified {
+    -fx-text-fill: -nbfx-accent-text;
+}
+
+.git-file-list .git-file-cell:vcs-added {
+    -fx-text-fill: -nbfx-output-success;
+}
+
+.git-file-list .git-file-cell:vcs-deleted {
+    -fx-text-fill: -nbfx-text-faint;
+}
+
+.git-file-list .git-file-cell:vcs-conflicted {
+    -fx-text-fill: -nbfx-editor-text-error;
+}
+
+.git-file-list .git-file-cell:left-out .text {
+    -fx-strikethrough: true;
+}
+
+.git-file-list:focused > .virtual-flow > .clipped-container > .sheet > .table-row-cell:selected:filled > .git-file-cell {
+    -fx-text-fill: -nbfx-on-accent;
+}
+
 /* Commit dialog */
 .git-commit > .content,
 .git-init > .content {

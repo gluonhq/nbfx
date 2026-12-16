@@ -22,20 +22,18 @@ import org.netbeans.api.nbfx.actions.ActionIds;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import javafx.beans.value.ObservableValue;
 import javafx.scene.input.KeyCode;
-import javafx.scene.input.KeyCodeCombination;
-import javafx.scene.input.KeyCombination;
 import org.openide.util.NbBundle;
 
 /**
- * Edit ▸ Shift Line Left (Shortcut+[): moves the lines selected in the active editor document,
+ * Edit ▸ Shift Line Left (Alt+Shift+Left as in NetBeans, Control+Shift+Left on macOS): moves the lines selected in the active editor document,
  * or the line of its caret, one indentation step to the left. Enabled while the document takes
- * edits.
+ * edits. Not on a bracket: a German or a French keyboard has none to press with a shortcut.
  */
 class ShiftLineLeftCommand extends ActiveDocumentCommand {
 
     ShiftLineLeftCommand(ObservableValue<EditorDocument> activeDocument) {
         super(ActionIds.SHIFT_LINE_LEFT, NbBundle.getMessage(ShiftLineLeftCommand.class, "CTL_ShiftLineLeftCommand"),
-                new KeyCodeCombination(KeyCode.OPEN_BRACKET, KeyCombination.SHORTCUT_DOWN),
+                EditorKeys.altShift(KeyCode.LEFT),
                 activeDocument, EditorDocument::editableProperty, EditorDocument::shiftLeft);
     }
 }

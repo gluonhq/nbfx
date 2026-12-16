@@ -39,6 +39,12 @@
     -fx-background-insets: 0;
 }
 
+/* A field of that tool bar with its name: one item, as far apart as the items are. */
+.git-history-bar .git-history-named {
+    -fx-spacing: 6;
+    -fx-alignment: center-left;
+}
+
 .git-history-list {
     -fx-background-insets: 0;
     -fx-padding: 0;
@@ -197,6 +203,13 @@
 .git-history-path-way .git-history-path-separator {
     -fx-text-fill: -nbfx-text-muted;
     -fx-padding: 0 3 0 3;
+}
+
+/* The dots in place of the folders left out: a link to the menu of them, read as what parts. */
+.git-history-path-way .git-history-path-more {
+    -fx-text-fill: -nbfx-text-muted;
+    -fx-padding: 0 3 0 3;
+    -fx-underline: false;
 }
 
 .git-history-path-way .git-history-path-name {
