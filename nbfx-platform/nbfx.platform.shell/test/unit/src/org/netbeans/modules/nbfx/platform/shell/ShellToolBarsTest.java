@@ -22,6 +22,9 @@ import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.ArrayList;
+import java.util.List;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ToolBar;
 import org.junit.Test;
@@ -173,6 +176,87 @@ public class ShellToolBarsTest {
     }
 
     @Test
+    public void inAWindowTooNarrowForABarWhatDoesNotFitIsInItsMenuAndStillReached() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            FileObject root = FileUtil.getConfigRoot();
+            // A bar of eleven commands, as the Git one is, after a short one.
+            FileObject first = createFolder(root, "NbFx/Toolbars/abar");
+            FileObject folder = createFolder(root, "NbFx/Toolbars/widebar");
+            try {
+                createRef(first, "first.ref", "wide.0");
+                for (int i = 1; i <= 11; i++) {
+                    FileObject ref = createData(folder, String.format("command%02d.ref", i));
+                    set(ref, "actionId", "wide." + i);
+                    set(ref, "position", i * 10);
+                }
+                List<String> ran = new ArrayList<>();
+                // Each with an icon, as those of a tool bar are: a button of one size, not a text
+                // that gives way.
+                ShellToolBars bars = new ShellToolBars(new ShellContext(Lookups.fixed((ShellCommandResolver) id ->
+                        !id.startsWith("wide.") ? null
+                                : new RunnableCommand(id, "Command " + id, null, () -> ran.add(id)) {
+                                    @Override
+                                    public Node getIcon() {
+                                        return new javafx.scene.shape.Rectangle(16, 16);
+                                    }
+                                })));
+                ToolBarContainer container = bars.container();
+                ToolBar bar = container.getToolBars().stream()
+                        .filter(candidate -> "widebar".equals(candidate.getId())).findFirst().orElseThrow();
+                ToolBar before = container.getToolBars().stream()
+                        .filter(candidate -> "abar".equals(candidate.getId())).findFirst().orElseThrow();
+                List<Node> tools = bar.getItems().stream().filter(Button.class::isInstance).toList();
+                assertEquals(11, tools.size());
+
+                javafx.scene.layout.Pane room = new javafx.scene.layout.Pane(container);
+                javafx.scene.Scene scene = new javafx.scene.Scene(room, 1200, 200);
+                scene.getStylesheets().add(ShellToolBars.class.getResource("styles.css").toExternalForm());
+                container.setManaged(false);
+                container.resize(1200, 60);
+                room.applyCss();
+                container.layout();
+                container.layout();
+                // Wide enough: all of it in the bar, and no menu.
+                assertTrue(tools.stream().allMatch(tool -> within(tool, bar) && shown(tool)));
+                double whole = bar.getWidth();
+                double beforeWidth = before.getWidth();
+
+                // Room for the first bar and for half of this one.
+                double narrow = bar.getLayoutX() + whole / 2;
+                container.resize(narrow, 60);
+                container.layout();
+                container.layout();
+                assertEquals("the bar before it is whole", beforeWidth, before.getWidth(), 0.5);
+                assertEquals("what is left of the row, and nothing past the window",
+                        narrow, bar.getLayoutX() + bar.getWidth(), 0.5);
+                Node menu = bar.lookup(".tool-bar-overflow-button");
+                assertTrue("the menu of the bar", menu != null && menu.isVisible());
+                List<Node> inTheBar = tools.stream().filter(tool -> within(tool, bar) && shown(tool)).toList();
+                assertFalse("some of it is in the bar still", inTheBar.isEmpty());
+                assertTrue("and some is not", inTheBar.size() < tools.size());
+                for (Node tool : inTheBar) {
+                    assertTrue("what is in the bar is in sight",
+                            tool.localToScene(tool.getBoundsInLocal()).getMaxX() <= narrow + 0.5);
+                }
+                // What is not in the bar is in its menu, and does what it did.
+                ((Button) tools.get(tools.size() - 1)).fire();
+                assertEquals(List.of("wide.11"), ran);
+
+                // Wide again: all of it back in the bar.
+                container.resize(1200, 60);
+                container.layout();
+                container.layout();
+                assertEquals(whole, bar.getWidth(), 0.5);
+                assertTrue(tools.stream().allMatch(tool -> within(tool, bar) && shown(tool)));
+            } finally {
+                deleteTree(first);
+                deleteTree(folder);
+            }
+            return null;
+        });
+    }
+
+    @Test
     public void aCommandThatTogglesIsAButtonShownAsPressedWhileItIsOn() throws InterruptedException {
         JavaFxTestSupport.onFx(() -> {
             FileObject root = FileUtil.getConfigRoot();
@@ -216,6 +300,104 @@ public class ShellToolBarsTest {
             }
             return null;
         });
+    }
+
+    @Test
+    public void aBarWithNoRoomInItsRowIsNotShownNorReachedUntilThereIsSome() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            ToolBar first = bar("first", 4);
+            ToolBar second = bar("second", 4);
+            ToolBar third = bar("third", 1);
+            ToolBar below = bar("below", 1);
+            ToolBarContainer container = new ToolBarContainer(first, second, third, below);
+            assertTrue(container.applyArrangement("first,second,third;below"));
+            List<String> told = new ArrayList<>();
+            container.setOnVisibilityChanged(() -> told.add("visibility"));
+            container.setOnArrangementChanged(() -> told.add("arrangement"));
+            javafx.scene.layout.Pane room = new javafx.scene.layout.Pane(container);
+            javafx.scene.Scene scene = new javafx.scene.Scene(room, 1200, 200);
+            scene.getStylesheets().add(ShellToolBars.class.getResource("styles.css").toExternalForm());
+            container.setManaged(false);
+            List<ToolBar> bars = List.of(first, second, third, below);
+
+            lay(container, 1200);
+            assertEquals(List.of(true, true, true, true), bars.stream().map(ShellToolBarsTest::inSight).toList());
+            double end = second.getLayoutX();
+
+            // The second starts past the end of the row, at its end, and with room for less than
+            // the menu at its end: not there, and with it the third. The other row has its own.
+            for (double width : new double[] {end - 5, end, end + 3}) {
+                lay(container, width);
+                assertEquals("at " + width, List.of(true, false, false, true),
+                        bars.stream().map(ShellToolBarsTest::inSight).toList());
+                for (Node item : second.getItems()) {
+                    assertTrue("out of the way of the keyboard", item.isDisabled());
+                }
+                for (ToolBar bar : bars) {
+                    assertTrue("nothing past the window", bar.getLayoutX() + bar.getWidth() <= width + 0.5);
+                }
+            }
+            // Room for its menu: it is there again, and what does not fit is in that.
+            lay(container, end + second.minWidth(-1) + 1);
+            assertEquals(List.of(true, true, false, true), bars.stream().map(ShellToolBarsTest::inSight).toList());
+            assertTrue(second.lookup(".tool-bar-overflow-button").isVisible());
+
+            // What the user chose to see is as it was, and nothing is kept of it.
+            assertTrue(bars.stream().allMatch(Node::isVisible));
+            assertEquals("", container.getHiddenToolBarIds());
+            assertEquals(List.of(), told);
+
+            // One the user hides while it has no room is hidden when there is some.
+            lay(container, end);
+            second.setVisible(false);
+            lay(container, 1200);
+            assertFalse(second.isVisible());
+            assertTrue("in the place of the second", inSight(third) && third.getLayoutX() <= end + 0.5);
+            second.setVisible(true);
+            lay(container, 1200);
+            assertEquals(List.of(true, true, true, true), bars.stream().map(ShellToolBarsTest::inSight).toList());
+            assertFalse(second.getItems().get(0).isDisabled());
+            return null;
+        });
+    }
+
+    private static ToolBar bar(String id, int buttons) {
+        ToolBar bar = new ToolBar();
+        bar.setId(id);
+        for (int i = 0; i < buttons; i++) {
+            bar.getItems().add(new Button(null, new javafx.scene.shape.Rectangle(16, 16)));
+        }
+        return bar;
+    }
+
+    private static void lay(ToolBarContainer container, double width) {
+        container.resize(width, 90);
+        container.getParent().applyCss();
+        container.layout();
+        container.layout();
+    }
+
+    /** Whether the bar is drawn and takes the mouse and the keyboard. */
+    private static boolean inSight(ToolBar bar) {
+        return bar.isVisible() && bar.getClip() == null && !bar.isDisabled() && bar.getWidth() > 0;
+    }
+
+    private static boolean within(Node node, Node ancestor) {
+        for (Node current = node; current != null; current = current.getParent()) {
+            if (current == ancestor) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean shown(Node node) {
+        for (Node current = node; current != null; current = current.getParent()) {
+            if (!current.isVisible()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static ShellCommandResolver resolver() {

@@ -2419,10 +2419,13 @@ public class GitHistoryPaneTest {
             });
             assertTrue(preferences.getBoolean("history.diff", false));
             assertFalse(preferences.getBoolean("history.diff.beside", false));
-            double kept = preferences.getDouble("history.diff.share", -1);
-
             // Closed with its tab: what happens to it afterwards is not the user laying it out.
+            // What was kept is read in the step that closes it: until then the view is open, and
+            // with the editors of the editor module it is laid out, and keeps its share, some
+            // steps after the diff is asked for.
+            double[] kept = new double[1];
             JavaFxTestSupport.onFx(() -> {
+                kept[0] = preferences.getDouble("history.diff.share", -1);
                 pane.dispose();
                 pane.setBeside(true);
                 ((javafx.scene.control.SplitPane) pane.getCenter()).setDividerPositions(0.8);
@@ -2431,7 +2434,7 @@ public class GitHistoryPaneTest {
             JavaFxTestSupport.onFx(() -> { });
             assertTrue(preferences.getBoolean("history.diff", false));
             assertFalse(preferences.getBoolean("history.diff.beside", false));
-            assertEquals(kept, preferences.getDouble("history.diff.share", -1), 0.0001);
+            assertEquals(kept[0], preferences.getDouble("history.diff.share", -1), 0.0001);
         } finally {
             JavaFxTestSupport.onFx(pane::dispose);
             JavaFxTestSupport.onFx(() -> { });

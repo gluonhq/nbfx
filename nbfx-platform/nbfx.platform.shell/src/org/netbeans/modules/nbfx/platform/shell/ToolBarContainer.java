@@ -34,6 +34,7 @@ import javafx.scene.input.Dragboard;
 import javafx.scene.input.TransferMode;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Region;
+import javafx.scene.shape.Rectangle;
 
 /**
  * Hosts the application tool bars in an explicit list of rows and lets the user reorder them by
@@ -429,18 +430,49 @@ public final class ToolBarContainer extends Pane {
         }
     }
 
+    /**
+     * Lays the rows out, each bar as wide as it likes while its row has the room. The bar that
+     * passes the end of its row is given what is left of it: what does not fit goes to the menu
+     * at its end, where it is still reached, and is not cut by the window. A bar with no room
+     * for that menu - past the end of its row, or right before it - is not shown until there is
+     * some, nor are those after it.
+     */
     private void layoutRows(List<List<ToolBar>> model) {
         double left = getInsets().getLeft();
+        double right = getWidth() - getInsets().getRight();
         double y = getInsets().getTop();
         for (List<ToolBar> row : model) {
             double rowHeight = rowHeight(row);
             double x = left;
             for (ToolBar bar : row) {
                 double w = barWidth(bar);
+                boolean room = true;
+                if (bar.isVisible() && x + w > right) {
+                    w = Math.max(0, right - x);
+                    room = w > 0 && w >= bar.minWidth(-1);
+                    if (!room) {
+                        // The end of the row, for this one and for those after it.
+                        x = right;
+                        w = 0;
+                    }
+                }
+                setRoom(bar, room);
                 bar.resizeRelocate(x, y, w, rowHeight);
                 x += w + HGAP;
             }
             y += rowHeight + VGAP;
+        }
+    }
+
+    /**
+     * Has {@code bar} in sight and in the way of the keyboard, or neither when its row has no
+     * {@code room} for it: a bar of no width would show its menu past its end all the same.
+     * Apart from whether it is visible, which is what the user chose, and is kept.
+     */
+    private static void setRoom(ToolBar bar, boolean room) {
+        if (room != (bar.getClip() == null)) {
+            bar.setClip(room ? null : new Rectangle());
+            bar.setDisable(!room);
         }
     }
 
@@ -478,6 +510,7 @@ public final class ToolBarContainer extends Pane {
                 }
                 ToolBar bar = row.get(j);
                 double w = barWidth(bar);
+                setRoom(bar, true);
                 bar.resizeRelocate(x, y, w, rowHeight);
                 x += w + HGAP;
             }
@@ -489,6 +522,7 @@ public final class ToolBarContainer extends Pane {
     }
 
     private void placeDragged(double x, double y, double w, double h) {
+        setRoom(dragged, true);
         dragged.resizeRelocate(x, y, w, h);
         dropOutline.resizeRelocate(x, y, w, h);
         dropOutline.setVisible(true);

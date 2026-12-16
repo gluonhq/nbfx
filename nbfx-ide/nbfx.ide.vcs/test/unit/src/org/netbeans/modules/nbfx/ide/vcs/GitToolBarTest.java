@@ -110,26 +110,119 @@ public class GitToolBarTest {
     @Test
     public void everyCommandOfTheBarIsReferredToInTheLayerAndBack() throws Exception {
         // The layer of this module, among those of all on the class path.
-        String layer = null;
+        org.w3c.dom.Document layer = null;
         for (java.net.URL url : java.util.Collections.list(
                 GitCommand.class.getClassLoader().getResources("META-INF/generated-layer.xml"))) {
+            byte[] bytes;
             try (var in = url.openStream()) {
-                String text = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-                if (text.contains(GitToolbarRegistrations.class.getName())) {
-                    layer = text;
-                }
+                bytes = in.readAllBytes();
+            }
+            if (new String(bytes, java.nio.charset.StandardCharsets.UTF_8)
+                    .contains(GitToolbarRegistrations.class.getName())) {
+                layer = parsed(bytes);
             }
         }
         assertNotNull("the layer of the module", layer);
         List<Command> commands = JavaFxTestSupport.onFx(
                 () -> List.copyOf(new GitCommandsProvider().createCommands()));
-        int bar = layer.indexOf("<folder name=\"git\">", layer.indexOf("<folder name=\"Toolbars\">"));
-        assertTrue(bar > 0);
-        for (Command command : commands.subList(1, commands.size())) {
-            assertTrue(command.getId(), layer.indexOf("\"" + command.getId() + ".ref\"", bar) > 0);
+        // The folder of the bar, read as what it is: its references and no others, whatever
+        // comes after it in the layer - another tool bar, a menu.
+        List<String> references = referencesOf(layer, "NbFx", "Toolbars", "git");
+        assertEquals("every command of the bar is referred to, and no command that is not there",
+                commands.stream().skip(1).map(command -> command.getId() + ".ref").sorted().toList(),
+                references.stream().sorted().toList());
+    }
+
+    @Test
+    public void theReferencesOfABarAreThoseOfItsFolderAndNotOfWhatComesAfterIt() throws Exception {
+        org.w3c.dom.Document layer = parsed(("""
+                <filesystem>
+                  <folder name="NbFx">
+                    <folder name="Toolbars">
+                      <folder name="git">
+                        <attr name="position" intvalue="60"/>
+                        <file name="gitDiff.ref"><attr name="actionId" stringvalue="gitDiff"/></file>
+                        <file name="gitPush.ref"/>
+                        <file name="notes.txt"/>
+                      </folder>
+                      <folder name="later">
+                        <file name="other.ref"/>
+                      </folder>
+                    </folder>
+                    <folder name="Menu">
+                      <folder name="git">
+                        <file name="menu.ref"/>
+                      </folder>
+                    </folder>
+                  </folder>
+                </filesystem>
+                """).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        assertEquals(List.of("gitDiff.ref", "gitPush.ref"), referencesOf(layer, "NbFx", "Toolbars", "git"));
+        assertEquals(List.of("other.ref"), referencesOf(layer, "NbFx", "Toolbars", "later"));
+        assertEquals("a folder that is not there has none", List.of(), referencesOf(layer, "NbFx", "Toolbars", "nope"));
+    }
+
+    /** A layer, read as XML: its DTD is not fetched. */
+    private static org.w3c.dom.Document parsed(byte[] layer) throws Exception {
+        javax.xml.parsers.DocumentBuilder builder =
+                javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder();
+        builder.setEntityResolver((publicId, systemId) -> new org.xml.sax.InputSource(new java.io.StringReader("")));
+        return builder.parse(new java.io.ByteArrayInputStream(layer));
+    }
+
+    /** The names of the files that end in {@code .ref} in the folder of {@code path}, in their order. */
+    private static List<String> referencesOf(org.w3c.dom.Document layer, String... path) {
+        org.w3c.dom.Element folder = layer.getDocumentElement();
+        for (String name : path) {
+            folder = child(folder, "folder", name);
+            if (folder == null) {
+                return List.of();
+            }
         }
-        assertEquals("no reference to a command that is not there", commands.size() - 1,
-                layer.substring(bar).split("\\.ref\"", -1).length - 1);
+        List<String> references = new java.util.ArrayList<>();
+        for (org.w3c.dom.Node node = folder.getFirstChild(); node != null; node = node.getNextSibling()) {
+            if (node instanceof org.w3c.dom.Element file && "file".equals(file.getTagName())
+                    && file.getAttribute("name").endsWith(".ref")) {
+                references.add(file.getAttribute("name"));
+            }
+        }
+        return references;
+    }
+
+    private static org.w3c.dom.Element child(org.w3c.dom.Element parent, String tag, String name) {
+        for (org.w3c.dom.Node node = parent.getFirstChild(); node != null; node = node.getNextSibling()) {
+            if (node instanceof org.w3c.dom.Element element && tag.equals(element.getTagName())
+                    && name.equals(element.getAttribute("name"))) {
+                return element;
+            }
+        }
+        return null;
+    }
+
+    @Test
+    public void aCommandRunsWhatItDoesWhileItIsEnabledAndNothingWhileItIsNot() throws Exception {
+        javafx.beans.property.SimpleBooleanProperty disabled = new javafx.beans.property.SimpleBooleanProperty(true);
+        List<String> ran = new java.util.ArrayList<>();
+        GitCommand diff = JavaFxTestSupport.onFx(() -> new GitCommand(GitCommand.DIFF, "Git.diff", GitIcons.DIFF,
+                () -> ran.add("diff"), disabled));
+
+        // Disabled: run by its id - a key, a script - it does nothing, as its button does.
+        assertTrue(diff.isDisabled());
+        JavaFxTestSupport.onFx(diff::run);
+        assertEquals(List.of(), ran);
+
+        // Enabled: it does what it is for, once for each time it is run.
+        JavaFxTestSupport.onFx(() -> disabled.set(false));
+        assertFalse(diff.isDisabled());
+        JavaFxTestSupport.onFx(diff::run);
+        JavaFxTestSupport.onFx(diff::run);
+        assertEquals(List.of("diff", "diff"), ran);
+
+        // And disabled again, nothing again.
+        JavaFxTestSupport.onFx(() -> disabled.set(true));
+        JavaFxTestSupport.onFx(diff::run);
+        assertEquals(List.of("diff", "diff"), ran);
     }
 
     @Test
