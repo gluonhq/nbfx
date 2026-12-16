@@ -169,6 +169,8 @@ public class ActionLayerReaderTest {
                 .map(ActionRef::actionId).toList());
         assertEquals(List.of("any", "main"), ActionLayerReader.readForProfile(menu, "main").stream()
                 .map(ActionRef::actionId).toList());
+        assertEquals(List.of("any", "main"), ActionLayerReader.readForProfile(menu, "all").stream()
+                .map(ActionRef::actionId).toList());
         assertTrue(ActionLayerReader.readForProfile(menu, "MAIN").stream()
                 .allMatch(ref -> "any".equals(ref.actionId())));
         assertThrows(IllegalArgumentException.class,

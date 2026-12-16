@@ -603,8 +603,9 @@ is introduced.
 
 Declarative registration uses the source-retained `@LayoutRegistration(id, xml)` annotation. `xml` is a
 complete self-contained version 1 layout document, and its layout id must equal `id`. Includes are not
-allowed in annotation XML. The processor validates the document, checks `#key` display names against
-the annotated package's `Bundle.properties`, canonicalizes the resource to UTF-8 and writes
+allowed in annotation XML. The processor validates the document, resolves `#key` display names
+against the annotated package's source `Bundle.properties` at compile time (the generated resource
+is not re-localized at runtime), canonicalizes the resource to UTF-8 and writes
 `NbFx/Layouts/<id>.xml`; declaration classes are not instantiated. Repeated declarations use
 `@LayoutRegistrations`. Duplicate ids within one compilation are errors; across modules the standard
 layer merge precedence applies, so products should use globally unique ids.
