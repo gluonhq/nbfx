@@ -30,6 +30,8 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.Optional;
 import java.util.HashMap;
+import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Logger;
@@ -72,6 +74,16 @@ public class ContentManagerService implements ContentManager {
      * asked, a file has one tab. On the FX thread.
      */
     private static final Map<FileObject, String> ARRIVING_FILES = new HashMap<>();
+    /**
+     * Who waits to be told whether the tab of a file that is on its way shows the element it
+     * asked for ({@link #openElement(FileObject, String, Consumer)}): told in the step that
+     * makes the tab, whatever happens in it. On the FX thread.
+     */
+    private static final Map<FileObject, List<Asked>> ASKED = new HashMap<>();
+
+    /** An element asked for, and who is told whether the tab shows it. */
+    private record Asked(String elementId, Consumer<Boolean> shown) {
+    }
 
     public ContentManagerService() {
         LOG.info("Creating main pane");
@@ -173,6 +185,41 @@ public class ContentManagerService implements ContentManager {
 
     @Override
     public boolean openElement(FileObject file, String elementId) {
+        return openElement(file, elementId, null, false);
+    }
+
+    /**
+     * Told before this returns where the answer is known, and in the step that makes the tab
+     * otherwise: there whatever happens in it, a tab that cannot be made too.
+     */
+    @Override
+    public void openElement(FileObject file, String elementId, Consumer<Boolean> shown) {
+        Objects.requireNonNull(shown, "shown");
+        boolean[] told = new boolean[1];
+        boolean asked;
+        try {
+            asked = openElement(file, elementId, answer -> {
+                told[0] = true;
+                shown.accept(answer);
+            }, true);
+        } catch (RuntimeException | Error ex) {
+            // No document for the file: no tab is on its way, and who asked is told so.
+            if (!told[0]) {
+                shown.accept(false);
+            }
+            throw ex;
+        }
+        if (!asked && !told[0]) {
+            shown.accept(false);
+        }
+    }
+
+    /**
+     * @param later told whether the tab shows the element, or {@code null}
+     * @param tellNow whether {@code later} is told of a tab that is open already; one that has
+     *        no such element is told by who called
+     */
+    private boolean openElement(FileObject file, String elementId, Consumer<Boolean> later, boolean tellNow) {
         if (file == null || !file.isData() || elementId == null) {
             return false;
         }
@@ -186,6 +233,9 @@ public class ContentManagerService implements ContentManager {
                 return false;
             }
             NbfxTabPane.selectTabAndMoveToFront(existing);
+            if (later != null && tellNow) {
+                later.accept(true);
+            }
             return true;
         }
         List<MultiViewDescription> descriptions = descriptionsOf(file);
@@ -199,10 +249,47 @@ public class ContentManagerService implements ContentManager {
         // the element asked for last.
         if (ARRIVING_FILES.containsKey(file)) {
             ARRIVING_FILES.put(file, elementId);
+            await(file, elementId, later);
             return true;
         }
-        attachTabOf(file, elementId, editorService, null);
+        // Before the tab is asked for: told in the step that makes it, also when that fails.
+        await(file, elementId, later);
+        try {
+            attachTabOf(file, elementId, editorService, null);
+        } catch (RuntimeException | Error ex) {
+            // Not on its way after all: nobody is told later, and who called tells who asked.
+            ASKED.remove(file);
+            throw ex;
+        }
         return true;
+    }
+
+    private static void await(FileObject file, String elementId, Consumer<Boolean> later) {
+        if (later != null) {
+            ASKED.computeIfAbsent(file, key -> new ArrayList<>()).add(new Asked(elementId, later));
+        }
+    }
+
+    /**
+     * Tells who waits for the tab of {@code file} whether it shows the element each asked for:
+     * {@code tab} is the one made, or {@code null} when none could be. Each is told, whatever
+     * another one of them throws.
+     */
+    private static void answer(FileObject file, Tab tab) {
+        List<Asked> waiting = ASKED.remove(file);
+        if (waiting == null) {
+            return;
+        }
+        MultiViewTab elements = tab == null || tab.getTabPane() == null ? null : MultiViewTab.of(tab);
+        String shown = elements == null ? null : elements.selectedId();
+        for (Asked asked : waiting) {
+            try {
+                asked.shown().accept(asked.elementId().equals(shown));
+            } catch (RuntimeException ex) {
+                LOG.log(java.util.logging.Level.WARNING, "Who asked for an element of " + file.getPath()
+                        + " failed when told of it", ex);
+            }
+        }
     }
 
     /** The elements registered for the tabs of {@code file}; none when they cannot be read. */
@@ -315,6 +402,8 @@ public class ContentManagerService implements ContentManager {
             } finally {
                 if (onItsWay != null) {
                     ARRIVING_FILES.remove(onItsWay);
+                    // Attached or not: who asked for an element of it knows now.
+                    answer(onItsWay, made[0]);
                 }
                 if (arriving) {
                     NbfxTabPane.arriving(document, false);

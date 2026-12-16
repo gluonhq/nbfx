@@ -19,6 +19,7 @@
 package org.netbeans.api.nbfx.actions;
 
 import javafx.beans.property.ReadOnlyBooleanProperty;
+import javafx.beans.value.ObservableValue;
 import javafx.scene.Node;
 import javafx.scene.input.KeyCombination;
 
@@ -83,6 +84,21 @@ public interface Command {
      * @return the read-only disabled property
      */
     ReadOnlyBooleanProperty disabledProperty();
+
+    /**
+     * Whether what this command turns on and off is on, for a command that toggles: Toggle
+     * Highlight Search, say. A menu item built from the command shows a check mark while it is
+     * {@code true}, and a button of a tool bar is shown as pressed: both read it, and neither
+     * sets it - {@link #run()} is what toggles. {@code null}, the default, for a command that
+     * does not toggle, which is shown as a plain item and a plain button. The same value on
+     * every call; it changes on the JavaFX Application Thread.
+     *
+     * @return what tells whether the command is on, or {@code null} for one that does not toggle
+     * @since 1.2
+     */
+    default ObservableValue<Boolean> selectedProperty() {
+        return null;
+    }
 
     /**
      * Executes the command. Implementations must not fail silently: any error is surfaced to

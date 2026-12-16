@@ -25,6 +25,11 @@ import org.netbeans.api.nbfx.shell.ShellIconProvider;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.ObservableValue;
+import javafx.beans.value.WeakChangeListener;
+import javafx.scene.control.ButtonBase;
+import javafx.scene.control.ToggleButton;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ToolBar;
@@ -85,7 +90,7 @@ public final class ShellToolBars {
         bar.setId(folder.getName());
         String displayName = stringAttribute(folder, "displayName", folder.getName());
         bar.setAccessibleText(displayName);
-        List<Button> buttons = new ArrayList<>();
+        List<ButtonBase> buttons = new ArrayList<>();
         for (ActionRef ref : ActionLayerReader.read(folder)) {
             if (!profile.includeToolBarItem(folder.getName(), ref.actionId())) {
                 continue;
@@ -109,8 +114,22 @@ public final class ShellToolBars {
         return bar;
     }
 
-    private Button button(Command command) {
-        Button button = new Button();
+    private ButtonBase button(Command command) {
+        // A command that toggles is shown as pressed while it is on: the button reads that, and
+        // pressed it runs the command and shows what the command says then.
+        ObservableValue<Boolean> selected = command.selectedProperty();
+        ButtonBase button;
+        if (selected == null) {
+            button = new Button();
+        } else {
+            ToggleButton toggle = new ToggleButton();
+            toggle.setSelected(Boolean.TRUE.equals(selected.getValue()));
+            ChangeListener<Boolean> follow = (value, was, now) -> toggle.setSelected(Boolean.TRUE.equals(now));
+            // Held by the button, and weakly by the command, which may outlive the bar.
+            toggle.getProperties().put(ChangeListener.class, follow);
+            selected.addListener(new WeakChangeListener<>(follow));
+            button = toggle;
+        }
         button.getStyleClass().add("toolbar-button");
         button.setFocusTraversable(false);
         javafx.scene.Node icon = context.icon(command, ShellIconProvider.TOOLBAR_SIZE);
@@ -120,7 +139,12 @@ public final class ShellToolBars {
             button.setText(command.getText());
         }
         button.disableProperty().bind(command.disabledProperty());
-        button.setOnAction(event -> command.run());
+        button.setOnAction(event -> {
+            command.run();
+            if (button instanceof ToggleButton toggle) {
+                toggle.setSelected(Boolean.TRUE.equals(selected.getValue()));
+            }
+        });
         String tooltip = command.getAccelerator() == null
                 ? command.getText()
                 : command.getText() + " (" + command.getAccelerator().getDisplayText() + ")";

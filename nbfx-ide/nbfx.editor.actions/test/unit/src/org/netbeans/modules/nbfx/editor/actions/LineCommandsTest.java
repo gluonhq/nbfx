@@ -165,8 +165,19 @@ public class LineCommandsTest {
                 toggle.getAccelerator());
         assertFalse(toggle.disabledProperty().get());
 
+        // It says whether the highlight is on, for the menu to check: on, as a search starts.
+        assertEquals(Boolean.TRUE, toggle.selectedProperty().getValue());
+
         toggle.run();
         assertFalse(probe.highlight.get());
+        assertEquals(Boolean.FALSE, toggle.selectedProperty().getValue());
+        // Of the active document, and off with none.
+        probe.highlight.set(true);
+        assertEquals(Boolean.TRUE, toggle.selectedProperty().getValue());
+        active.set(null);
+        assertEquals(Boolean.FALSE, toggle.selectedProperty().getValue());
+        active.set(probe.document);
+        probe.highlight.set(false);
         toggle.run();
         assertTrue(probe.highlight.get());
     }
