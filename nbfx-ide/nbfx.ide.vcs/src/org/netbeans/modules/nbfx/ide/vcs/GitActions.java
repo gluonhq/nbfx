@@ -33,8 +33,8 @@ import org.openide.util.NbBundle;
 
 /**
  * What the Git commands do, for what they are of: a file, a folder or a project of a menu, or
- * the selected project of the Team menu and of the Git tool bar. Show Changes, Diff and Show
- * History act on that; the others on the repository it is in, read when one is chosen and done as
+ * the selected project of the Team menu and of the Git tool bar. Show Changes, Diff, Add,
+ * Commit, Show History, Ignore and Unignore act on that; the others on the repository it is in, read when one is chosen and done as
  * the Repository Browser does them ({@link GitBrowserActions}). With no branch checked out, no
  * branch tracked or no remote, they say so - which is for a repository that changed since its
  * entries were told apart ({@link Able}), where they are disabled as in that browser. The reads
@@ -76,7 +76,7 @@ final class GitActions {
     /**
      * @param root gives the working tree the actions of the repository are done in, when one is chosen
      * @param showChanges what Show Changes does
-     * @param diffed gives what Diff compares, when it is chosen
+     * @param diffed gives what Diff compares, and what Add and Commit are of, when one is chosen
      * @param showHistory what Show History does
      * @param showBrowser what Repository Browser does
      */
@@ -181,6 +181,71 @@ final class GitActions {
 
     void showBrowser() {
         showBrowser.run();
+    }
+
+    /** Add: stages the file or the folder the actions are of, as it is on disk. */
+    void add() {
+        Path selected = selected();
+        if (selected != null) {
+            of((actions, read) -> actions.add(read, selected));
+        }
+    }
+
+    /**
+     * Commit: the changes of the file or the folder the actions are of, and no other, with the
+     * message asked for; every change of the repository where they are of all of it, or of
+     * nothing on disk.
+     */
+    void commit() {
+        Path selected = selected();
+        if (selected == null) {
+            commitAll();
+        } else {
+            of((actions, read) -> actions.commit(read, selected));
+        }
+    }
+
+    /** Ignore: the file or the folder the actions are of is written to the {@code .gitignore} of its working tree. */
+    void ignore() {
+        Path selected = selected();
+        if (selected != null) {
+            of((actions, read) -> actions.ignore(read, selected));
+        }
+    }
+
+    /** Unignore: the file or the folder the actions are of is taken out of that {@code .gitignore}. */
+    void unignore() {
+        Path selected = selected();
+        if (selected != null) {
+            of((actions, read) -> actions.unignore(read, selected));
+        }
+    }
+
+    /**
+     * Reads whether what the actions are of can be ignored or unignored, off the FX thread, and
+     * tells {@code then}, unless they are of something else by then.
+     */
+    void readIgnore(Consumer<GitIgnore.State> then) {
+        Path tree = root.get();
+        Path selected = selected();
+        if (tree != null && selected != null) {
+            GitIgnore.read(tree, selected, state -> {
+                if (selected.equals(selected())) {
+                    then.accept(state);
+                }
+            });
+        }
+    }
+
+    /**
+     * What Add and Commit are of, as it is when one is chosen: what Diff compares - the file or
+     * the folder of a menu, the one selected or the selected project of the Team menu and of the
+     * tool bar. {@code null} with nothing on disk.
+     */
+    private Path selected() {
+        FileObject file = diffed.get();
+        java.io.File onDisk = file == null ? null : org.openide.filesystems.FileUtil.toFile(file);
+        return onDisk == null ? null : onDisk.toPath();
     }
 
     /** Commit All: every change of the repository, with the message asked for. */

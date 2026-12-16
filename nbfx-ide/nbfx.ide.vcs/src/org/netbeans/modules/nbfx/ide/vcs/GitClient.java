@@ -253,6 +253,91 @@ final class GitClient {
         return commit(dir, message);
     }
 
+    /**
+     * How git names {@code path}, a file or a folder of the working tree at {@code root}, from
+     * there: with {@code /} between its folders, and {@code .} for the tree itself. As it is on
+     * disk, whatever links lead to it; {@code null} for one that is not in the tree.
+     */
+    static String named(Path root, Path path) {
+        Path tree = real(root);
+        Path file = real(path);
+        if (!file.startsWith(tree)) {
+            return null;
+        }
+        String named = tree.relativize(file).toString().replace(java.io.File.separatorChar, '/');
+        return named.isEmpty() ? "." : named;
+    }
+
+    /** As it is on disk; of what is not there, as far up as it is. */
+    private static Path real(Path path) {
+        Path absolute = path.toAbsolutePath().normalize();
+        try {
+            return absolute.toRealPath();
+        } catch (IOException gone) {
+            Path parent = absolute.getParent();
+            return parent == null ? absolute : real(parent).resolve(absolute.getFileName());
+        }
+    }
+
+    /** Whether {@code file} is {@code named}, or in it: what git names with {@code /}. */
+    static boolean within(String named, String file) {
+        return file != null && (".".equals(named) || file.equals(named) || file.startsWith(named + "/"));
+    }
+
+    /**
+     * Stages {@code path}, a file or a folder of the working tree at {@code root}, as it is on
+     * disk: what changed in it, what is new and what is gone. Of a file in conflict it says the
+     * conflict is resolved, as {@code git add} does. Its name is taken as it is written, whatever
+     * characters it has.
+     */
+    static Result add(Path root, Path path) {
+        String named = named(root, path);
+        if (named == null) {
+            return new Result(1, NbBundle.getMessage(GitClient.class, "Git.selection.outside", path));
+        }
+        return result(root, "--literal-pathspecs", "add", "-A", "--", named);
+    }
+
+    /**
+     * Commits the changes of {@code path}, a file or a folder of the working tree at
+     * {@code root}, as the working tree has them, the untracked files as well, and no other
+     * change: what is staged elsewhere stays staged. Of the tree itself it is
+     * {@link #commitAll(Path, String)}.
+     *
+     * <p>Nothing is staged or committed while a file of {@code path} is conflicted, nor while a
+     * merge is not finished: git commits a merge as a whole. A file that was moved is committed
+     * where it is; that it is gone from where it was is a change of that place.
+     *
+     * @return the result of the command that failed, or of the commit
+     */
+    static Result commitOf(Path root, Path path, String message) {
+        String named = named(root, path);
+        if (named == null) {
+            return new Result(1, NbBundle.getMessage(GitClient.class, "Git.selection.outside", path));
+        }
+        if (".".equals(named)) {
+            return commitAll(root, message);
+        }
+        try {
+            if (status(root).files().stream().anyMatch(file -> file.conflicted() && within(named, file.path()))) {
+                return new Result(1, NbBundle.getMessage(GitClient.class, "Git.commit.conflicts"));
+            }
+        } catch (IOException ex) {
+            return new Result(1, ex.getMessage());
+        }
+        if (isMerging(root)) {
+            return new Result(1, NbBundle.getMessage(GitClient.class, "Git.commit.merging"));
+        }
+        Result add = add(root, path);
+        if (add.exitCode() != 0) {
+            return add;
+        }
+        if (result(root, "--literal-pathspecs", "diff", "--cached", "--quiet", "--", named).exitCode() == 0) {
+            return new Result(0, "");
+        }
+        return result(root, "--literal-pathspecs", "commit", "-m", message, "--", named);
+    }
+
     /** Stages every change in {@code dir} and under it. */
     static Result addAll(Path dir) {
         return result(dir, "add", "-A", "--", ".");

@@ -61,6 +61,7 @@ import org.netbeans.api.nbfx.dialogs.ErrorReporter;
 import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.modules.nbfx.ide.vcs.GitRepositoryInfo.Branch;
 import org.netbeans.modules.nbfx.ide.vcs.model.VcsCompareMode;
+import org.netbeans.modules.nbfx.ide.vcs.model.VcsFileStatus;
 import org.netbeans.modules.nbfx.ide.vcs.model.VcsStatus;
 import org.netbeans.modules.nbfx.ide.vcs.GitRepositoryInfo.Remote;
 import org.netbeans.modules.nbfx.ide.vcs.GitRepositoryInfo.Revision;
@@ -283,9 +284,90 @@ final class GitBrowserActions {
         });
     }
 
+    /**
+     * Add: stages {@code selection}, a file or a folder of the working tree, as it is on disk.
+     * Nothing is said where nothing changed in it.
+     */
+    void add(GitRepositoryInfo repository, Path selection) {
+        run("Git.add", repository, false, () -> GitClient.add(repository.root(), selection));
+    }
+
+    /** Ignore: writes {@code selection} to the {@code .gitignore} of the working tree ({@link GitIgnore}). */
+    void ignore(GitRepositoryInfo repository, Path selection) {
+        run("Git.ignore", repository, true, () -> GitIgnore.ignore(repository.root(), selection));
+    }
+
+    /** Unignore: takes {@code selection} out of the {@code .gitignore} of the working tree. */
+    void unignore(GitRepositoryInfo repository, Path selection) {
+        run("Git.unignore", repository, true, () -> GitIgnore.unignore(repository.root(), selection));
+    }
+
+    /**
+     * Commit: commits the changes of {@code selection}, a file or a folder of the working tree,
+     * and no other, with the message asked for; of the tree itself it is
+     * {@link #commitAll(GitRepositoryInfo)}. It reads the changes first, off the FX thread, as
+     * that does: with none in the selection there is nothing to commit, and with a conflicted
+     * file there nothing is.
+     */
+    void commit(GitRepositoryInfo repository, Path selection) {
+        Path root = repository.root();
+        RP.post(() -> {
+            String named = GitClient.named(root, selection);
+            VcsStatus status = null;
+            String problem = null;
+            try {
+                if (named != null && !".".equals(named)) {
+                    status = GitClient.status(root);
+                }
+            } catch (IOException | RuntimeException ex) {
+                problem = ex.getMessage();
+            }
+            boolean folder = java.nio.file.Files.isDirectory(selection);
+            VcsStatus read = status;
+            String said = problem;
+            Platform.runLater(() -> {
+                String name = String.valueOf(selection.getFileName());
+                if (named == null) {
+                    inform("Git.commit.title", NbBundle.getMessage(GitBrowserActions.class, "Git.selection.outside", selection));
+                } else if (".".equals(named)) {
+                    commitAll(repository);
+                } else if (read == null) {
+                    ErrorReporter.report(message("Git.commit.title"), message("Git.error"), said, null);
+                } else {
+                    List<VcsFileStatus> changes = read.files(VcsCompareMode.HEAD_VS_WORKING_TREE).stream()
+                            .filter(file -> GitClient.within(named, file.path(VcsCompareMode.HEAD_VS_WORKING_TREE)))
+                            .toList();
+                    if (changes.stream().anyMatch(VcsFileStatus::conflicted)) {
+                        inform("Git.commit.title", message("Git.commit.conflicts"));
+                    } else if (changes.isEmpty()) {
+                        inform("Git.commit.title", NbBundle.getMessage(GitBrowserActions.class, "Git.commit.nothing", name));
+                    } else {
+                        askAndCommit(repository, folder
+                                ? NbBundle.getMessage(GitBrowserActions.class, "Git.commit.scope", changes.size(), name)
+                                : NbBundle.getMessage(GitBrowserActions.class, "Git.commit.scope.file", name),
+                                "Git.commit.title", said2 -> GitClient.commitOf(root, selection, said2));
+                    }
+                }
+            });
+        });
+    }
+
     /** Asks for the message of a commit of {@code changes} files, and commits them. */
     private void askAndCommit(GitRepositoryInfo repository, int changes) {
-        Label scope = new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.commit.scope", changes, repository.name()));
+        askAndCommit(repository,
+                NbBundle.getMessage(GitBrowserActions.class, "Git.commit.scope", changes, repository.name()),
+                "Git.commit.all", said -> GitClient.commitAll(repository.root(), said));
+    }
+
+    /**
+     * Asks for the message of a commit, and commits with it.
+     *
+     * @param told what is committed, said over the message
+     * @param okKey what the button that commits says
+     */
+    private void askAndCommit(GitRepositoryInfo repository, String told, String okKey,
+            java.util.function.Function<String, GitClient.Result> commit) {
+        Label scope = new Label(told);
         scope.setWrapText(true);
         scope.getStyleClass().add("git-commit-scope");
         TextArea text = new TextArea();
@@ -297,13 +379,13 @@ final class GitBrowserActions {
         Form form = new Form("Git.commit.title", null, null, null);
         form.add(scope);
         form.add(text);
-        form.okText(message("Git.commit.all"));
+        form.okText(message(okKey));
         // Nothing to commit without a message.
         form.invalidWhen(text.textProperty().map(String::isBlank));
         if (form.confirmed(text)) {
             String said = text.getText().strip();
             // Read again by the commit: the changes may hold a conflict by now.
-            run("Git.commit.title", repository, false, () -> GitClient.commitAll(repository.root(), said));
+            run("Git.commit.title", repository, false, () -> commit.apply(said));
         }
     }
 

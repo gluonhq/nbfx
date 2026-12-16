@@ -149,4 +149,122 @@ public class GitBrowserActionsTest {
         assertEquals(List.of("Fetching from backup...", "Fetched from backup"), Status.SAID);
         assertTrue(failures.toString(), failures.isEmpty());
     }
+
+    @Test
+    public void addStagesTheSelectionAndTheBrowserReadsAgain() throws Exception {
+        Files.writeString(root.resolve("a.txt"), "changed\n", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("b.txt"), "new\n", StandardCharsets.UTF_8);
+        GitRepositoryInfo repository = GitRefs.read(root);
+
+        JavaFxTestSupport.onFx(() -> actions.add(repository, root.resolve("a.txt")));
+
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+        assertEquals(List.of("a.txt"), GitClient.status(root).files(
+                org.netbeans.modules.nbfx.ide.vcs.model.VcsCompareMode.HEAD_VS_INDEX).stream()
+                .map(org.netbeans.modules.nbfx.ide.vcs.model.VcsFileStatus::path).toList());
+    }
+
+    @Test
+    public void theAddEntryOfAMenuStagesWhatTheMenuIsOfAndNoOtherChange() throws Exception {
+        Files.writeString(root.resolve("a.txt"), "changed\n", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("b.txt"), "new\n", StandardCharsets.UTF_8);
+        org.openide.filesystems.FileObject file = org.openide.filesystems.FileUtil.toFileObject(
+                root.resolve("a.txt").toFile());
+        GitMenuEntries entries = JavaFxTestSupport.onFx(() -> new GitMenuEntries(false,
+                new GitActions(new GitRepositoryReads(GitRefs::read), () -> root, () -> { }, () -> file,
+                        () -> { }, () -> { })));
+
+        JavaFxTestSupport.onFx(() -> entries.add.fire());
+
+        GitToolBarTest.await("staged", () -> {
+            try {
+                return List.of("a.txt").equals(GitClient.status(root).files(
+                        org.netbeans.modules.nbfx.ide.vcs.model.VcsCompareMode.HEAD_VS_INDEX).stream()
+                        .map(org.netbeans.modules.nbfx.ide.vcs.model.VcsFileStatus::path).toList());
+            } catch (java.io.IOException ex) {
+                return false;
+            }
+        });
+    }
+
+    @Test
+    public void commitOfAFileSaysWhatItCommitsAndCommitsThatWithTheMessageGiven() throws Exception {
+        Files.writeString(root.resolve("a.txt"), "changed\n", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("b.txt"), "new\n", StandardCharsets.UTF_8);
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> told = new CopyOnWriteArrayList<>();
+        Thread answers = answer(pane -> {
+            told.add(((javafx.scene.control.Label) pane.lookup(".git-commit-scope")).getText());
+            javafx.scene.control.Button ok = (javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK);
+            told.add(ok.getText() + (ok.isDisable() ? ", disabled" : ""));
+            ((javafx.scene.control.TextArea) pane.lookup(".text-area")).setText("only a.txt");
+            ok.fire();
+        });
+
+        JavaFxTestSupport.onFx(() -> actions.commit(repository, root.resolve("a.txt")));
+
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        answers.interrupt();
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+        // Nothing to commit without a message, as in Commit All.
+        assertEquals(List.of("Commits the changes of a.txt, and no other.", "Commit, disabled"), told);
+        GitClient.Result last = GitClient.result(root, java.util.Map.of(), "log", "-1", "--format=%s", "--name-only");
+        assertEquals(List.of("only a.txt", "a.txt"), last.output().lines().filter(line -> !line.isBlank()).toList());
+        // The other change is as it was.
+        assertEquals(List.of("b.txt"), GitClient.status(root).files().stream()
+                .map(org.netbeans.modules.nbfx.ide.vcs.model.VcsFileStatus::path).toList());
+    }
+
+    @Test
+    public void commitOfASelectionWithNoChangesSaysSoAndAsksForNoMessage() throws Exception {
+        Files.writeString(root.resolve("b.txt"), "new\n", StandardCharsets.UTF_8);
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> told = new CopyOnWriteArrayList<>();
+        CountDownLatch said = new CountDownLatch(1);
+        Thread answers = answer(pane -> {
+            told.add(pane.getContentText());
+            ((javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK)).fire();
+            said.countDown();
+        });
+
+        JavaFxTestSupport.onFx(() -> actions.commit(repository, root.resolve("a.txt")));
+
+        assertTrue("nothing was said", said.await(10, TimeUnit.SECONDS));
+        answers.interrupt();
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(List.of("There are no changes in a.txt to commit."), told);
+        assertEquals("no command was run", 1, done.getCount());
+    }
+
+    /**
+     * Answers the next dialog that shows, once: it is waited for on the JavaFX thread, which a
+     * dialog that waits for its answer keeps running.
+     */
+    private static Thread answer(Consumer<javafx.scene.control.DialogPane> with) {
+        Thread thread = new Thread(() -> {
+            java.util.concurrent.atomic.AtomicBoolean answered = new java.util.concurrent.atomic.AtomicBoolean();
+            try {
+                while (!answered.get()) {
+                    Thread.sleep(50);
+                    javafx.application.Platform.runLater(() -> {
+                        for (javafx.stage.Window window : List.copyOf(javafx.stage.Window.getWindows())) {
+                            if (!answered.get() && window.isShowing() && window.getScene() != null
+                                    && window.getScene().getRoot() instanceof javafx.scene.control.DialogPane pane) {
+                                answered.set(true);
+                                with.accept(pane);
+                            }
+                        }
+                    });
+                }
+            } catch (InterruptedException ex) {
+                // No dialog came.
+            }
+        }, "answers a dialog");
+        thread.setDaemon(true);
+        thread.start();
+        return thread;
+    }
 }
