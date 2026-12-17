@@ -67,7 +67,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /** Tests runtime region mounting, update, isolation and disposal. */
-public class ShellRegionHostImplTest {
+public class DefaultShellRegionHostTest {
 
     private static final AtomicBoolean FX_STARTED = new AtomicBoolean();
     private static final ShellContext CONTEXT = new ShellContext(Lookup.EMPTY);
@@ -79,7 +79,7 @@ public class ShellRegionHostImplTest {
             int[] disposed = {0};
             ShellRegionSpec first = spec(ShellRegionId.BRAND, ShellRegionKind.BRAND,
                     Set.of("old"), false);
-            ShellRegionHostImpl host = new ShellRegionHostImpl(CONTEXT, null, List.of(),
+            DefaultShellRegionHost host = new DefaultShellRegionHost(CONTEXT, null, List.of(),
                     profile -> List.of(first),
                     (region, profile) -> List.of(entry("brand", () -> {
                         created[0]++;
@@ -117,7 +117,7 @@ public class ShellRegionHostImplTest {
             AtomicReference<ShellContext> seen = new AtomicReference<>();
             ShellRegionSpec region = spec(ShellRegionId.BRAND, ShellRegionKind.BRAND,
                     Set.of(), true);
-            ShellRegionHostImpl host = new ShellRegionHostImpl(CONTEXT, null, List.of(),
+            DefaultShellRegionHost host = new DefaultShellRegionHost(CONTEXT, null, List.of(),
                     profile -> List.of(region),
                     (id, profile) -> List.of(new ShellContributionEntry(
                             new ShellContributionSpec("brand", ShellRegionId.BRAND, 10,
@@ -149,7 +149,7 @@ public class ShellRegionHostImplTest {
             new VBox(parented);
             ShellRegionSpec region = spec(ShellRegionId.BRAND, ShellRegionKind.BRAND,
                     Set.of(), true);
-            ShellRegionHostImpl host = new ShellRegionHostImpl(CONTEXT, null, List.of(),
+            DefaultShellRegionHost host = new DefaultShellRegionHost(CONTEXT, null, List.of(),
                     profile -> List.of(region),
                     (id, profile) -> List.of(
                             entry("good", () -> new TestContribution(() -> disposed[0]++)),
@@ -188,7 +188,7 @@ public class ShellRegionHostImplTest {
             StackPane dockRoot = new StackPane();
             ShellRegionSpec region = spec(ShellRegionId.of("product:dock"), ShellRegionKind.DOCK,
                     Set.of(), true);
-            ShellRegionHostImpl host = new ShellRegionHostImpl(CONTEXT, dockRoot, List.of(),
+            DefaultShellRegionHost host = new DefaultShellRegionHost(CONTEXT, dockRoot, List.of(),
                     profile -> List.of(region),
                     (id, profile) -> {
                         loads[0]++;
@@ -210,7 +210,7 @@ public class ShellRegionHostImplTest {
                 Set.of(), true);
         ShellRegionSpec dock = spec(ShellRegionId.DOCK, ShellRegionKind.DOCK,
                 Set.of(), true);
-        ShellRegionHostImpl host = new ShellRegionHostImpl(CONTEXT, null, List.of(),
+        DefaultShellRegionHost host = new DefaultShellRegionHost(CONTEXT, null, List.of(),
                 profile -> List.of(brand, dock), (id, profile) -> List.of(), id -> null);
         ShellProfileSpec profile = new ShellProfileSpec("brand-only", WindowKind.CUSTOM,
                 Set.of(ShellRegionId.BRAND), null, true);
@@ -221,7 +221,7 @@ public class ShellRegionHostImplTest {
     public void lifecycleRejectsNonFxThread() {
         ShellRegionSpec region = spec(ShellRegionId.BRAND, ShellRegionKind.BRAND,
                 Set.of(), true);
-        ShellRegionHostImpl host = new ShellRegionHostImpl(CONTEXT, null, List.of(),
+        DefaultShellRegionHost host = new DefaultShellRegionHost(CONTEXT, null, List.of(),
                 profile -> List.of(region), (id, profile) -> List.of(), id -> null);
         assertThrows(IllegalStateException.class,
                 () -> host.mount(region, new ShellRegionContext(CONTEXT)));
@@ -237,7 +237,7 @@ public class ShellRegionHostImplTest {
                     Set.of("dock"), false);
             ShellRegionSpec secondDock = spec(ShellRegionId.of("product:dock"), ShellRegionKind.DOCK,
                     Set.of(), true);
-            ShellRegionHostImpl host = new ShellRegionHostImpl(CONTEXT, dockRoot, List.of(),
+            DefaultShellRegionHost host = new DefaultShellRegionHost(CONTEXT, dockRoot, List.of(),
                     profile -> List.of(firstDock), (id, profile) -> List.of(), id -> null);
             assertSame(dockRoot, host.mount(firstDock, new ShellRegionContext(CONTEXT)));
             assertFalse(dockRoot.isVisible());
@@ -256,7 +256,7 @@ public class ShellRegionHostImplTest {
             int[] disposed = {0};
             ShellRegionSpec brand = spec(ShellRegionId.BRAND, ShellRegionKind.BRAND,
                     Set.of(), true);
-            ShellRegionHostImpl ordinary = new ShellRegionHostImpl(CONTEXT, null, List.of(),
+            DefaultShellRegionHost ordinary = new DefaultShellRegionHost(CONTEXT, null, List.of(),
                     profile -> List.of(brand),
                     (id, profile) -> List.of(entry("brand", () -> new TestContribution(() -> disposed[0]++))),
                     id -> null);
@@ -278,7 +278,7 @@ public class ShellRegionHostImplTest {
                     Set.of(), true);
             ShellRegionSpec menu = spec(ShellRegionId.MENUBAR, ShellRegionKind.MENUBAR,
                     Set.of(), true);
-            ShellRegionHostImpl host = new ShellRegionHostImpl(CONTEXT, null, List.of(),
+            DefaultShellRegionHost host = new DefaultShellRegionHost(CONTEXT, null, List.of(),
                     profile -> List.of(overlay, menu), (id, profile) -> List.of(), id -> null);
             Node overlayNode = host.mount(overlay, new ShellRegionContext(CONTEXT));
             Node menuNode = host.mount(menu, new ShellRegionContext(CONTEXT));
@@ -330,7 +330,7 @@ public class ShellRegionHostImplTest {
                     new ActionContextMetadata("editor", "text/x-java", "java", "compact")));
             ShellRegionSpec region = spec(ShellRegionId.BRAND, ShellRegionKind.BRAND,
                     Set.of(), true);
-            ShellRegionHostImpl host = new ShellRegionHostImpl(context, null, List.of(),
+            DefaultShellRegionHost host = new DefaultShellRegionHost(context, null, List.of(),
                     profile -> List.of(region), (id, profile) -> List.of(), id -> folder);
             Node wrapper = host.mount(region, new ShellRegionContext(context));
             assertEquals(1, ((VBox) wrapper).getChildren().size());
@@ -361,7 +361,7 @@ public class ShellRegionHostImplTest {
             ShellContext context = new ShellContext(Lookups.fixed(registry, selection));
             ShellRegionSpec region = spec(ShellRegionId.BRAND, ShellRegionKind.BRAND,
                     Set.of(), true);
-            ShellRegionHostImpl host = new ShellRegionHostImpl(context, null, List.of(),
+            DefaultShellRegionHost host = new DefaultShellRegionHost(context, null, List.of(),
                     profile -> List.of(region), (id, profile) -> List.of(), id -> folder);
             Node wrapper = host.mount(region, new ShellRegionContext(context));
             assertEquals("Selected", ((Button) ((VBox) wrapper).getChildren().get(0)).getText());
@@ -382,7 +382,7 @@ public class ShellRegionHostImplTest {
                     spec(ShellRegionId.OVERLAY, ShellRegionKind.OVERLAY, Set.of(), true));
             StackPane dockRoot = new StackPane();
             AtomicBoolean failLookup = new AtomicBoolean();
-            ShellRegionHostImpl host = new ShellRegionHostImpl(CONTEXT, dockRoot, List.of(),
+            DefaultShellRegionHost host = new DefaultShellRegionHost(CONTEXT, dockRoot, List.of(),
                     profile -> {
                         if (failLookup.get()) {
                             throw new IllegalStateException("lookup failed");
@@ -403,7 +403,7 @@ public class ShellRegionHostImplTest {
             assertNull(dockRoot.getParent());
             frame.close();
 
-            ShellRegionHostImpl noDock = new ShellRegionHostImpl(CONTEXT, dockRoot, List.of(),
+            DefaultShellRegionHost noDock = new DefaultShellRegionHost(CONTEXT, dockRoot, List.of(),
                     profile -> List.of(regions.get(0)), (id, profile) -> List.of(), id -> null);
             assertThrows(IllegalStateException.class, () -> new DefaultShellFrame(CONTEXT, noDock));
             return null;
@@ -420,8 +420,8 @@ public class ShellRegionHostImplTest {
                     ShellRegionKind.TOOLBAR, Set.of(), true);
             AtomicBoolean failFolder = new AtomicBoolean();
             AtomicBoolean attempted = new AtomicBoolean();
-            AtomicReference<ShellRegionHostImpl> hostRef = new AtomicReference<>();
-            ShellRegionHostImpl host = new ShellRegionHostImpl(CONTEXT, null,
+            AtomicReference<DefaultShellRegionHost> hostRef = new AtomicReference<>();
+            DefaultShellRegionHost host = new DefaultShellRegionHost(CONTEXT, null,
                     DefaultShellFrame.renderers(CONTEXT, toolBars),
                     profile -> List.of(toolbar), (id, profile) -> List.of(), id -> {
                         if (failFolder.get() && attempted.compareAndSet(false, true)) {
@@ -459,7 +459,7 @@ public class ShellRegionHostImplTest {
                     Set.of(), true);
             ShellRegionSpec second = spec(ShellRegionId.of("product:toolbar"),
                     ShellRegionKind.TOOLBAR, Set.of(), true);
-            ShellRegionHostImpl host = new ShellRegionHostImpl(CONTEXT, null,
+            DefaultShellRegionHost host = new DefaultShellRegionHost(CONTEXT, null,
                     DefaultShellFrame.renderers(CONTEXT, toolBars),
                     profile -> List.of(first, second), (id, profile) -> List.of(), id -> null);
             Node firstWrapper = host.mount(first, new ShellRegionContext(CONTEXT));
@@ -506,7 +506,7 @@ public class ShellRegionHostImplTest {
             StackPane dockRoot = new StackPane();
             ShellRegionSpec dock = spec(ShellRegionId.DOCK, ShellRegionKind.DOCK,
                     Set.of(), true);
-            ShellRegionHostImpl host = new ShellRegionHostImpl(CONTEXT, dockRoot, List.of(),
+            DefaultShellRegionHost host = new DefaultShellRegionHost(CONTEXT, dockRoot, List.of(),
                     profile -> List.of(dock), (id, profile) -> List.of(), id -> null);
             DefaultShellFrame frame = new DefaultShellFrame(CONTEXT, host);
             frame.setDockRoot(dockRoot);

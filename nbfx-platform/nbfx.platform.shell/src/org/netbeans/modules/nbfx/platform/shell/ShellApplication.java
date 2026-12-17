@@ -159,7 +159,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     private BorderPane root;
     private ShellChrome chrome;
     private ShellFrame shellFrame;
-    private ShellRegionHostImpl regionHost;
+    private DefaultShellRegionHost regionHost;
     private boolean shellResolverClosed;
     private ShellContext shellContext;
     private ShellBranding branding;
@@ -240,7 +240,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
                 context = new ShellContext(new ProxyLookup(new AbstractLookup(frameServices), shellLookup));
                 shellContext = context;
                 ShellToolBars toolBars = new ShellToolBars(context);
-                regionHost = new ShellRegionHostImpl(context, slidingArea,
+                regionHost = new DefaultShellRegionHost(context, slidingArea,
                         DefaultShellFrame.renderers(context, toolBars));
                 frameServices.set(List.of(selection.profile(), regionHost, toolBars.container()), null);
                 if (!frameProviders.isEmpty()) {

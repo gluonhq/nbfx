@@ -111,7 +111,7 @@ final class DefaultShellFrame implements ShellFrame {
         if (this.dockRoot == dockRoot) {
             return;
         }
-        if (host instanceof ShellRegionHostImpl runtimeHost && runtimeHost.dockRoot() != dockRoot) {
+        if (host instanceof DefaultShellRegionHost runtimeHost && runtimeHost.dockRoot() != dockRoot) {
             throw new IllegalStateException("Dock root does not match the runtime host");
         }
         if (this.dockRoot != null && this.dockRoot != dockRoot) {
