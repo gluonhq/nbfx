@@ -391,7 +391,8 @@ final class GitClient {
             if (index.exitCode() != 0) {
                 return index;
             }
-            java.util.Set<String> kept = java.util.Set.of(index.output().split("\0"));
+            // One in conflict is there up to three times, once for each side of it.
+            java.util.Set<String> kept = new java.util.HashSet<>(List.of(index.output().split("\0")));
             staged = paths.stream().filter(path -> !gone.contains(path) || kept.contains(path)).toList();
         }
         Result add = staged.isEmpty() ? new Result(0, "") : withPaths(root, staged, "add", "-A");

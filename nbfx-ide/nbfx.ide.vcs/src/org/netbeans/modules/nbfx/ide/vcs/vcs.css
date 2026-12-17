@@ -157,6 +157,8 @@
 
 /* The files of a dialog to choose from: bordered as its text area, by the accent with the focus. */
 .git-commit .git-file-list {
+    /* As high as the font has them: 24px with one of 13px. */
+    -fx-fixed-cell-size: 1.85em;
     -fx-background-color: -nbfx-border, -nbfx-surface;
     -fx-background-insets: 0, 1;
     -fx-background-radius: 0;
@@ -169,6 +171,11 @@
 
 .git-file-list .table-cell {
     -fx-padding: 1 4 1 4;
+}
+
+/* The box that ticks them all is the heading; its name is for a screen reader. */
+.git-file-list .column-header.git-file-chosen .label {
+    -fx-content-display: graphic-only;
 }
 
 .git-file-list .check-box-table-cell {

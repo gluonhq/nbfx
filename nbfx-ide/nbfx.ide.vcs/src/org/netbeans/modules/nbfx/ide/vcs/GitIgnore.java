@@ -36,6 +36,7 @@ import org.openide.util.RequestProcessor;
  * ({@code /target/} for a folder), and taken out of it again. The file is made where there is
  * none; what else it holds is left as it is, with the ends of line it has.
  * <p>
+ * A name with a line break in it is in no rule, as a rule is a line: that is said as well.
  * A file that git keeps is not ignored, whatever {@code .gitignore} says: it is said, and nothing
  * is written. What is ignored by a rule that was not written here - a pattern, a rule of a
  * folder, of the user or of the repository - is not unignored: the rule is told.
@@ -77,6 +78,11 @@ final class GitIgnore {
         return GitClient.isFolder(root, path) ? pattern.append('/').toString() : pattern.toString();
     }
 
+    /** Whether {@code named} cannot be written as a rule: a rule is a line, and has no way to write the end of one. */
+    private static boolean hasLineBreak(String named) {
+        return named.indexOf('\n') >= 0 || named.indexOf('\r') >= 0;
+    }
+
     /** What can be done with {@code path}; runs git. */
     static State state(Path root, Path path) {
         String named = GitClient.named(root, path);
@@ -115,6 +121,9 @@ final class GitIgnore {
         }
         if (ignored(root, named)) {
             return failed("Git.ignore.already", name);
+        }
+        if (hasLineBreak(named)) {
+            return failed("Git.ignore.lineBreak", name.replaceAll("[\r\n]+", " "));
         }
         try {
             Path file = root.resolve(FILE);

@@ -157,6 +157,24 @@ public class GitIgnoreTest {
     }
 
     @Test
+    public void aNameWithALineBreakIsNotWrittenAsItWouldBeTwoRules() throws Exception {
+        Path broken;
+        try {
+            broken = Files.writeString(root.resolve("two\nlines.txt"), "text");
+        } catch (java.io.IOException | java.nio.file.InvalidPathException ex) {
+            org.junit.Assume.assumeNoException("no such names here", ex);
+            return;
+        }
+        // Offered, so that it is said why it is not done.
+        assertEquals(new GitIgnore.State(true, false), GitIgnore.state(root, broken));
+        GitClient.Result refused = GitIgnore.ignore(root, broken);
+        assertTrue(refused.exitCode() != 0);
+        assertEquals("two lines.txt has a line break in its name, and a rule of .gitignore is one line: nothing was written.",
+                refused.output());
+        assertFalse(Files.exists(root.resolve(".gitignore")));
+    }
+
+    @Test
     public void theEntriesOfAMenuAreToldApartAsItOpensAndIgnoreWhatTheMenuIsOf() throws Exception {
         FileObject target = FileUtil.toFileObject(root.resolve("target").toFile());
         GitMenuEntries entries = JavaFxTestSupport.onFx(() -> new GitMenuEntries(false,

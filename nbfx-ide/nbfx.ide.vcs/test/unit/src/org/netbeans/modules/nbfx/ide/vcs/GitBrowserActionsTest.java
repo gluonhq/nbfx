@@ -578,7 +578,8 @@ public class GitBrowserActionsTest {
             told.add(String.valueOf(name.getItems().contains("theirs") && name.getItems().contains(current)));
             told.add(String.valueOf(name.getEditor().getText().equals(current)));
             told.add(String.valueOf(((javafx.scene.control.Label) pane.lookup(".git-commit-scope")).getText()
-                    .equals("Brought into " + current + ", the branch that is checked out.")));
+                    .equals("Brought into " + current + ", the branch that is checked out.\n"
+                            + "Merges or rebases as git is configured.")));
             ((javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK)).fire();
         });
 
@@ -864,6 +865,185 @@ public class GitBrowserActionsTest {
         GitBrowserActions.Chosen outside = GitBrowserActions.Chosen.of(root, List.of(root.resolve("src/a"), elsewhere));
         assertEquals(elsewhere, outside.outside());
         assertTrue(outside.paths().isEmpty());
+    }
+
+    @Test
+    public void addOfAFileInConflictAsksFirstAsItTellsGitThatItIsResolved() throws Exception {
+        aConflict();
+        Files.writeString(root.resolve("src/c.txt"), "changed\n", StandardCharsets.UTF_8);
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> told = new CopyOnWriteArrayList<>();
+        for (javafx.scene.control.ButtonType button : List.of(javafx.scene.control.ButtonType.CANCEL,
+                javafx.scene.control.ButtonType.OK)) {
+            CountDownLatch answered = new CountDownLatch(1);
+            Thread answers = answer(pane -> {
+                told.add(pane.getContentText());
+                ((javafx.scene.control.Button) pane.lookupButton(button)).fire();
+                answered.countDown();
+            });
+            JavaFxTestSupport.onFx(() -> actions.add(repository, List.of(root.resolve("src"))));
+            await(answered);
+            answers.interrupt();
+            if (button == javafx.scene.control.ButtonType.OK) {
+                assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+            } else {
+                JavaFxTestSupport.onFx(() -> { });
+                assertTrue("nothing was added", GitClient.status(root).hasConflicts());
+            }
+        }
+        assertFalse(GitClient.status(root).hasConflicts());
+        assertEquals(List.of("Adding tells git that the conflict in src/b.txt is resolved, with what is on disk now."
+                + " Add it all the same?"), told.stream().distinct().toList());
+        assertTrue(failures.toString(), failures.isEmpty());
+    }
+
+    @Test
+    public void commitOfWhatIsSelectedGoesOnToCommitAllWithTheMessageTyped() throws Exception {
+        Files.writeString(root.resolve("a.txt"), "changed\n", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("b.txt"), "new\n", StandardCharsets.UTF_8);
+        GitRepositoryInfo repository = GitRefs.read(root);
+        CountDownLatch first = new CountDownLatch(1);
+        Thread answers = answer(pane -> {
+            ((javafx.scene.control.TextArea) pane.lookup(".text-area")).setText("typed for one");
+            javafx.scene.control.ButtonType all = pane.getButtonTypes().stream()
+                    .filter(type -> "Commit All...".equals(type.getText())).findFirst().orElseThrow();
+            ((javafx.scene.control.Button) pane.lookupButton(all)).fire();
+            first.countDown();
+        });
+        JavaFxTestSupport.onFx(() -> actions.commit(repository, List.of(root.resolve("a.txt"))));
+        await(first);
+        answers.interrupt();
+        List<String> told = new CopyOnWriteArrayList<>();
+        answers = answer(pane -> {
+            told.add(((javafx.scene.control.TextArea) pane.lookup(".text-area")).getText());
+            told.add(String.valueOf(pane.getButtonTypes().size()));
+            ((javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK)).fire();
+        });
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        answers.interrupt();
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+        assertEquals("nothing to go on to from there", List.of("typed for one", "2"), told);
+        GitClient.Result last = GitClient.result(root, java.util.Map.of(), "log", "-1", "--format=%s", "--name-only");
+        assertEquals(List.of("typed for one", "a.txt", "b.txt"), last.output().lines().filter(line -> !line.isBlank()).toList());
+        assertTrue(GitClient.status(root).isClean());
+    }
+
+    @Test
+    public void checkoutRevisionProposesABranchOfTheNameOfOneOfARemoteAndNotOverANameTyped() throws Exception {
+        Path shared = temp.newFolder("shared.git").toPath();
+        GitRefsTest.git(shared, "init", "--quiet", "--bare");
+        GitRefsTest.git(root, "remote", "add", "origin", shared.toString());
+        String current = GitClient.branch(root);
+        GitRefsTest.git(root, "push", "--quiet", "origin", current + ":" + current);
+        GitRefsTest.git(root, "push", "--quiet", "origin", current + ":theirs");
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> told = new CopyOnWriteArrayList<>();
+        Thread answers = answer(pane -> {
+            @SuppressWarnings("unchecked")
+            javafx.scene.control.ComboBox<String> revision = (javafx.scene.control.ComboBox<String>) pane.lookup(".combo-box");
+            javafx.scene.control.CheckBox asNew = (javafx.scene.control.CheckBox) pane.lookup(".check-box");
+            javafx.scene.control.TextField name = pane.lookupAll(".text-field").stream()
+                    .map(field -> (javafx.scene.control.TextField) field)
+                    .filter(field -> field != revision.getEditor()).findFirst().orElseThrow();
+            Consumer<String> type = text -> {
+                revision.getEditor().setText(text);
+                told.add(text + ": " + asNew.isSelected() + " " + name.getText());
+            };
+            type.accept("origin/theirs");
+            // There is one of that name here, and that is no branch: none to propose.
+            type.accept("origin/" + current);
+            name.setText("mine");
+            type.accept("origin/theirs");
+            name.setText("");
+            type.accept("HEAD");
+            type.accept("origin/theirs");
+            ((javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK)).fire();
+        });
+
+        JavaFxTestSupport.onFx(() -> actions.checkoutRevision(repository));
+
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        answers.interrupt();
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+        assertEquals(List.of("origin/theirs: true theirs", "origin/" + current + ": false ", "origin/theirs: false mine",
+                "HEAD: false ", "origin/theirs: true theirs"), told);
+        assertEquals("theirs", GitClient.branch(root));
+        assertEquals("origin/theirs", GitBrowserActions.current(GitRefs.read(root)).upstream());
+    }
+
+    @Test
+    public void theBranchTrackedCanBeOneOfTheRepositoryItself() throws Exception {
+        String base = GitClient.branch(root);
+        String id = GitClient.result(root, java.util.Map.of(), "rev-parse", "HEAD").output().strip();
+        GitRefsTest.git(root, "checkout", "--quiet", "-b", "topic", "--track", base);
+        // Not the tag of that name either.
+        GitRefsTest.git(root, "commit", "--quiet", "--allow-empty", "-m", "on topic");
+        GitRefsTest.git(root, "tag", "topic");
+        GitRepositoryInfo.Branch topic = GitBrowserActions.current(GitRefs.read(root));
+        assertEquals(base, topic.upstream());
+        GitClient.Result tracked = GitRevisionDiff.resolve(root, GitBrowserActions.tracked(topic));
+        assertEquals(tracked.output(), 0, tracked.exitCode());
+        assertEquals(id, tracked.output());
+
+        // And one of a remote, as before.
+        Path shared = temp.newFolder("shared.git").toPath();
+        GitRefsTest.git(shared, "init", "--quiet", "--bare");
+        GitRefsTest.git(root, "remote", "add", "origin", shared.toString());
+        GitRefsTest.git(root, "push", "--quiet", "origin", id + ":refs/heads/theirs");
+        GitRefsTest.git(root, "branch", "--quiet", "--set-upstream-to=origin/theirs", "topic");
+        topic = GitBrowserActions.current(GitRefs.read(root));
+        assertEquals("origin/theirs", topic.upstream());
+        assertEquals(id, GitRevisionDiff.resolve(root, GitBrowserActions.tracked(topic)).output());
+    }
+
+    @Test
+    public void theTableOfFilesGoesByTheFontNamesItsBoxesAndKeepsATooltipForEachCell() throws Exception {
+        List<org.netbeans.modules.nbfx.ide.vcs.model.VcsFileStatus> files = List.of(differs("src/a.txt").files().get(0),
+                differs("src/b.txt").files().get(0));
+        JavaFxTestSupport.onFx(() -> {
+            double[] heights = new double[2];
+            for (int i = 0; i < 2; i++) {
+                GitBrowserActions.FileList list = new GitBrowserActions.FileList(files);
+                javafx.scene.layout.StackPane pane = new javafx.scene.layout.StackPane(list.view());
+                pane.getStyleClass().add("git-commit");
+                pane.getStylesheets().add(GitBrowserActions.class.getResource("vcs.css").toExternalForm());
+                pane.setStyle("-fx-font-size: " + (i == 0 ? 13 : 26) + "px;");
+                new javafx.scene.Scene(pane, 800, 600);
+                pane.applyCss();
+                pane.layout();
+                heights[i] = list.view().getFixedCellSize();
+                assertEquals("two rows and the heading", 3 * heights[i] + 6, list.view().getPrefHeight(), 0.01);
+
+                assertEquals("room for a box", heights[i] * 4 / 3, list.view().getColumns().get(0).getWidth(), 1.01);
+
+                assertEquals("Chosen", list.view().getColumns().get(0).getText());
+                javafx.scene.control.Label heading = (javafx.scene.control.Label) list.view()
+                        .lookup(".column-header.git-file-chosen .label");
+                assertEquals("the name is not shown", javafx.scene.control.ContentDisplay.GRAPHIC_ONLY, heading.getContentDisplay());
+
+                // The name and the path of a file: one tooltip for each cell, however often it is filled.
+                for (int column : new int[] {1, 3}) {
+                    @SuppressWarnings("unchecked")
+                    javafx.scene.control.TableColumn<GitBrowserActions.FileList.Row, Object> of =
+                            (javafx.scene.control.TableColumn<GitBrowserActions.FileList.Row, Object>) list.view().getColumns().get(column);
+                    javafx.scene.control.TableCell<GitBrowserActions.FileList.Row, Object> cell = of.getCellFactory().call(of);
+                    cell.updateTableView(list.view());
+                    cell.updateTableColumn(of);
+                    cell.updateIndex(0);
+                    javafx.scene.control.Tooltip tooltip = cell.getTooltip();
+                    assertTrue(tooltip.getText(), tooltip.getText().startsWith("src/a.txt"));
+                    cell.updateIndex(1);
+                    org.junit.Assert.assertSame(tooltip, cell.getTooltip());
+                    assertTrue(tooltip.getText(), tooltip.getText().startsWith("src/b.txt"));
+                    cell.updateIndex(-1);
+                    assertEquals("nothing to tell of an empty one", null, cell.getTooltip());
+                }
+            }
+            assertEquals("as it was with the usual font", 24, heights[0], 0.5);
+            assertEquals(2 * heights[0], heights[1], 0.5);
+        });
     }
 
     /** A file that a checkout would change, as {@link GitBrowserActions#differing} tells it. */
