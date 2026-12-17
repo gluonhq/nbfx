@@ -50,16 +50,33 @@ final class BuildCommand extends ContextSensitiveCommand {
 
     @Override
     protected boolean isEnabled(ActionContext context) {
-        OpenProject project = ProjectContext.selectedProject();
+        OpenProject project = project(context);
         return project != null && BuildActions.isEnabled(Paths.get(project.getPath()), command);
     }
 
     @Override
     public void run() {
-        OpenProject project = ProjectContext.selectedProject();
+        run(context());
+    }
+
+    @Override
+    protected void run(ActionContext context) {
+        OpenProject project = project(context);
         if (project == null) {
             return;
         }
         BuildRunner.run(Paths.get(project.getPath()), command, getText() + " " + project.getDisplayName());
+    }
+
+    private static OpenProject project(ActionContext context) {
+        if (context == null) {
+            return null;
+        }
+        FileObject file = context.lookup(FileObject.class);
+        EditorDocument document = context.lookup(EditorDocument.class);
+        if (file == null && document != null) {
+            file = document.getFileObject();
+        }
+        return ProjectContext.projectOf(file);
     }
 }
