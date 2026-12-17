@@ -62,7 +62,12 @@ public interface EditorSettings {
      * @since 1.14
      */
     default IntegerProperty indentation() {
-        return new SimpleIntegerProperty(this, "indentation", DEFAULT_INDENTATION);
+        return new SimpleIntegerProperty(this, "indentation", DEFAULT_INDENTATION) {
+            @Override
+            public void set(int spaces) {
+                super.set(Math.max(MIN_INDENTATION, Math.min(MAX_INDENTATION, spaces)));
+            }
+        };
     }
 
 }

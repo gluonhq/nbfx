@@ -200,8 +200,15 @@ public final class NbfxTheme {
                 });
             }
         } catch (RuntimeException | Error ex) {
-            // Not installed after all: the next one that asks tries again.
-            uninstall();
+            // Not installed after all: the next one that asks tries again. What it failed with is
+            // what is thrown, and says what else failed as it was taken back.
+            try {
+                uninstall();
+            } catch (RuntimeException | Error left) {
+                if (left != ex) {
+                    ex.addSuppressed(left);
+                }
+            }
             throw ex;
         }
     }

@@ -285,7 +285,9 @@ public class ContentManagerService implements ContentManager {
         for (Asked asked : waiting) {
             try {
                 asked.shown().accept(asked.elementId().equals(shown));
-            } catch (RuntimeException ex) {
+            } catch (RuntimeException | Error ex) {
+                // An Error too: thrown from here it would leave the others waiting, and the
+                // document told as on its way for good.
                 LOG.log(java.util.logging.Level.WARNING, "Who asked for an element of " + file.getPath()
                         + " failed when told of it", ex);
             }
@@ -394,7 +396,7 @@ public class ContentManagerService implements ContentManager {
                 LOG.info("Open tab named " + document.getTitle() + " with content " + document.getNode());
                 made[0] = createTab(document, graphic, editorContext, element);
                 NbfxTabPane.attachTab(NbfxTabPane.editorHome(mainPane, editorContext), made[0]);
-            } catch (RuntimeException ex) {
+            } catch (RuntimeException | Error ex) {
                 // No tab for it after all: let go of, as one whose tab was closed, so that who
                 // made it does not keep it for one that is open.
                 letGoOf(document, made[0], editorContext);
@@ -430,7 +432,7 @@ public class ContentManagerService implements ContentManager {
             NbfxTabPane.attachTabAt(pane, made[0], pane.getTabs().indexOf(original) + 1);
             // With the rest: a clone that cannot be shown where its original is keeps no tab either.
             clone.restoreView(document.getTopParagraph(), document.getCaretParagraph(), document.getCaretColumn());
-        } catch (RuntimeException ex) {
+        } catch (RuntimeException | Error ex) {
             // No tab for the clone after all: let go of, as a document whose tab could not be attached.
             letGoOf(clone, made[0], editorContext);
             throw ex;

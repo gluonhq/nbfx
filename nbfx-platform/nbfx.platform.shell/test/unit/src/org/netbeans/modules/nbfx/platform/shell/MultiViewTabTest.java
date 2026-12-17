@@ -941,6 +941,9 @@ public class MultiViewTabTest {
                 service.openElement(noTab, "demo-history", shown -> {
                     throw new IllegalStateException("told");
                 });
+                service.openElement(noTab, "demo-history", shown -> {
+                    throw new AssertionError("told");
+                });
                 service.openElement(noTab, "demo-history", shown -> told.add("history " + shown));
             });
             JavaFxTestSupport.onFx(() -> { });
@@ -1058,6 +1061,44 @@ public class MultiViewTabTest {
             JavaFxTestSupport.onFx(() -> assertEquals(1, tabsOf(service, noTab).size()));
         } finally {
             Editors.failing = null;
+            Document.untitled = null;
+            JavaFxTestSupport.onFx(() -> Thread.currentThread().setUncaughtExceptionHandler(handler));
+        }
+    }
+
+    @Test
+    public void aDocumentWhoseTabFailsWithAnErrorIsLetGoOfAsWithAnyFailure() throws Exception {
+        ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
+        registerHistory();
+        FileObject file = file("Error.txt");
+        Thread.UncaughtExceptionHandler handler = JavaFxTestSupport.onFx(
+                () -> Thread.currentThread().getUncaughtExceptionHandler());
+        try {
+            JavaFxTestSupport.onFx(() -> Thread.currentThread().setUncaughtExceptionHandler((thread, thrown) -> { }));
+            Document.broken = true;
+            Document.untitled = file;
+            JavaFxTestSupport.onFx(() -> service.openFile(file, null));
+            JavaFxTestSupport.onFx(() -> { });
+            JavaFxTestSupport.onFx(() -> {
+                assertEquals(0, tabsOf(service, file).size());
+                assertEquals("disposed of, once", 1, Editors.last.disposed);
+            });
+
+            // Opened when asked again; and then its clone has no tab.
+            Document.untitled = null;
+            JavaFxTestSupport.onFx(() -> service.openFile(file, null));
+            JavaFxTestSupport.onFx(() -> { });
+            Document.untitled = file;
+            JavaFxTestSupport.onFx(() -> {
+                assertEquals(1, tabsOf(service, file).size());
+                Document original = Editors.last;
+                org.junit.Assert.assertThrows(AssertionError.class, () -> service.cloneDocument(original));
+                assertEquals(1, original.clones.size());
+                assertEquals("the clone is disposed of", 1, original.clones.get(0).disposed);
+                assertEquals("and not the one that is open", 0, original.disposed);
+            });
+        } finally {
+            Document.broken = false;
             Document.untitled = null;
             JavaFxTestSupport.onFx(() -> Thread.currentThread().setUncaughtExceptionHandler(handler));
         }
@@ -1533,13 +1574,16 @@ public class MultiViewTabTest {
 
         /** The file no document can be made for, if any. */
         static volatile FileObject failing;
+        /** The last document made. */
+        private static volatile Document last;
 
         @Override
         public EditorDocument createDocument(FileObject file) {
             if (file == failing) {
                 throw new IllegalStateException("no document for " + file.getNameExt());
             }
-            return new Document(file);
+            last = new Document(file);
+            return last;
         }
     }
 
@@ -1556,6 +1600,8 @@ public class MultiViewTabTest {
         final List<Document> clones = new ArrayList<>();
         /** The file whose document cannot say its title, so that no tab can be made of it. */
         static volatile FileObject untitled;
+        /** Whether it fails to say it with an {@code Error}. */
+        static volatile boolean broken;
         final List<String> selected = new ArrayList<>();
         int saves;
         int undos;
@@ -1588,6 +1634,9 @@ public class MultiViewTabTest {
         @Override
         public String getTitle() {
             if (file == untitled) {
+                if (broken) {
+                    throw new AssertionError("no title for " + file.getNameExt());
+                }
                 throw new IllegalStateException("no title for " + file.getNameExt());
             }
             return file.getNameExt();

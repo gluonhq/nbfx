@@ -214,6 +214,28 @@ public class NbfxThemeInstallTest {
     }
 
     @Test
+    public void whatItFailsWithIsNotHiddenByAListenerThatCannotBeTakenBack() throws Exception {
+        stayLight();
+        CountedScheme scheme = new CountedScheme();
+        scheme.keepsListeners = true;
+        CountedWindows windows = new CountedWindows();
+        windows.broken = true;
+
+        IllegalStateException failure = JavaFxTestSupport.onFx(
+                () -> assertThrows(IllegalStateException.class, () -> NbfxTheme.install(scheme, windows)));
+
+        assertEquals("no windows today", failure.getMessage());
+        assertEquals("and what else failed is told with it", java.util.List.of("the scheme keeps its listener"),
+                java.util.Arrays.stream(failure.getSuppressed()).map(Throwable::getMessage).toList());
+        assertEquals("the window listener is taken back all the same", 0, windows.listeners);
+
+        windows.broken = false;
+        scheme.keepsListeners = false;
+        JavaFxTestSupport.onFx(() -> NbfxTheme.install(scheme, windows));
+        assertEquals("the next call installs", 1, windows.listeners);
+    }
+
+    @Test
     public void aFailureHalfWayLeavesNothingBehindAndTheNextCallInstalls() throws Exception {
         // Past the first notification, the windows are listened to, and then cannot be gone through.
         stayLight();
