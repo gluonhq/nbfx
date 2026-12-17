@@ -443,15 +443,18 @@ api.plugins (T1)        → api.layer, api.resources
   other options remain caller-owned. Hidden stages receive explicit finite dimensions before capture.
   Automatic content factories, opaque payload restoration and the all-window schema remain unchanged.
 - C3-3j adds `CustomWindowProvider`/`CustomWindowRestoration` for product-owned content recreation.
-  Capture extends live descriptors with opaque `WindowContentState.payload` and safe options (profile
-  id, title, decoration, close policy, resizability); icon/owner/modality remain product-owned. Restore
-  selects exactly one provider per stable id, skips missing/ambiguous providers and already-live ids,
-  applies persisted bounds and visibility over the provider's current options, and shows visible windows without explicit
-  activation after pane focus resolution. Legacy six-field descriptors keep product option defaults.
-  Unresolved ids retain their descriptors across capture, payloads and bounds use fixed-length hashed
-  keys, persisted monotonic generations switch chunk sets only after complete writes, failed content
-  saves preserve the last good payload, strict snapshot read failure prevents pruning, and
-  post-provider failures close content/stages.
+  Capture extends live descriptors with opaque `WindowContentState.payload` and persists only live state
+  (visibility, bounds, remembered-bounds flag and payload/layout chunk counts); title, decoration,
+  profile, close policy and resizability remain product-owned and are no longer written. Legacy
+  descriptors carrying those fields still load but their persisted values are ignored. Restore selects
+  exactly one provider per stable id, skips missing/ambiguous providers and already-live ids, applies
+  persisted bounds and visibility over the provider's current options, and shows visible windows without
+  explicit activation after pane focus resolution. Unresolved ids retain their descriptors across
+  capture, payloads and bounds use fixed-length hashed keys, persisted monotonic generations switch
+  chunk sets only after complete writes, failed content saves preserve the last good payload, strict
+  snapshot read failure prevents pruning, and post-provider failures close content/stages. Detached
+  `WINDOW_OPTIONS` fields written by a newer schema are preserved verbatim across layout saves instead
+  of being downgraded to `v1`.
 - C3-3k adds registry-independent `LayoutXml.readNode`/`writeNode` for `LayoutNode` snapshots and
   persists custom `WindowContentState.layout` as a generation-matched sidecar. Capture stores the
   layout returned by `saveState()`; restore passes it unchanged to `CustomWindowProvider`. Malformed

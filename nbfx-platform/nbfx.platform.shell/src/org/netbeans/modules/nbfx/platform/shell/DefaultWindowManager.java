@@ -1337,8 +1337,7 @@ final class DefaultWindowManager implements WindowManager {
             states.add(new AppState.CustomWindowState(id, stage.isShowing(),
                     new AppState.WindowBounds(stage.getX(), stage.getY(),
                             stage.getWidth(), stage.getHeight(), false),
-                    options.rememberBounds(), options.profile() == null ? null : options.profile().id(),
-                    options.title(), options.decoration(), options.closePolicy(), options.resizable(), payload, layout));
+                    options.rememberBounds(), null, null, null, null, null, payload, layout));
         }
         for (WindowId id : unresolvedCustomWindows) {
             if (!custom.containsKey(id)) {

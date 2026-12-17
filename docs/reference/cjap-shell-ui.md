@@ -983,15 +983,18 @@ options remember bounds. Missing or structurally invalid descriptors fall back t
 creation and legacy bounds; a valid descriptor with malformed visibility defaults to shown while
 retaining its other fields.
 
-C3-3j extends the descriptor with opaque content payload and safe option fields. Old six-field descriptors
-remain valid and leave those options at product defaults. Capture reads `WindowContent.saveState()` and
-the effective window options; payload encoding preserves empty and arbitrary strings and uses fixed-length
+C3-3j extends the descriptor with opaque content payload. Old six-, twelve- and thirteen-field descriptors
+remain readable, though their option fields are ignored; current descriptors persist only visibility,
+bounds, the remembered-bounds flag and payload/layout chunk counts, because title, decoration, close
+policy, profile and resizability are owned by the product's current options. Capture reads
+`WindowContent.saveState()`; payload encoding preserves empty and arbitrary strings and uses fixed-length
 hashed keys with persisted monotonic generations below preference limits. Bounds use the same hashed
 identity with legacy-read fallback. A failed save preserves the last good payload, strict descriptor read
 failure prevents capture from pruning stored windows, and oversized payloads keep current metadata.
-Invalid custom `REDOCK` metadata falls back to the provider's close policy, and blank titles round-trip
-exactly. Custom-window descriptors and detached `WINDOW_OPTIONS` carry a `v1` schema token; descriptors
-written by a newer schema are preserved untouched and are not rewritten as `v1`. Restore asks the single supporting `CustomWindowProvider` for fresh content/current options,
+Invalid legacy custom `REDOCK` metadata reads as absent and the provider's close policy applies.
+Custom-window descriptors and detached `WINDOW_OPTIONS` carry a `v1` schema token; descriptors or options
+written by a newer schema are preserved untouched and are not rewritten or downgraded to `v1` on the next
+save. Restore asks the single supporting `CustomWindowProvider` for fresh content/current options,
 applies persisted bounds and visibility, and creates the stage without activation. Missing, ambiguous or failed restores
 preserve their descriptors; already-live product ids win.
 

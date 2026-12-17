@@ -519,9 +519,6 @@ public final class AppState {
             raw = raw.substring(tab + 1);
         }
         String[] fields = raw.split("\t", -1);
-        if (fields.length != 6 && fields.length != 12 && fields.length != 13) {
-            return null;
-        }
         double width = parseDouble(fields, 3);
         double height = parseDouble(fields, 4);
         if (!Double.isFinite(width) || !Double.isFinite(height) || width <= 0 || height <= 0) {
@@ -529,6 +526,19 @@ public final class AppState {
         }
         boolean visible = !"false".equals(fields[0]);
         boolean rememberBounds = "true".equals(fields[5]);
+        // The current shape keeps only live state: visibility, bounds, remembered-bounds flag and
+        // the payload/layout chunk counts. Title, decoration, profile, close policy and
+        // resizability are owned by the product's current options on restore.
+        if (fields.length == 8) {
+            return new CustomWindowState(id, visible,
+                    new WindowBounds(parseDouble(fields, 1), parseDouble(fields, 2), width, height, false),
+                    rememberBounds, null, null, null, null, null,
+                    decodePayload(key, fields[6]),
+                    decodeLayout(key, fields[6], fields[7]));
+        }
+        if (fields.length != 6 && fields.length != 12 && fields.length != 13) {
+            return null;
+        }
         if (fields.length == 6) {
             return new CustomWindowState(id, visible,
                     new WindowBounds(parseDouble(fields, 1), parseDouble(fields, 2), width, height, false),
@@ -574,11 +584,8 @@ public final class AppState {
         WindowBounds bounds = state.bounds();
         return "v1\t" + String.join("\t", Boolean.toString(state.visible()), Double.toString(bounds.x()),
                 Double.toString(bounds.y()), Double.toString(bounds.width()), Double.toString(bounds.height()),
-                Boolean.toString(state.rememberBounds()), encodeNullableToken(state.profileId()),
-                encodeNullableToken(state.title()), state.decoration() == null ? "" : state.decoration().name(),
-                state.closePolicy() == null ? "" : state.closePolicy().name(),
-                state.resizable() == null ? "" : state.resizable().toString(),
-                generation + ":" + payloadChunks, Integer.toString(layoutChunks));
+                Boolean.toString(state.rememberBounds()), generation + ":" + payloadChunks,
+                Integer.toString(layoutChunks));
     }
 
     private static String encodeToken(String value) {
@@ -1060,12 +1067,25 @@ public final class AppState {
      */
     public record PaneLayout(PaneRole role, double x, double y, double width, double height,
                       List<TabEntry> tabs, int activeIndex, Minimized minimized, PaneKind kind,
-                      FloatingOptions floatingOptions, DockGroupId groupId) {
+                      FloatingOptions floatingOptions, DockGroupId groupId,
+                      String preservedWindowOptions) {
 
         public PaneLayout {
             kind = kind != null ? kind : defaultKind(role);
             floatingOptions = role == PaneRole.DETACHED ? floatingOptions : null;
             groupId = role == PaneRole.DETACHED ? groupId : null;
+            preservedWindowOptions = role == PaneRole.DETACHED && preservedWindowOptions != null
+                    && !preservedWindowOptions.isBlank() ? preservedWindowOptions : null;
+            if (preservedWindowOptions != null) {
+                floatingOptions = null;
+            }
+        }
+
+        /** Compatibility constructor without a preserved newer-build options field. */
+        public PaneLayout(PaneRole role, double x, double y, double width, double height,
+                          List<TabEntry> tabs, int activeIndex, Minimized minimized, PaneKind kind,
+                          FloatingOptions floatingOptions, DockGroupId groupId) {
+            this(role, x, y, width, height, tabs, activeIndex, minimized, kind, floatingOptions, groupId, null);
         }
 
         /** A pane that is showing, or detached: not minimized; of the kind its role implies. */
@@ -1101,7 +1121,7 @@ public final class AppState {
         /** This pane of {@code kind} (an editor group split off the editor pane, say). */
         public PaneLayout withKind(PaneKind kind) {
             return new PaneLayout(role, x, y, width, height, tabs, activeIndex, minimized, kind,
-                    floatingOptions, groupId);
+                    floatingOptions, groupId, preservedWindowOptions);
         }
 
         /**
@@ -1157,13 +1177,19 @@ public final class AppState {
         /** This detached pane with the supplied effective window options. */
         public PaneLayout withFloatingOptions(FloatingOptions options) {
             return new PaneLayout(role, x, y, width, height, tabs, activeIndex, minimized, kind,
-                    options, groupId);
+                    options, groupId, null);
+        }
+
+        /** Preserves an options field written by a newer build instead of rewriting it. */
+        PaneLayout withPreservedWindowOptions(String raw) {
+            return new PaneLayout(role, x, y, width, height, tabs, activeIndex, minimized, kind,
+                    null, groupId, raw);
         }
 
         /** This detached pane with its persisted physical group identity. */
         PaneLayout withGroupId(DockGroupId groupId) {
             return new PaneLayout(role, x, y, width, height, tabs, activeIndex, minimized, kind,
-                    floatingOptions, groupId);
+                    floatingOptions, groupId, preservedWindowOptions);
         }
 
         /**
@@ -1225,7 +1251,7 @@ public final class AppState {
         /** This pane minimized as {@code state} says ({@code null} for showing). */
         public PaneLayout withMinimized(Minimized state) {
             return new PaneLayout(role, x, y, width, height, tabs, activeIndex, state, kind,
-                    floatingOptions, groupId);
+                    floatingOptions, groupId, preservedWindowOptions);
         }
 
         /** This pane with its editor tabs removed, and {@code activeIndex} adjusted accordingly. */
@@ -1242,7 +1268,7 @@ public final class AppState {
             }
             return new PaneLayout(role, x, y, width, height, kept,
                     active >= 0 ? active : (kept.isEmpty() ? -1 : 0), minimized, kind,
-                    floatingOptions, groupId);
+                    floatingOptions, groupId, preservedWindowOptions);
         }
     }
 
@@ -1494,11 +1520,43 @@ public final class AppState {
         if (layout == null || layout.isEmpty()) {
             node.remove(key);
         } else {
+            Layout previous = readLayout(key, guard);
+            List<PaneLayout> panes = new ArrayList<>(layout.panes());
+            if (!previous.isEmpty()) {
+                Set<String> usedPreserved = new LinkedHashSet<>();
+                for (int i = 0; i < panes.size(); i++) {
+                    PaneLayout pane = panes.get(i);
+                    if (pane.role() != PaneRole.DETACHED || pane.preservedWindowOptions() != null) {
+                        continue;
+                    }
+                    String preserved = null;
+                    if (pane.groupId() != null) {
+                        for (PaneLayout old : previous.panes()) {
+                            if (old.role() == PaneRole.DETACHED && pane.groupId().equals(old.groupId())
+                                    && old.preservedWindowOptions() != null
+                                    && usedPreserved.add(old.preservedWindowOptions())) {
+                                preserved = old.preservedWindowOptions();
+                                break;
+                            }
+                        }
+                    }
+                    if (preserved == null && i < previous.panes().size()) {
+                        PaneLayout old = previous.panes().get(i);
+                        if (old.role() == PaneRole.DETACHED && old.preservedWindowOptions() != null
+                                && usedPreserved.add(old.preservedWindowOptions())) {
+                            preserved = old.preservedWindowOptions();
+                        }
+                    }
+                    if (preserved != null) {
+                        panes.set(i, pane.withPreservedWindowOptions(preserved));
+                    }
+                }
+            }
             StringBuilder sb = new StringBuilder(guard)
                     .append(FIELD_SEP).append(layout.focusedIndex())
                     .append(FIELD_SEP).append(layout.dock() == null ? "" : DockTrees.format(layout.dock()))
                     .append(FIELD_SEP).append(layout.maximizedIndex());
-            for (PaneLayout pane : layout.panes()) {
+            for (PaneLayout pane : panes) {
                 sb.append('\n').append(serialize(pane));
             }
             try {
@@ -1536,7 +1594,9 @@ public final class AppState {
                 .append(FIELD_SEP).append(pane.width())
                 .append(FIELD_SEP).append(pane.height())
                 .append(FIELD_SEP).append(pane.activeIndex());
-        if (pane.role() == PaneRole.DETACHED && pane.floatingOptions() != null) {
+        if (pane.role() == PaneRole.DETACHED && pane.preservedWindowOptions() != null) {
+            sb.append(FIELD_SEP).append(pane.preservedWindowOptions());
+        } else if (pane.role() == PaneRole.DETACHED && pane.floatingOptions() != null) {
             PaneLayout.FloatingOptions options = pane.floatingOptions();
             sb.append(FIELD_SEP).append(WINDOW_OPTIONS)
                     .append(TAB_SEP).append("v1")
@@ -1598,8 +1658,17 @@ public final class AppState {
         PaneLayout.Minimized minimized = parseMinimized(role, head);
         int tabStart = 6;
         PaneLayout.FloatingOptions floatingOptions = null;
+        String preservedWindowOptions = null;
         if (role == PaneRole.DETACHED && f.length > tabStart && isWindowOptions(f[tabStart])) {
-            floatingOptions = parseFloatingOptions(f[tabStart]);
+            String field = f[tabStart];
+            String[] parts = field.split(TAB_SEP, -1);
+            if (parts.length > 1 && parts[1].matches("v\\d+") && !"v1".equals(parts[1])) {
+                // Options written by a newer build: ignore their contents but keep the field so
+                // the next save does not downgrade it to v1.
+                preservedWindowOptions = field;
+            } else {
+                floatingOptions = parseFloatingOptions(field);
+            }
             tabStart++;
         }
         DockGroupId groupId = null;
@@ -1627,7 +1696,7 @@ public final class AppState {
         }
         return new PaneLayout(role, parseDouble(f, 1), parseDouble(f, 2),
                 parseDouble(f, 3), parseDouble(f, 4), tabs, active, minimized, kind,
-                floatingOptions, groupId);
+                floatingOptions, groupId, preservedWindowOptions);
     }
 
     private static boolean isWindowOptions(String field) {

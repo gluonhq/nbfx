@@ -97,10 +97,25 @@ public class CustomWindowStateTest {
                     .encodeToString(id.value().getBytes(StandardCharsets.UTF_8)) + ".session";
             prefs.put(padded, prefs.get(canonical, ""));
 
-            assertEquals(state, appState.customWindowState(id));
-            assertEquals("", appState.customWindowState(id).title());
-            assertEquals(titled, appState.customWindowState(other));
-            assertEquals(List.of(state, titled), appState.customWindowStates());
+            CustomWindowState read = appState.customWindowState(id);
+            assertEquals(state.visible(), read.visible());
+            assertEquals(state.bounds(), read.bounds());
+            assertEquals(state.rememberBounds(), read.rememberBounds());
+            assertEquals(payload, read.contentState());
+            assertNull("profile is product-owned and not persisted", read.profileId());
+            assertNull("title is product-owned and not persisted", read.title());
+            assertNull("decoration is product-owned and not persisted", read.decoration());
+            assertNull("close policy is product-owned and not persisted", read.closePolicy());
+            assertNull("resizability is product-owned and not persisted", read.resizable());
+            CustomWindowState readTitled = appState.customWindowState(other);
+            assertEquals(titled.visible(), readTitled.visible());
+            assertEquals(titled.rememberBounds(), readTitled.rememberBounds());
+            assertNull(readTitled.title());
+            String sessionKey = java.util.Arrays.stream(prefs.keys())
+                    .filter(k -> k.endsWith(".session")).findFirst().orElseThrow();
+            String raw = prefs.get(sessionKey, "");
+            assertFalse("option fields are not written: " + raw, raw.contains("presentation"));
+            assertFalse("option fields are not written: " + raw, raw.contains("HIDE"));
         } finally {
             prefs.removeNode();
         }
@@ -148,7 +163,7 @@ public class CustomWindowStateTest {
             CustomWindowState restored = appState.customWindowState(id);
             assertEquals(layout, restored.layout());
             assertEquals(state.contentState(), restored.contentState());
-            assertEquals(state.title(), restored.title());
+            assertNull(restored.title());
         } finally {
             prefs.removeNode();
         }
@@ -200,7 +215,7 @@ public class CustomWindowStateTest {
             CustomWindowState restored = appState.customWindowState(id);
             assertNull(restored.layout());
             assertEquals(Map.of("k", "v"), restored.contentState());
-            assertEquals("T", restored.title());
+            assertNull(restored.title());
             assertFalse(restored.visible());
         } catch (java.security.NoSuchAlgorithmException ex) {
             throw new RuntimeException(ex);
@@ -278,7 +293,7 @@ public class CustomWindowStateTest {
 
             AppState.CustomWindowState restored = appState.customWindowState(id);
             assertNull(restored.layout());
-            assertEquals("T", restored.title());
+            assertNull(restored.title());
             assertEquals(Map.of("k", "v"), restored.contentState());
         } finally {
             prefs.removeNode();
@@ -303,7 +318,7 @@ public class CustomWindowStateTest {
 
             AppState.CustomWindowState restored = appState.customWindowState(id);
             assertEquals(previousLayout, restored.layout());
-            assertEquals("T2", restored.title());
+            assertNull(restored.title());
             assertEquals(Map.of("k", "v2"), restored.contentState());
         } finally {
             prefs.removeNode();
@@ -398,6 +413,39 @@ public class CustomWindowStateTest {
             assertNull(state.closePolicy());
             appState.saveCustomWindows(List.of(state));
             assertNull(appState.customWindowState(id).closePolicy());
+        } finally {
+            prefs.removeNode();
+        }
+    }
+
+    @Test
+    public void newerDescriptorKeepsIdentityPayloadAndLayoutAcrossSave() throws Exception {
+        Preferences prefs = Preferences.userRoot().node("nbfx-custom-newer-" + System.nanoTime());
+        try {
+            AppState appState = new AppState(prefs);
+            WindowId future = WindowId.of("product:window.future");
+            LayoutNode layout = new LayoutNode.Group(DockGroupId.of("product:future"));
+            appState.saveCustomWindows(List.of(new CustomWindowState(future, false,
+                    new WindowBounds(0, 0, 320, 240, false), true,
+                    null, "Future", null, null, null, Map.of("k", "v"), layout)));
+            String futureKey = java.util.Arrays.stream(prefs.keys())
+                    .filter(k -> k.startsWith("custom.window.") && k.endsWith(".session"))
+                    .findFirst().orElseThrow();
+            String futureBase = futureKey.substring(0, futureKey.length() - ".session".length());
+            String newer = "v9\tfuture-shape\tpreserved";
+            prefs.put(futureKey, newer);
+
+            WindowId live = WindowId.of("product:window.live");
+            appState.saveCustomWindows(List.of(new CustomWindowState(live, true,
+                    new WindowBounds(5, 6, 400, 300, false), true)));
+
+            assertEquals(newer, prefs.get(futureKey, null));
+            assertEquals(future, WindowId.of(prefs.get(futureBase + ".id", "")));
+            assertTrue(java.util.Arrays.stream(prefs.keys())
+                    .anyMatch(k -> k.startsWith(futureBase + ".payload.")));
+            assertTrue(java.util.Arrays.stream(prefs.keys())
+                    .anyMatch(k -> k.startsWith(futureBase + ".layout.")));
+            assertNull(appState.customWindowState(future));
         } finally {
             prefs.removeNode();
         }

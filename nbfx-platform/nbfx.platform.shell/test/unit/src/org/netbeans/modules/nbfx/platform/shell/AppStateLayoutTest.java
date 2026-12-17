@@ -33,6 +33,7 @@ import org.netbeans.modules.nbfx.platform.workspace.DockTrees;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import java.util.List;
 import java.util.function.BiFunction;
+import java.util.prefs.Preferences;
 import javafx.geometry.Rectangle2D;
 import javafx.geometry.Side;
 import javafx.stage.Screen;
@@ -310,6 +311,34 @@ public class AppStateLayoutTest {
         assertNotNull(beforeVisibility);
         assertTrue(beforeVisibility.floatingOptions().visible());
         assertNull(beforeVisibility.floatingOptions().redockAnchor());
+    }
+
+    @Test
+    public void newerDetachedWindowOptionsSurviveRoundTripAndNextSave() throws Exception {
+        Preferences prefs = Preferences.userRoot().node("nbfx-layout-newer-options-" + System.nanoTime());
+        try {
+            AppState appState = new AppState(prefs);
+            String field = "WINDOW_OPTIONS\rv2\rfuture\roptions\r\rkeep";
+            PaneLayout read = AppState.parsePane("DETACHED\t100\t200\t640\t480\t0\t"
+                    + field + "\tGROUP_ID\rtool:future\tVIEW\rprojects\r0\r0\r0");
+
+            assertNotNull(read);
+            assertNull(read.floatingOptions());
+            String serialized = AppState.serialize(read);
+            assertTrue(serialized.contains(field));
+            assertEquals(read, AppState.parsePane(serialized));
+
+            appState.setSessionLayout(new Layout(List.of(read), -1));
+            PaneLayout rewritten = read.withFloatingOptions(new PaneLayout.FloatingOptions(
+                    "presentation", WindowDecoration.NATIVE, WindowClosePolicy.CLOSE_CONTENT, true, true));
+            appState.setSessionLayout(new Layout(List.of(rewritten), -1));
+
+            PaneLayout saved = appState.getSessionLayout().panes().getFirst();
+            assertEquals(field, saved.preservedWindowOptions());
+            assertTrue(AppState.serialize(saved).contains(field));
+        } finally {
+            prefs.removeNode();
+        }
     }
 
     @Test

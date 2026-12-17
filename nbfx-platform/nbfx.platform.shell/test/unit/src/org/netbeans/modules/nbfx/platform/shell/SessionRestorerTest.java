@@ -795,6 +795,56 @@ public class SessionRestorerTest {
     }
 
     @Test
+    public void throwingCompletionCallbackDoesNotPreventFocus() throws InterruptedException {
+        AtomicReference<Fixture> fixture = new AtomicReference<>();
+        AtomicInteger focusRequests = new AtomicInteger();
+        MockLookup.setInstances();
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                Fixture f = new Fixture();
+                fixture.set(f);
+                unregisterOtherMainPanes(f.main);
+                MockLookup.setLayersAndInstances(f.contentManager);
+                Region content = new Region() {
+                    @Override
+                    public void requestFocus() {
+                        focusRequests.incrementAndGet();
+                    }
+                };
+                content.setFocusTraversable(true);
+                Tab tab = new Tab("Focused view", content);
+                NbfxTabPane.setViewId(tab, "restore.focus.throwing.done");
+                NbfxTabPane.attachTab(f.main, tab);
+                f.appState.setSessionLayout(new Layout(List.of(PaneLayout.docked(PaneRole.MAIN,
+                        List.of(TabEntry.view("restore.focus.throwing.done")), 0)), -1));
+                SessionRestorer restorer = new SessionRestorer(
+                        f.appState, _ -> tab, () -> null);
+                restorer.restoreSession(_ -> {
+                    throw new IllegalStateException("completion callback failed");
+                });
+                return null;
+            });
+            JavaFxTestSupport.onFx(() -> null);
+            JavaFxTestSupport.onFx(() -> {
+                assertTrue("focus is requested even when the completion callback throws",
+                        focusRequests.get() > 0);
+                return null;
+            });
+        } finally {
+            JavaFxTestSupport.onFx(() -> {
+                try {
+                    if (fixture.get() != null) {
+                        fixture.get().close();
+                    }
+                } finally {
+                    MockLookup.setInstances();
+                }
+                return null;
+            });
+        }
+    }
+
+    @Test
     public void hiddenPersistedFocusFallsBackToMainDocument() throws InterruptedException {
         AtomicReference<Fixture> fixture = new AtomicReference<>();
         AtomicReference<File> tempFile = new AtomicReference<>();
