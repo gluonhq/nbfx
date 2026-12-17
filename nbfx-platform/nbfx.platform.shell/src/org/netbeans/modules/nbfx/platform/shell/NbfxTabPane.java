@@ -2363,6 +2363,8 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
                 boolean primary = area != null && area.isPrimary(newPane);
                 if (!primary) {
                     TAB_PANES.remove(newPane);
+                } else {
+                    area.releaseDetached(newPane);
                 }
                 PANES_PENDING_CLOSE.remove(newPane);
                 if (lastFocusedPane == newPane) {

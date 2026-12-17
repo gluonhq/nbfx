@@ -718,6 +718,67 @@ public class DockAreaTest {
     }
 
     @Test
+    public void detachedPrimaryStaysOutWhenItBecomesNonEmptyAgain() throws Exception {
+        Fixture f = onFx(Fixture::new);
+        onFx(() -> {
+            Anchor<StackPane> anchor = f.area.detach(f.navigator);
+            assertNotNull(anchor);
+            assertFalse(f.area.contains(f.navigator));
+            assertFalse(f.area.isPrimaryHidden(f.navigator));
+
+            // Reordering the only tab of a floating group removes and re-adds it, making the pane
+            // empty and non-empty again.
+            f.navigator.getChildren().clear();
+            f.navigator.getChildren().add(new Region());
+            return null;
+        });
+        pulse();
+        onFx(() -> {
+            assertFalse("a floating permanent pane is not pulled back",
+                    f.area.contains(f.navigator));
+            assertFalse(f.area.isPrimaryHidden(f.navigator));
+
+            // Closing its floating window releases the pane for showing again.
+            f.area.releaseDetached(f.navigator);
+            assertTrue(f.area.isPrimaryHidden(f.navigator));
+            f.area.showPrimary(f.navigator);
+            assertTrue(f.area.contains(f.navigator));
+            return null;
+        });
+        pulse();
+        onFx(() -> {
+            assertTrue(f.area.contains(f.navigator));
+            return null;
+        });
+    }
+
+    @Test
+    public void dockDetachedPaneIsNoLongerTreatedAsFloating() throws Exception {
+        Fixture f = onFx(Fixture::new);
+        onFx(() -> {
+            f.area.detach(f.navigator);
+            f.area.dockDetached(f.navigator, new DropTarget<>(f.main, Side.LEFT));
+            assertTrue(f.area.contains(f.navigator));
+
+            // Emptying a docked permanent pane hides it; opening content brings it back.
+            f.navigator.getChildren().clear();
+            return null;
+        });
+        pulse();
+        onFx(() -> {
+            assertFalse(f.area.contains(f.navigator));
+            assertTrue(f.area.isPrimaryHidden(f.navigator));
+            f.navigator.getChildren().add(new Region());
+            return null;
+        });
+        pulse();
+        onFx(() -> {
+            assertTrue(f.area.contains(f.navigator));
+            return null;
+        });
+    }
+
+    @Test
     public void detachedPaneCanBeRedockedAtRequestedTarget() throws Exception {
         Fixture f = onFx(Fixture::new);
         onFx(() -> {

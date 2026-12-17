@@ -313,6 +313,70 @@ public class WindowManagerTest {
     }
 
     @Test
+    public void floatingPermanentPaneStaysOutWhenTabMovesWithinItsGroup() throws InterruptedException {
+        NbfxTabPane[] panes = new NbfxTabPane[2];
+        FloatingWindow[] window = new FloatingWindow[1];
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+                NbfxTabPane navigator = new NbfxTabPane(PaneRole.NAVIGATOR);
+                panes[0] = main;
+                panes[1] = navigator;
+                DefaultContentManager contentManager = new DefaultContentManager();
+                java.util.Map<String, NbfxTabPane> created = new java.util.LinkedHashMap<>();
+                created.put(PaneRole.MAIN.name(), main);
+                created.put(PaneRole.NAVIGATOR.name(), navigator);
+                Docking.create(new WindowComposition(List.of(), null), created);
+                DefaultWindowManager manager = new DefaultWindowManager(contentManager);
+                ViewContent content = new ViewContent(new FakeView("float.primary", "Projects"));
+                contentManager.open(content);
+                Tab tab = new Tab("Projects");
+                NbfxTabPane.setViewId(tab, "float.primary");
+                NbfxTabPane.attachTab(navigator, tab);
+
+                DockGroupId group = navigator.groupId();
+                window[0] = manager.floatGroup(group, floatingOptions(), 30, 40);
+                assertTrue(window[0].stage().isShowing());
+                assertFalse(Docking.area().contains(navigator));
+
+                // Reordering the only tab removes and re-adds it within the floating group.
+                NbfxTabPane.moveTab(navigator, tab, 0);
+                assertFalse("the floating permanent pane is not pulled back",
+                        Docking.area().contains(navigator));
+                assertTrue(window[0].stage().isShowing());
+                assertEquals(List.of(tab), navigator.getTabs());
+                return null;
+            });
+            JavaFxTestSupport.onFx(() -> {
+                assertFalse(Docking.area().contains(panes[1]));
+                assertTrue(window[0].stage().isShowing());
+
+                // Closing the floating window releases the permanent pane to be shown again.
+                NbfxTabPane.closeFloatingPane(panes[1], false);
+                assertFalse(window[0].stage().isShowing());
+                assertTrue(Docking.area().isPrimaryHidden(panes[1]));
+                Docking.area().showPrimary(panes[1]);
+                assertTrue(Docking.area().contains(panes[1]));
+                return null;
+            });
+        } finally {
+            JavaFxTestSupport.onFx(() -> {
+                if (window[0] != null && window[0].stage().isShowing()) {
+                    NbfxTabPane.closeFloatingPane(panes[1], true);
+                }
+                if (panes[1] != null) {
+                    NbfxTabPane.unregister(panes[1]);
+                }
+                if (panes[0] != null) {
+                    NbfxTabPane.unregister(panes[0]);
+                }
+                disposeDocking();
+                return null;
+            });
+        }
+    }
+
+    @Test
     public void floatsGroupAndRedocksToEdgePreservingGroup() throws InterruptedException {
         JavaFxTestSupport.onFx(() -> {
             NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);

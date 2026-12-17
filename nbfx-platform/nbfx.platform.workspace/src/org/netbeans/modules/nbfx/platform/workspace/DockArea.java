@@ -908,7 +908,19 @@ public final class DockArea<N extends Node> extends StackPane {
         anchors.remove(pane);
         // Keep the emptiness binding alive while the pane is floating: it still drives
         // hide-when-empty after the pane is redocked, and the pane may be opened into.
+        detached.add(pane);
         return anchor;
+    }
+
+    /**
+     * Marks a detached pane whose floating window closed without redocking it as no longer
+     * floating, so a permanent pane can be shown again. Unlike {@link #forget(Object)} it keeps the
+     * pane's emptiness observation alive.
+     *
+     * @param pane the pane whose floating window closed
+     */
+    public void releaseDetached(N pane) {
+        detached.remove(pane);
     }
 
     /**
@@ -935,6 +947,7 @@ public final class DockArea<N extends Node> extends StackPane {
         }
         unmaximize();
         splitNode(target.isArea() ? root : target.pane(), target.side(), pane, DEFAULT_SHARE);
+        detached.remove(pane);
         anchors.remove(pane);
         watchEmptiness(pane);
         LOG.fine(() -> "Redocked a detached pane " + target.side()
@@ -1378,6 +1391,7 @@ public final class DockArea<N extends Node> extends StackPane {
      * pane the anchor's side (or the left) with the default share.
      */
     private void reattach(N pane) {
+        detached.remove(pane);
         Anchor<N> anchor = resolveAnchor(pane, anchors.remove(pane));
         Node target = anchor == null || anchor.joins() ? null : anchorTarget(anchor);
         if (target != null) {

@@ -70,6 +70,16 @@ public class ViewContentTest {
     }
 
     @Test
+    public void encodesTheEscapePrefixAndKeepsIdsDistinct() {
+        ContentId slash = ViewContent.contentId("a/b");
+        ContentId escaped = ViewContent.contentId("a_2fb");
+
+        assertEquals(ContentId.of("nbfx:view.a_2fb"), slash);
+        assertEquals(ContentId.of("nbfx:view.a_5f2fb"), escaped);
+        assertNotEquals(slash, escaped);
+    }
+
+    @Test
     public void blankViewIdUsesAStableFallback() {
         ViewContent content = new ViewContent(new FakeView(" ", "Title"));
 
