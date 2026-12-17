@@ -242,6 +242,34 @@ final class GitActions {
         }
     }
 
+    /** Revert Commit: a commit of the repository that is asked for is undone with a new one. */
+    void revertCommit() {
+        of((actions, read) -> actions.revertCommit(read));
+    }
+
+    /** Reset: the branch checked out goes to a commit that is asked for. */
+    void reset() {
+        of((actions, read) -> actions.reset(read));
+    }
+
+    /** Export Commit: a commit of the repository that is asked for, as a patch. */
+    void exportCommit() {
+        of((actions, read) -> actions.exportCommit(read));
+    }
+
+    /** Export Uncommitted Changes: those of the files and the folders the actions are of, as a patch. */
+    void exportChanges() {
+        List<Path> selected = selected();
+        if (!selected.isEmpty()) {
+            of(treeOf(selected), (actions, read) -> actions.exportChanges(read, selected));
+        }
+    }
+
+    /** Apply Patch: a patch that is asked for, to the files of the repository. */
+    void applyPatch() {
+        of((actions, read) -> actions.applyPatch(read));
+    }
+
     /** Ignore: the files and the folders the actions are of are written to the {@code .gitignore} of their working tree. */
     void ignore() {
         List<Path> selected = selected();

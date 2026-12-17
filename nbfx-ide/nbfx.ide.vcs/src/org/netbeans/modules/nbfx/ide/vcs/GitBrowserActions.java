@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.ide.vcs;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.ZoneId;
@@ -296,11 +297,11 @@ final class GitBrowserActions {
      * the conflict resolved.
      */
     void commitAll(GitRepositoryInfo repository) {
-        commitAll(repository, "");
+        commitAll(repository, GitCommitDraft.of(""));
     }
 
-    /** As {@link #commitAll(GitRepositoryInfo)}, with {@code text} as the message at first. */
-    private void commitAll(GitRepositoryInfo repository, String text) {
+    /** As {@link #commitAll(GitRepositoryInfo)}, with what {@code draft} tells at first. */
+    private void commitAll(GitRepositoryInfo repository, GitCommitDraft draft) {
         Path root = repository.root();
         READS.post(() -> {
             VcsStatus status;
@@ -313,6 +314,7 @@ final class GitBrowserActions {
             }
             VcsStatus read = status;
             String said = problem;
+            GitCommitDraft.Known known = GitCommitDraft.known(root);
             Platform.runLater(() -> {
                 if (read == null) {
                     ErrorReporter.report(message("Git.commit.title"), message("Git.error"), said, null);
@@ -322,7 +324,7 @@ final class GitBrowserActions {
                     inform("Git.commit.title", message("Git.status.clean.HEAD_VS_WORKING_TREE"));
                 } else {
                     askAndCommit(repository, repository.name(), read.files(VcsCompareMode.HEAD_VS_WORKING_TREE),
-                            "Git.commit.all", text, said2 -> GitClient.commitAll(root, said2));
+                            "Git.commit.all", draft, known, drafted -> GitClient.commitAll(root, drafted));
                 }
             });
         });
@@ -497,6 +499,7 @@ final class GitBrowserActions {
             }
             VcsStatus read = status;
             String said = problem;
+            GitCommitDraft.Known known = GitCommitDraft.known(root);
             Platform.runLater(() -> {
                 String name = chosen.name();
                 if (chosen.outside() != null) {
@@ -515,9 +518,9 @@ final class GitBrowserActions {
                         inform("Git.commit.title", NbBundle.getMessage(GitBrowserActions.class, "Git.commit.nothing", name));
                     } else {
                         // Of several, the files that are listed, also with every one of them ticked.
-                        askAndCommit(repository, name, chosen.listed() ? changes : null, "Git.commit.title", null,
+                        askAndCommit(repository, name, chosen.listed() ? changes : null, "Git.commit.title", null, known,
                                 chosen.several() ? null
-                                        : said2 -> GitClient.commitOf(root, chosen.paths().getFirst(), said2));
+                                        : drafted -> GitClient.commitOf(root, chosen.paths().getFirst(), drafted));
                     }
                 }
             });
@@ -534,12 +537,14 @@ final class GitBrowserActions {
      * @param name the file or the folder that is committed, as it is said over the message
      * @param changes the files of a folder that changed, or {@code null} for a commit of one file
      * @param okKey what the button that commits says
-     * @param all the message at first of a commit of every change of the repository, or
-     *        {@code null} for one of what is selected
+     * @param all what a commit of every change of the repository has at first, or {@code null}
+     *        for one of what is selected
+     * @param known what git knows: who commits, and the last commit, which can be amended
      * @param commit commits all of it; {@code null} to commit the files ticked, also when all are
      */
     private void askAndCommit(GitRepositoryInfo repository, String name, List<VcsFileStatus> changes, String okKey,
-            String all, java.util.function.Function<String, GitClient.Result> commit) {
+            GitCommitDraft all, GitCommitDraft.Known known,
+            java.util.function.Function<GitCommitDraft, GitClient.Result> commit) {
         FileList files = changes == null ? null : new FileList(changes);
         Label scope = new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.commit.scope.file", name));
         if (files != null) {
@@ -548,28 +553,77 @@ final class GitBrowserActions {
         }
         scope.setWrapText(true);
         scope.getStyleClass().add("git-commit-scope");
-        TextArea text = new TextArea(all == null ? "" : all);
+        TextArea text = new TextArea(all == null ? "" : all.message());
         text.setPromptText(message("Git.commit.message"));
         text.setPrefRowCount(5);
         text.setPrefColumnCount(36);
         text.setWrapText(true);
         GridPane.setVgrow(text, Priority.ALWAYS);
+        TextField author = new TextField(known.author());
+        TextField committer = new TextField(known.committer());
+        CheckBox amend = new CheckBox(message("Git.commit.amend"));
+        amend.setDisable(known.last() == null);
+        Label pushed = new Label(message("Git.commit.amend.pushed"));
+        pushed.getStyleClass().addAll("git-dialog-note", "git-dialog-warning");
+        pushed.visibleProperty().bind(amend.selectedProperty().map(amends -> amends && known.pushed()));
+        pushed.managedProperty().bind(pushed.visibleProperty());
+        // The message and the author of the commit that is amended, not over what was typed.
+        amend.selectedProperty().addListener((observable, was, amends) -> {
+            if (author.getText().equals(amends ? known.author() : known.lastAuthor())) {
+                author.setText(amends ? known.lastAuthor() : known.author());
+            }
+            if (amends && text.getText().isBlank()) {
+                text.setText(known.lastMessage());
+            } else if (!amends && text.getText().equals(known.lastMessage())) {
+                text.clear();
+            }
+        });
+        if (all != null) {
+            amend.setSelected(all.amended() != null && known.last() != null);
+            if (all.author() != null) {
+                author.setText(all.author());
+            }
+            if (all.committer() != null) {
+                committer.setText(all.committer());
+            }
+        }
+        // Only what differs from what git takes by itself is told to it.
+        Supplier<GitCommitDraft> draft = () -> new GitCommitDraft(text.getText().strip(),
+                amend.isSelected() ? known.last() : null,
+                author.getText().equals(amend.isSelected() ? known.lastAuthor() : known.author()) ? null : author.getText(),
+                committer.getText().equals(known.committer()) ? null : committer.getText());
         Form form = new Form("Git.commit.title", null, null, null);
         form.add(scope);
         if (files != null) {
             form.add(files.view());
         }
         form.add(text);
+        form.add(amend);
+        form.add(pushed);
+        form.add("Git.commit.author", author);
+        form.add("Git.commit.committer", committer);
         form.okText(message(okKey));
         if (all == null) {
-            form.instead(message("Git.commit.menu"), () -> commitAll(repository, text.getText()));
+            form.instead(message("Git.commit.menu"), () -> commitAll(repository, draft.get()));
         }
-        // Nothing to commit without a message, nor with no file chosen.
-        form.invalidWhen(files == null ? text.textProperty().map(String::isBlank) : Bindings.createBooleanBinding(
-                () -> text.getText().isBlank() || files.chosen().getValue().intValue() == 0,
-                text.textProperty(), files.chosen()));
+        // Nothing to commit without a message, nor with no file chosen, but to amend what is told
+        // of the last commit; nor by someone git cannot be told.
+        java.util.function.BooleanSupplier invalid = () -> {
+            GitCommitDraft drafted = draft.get();
+            return drafted.message().isBlank()
+                    || files != null && files.chosen().getValue().intValue() == 0 && drafted.amended() == null
+                    || drafted.author() != null && !GitCommitDraft.isPerson(drafted.author())
+                    || drafted.committer() != null && !GitCommitDraft.isPerson(drafted.committer());
+        };
+        List<javafx.beans.Observable> typed = new java.util.ArrayList<>(List.of(text.textProperty(),
+                amend.selectedProperty(), author.textProperty(), committer.textProperty()));
+        if (files != null) {
+            typed.add(files.chosen());
+        }
+        form.invalidWhen(Bindings.createBooleanBinding(invalid::getAsBoolean,
+                typed.toArray(javafx.beans.Observable[]::new)));
         if (form.confirmed(text)) {
-            String said = text.getText().strip();
+            GitCommitDraft said = draft.get();
             List<String> some = files == null || files.all() && commit != null ? null : files.paths();
             // Read again by the commit: the changes may hold a conflict by now.
             run("Git.commit.title", repository, false, () -> some == null ? commit.apply(said)
@@ -1353,6 +1407,181 @@ final class GitBrowserActions {
                     () -> some == null ? GitRevert.revert(repository.root(), selected.paths().getFirst(), kind, remove)
                             : GitRevert.revert(repository.root(), some, kind, remove));
         }
+    }
+
+    /**
+     * Reset: takes the branch checked out to a commit that is asked for. What changed since is
+     * kept, staged or not, or lost, as is chosen; that it is lost is said before it is done.
+     */
+    void reset(GitRepositoryInfo repository) {
+        ComboBox<String> revision = revisions(repository, true);
+        ObservableValue<String> typed = revision.getEditor().textProperty().map(String::strip);
+        ToggleGroup kinds = new ToggleGroup();
+        RadioButton soft = new RadioButton(message("Git.reset.soft"));
+        RadioButton mixed = new RadioButton(message("Git.reset.mixed"));
+        RadioButton hard = new RadioButton(message("Git.reset.hard"));
+        kinds.getToggles().addAll(soft, mixed, hard);
+        mixed.setSelected(true);
+        Label lost = new Label(message("Git.reset.lost"));
+        lost.getStyleClass().addAll("git-dialog-note", "git-dialog-warning");
+        lost.visibleProperty().bind(hard.selectedProperty());
+        Form form = new Form("Git.reset.title", null, null, null);
+        form.add("Git.branch.revision", revision);
+        form.add(soft);
+        form.add(mixed);
+        form.add(hard);
+        form.add(lost);
+        form.okText(message("Git.reset.title"));
+        form.invalidWhen(typed.map(text -> !GitRevert.valid(text)));
+        if (form.confirmed(revision)) {
+            String chosen = typed.getValue();
+            GitRevert.Reset kind = soft.isSelected() ? GitRevert.Reset.SOFT
+                    : hard.isSelected() ? GitRevert.Reset.HARD : GitRevert.Reset.MIXED;
+            // The others change no file on disk.
+            run("Git.reset.title", repository, kind == GitRevert.Reset.HARD,
+                    () -> GitRevert.reset(repository.root(), chosen, kind));
+        }
+    }
+
+    /** Revert Commit: of a commit that is asked for, what the History does with one of its own. */
+    void revertCommit(GitRepositoryInfo repository) {
+        withCommit(repository, "Git.commit.revert.title", GitCommitActions::revert);
+    }
+
+    /** Export Commit: of a commit that is asked for, what the History does with one of its own. */
+    void exportCommit(GitRepositoryInfo repository) {
+        withCommit(repository, "Git.commit.export.title", GitCommitActions::export);
+    }
+
+    /** Asks for a commit, reads it, and does {@code action} with it. */
+    private void withCommit(GitRepositoryInfo repository, String titleKey,
+            BiConsumer<GitCommitActions, GitHistory.Commit> action) {
+        ComboBox<String> revision = revisions(repository, true);
+        ObservableValue<String> typed = revision.getEditor().textProperty().map(String::strip);
+        Form form = new Form(titleKey, null, null, null);
+        form.add("Git.branch.revision", revision);
+        form.invalidWhen(typed.map(text -> !GitRevert.valid(text)));
+        if (!form.confirmed(revision)) {
+            return;
+        }
+        Path root = repository.root();
+        String chosen = typed.getValue();
+        READS.post(() -> {
+            GitHistory.Commit[] read = new GitHistory.Commit[1];
+            GitClient.Result result = attempt(() -> {
+                GitClient.Result id = GitRevisionDiff.resolve(root, chosen);
+                if (id.exitCode() == 0) {
+                    try {
+                        read[0] = GitLog.read(root, new GitHistory.Criteria(id.output(), null, null, null, null, 1, true,
+                                List.of())).commits().getFirst();
+                    } catch (IOException ex) {
+                        return new GitClient.Result(1, String.valueOf(ex.getMessage()));
+                    }
+                }
+                return id;
+            });
+            Platform.runLater(() -> {
+                if (read[0] == null) {
+                    failed.accept(message(titleKey), result.output().strip());
+                    return;
+                }
+                GitCommitActions actions = new GitCommitActions(root, done, () -> { }, failed);
+                actions.setChooser(commit -> files.choose(message(titleKey), commit.shortId() + ".patch"));
+                action.accept(actions, read[0]);
+            });
+        });
+    }
+
+    /** Chooses the file of a patch; a dialog, but in tests. */
+    @FunctionalInterface
+    interface PatchFiles {
+
+        /**
+         * @param title the title of the dialog
+         * @param name the name proposed for a file that is written, or {@code null} for one that is read
+         * @return the file, or {@code null} for none
+         */
+        Path choose(String title, String name);
+    }
+
+    private PatchFiles files = GitBrowserActions::chosenFile;
+
+    /** Has {@code files} asked for the files of patches instead of the dialogs; for tests. */
+    void setFiles(PatchFiles files) {
+        this.files = Objects.requireNonNull(files);
+    }
+
+    private static Path chosenFile(String title, String name) {
+        javafx.stage.FileChooser chooser = new javafx.stage.FileChooser();
+        chooser.setTitle(title);
+        javafx.stage.Window owner = javafx.stage.Window.getWindows().stream()
+                .filter(javafx.stage.Window::isFocused).findFirst().orElse(null);
+        File chosen;
+        if (name == null) {
+            chosen = chooser.showOpenDialog(owner);
+        } else {
+            chooser.setInitialFileName(name);
+            chosen = chooser.showSaveDialog(owner);
+        }
+        return chosen == null ? null : chosen.toPath();
+    }
+
+    /** Apply Patch: changes the files as a patch that is asked for tells, and stages nothing. */
+    void applyPatch(GitRepositoryInfo repository) {
+        Path file = files.choose(message("Git.patch.apply.title"), null);
+        if (file != null) {
+            runRemote("Git.patch.apply.title", "Git.patch.applying", "Git.patch.applied", repository,
+                    String.valueOf(file.getFileName()), true, () -> GitPatches.apply(repository.root(), file));
+        }
+    }
+
+    /**
+     * Export Uncommitted Changes: writes those of {@code selection}, files and folders of the
+     * working tree, the new ones as well, as a patch to a file that is asked for.
+     */
+    void exportChanges(GitRepositoryInfo repository, List<Path> selection) {
+        Path root = repository.root();
+        String titleKey = "Git.patch.export.title";
+        READS.post(() -> {
+            Chosen chosen = Chosen.of(root, selection);
+            VcsStatus status = null;
+            String problem = null;
+            try {
+                if (chosen.outside() == null) {
+                    status = GitClient.status(root);
+                }
+            } catch (IOException | RuntimeException ex) {
+                problem = ex.getMessage();
+            }
+            VcsStatus read = status;
+            String said = problem;
+            Platform.runLater(() -> {
+                if (chosen.outside() != null) {
+                    inform(titleKey, chosen.saysOutside());
+                    return;
+                }
+                if (read == null) {
+                    failed.accept(message(titleKey), String.valueOf(said));
+                    return;
+                }
+                String name = chosen.all() ? repository.name() : chosen.name();
+                List<String> changed = read.files(VcsCompareMode.HEAD_VS_WORKING_TREE).stream()
+                        .map(file -> file.path(VcsCompareMode.HEAD_VS_WORKING_TREE)).filter(chosen::has).toList();
+                if (changed.isEmpty()) {
+                    inform(titleKey, NbBundle.getMessage(GitBrowserActions.class, "Git.patch.nothing", name));
+                    return;
+                }
+                Path file = files.choose(message(titleKey), (chosen.several() ? repository.name() : name) + ".patch");
+                if (file != null) {
+                    runRemote(titleKey, "Git.patch.exporting", "Git.patch.exported", repository,
+                            String.valueOf(file.getFileName()), false, () -> {
+                                GitClient.Result written = GitPatches.export(root, chosen.named(), changed, file);
+                                FileUtil.refreshFor(file.toFile());
+                                return written;
+                            });
+                }
+            });
+        });
     }
 
     /**
