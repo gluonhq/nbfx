@@ -79,6 +79,8 @@ final class GitActions {
     private final Supplier<List<FileObject>> chosen;
     private final Runnable showHistory;
     private final Runnable showBrowser;
+    /** Counts what is asked of {@link #readIgnore}: only the last is told. */
+    private int ignoreReads;
 
     /**
      * @param root gives the working tree the actions of the repository are done in, when one is chosen;
@@ -143,7 +145,7 @@ final class GitActions {
 
     /**
      * Reads the repository of these actions, and tells {@code then} what it has, unless they are
-     * of another repository by then; nothing is told of what cannot be read.
+     * of another repository by then; of one that cannot be read, that nothing is known.
      */
     void read(Consumer<Able> then) {
         Path tree = root.get();
@@ -152,7 +154,11 @@ final class GitActions {
                 if (tree.equals(root.get())) {
                     then.accept(Able.of(read));
                 }
-            }, failure -> { });
+            }, failure -> {
+                if (tree.equals(root.get())) {
+                    then.accept(Able.UNKNOWN);
+                }
+            });
         }
     }
 
@@ -254,14 +260,15 @@ final class GitActions {
 
     /**
      * Reads whether what the actions are of can be ignored or unignored, off the FX thread, and
-     * tells {@code then}, unless they are of something else by then.
+     * tells {@code then}, unless they are of something else by then, or it is asked for again.
      */
     void readIgnore(Consumer<GitIgnore.State> then) {
         List<Path> selected = selected();
         Path tree = selected.isEmpty() ? null : treeOf(selected);
+        int mine = ++ignoreReads;
         if (tree != null) {
             GitIgnore.read(tree, selected, state -> {
-                if (selected.equals(selected())) {
+                if (mine == ignoreReads && selected.equals(selected())) {
                     then.accept(state);
                 }
             });

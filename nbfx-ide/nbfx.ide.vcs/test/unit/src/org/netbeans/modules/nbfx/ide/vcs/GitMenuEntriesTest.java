@@ -160,6 +160,9 @@ public class GitMenuEntriesTest {
         GitRepositoryInfo[] info = {GitToolBarTest.info(root, null, null, false)};
         GitRepositoryReads reads = new GitRepositoryReads(asked -> {
             read.add(asked);
+            if (info[0] == null) {
+                throw new java.io.IOException("not a git repository");
+            }
             return info[0];
         });
         GitMenuEntries entries = JavaFxTestSupport.onFx(() -> new GitMenuEntries(false,
@@ -213,6 +216,14 @@ public class GitMenuEntriesTest {
         info[0] = GitToolBarTest.info(root, "main", "origin/main", true);
         JavaFxTestSupport.onFx(entries::lookAtTheRepository);
         GitToolBarTest.await("tracking", () -> !entries.pull.isDisable() && !entries.push.isDisable());
+
+        // On no branch and with no remote; and then it cannot be read any more: nothing is known to be missing.
+        info[0] = GitToolBarTest.info(root, null, null, false);
+        JavaFxTestSupport.onFx(entries::lookAtTheRepository);
+        GitToolBarTest.await("read", () -> ofARepository.stream().allMatch(MenuItem::isDisable));
+        info[0] = null;
+        JavaFxTestSupport.onFx(entries::lookAtTheRepository);
+        GitToolBarTest.await("as in any repository", () -> ofARepository.stream().noneMatch(MenuItem::isDisable));
     }
 
     @Test

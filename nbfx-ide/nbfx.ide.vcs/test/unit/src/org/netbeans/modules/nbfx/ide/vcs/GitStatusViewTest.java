@@ -392,6 +392,49 @@ public class GitStatusViewTest {
     }
 
     @Test
+    public void theRowsAreNotReadAgainWhenTheFilesOfAnotherRepositoryChange() throws Exception {
+        write(first, "a.txt", "changed\n");
+        GitStatusView view = view();
+        JavaFxTestSupport.onFx(() -> view.show(first, "First"));
+        GitStatusCache cache = GitStatusCache.getDefault();
+        Path other = GitStatusCache.findRoot(second).orElseThrow();
+        Path own = GitStatusCache.findRoot(first).orElseThrow();
+        for (Path root : List.of(own, other)) {
+            cache.statusOf(root.resolve("a.txt"));
+            await(() -> cache.isTracked(root));
+            cache.read(root);
+        }
+        await(() -> rows(view).equals(List.of("a.txt")) && !commit(view).isDisabled());
+
+        // Commit cannot be chosen from when the rows are asked for until they are read.
+        write(second, "b.txt", "changed\n");
+        cache.read(other);
+        JavaFxTestSupport.onFx(() -> { });
+        assertFalse("read again", JavaFxTestSupport.onFx(() -> commit(view).isDisabled()));
+
+        // And of its own they are.
+        write(first, "b.txt", "changed\n");
+        cache.read(own);
+        await(() -> rows(view).equals(List.of("a.txt", "b.txt")));
+    }
+
+    @Test
+    public void aRepositoryIsOfAFolderInItOrAroundItHoweverItIsReached() throws Exception {
+        assertTrue(GitStatusView.concerns(first, first.resolve("src")));
+        assertTrue("one in it, as a submodule", GitStatusView.concerns(first.resolve("module"), first));
+        assertFalse(GitStatusView.concerns(second, first));
+        assertTrue("which is not told", GitStatusView.concerns(null, first));
+        Path link = first.resolveSibling("link-to-first");
+        try {
+            Files.createSymbolicLink(link, first);
+        } catch (java.io.IOException | UnsupportedOperationException ex) {
+            org.junit.Assume.assumeNoException("no links here", ex);
+        }
+        assertTrue(GitStatusView.concerns(first, link));
+        assertFalse(GitStatusView.concerns(second, link));
+    }
+
+    @Test
     public void showsTheFolderItIsOpenedForAndThenAnother() throws Exception {
         write(first, "a.txt", "changed\n");
         write(second, "new.txt", "new\n");

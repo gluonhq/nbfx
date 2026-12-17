@@ -506,6 +506,25 @@ public class GitToolBarTest {
     }
 
     @Test
+    public void aRepositoryThatCanNoLongerBeReadDoesNotKeepTheCommandsAsItLastHadThem() throws Exception {
+        Path repository = repository("repo");
+        File inside = Files.writeString(repository.resolve("App.java"), "class App {}").toFile();
+        INFOS.put(repository, info(repository, null, null, false));
+        GitSelection selection = selection();
+        GitCommand create = command(GitCommand.CREATE_BRANCH, selection.noBranchProperty());
+        GitCommand fetch = command(GitCommand.FETCH, selection.noRemoteProperty());
+        GitCommand push = command(GitCommand.PUSH, selection.notTrackingProperty());
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(repository));
+        select(FileUtil.toFileObject(inside));
+        await("read", () -> create.isDisabled() && fetch.isDisabled() && push.isDisabled());
+
+        // The same selection, and git cannot read it now: nothing is known to be missing.
+        INFOS.remove(repository);
+        selection.reread();
+        await("as in any repository", () -> !create.isDisabled() && !fetch.isDisabled() && !push.isDisabled());
+    }
+
+    @Test
     public void aSelectionThatIsLetGoOfTellsNoMore() throws Exception {
         Path repository = repository("repo");
         File inside = Files.writeString(repository.resolve("App.java"), "class App {}").toFile();

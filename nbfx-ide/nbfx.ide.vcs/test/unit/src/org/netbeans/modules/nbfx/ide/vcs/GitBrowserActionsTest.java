@@ -639,15 +639,15 @@ public class GitBrowserActionsTest {
         Files.writeString(root.resolve("a.txt"), "changed elsewhere\n", StandardCharsets.UTF_8);
 
         // From the tag: what it has and differs; not what was added since, which stays.
-        GitBrowserActions.Differing fromTag = GitBrowserActions.differing(root, List.of(root.resolve("src")), "v1");
+        GitBrowserActions.Differing fromTag = GitBrowserActions.differing(root, List.of(root.resolve("src")), "v1", () -> false);
         assertEquals(null, fromTag.problem());
         assertEquals(List.of("src/b.txt Modified", "src/gone.txt Deleted"), fromTag.files().stream()
                 .map(file -> file.path() + " " + GitStatusPane.label(file.unstaged())).toList());
         // From the index: what is on disk otherwise than staged.
-        assertEquals(List.of("src/gone.txt"), GitBrowserActions.differing(root, List.of(root.resolve("src")), null).files().stream()
+        assertEquals(List.of("src/gone.txt"), GitBrowserActions.differing(root, List.of(root.resolve("src")), null, () -> false).files().stream()
                 .map(org.netbeans.modules.nbfx.ide.vcs.model.VcsFileStatus::path).toList());
         // What names no commit has no files, and says why.
-        GitBrowserActions.Differing ofNone = GitBrowserActions.differing(root, List.of(root.resolve("src")), "no-such-branch");
+        GitBrowserActions.Differing ofNone = GitBrowserActions.differing(root, List.of(root.resolve("src")), "no-such-branch", () -> false);
         assertTrue(ofNone.files().isEmpty());
         assertEquals("\"no-such-branch\" names no revision or branch.", ofNone.problem());
     }
@@ -657,11 +657,11 @@ public class GitBrowserActionsTest {
         aConflict();
         Files.writeString(root.resolve("src/c.txt"), "changed\n", StandardCharsets.UTF_8);
 
-        assertEquals(null, GitBrowserActions.differing(root, List.of(root.resolve("src")), "HEAD").problem());
+        assertEquals(null, GitBrowserActions.differing(root, List.of(root.resolve("src")), "HEAD", () -> false).problem());
         assertEquals(List.of("src/b.txt null true", "src/c.txt MODIFIED false"),
-                GitBrowserActions.differing(root, List.of(root.resolve("src")), "HEAD").files().stream()
+                GitBrowserActions.differing(root, List.of(root.resolve("src")), "HEAD", () -> false).files().stream()
                         .map(file -> file.path() + " " + file.unstaged() + " " + file.conflicted()).toList());
-        assertEquals(List.of("src/c.txt"), GitBrowserActions.differing(root, List.of(root.resolve("src")), null).files().stream()
+        assertEquals(List.of("src/c.txt"), GitBrowserActions.differing(root, List.of(root.resolve("src")), null, () -> false).files().stream()
                 .map(org.netbeans.modules.nbfx.ide.vcs.model.VcsFileStatus::path).toList());
     }
 
@@ -864,6 +864,203 @@ public class GitBrowserActionsTest {
         GitBrowserActions.Chosen outside = GitBrowserActions.Chosen.of(root, List.of(root.resolve("src/a"), elsewhere));
         assertEquals(elsewhere, outside.outside());
         assertTrue(outside.paths().isEmpty());
+    }
+
+    /** A file that a checkout would change, as {@link GitBrowserActions#differing} tells it. */
+    private static GitBrowserActions.Differing differs(String path) {
+        return new GitBrowserActions.Differing(List.of(new org.netbeans.modules.nbfx.ide.vcs.model.VcsFileStatus(path, null,
+                null, org.netbeans.modules.nbfx.ide.vcs.model.VcsChangeKind.MODIFIED, false)), null);
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            assertTrue("never let go", latch.await(10, TimeUnit.SECONDS));
+        } catch (InterruptedException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    @Test
+    public void whatIsReadForARevisionNoLongerChosenIsGivenUpAndNeitherShownNorCheckedOut() throws Exception {
+        aFolder();
+        GitRepositoryInfo repository = GitRefs.read(root);
+        CountDownLatch slowStarted = new CountDownLatch(1);
+        CountDownLatch slowGivenUp = new CountDownLatch(1);
+        CountDownLatch slowEnds = new CountDownLatch(1);
+        CountDownLatch slowEnded = new CountDownLatch(1);
+        CountDownLatch indexEnds = new CountDownLatch(1);
+        List<String> read = new CopyOnWriteArrayList<>();
+        GitBrowserActions slowly = new GitBrowserActions(done::countDown, (title, said) -> failures.add(title + ": " + said),
+                (tree, selection, revision, cancelled) -> {
+                    read.add(String.valueOf(revision));
+                    if ("slow".equals(revision)) {
+                        slowStarted.countDown();
+                        while (!cancelled.getAsBoolean()) {
+                            Thread.onSpinWait();
+                        }
+                        slowGivenUp.countDown();
+                        // Ends with files all the same, as one that was given up too late to be stopped.
+                        await(slowEnds);
+                        slowEnded.countDown();
+                        return differs("src/of-slow.txt");
+                    }
+                    if (revision == null) {
+                        await(indexEnds);
+                        return differs("src/of-index.txt");
+                    }
+                    return differs("src/of-" + revision + ".txt");
+                });
+        java.util.concurrent.atomic.AtomicReference<javafx.scene.control.DialogPane> shown =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        Thread answers = answer(shown::set);
+        javafx.application.Platform.runLater(() -> slowly.checkoutFiles(repository, List.of(root.resolve("src"))));
+        GitToolBarTest.await("the dialog", () -> shown.get() != null);
+        try {
+            javafx.scene.control.DialogPane pane = shown.get();
+            @SuppressWarnings("unchecked")
+            javafx.scene.control.TableView<GitBrowserActions.FileList.Row> files =
+                    (javafx.scene.control.TableView<GitBrowserActions.FileList.Row>) pane.lookup(".git-file-list");
+            @SuppressWarnings("unchecked")
+            javafx.scene.control.ComboBox<String> revision = (javafx.scene.control.ComboBox<String>) pane.lookup(".combo-box");
+            List<javafx.scene.control.RadioButton> from = pane.lookupAll(".radio-button").stream()
+                    .map(button -> (javafx.scene.control.RadioButton) button).toList();
+            javafx.scene.control.RadioButton fromRevision = from.get(0);
+            javafx.scene.control.RadioButton fromIndex = from.get(1);
+            javafx.scene.Node ok = pane.lookupButton(javafx.scene.control.ButtonType.OK);
+            java.util.function.Supplier<List<String>> listed =
+                    () -> files.getItems().stream().map(row -> row.file().path()).toList();
+            GitToolBarTest.await("of HEAD", () -> listed.get().equals(List.of("src/of-HEAD.txt")) && !ok.isDisabled());
+
+            // Typed: what is listed is of another revision at once, also before the new one is read.
+            JavaFxTestSupport.onFx(() -> {
+                revision.getEditor().setText("slow");
+                assertTrue("the files listed are of HEAD", ok.isDisabled());
+            });
+            await(slowStarted);
+            assertTrue(JavaFxTestSupport.onFx(() -> ok.isDisabled() && listed.get().isEmpty()));
+
+            // The index, which is read beside it; and what was read for the revision comes first.
+            JavaFxTestSupport.onFx(fromIndex::fire);
+            await(slowGivenUp);
+            slowEnds.countDown();
+            await(slowEnded);
+            GitToolBarTest.await("the index is read beside it", () -> read.contains("null"));
+            JavaFxTestSupport.onFx(() -> { });
+            assertTrue("of what is no longer chosen", JavaFxTestSupport.onFx(() -> ok.isDisabled() && listed.get().isEmpty()));
+            indexEnds.countDown();
+            GitToolBarTest.await("of the index", () -> listed.get().equals(List.of("src/of-index.txt")) && !ok.isDisabled());
+
+            // What cannot be a revision is not asked for.
+            JavaFxTestSupport.onFx(() -> {
+                revision.getEditor().setText("--force");
+                fromRevision.fire();
+            });
+            assertTrue(JavaFxTestSupport.onFx(() -> ok.isDisabled() && listed.get().isEmpty()));
+            assertFalse(read.toString(), read.contains("--force"));
+
+            // And back to a revision, as typed.
+            JavaFxTestSupport.onFx(() -> revision.getEditor().setText("v1"));
+            GitToolBarTest.await("of v1", () -> listed.get().equals(List.of("src/of-v1.txt")) && !ok.isDisabled());
+        } finally {
+            slowEnds.countDown();
+            indexEnds.countDown();
+            JavaFxTestSupport.onFx(() -> ((javafx.scene.control.Button) shown.get()
+                    .lookupButton(javafx.scene.control.ButtonType.CANCEL)).fire());
+            answers.interrupt();
+        }
+    }
+
+    @Test
+    public void theReadsOfADialogAreGivenUpWhenItIsClosed() throws Exception {
+        aFolder();
+        GitRepositoryInfo repository = GitRefs.read(root);
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch givenUp = new CountDownLatch(1);
+        GitBrowserActions slowly = new GitBrowserActions(done::countDown, (title, said) -> failures.add(title + ": " + said),
+                (tree, selection, revision, cancelled) -> {
+                    started.countDown();
+                    while (!cancelled.getAsBoolean()) {
+                        Thread.onSpinWait();
+                    }
+                    givenUp.countDown();
+                    throw new java.util.concurrent.CancellationException();
+                });
+        Thread answers = answer(pane -> new Thread(() -> {
+            await(started);
+            javafx.application.Platform.runLater(() -> ((javafx.scene.control.Button) pane.lookupButton(
+                    javafx.scene.control.ButtonType.CANCEL)).fire());
+        }, "closes the dialog").start());
+
+        JavaFxTestSupport.onFx(() -> slowly.checkoutFiles(repository, List.of(root.resolve("src"))));
+
+        answers.interrupt();
+        assertTrue("read to its end for nobody", givenUp.await(10, TimeUnit.SECONDS));
+        // git is ended too, wherever it is.
+        org.junit.Assert.assertThrows(java.util.concurrent.CancellationException.class,
+                () -> GitBrowserActions.differing(root, List.of(root.resolve("src")), "HEAD", () -> true));
+    }
+
+    @Test
+    public void aLongActionKeepsNeitherTheReadsNorTheActionsOfAnotherRepositoryWaitingAndItsOwnWait() throws Exception {
+        aFolder();
+        Files.writeString(root.resolve("src/c.txt"), "changed\n", StandardCharsets.UTF_8);
+        GitRepositoryInfo repository = GitRefs.read(root);
+        java.nio.file.Path otherRoot = temp.newFolder("another").toPath();
+        GitRefsTest.git(otherRoot, "init", "--quiet");
+        GitRepositoryInfo other = GitRefs.read(otherRoot);
+        List<String> ran = new CopyOnWriteArrayList<>();
+        CountDownLatch longStarted = new CountDownLatch(1);
+        CountDownLatch longEnds = new CountDownLatch(1);
+        CountDownLatch otherRan = new CountDownLatch(1);
+        CountDownLatch all = new CountDownLatch(3);
+        GitBrowserActions running = new GitBrowserActions(all::countDown, (title, said) -> failures.add(title + ": " + said));
+        JavaFxTestSupport.onFx(() -> {
+            running.run("Git.remote.fetch", repository, false, () -> {
+                longStarted.countDown();
+                await(longEnds);
+                ran.add("the long one");
+                return new GitClient.Result(0, "");
+            });
+            running.run("Git.add", repository, false, () -> {
+                ran.add("the next one of its repository");
+                return new GitClient.Result(0, "");
+            });
+            running.run("Git.add", other, false, () -> {
+                otherRan.countDown();
+                return new GitClient.Result(0, "");
+            });
+        });
+        try {
+            await(longStarted);
+            await(otherRan);
+            assertEquals(List.of(), ran);
+
+            // The files of Checkout Files are listed meanwhile; it is then closed, and nothing is asked of git.
+            List<String> told = new CopyOnWriteArrayList<>();
+            Thread answers = answer(pane -> {
+                @SuppressWarnings("unchecked")
+                javafx.scene.control.TableView<GitBrowserActions.FileList.Row> files =
+                        (javafx.scene.control.TableView<GitBrowserActions.FileList.Row>) pane.lookup(".git-file-list");
+                Runnable check = () -> {
+                    if (told.isEmpty() && !files.getItems().isEmpty()) {
+                        files.getItems().forEach(row -> told.add(row.file().path()));
+                        ((javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.CANCEL)).fire();
+                    }
+                };
+                files.getItems().addListener((javafx.beans.InvalidationListener) items ->
+                        javafx.application.Platform.runLater(check));
+                javafx.application.Platform.runLater(check);
+            });
+            JavaFxTestSupport.onFx(() -> actions.checkoutFiles(repository, List.of(root.resolve("src"))));
+            answers.interrupt();
+            assertEquals(List.of("src/c.txt"), told);
+            assertEquals("still running", List.of(), ran);
+        } finally {
+            longEnds.countDown();
+        }
+        assertTrue(all.await(10, TimeUnit.SECONDS));
+        assertEquals(List.of("the long one", "the next one of its repository"), ran);
+        assertTrue(failures.toString(), failures.isEmpty());
     }
 
     /** A folder with three files, committed. */

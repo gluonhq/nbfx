@@ -74,11 +74,20 @@ final class GitRevisionDiff {
      * what names none, or could be taken for an option, a failure that says so.
      */
     static GitClient.Result resolve(Path root, String revision) {
+        return resolve(root, revision, () -> false);
+    }
+
+    /**
+     * As {@link #resolve(Path, String)}, given up when {@code cancelled} says it is no longer wanted.
+     *
+     * @throws CancellationException when {@code cancelled} answered {@code true}
+     */
+    static GitClient.Result resolve(Path root, String revision, BooleanSupplier cancelled) {
         if (!GitRevert.valid(revision)) {
             return new GitClient.Result(1, NbBundle.getMessage(GitRevisionDiff.class, "Git.checkout.invalid",
                     revision == null ? "" : revision.strip()));
         }
-        GitClient.Result id = git(root, () -> false, "rev-parse", "--quiet", "--verify",
+        GitClient.Result id = git(root, cancelled, "rev-parse", "--quiet", "--verify",
                 revision.strip() + "^{commit}");
         return id.exitCode() == 0 ? new GitClient.Result(0, id.output().strip())
                 : new GitClient.Result(1, NbBundle.getMessage(GitRevisionDiff.class, "Git.checkout.invalid",

@@ -28,6 +28,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.netbeans.modules.nbfx.ide.vcs.model.VcsCompareMode;
@@ -66,6 +67,8 @@ final class GitStatusCache {
     private final Map<Path, Snapshot> snapshots = new ConcurrentHashMap<>();
     private final Map<Path, RequestProcessor.Task> reads = new ConcurrentHashMap<>();
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
+    /** Told which repository changed as well. */
+    private final List<Consumer<Path>> repositoryListeners = new CopyOnWriteArrayList<>();
     /** The folders asked about whose repository is still to be found, or to be found again. */
     private final Set<Path> unresolved = ConcurrentHashMap.newKeySet();
     private final RequestProcessor.Task resolver = processor.create(this::resolve);
@@ -197,7 +200,7 @@ final class GitStatusCache {
             }
         }
         if (changed) {
-            fireChanged();
+            fireChanged(null);
         }
     }
 
@@ -271,7 +274,7 @@ final class GitStatusCache {
         }
         // Not put back if forgotten meanwhile.
         if (snapshots.replace(root, read) != null && !read.status().equals(previous.status())) {
-            fireChanged();
+            fireChanged(root);
         }
     }
 
@@ -282,7 +285,7 @@ final class GitStatusCache {
         reads.remove(root);
         // In a repository further up, or in none: found out when next asked about.
         roots.values().removeIf(found -> found.filter(root::equals).isPresent());
-        fireChanged();
+        fireChanged(root);
     }
 
     void addChangeListener(Runnable listener) {
@@ -293,13 +296,29 @@ final class GitStatusCache {
         listeners.remove(listener);
     }
 
+    /**
+     * As {@link #addChangeListener}, for who shows one repository: {@code listener} is given the
+     * root of the one whose files changed, or {@code null} when folders turned out to be in
+     * another than they were answered from, which may be any.
+     */
+    void addRepositoryListener(Consumer<Path> listener) {
+        repositoryListeners.add(listener);
+    }
+
+    void removeRepositoryListener(Consumer<Path> listener) {
+        repositoryListeners.remove(listener);
+    }
+
     private void schedule(Path root, int delayMillis) {
         reads.computeIfAbsent(root, key -> processor.create(() -> read(key))).schedule(delayMillis);
     }
 
-    private void fireChanged() {
+    private void fireChanged(Path root) {
         for (Runnable listener : listeners) {
             listener.run();
+        }
+        for (Consumer<Path> listener : repositoryListeners) {
+            listener.accept(root);
         }
     }
 }
