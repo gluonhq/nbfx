@@ -578,9 +578,8 @@ public class GitBrowserActionsTest {
             told.add(String.valueOf(name.getItems().contains("theirs") && name.getItems().contains(current)));
             told.add(String.valueOf(name.getEditor().getText().equals(current)));
             told.add(String.valueOf(((javafx.scene.control.Label) pane.lookup(".git-commit-scope")).getText()
-                    .equals("Brought into " + current + ", the branch that is checked out. Where each has commits that the"
-                            + " other has not, they are merged or rebased as the configuration of git says, and nothing is"
-                            + " pulled when it allows neither (pull.ff=only). Where it says nothing, they are merged.")));
+                    .equals("Brought into " + current + ", the branch that is checked out.\n"
+                            + "Merges or rebases as git is configured.")));
             ((javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK)).fire();
         });
 

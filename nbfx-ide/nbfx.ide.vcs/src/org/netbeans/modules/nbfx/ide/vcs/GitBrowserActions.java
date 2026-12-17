@@ -648,7 +648,7 @@ final class GitBrowserActions {
         };
         from(from, propose);
         Label into = new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.remote.pull.into", branch.name())
-                + " " + message("Git.remote.pull.how"));
+                + "\n" + message("Git.remote.pull.how"));
         into.setWrapText(true);
         into.getStyleClass().add("git-commit-scope");
         Form form = new Form("Git.remote.pull.title", null, null, null);
