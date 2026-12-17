@@ -56,6 +56,7 @@ import org.netbeans.modules.nbfx.platform.workspace.WindowEnvironment;
 import org.netbeans.api.nbfx.layout.DockGroupId;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.shell.ShellBranding;
+import org.netbeans.api.nbfx.shell.WindowManager;
 import org.netbeans.api.nbfx.shell.WindowPaneHost;
 import org.netbeans.spi.nbfx.shell.WindowPane;
 import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
@@ -150,6 +151,8 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
     private static final String DOCUMENT_KEY = "nbfx.editorDocument";
     private static final String PRESERVE_CONTENT_ON_HIDE = "nbfx.preserveContentOnHide";
     private static final String FLOATING_WINDOW = "nbfx.floatingWindow";
+    private static final String CLOSING_WINDOW = "nbfx.closingWindow";
+    private static final String CLOSE_CLEANUP_KEY = "nbfx.closeCleanup";
 
     /** Key under which a view tab stores its stable {@code ViewProvider} identifier for persistence. */
     private static final String VIEW_ID_KEY = "nbfx.viewId";
@@ -200,7 +203,6 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
     private static final List<Runnable> ACTIVE_TAB_LISTENERS = new ArrayList<>();
     /** Listeners notified with the pane whose selection changed, for the shell's active-component bridge. */
     private static final List<Consumer<TabPane>> ACTIVE_PANE_LISTENERS = new ArrayList<>();
-
 
     /** Listeners notified when a view tab is attached, moved or closed. */
     private static final List<Runnable> VIEW_TABS_LISTENERS = new ArrayList<>();
@@ -1534,16 +1536,12 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         tabPane.addEventFilter(DragEvent.DRAG_DROPPED, e -> {
             boolean success = draggedTab(e.getDragboard()).map(dragged -> {
                 DropTarget<TabPane> target = dropTargetOf(tabPane, dragged, e);
-                if (target == null) {
-                    int dropIndex = TabDropIndicator.getDropIndex(tabPane, e.getX());
-                    applyDrop(tabPane, dragged, dropIndex);
-                    Docking.logLayout("dropping a tab on a pane");
-                } else {
-                    TabDropIndicator.hide(tabPane);
-                    selectTabAndMoveToFront(dock(dragged, target), dragged);
-                    Docking.logLayout("dropping a tab on a dock edge");
+                int dropIndex = target == null ? TabDropIndicator.getDropIndex(tabPane, e.getX()) : -1;
+                boolean applied = applyTabDrop(tabPane, dragged, target, dropIndex);
+                if (applied) {
+                    Docking.logLayout(target == null ? "dropping a tab on a pane" : "dropping a tab on a dock edge");
                 }
-                return true;
+                return applied;
             }).orElse(false);
             e.setDropCompleted(success);
             TabDropIndicator.hide(tabPane);
@@ -1601,10 +1599,10 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
      */
     private static void addFileDropHandlers(TabPane tabPane) {
         tabPane.addEventFilter(DragEvent.DRAG_OVER, e -> {
-            Optional<DropRouter.ResolvedDrop> routed = tryRouteExternalDrop(tabPane, e);
-            if (routed.isPresent()) {
-                e.acceptTransferModes(toFxTransferMode(routed.get().decision().effect()));
-                showRoutedDropHighlight(tabPane, routed.get());
+            DropRoute routed = tryRouteExternalDrop(tabPane, e);
+            if (routed.resolved() != null) {
+                e.acceptTransferModes(toFxTransferMode(routed.resolved().decision().effect()));
+                showRoutedDropHighlight(tabPane, routed.resolved());
                 e.consume();
                 return;
             }
@@ -1628,10 +1626,11 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             }
         });
         tabPane.addEventFilter(DragEvent.DRAG_DROPPED, e -> {
-            Optional<DropRouter.ResolvedDrop> routed = tryRouteExternalDrop(tabPane, e);
-            if (routed.isPresent()) {
-                DropRouter.ResolvedDrop drop = routed.get();
+            DropRoute routed = tryRouteExternalDrop(tabPane, e);
+            if (routed.resolved() != null) {
+                DropRouter.ResolvedDrop drop = routed.resolved();
                 drop.handler().perform(drop.request(), drop.decision());
+                DropAccessibility.accepted(tabPane);
                 TabDropIndicator.hide(tabPane);
                 e.setDropCompleted(true);
                 e.consume();
@@ -1639,11 +1638,17 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             }
             List<FileObject> files = openableFilesOf(e, tabPane);
             if (files.isEmpty()) {
+                if (routed.external()) {
+                    DropAccessibility.rejected(tabPane, routed.rejection().reasonKey());
+                }
                 return;
             }
             ContentManager contentManager = Lookup.getDefault().lookup(ContentManager.class);
             if (contentManager != null) {
                 files.forEach(file -> openFileInto(tabPane, file, contentManager));
+                DropAccessibility.accepted(tabPane);
+            } else {
+                DropAccessibility.rejected(tabPane, "drop.open.failed");
             }
             TabDropIndicator.hide(tabPane);
             e.setDropCompleted(contentManager != null);
@@ -1651,82 +1656,84 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         });
     }
 
-    private static Optional<DropRouter.ResolvedDrop> tryRouteExternalDrop(TabPane tabPane, DragEvent event) {
-        if (FileDragAndDrop.isWithinDropTarget(event.getTarget())
-                || draggedTab(event.getDragboard()).isPresent()) {
-            return Optional.empty();
+    static record DropRoute(DropRouter.ResolvedDrop resolved, DropDecision rejection, boolean external) {
+    }
+
+    private static DropRoute tryRouteExternalDrop(TabPane tabPane, DragEvent event) {
+        return routeExternalDrop(tabPane, ExternalDrop.from(tabPane, event), DropRouter.discover());
+    }
+
+    static DropRoute routeExternalDrop(TabPane tabPane, ExternalDrop drop, List<DropHandler> handlers) {
+        if (drop.withinDropTarget() || drop.tabDrag()) {
+            return new DropRoute(null, null, false);
         }
-        List<org.netbeans.api.nbfx.content.DropTarget> targets = dropTargetsFor(tabPane, event);
+        List<org.netbeans.api.nbfx.content.DropTarget> targets = dropTargetsFor(tabPane, drop.pickedNode());
         if (targets.isEmpty()) {
-            return Optional.empty();
+            return new DropRoute(null, DropDecision.reject("drop.no-handler"), drop.hasPayload());
         }
-        javafx.geometry.Point2D location = tabPane.sceneToLocal(event.getSceneX(), event.getSceneY());
-        if (location == null) {
-            location = new javafx.geometry.Point2D(event.getX(), event.getY());
-        }
+        javafx.geometry.Point2D location = drop.location();
         org.netbeans.api.nbfx.content.TransferMode requested = org.netbeans.api.nbfx.content.TransferMode.COPY;
-        List<DropHandler> handlers = DropRouter.discover();
-        if (handlers.isEmpty()) {
-            return Optional.empty();
+        if (handlers == null || handlers.isEmpty()) {
+            return new DropRoute(null, DropDecision.reject("drop.no-handler"), drop.hasPayload());
         }
-        Dragboard db = event.getDragboard();
-        if (FileDragAndDrop.hasFiles(db)) {
-            List<java.io.File> files = db.getFiles();
-            if (files != null && !files.isEmpty()) {
-                Optional<DropRouter.ResolvedDrop> resolved = DropRouter.resolve(
-                        transferSource(TransferKind.FILES, Lookups.fixed(files.toArray(new Object[0]))),
-                        targets, location, requested, Lookup.EMPTY, handlers);
-                if (resolved.isPresent()) {
-                    return resolved;
-                }
+        DropDecision firstRejection = null;
+        boolean attempted = false;
+        if (!drop.files().isEmpty()) {
+            attempted = true;
+            DropRouter.Resolution resolution = DropRouter.resolveDetailed(
+                    transferSource(TransferKind.FILES, Lookups.fixed(drop.files().toArray(new Object[0]))),
+                    targets, location, requested, Lookup.EMPTY, handlers);
+            if (resolution.accepted()) {
+                return new DropRoute(resolution.resolved(), null, true);
+            }
+            firstRejection = resolution.rejection();
+        }
+        if (drop.url() != null && !drop.url().isBlank()) {
+            attempted = true;
+            DropRouter.Resolution resolution = DropRouter.resolveDetailed(
+                    transferSource(TransferKind.URIS, Lookups.fixed(drop.url())),
+                    targets, location, requested, Lookup.EMPTY, handlers);
+            if (resolution.accepted()) {
+                return new DropRoute(resolution.resolved(), null, true);
+            }
+            if (firstRejection == null) {
+                firstRejection = resolution.rejection();
             }
         }
-        if (db.hasUrl()) {
-            String url = db.getUrl();
-            if (url != null && !url.isBlank()) {
-                Optional<DropRouter.ResolvedDrop> resolved = DropRouter.resolve(
-                        transferSource(TransferKind.URIS, Lookups.fixed(url)),
-                        targets, location, requested, Lookup.EMPTY, handlers);
-                if (resolved.isPresent()) {
-                    return resolved;
-                }
+        if (drop.text() != null && !drop.text().isEmpty()) {
+            attempted = true;
+            DropRouter.Resolution resolution = DropRouter.resolveDetailed(
+                    transferSource(TransferKind.TEXT, Lookups.fixed(drop.text())),
+                    targets, location, requested, Lookup.EMPTY, handlers);
+            if (resolution.accepted()) {
+                return new DropRoute(resolution.resolved(), null, true);
+            }
+            if (firstRejection == null) {
+                firstRejection = resolution.rejection();
             }
         }
-        if (db.hasString()) {
-            String text = db.getString();
-            if (text != null && !text.isEmpty()) {
-                Optional<DropRouter.ResolvedDrop> resolved = DropRouter.resolve(
-                        transferSource(TransferKind.TEXT, Lookups.fixed(text)),
-                        targets, location, requested, Lookup.EMPTY, handlers);
-                if (resolved.isPresent()) {
-                    return resolved;
-                }
-            }
-        }
-        Object gestureSource = event.getGestureSource();
-        if (gestureSource instanceof Node sourceNode && !draggedTab(db).isPresent()) {
+        if (drop.gestureSource() != null && !drop.tabDrag()) {
+            attempted = true;
             java.util.List<Object> payload = new java.util.ArrayList<>();
-            payload.add(sourceNode);
-            if (db.hasUrl()) {
-                String url = db.getUrl();
-                if (url != null && !url.isBlank()) {
-                    payload.add(url);
-                }
+            payload.add(drop.gestureSource());
+            if (drop.url() != null && !drop.url().isBlank()) {
+                payload.add(drop.url());
             }
-            if (db.hasString()) {
-                String text = db.getString();
-                if (text != null && !text.isEmpty()) {
-                    payload.add(text);
-                }
+            if (drop.text() != null && !drop.text().isEmpty()) {
+                payload.add(drop.text());
             }
-            Optional<DropRouter.ResolvedDrop> resolved = DropRouter.resolve(
+            DropRouter.Resolution resolution = DropRouter.resolveDetailed(
                     transferSource(TransferKind.NODES, Lookups.fixed(payload.toArray(new Object[0]))),
                     targets, location, requested, Lookup.EMPTY, handlers);
-            if (resolved.isPresent()) {
-                return resolved;
+            if (resolution.accepted()) {
+                return new DropRoute(resolution.resolved(), null, true);
+            }
+            if (firstRejection == null) {
+                firstRejection = resolution.rejection();
             }
         }
-        return Optional.empty();
+        return new DropRoute(null, firstRejection == null
+                ? DropDecision.reject("drop.no-handler") : firstRejection, attempted);
     }
 
     private static void showRoutedDropHighlight(TabPane tabPane, DropRouter.ResolvedDrop routed) {
@@ -1760,20 +1767,19 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         };
     }
 
-    private static List<org.netbeans.api.nbfx.content.DropTarget> dropTargetsFor(TabPane tabPane, DragEvent event) {
+    private static List<org.netbeans.api.nbfx.content.DropTarget> dropTargetsFor(TabPane tabPane, Node pickedNode) {
         if (!(tabPane instanceof NbfxTabPane nbfx)) {
             return List.of();
         }
         List<org.netbeans.api.nbfx.content.DropTarget> targets = new ArrayList<>();
-        tabAt(nbfx, event).flatMap(NbfxTabPane::contentIdForTab).ifPresent(id ->
+        tabAt(nbfx, pickedNode).flatMap(NbfxTabPane::contentIdForTab).ifPresent(id ->
                 targets.add(new org.netbeans.api.nbfx.content.DropTarget(DropTargetKind.CONTENT, id.value())));
         targets.add(new org.netbeans.api.nbfx.content.DropTarget(DropTargetKind.GROUP, nbfx.groupId().value()));
         targets.add(new org.netbeans.api.nbfx.content.DropTarget(DropTargetKind.AREA, nbfx.role().name()));
         return List.copyOf(targets);
     }
 
-    private static Optional<Tab> tabAt(NbfxTabPane tabPane, DragEvent event) {
-        Node picked = event.getPickResult() == null ? null : event.getPickResult().getIntersectedNode();
+    private static Optional<Tab> tabAt(NbfxTabPane tabPane, Node picked) {
         return TabDropIndicator.tabAt(tabPane, picked);
     }
 
@@ -1783,7 +1789,8 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             return Optional.of(org.netbeans.api.nbfx.views.ViewContent.contentId(viewId));
         }
         EditorDocument doc = documentOf(tab);
-        // EditorContent owns the stable per-document identity.
+        // EditorContent owns the stable per-document identity. Do not resolve it through the global
+        // lookup: the shell's content manager is per-shell and is not published there.
         return doc == null ? Optional.empty() : Optional.of(new EditorContent(doc).id());
     }
 
@@ -1830,6 +1837,68 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         return FileDragAndDrop.filesFrom(event.getDragboard(), tabPane).stream()
                 .filter(FileTypes::isOpenable)
                 .toList();
+    }
+
+    static boolean applyTabDrop(TabPane tabPane, Tab dragged, DropTarget<TabPane> target, int dropIndex) {
+        return target == null ? applyJoinDrop(tabPane, dragged, dropIndex) : applySplitDrop(dragged, target);
+    }
+
+    private static boolean applyJoinDrop(TabPane tabPane, Tab dragged, int dropIndex) {
+        WindowManager manager = Docking.windowManager();
+        Optional<org.netbeans.api.nbfx.content.ContentId> content = contentIdForTab(dragged);
+        if (manager != null && content.isPresent() && tabPane instanceof NbfxTabPane targetPane) {
+            int index = Math.clamp(dropIndex, 0, tabPane.getTabs().size());
+            if (dragged.getTabPane() == tabPane) {
+                int currentIndex = tabPane.getTabs().indexOf(dragged);
+                if (currentIndex == index) {
+                    manager.select(content.get());
+                    return true;
+                }
+                if (currentIndex >= 0 && currentIndex < index) {
+                    index--;
+                }
+            }
+            manager.attach(content.get(), targetPane.groupId(), index);
+            return true;
+        }
+        applyDrop(tabPane, dragged, dropIndex);
+        return true;
+    }
+
+    private static boolean applySplitDrop(Tab dragged, DropTarget<TabPane> target) {
+        WindowManager manager = Docking.windowManager();
+        Optional<org.netbeans.api.nbfx.content.ContentId> content = contentIdForTab(dragged);
+        if (manager != null && content.isPresent() && dragged.getTabPane() instanceof NbfxTabPane source
+                && (target.pane() == null || target.pane() instanceof NbfxTabPane)) {
+            org.netbeans.api.nbfx.content.DockPlacement placement = dockPlacement(target);
+            DockGroupId targetGroup = target.pane() instanceof NbfxTabPane nbfx ? nbfx.groupId() : null;
+            PaneRole targetArea = target.isArea() ? PaneRole.MAIN : null;
+            org.netbeans.api.nbfx.shell.DockResult result = manager.dock(
+                    new org.netbeans.api.nbfx.shell.DockRequest(content.get(), source.groupId(),
+                            targetArea, targetGroup, placement,
+                            org.netbeans.api.nbfx.content.TransferMode.MOVE, Set.of()));
+            if (!result.decision().allowed()) {
+                return false;
+            }
+            manager.select(content.get());
+            return true;
+        }
+        selectTabAndMoveToFront(dock(dragged, target), dragged);
+        return true;
+    }
+
+    private static org.netbeans.api.nbfx.content.DockPlacement dockPlacement(DropTarget<TabPane> target) {
+        Side side = target.side();
+        return switch (side) {
+            case LEFT -> target.isArea() ? org.netbeans.api.nbfx.content.DockPlacement.EDGE_LEFT
+                    : org.netbeans.api.nbfx.content.DockPlacement.SPLIT_LEFT;
+            case RIGHT -> target.isArea() ? org.netbeans.api.nbfx.content.DockPlacement.EDGE_RIGHT
+                    : org.netbeans.api.nbfx.content.DockPlacement.SPLIT_RIGHT;
+            case TOP -> target.isArea() ? org.netbeans.api.nbfx.content.DockPlacement.EDGE_TOP
+                    : org.netbeans.api.nbfx.content.DockPlacement.SPLIT_TOP;
+            case BOTTOM -> target.isArea() ? org.netbeans.api.nbfx.content.DockPlacement.EDGE_BOTTOM
+                    : org.netbeans.api.nbfx.content.DockPlacement.SPLIT_BOTTOM;
+        };
     }
 
     private static void applyDrop(TabPane tabPane, Tab dragged, int dropIndex) {
@@ -1977,7 +2046,13 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
 
     /** Moves {@code tab} into a new detached window whose top-left corner is at screen {@code (x, y)}. */
     static void detachTabToWindowAt(Tab tab, double x, double y) {
-        floatTab(tab, x, y, DETACHED_WIDTH, DETACHED_HEIGHT);
+        Optional<org.netbeans.api.nbfx.content.ContentId> content = contentIdForTab(tab);
+        WindowManager manager = Docking.windowManager();
+        if (manager instanceof DefaultWindowManager defaultManager && content.isPresent()) {
+            defaultManager.floatContentAtForGesture(content.get(), x, y);
+        } else {
+            floatTab(tab, x, y, DETACHED_WIDTH, DETACHED_HEIGHT);
+        }
     }
 
     /**
@@ -2009,6 +2084,32 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             source.getTabs().remove(tab);
         }
         attachTab(newPane, tab);
+        showDetachedPane(newPane, x, y, width, height, configure);
+        return newPane;
+    }
+
+    /** Moves {@code tabs} into a new detached pane and configures its window before showing it. */
+    static NbfxTabPane floatTabs(List<Tab> tabs, Tab activeTab,
+            double x, double y, double width, double height,
+            java.util.function.Consumer<Stage> configure) {
+        Objects.requireNonNull(tabs, "tabs");
+        Objects.requireNonNull(configure, "configure");
+        if (tabs.isEmpty()) {
+            throw new IllegalArgumentException("No tabs to float");
+        }
+        PaneKind kind = tabs.stream().anyMatch(tab -> documentOf(tab) != null)
+                ? PaneKind.EDITOR : kindOf(tabs.getFirst().getTabPane());
+        NbfxTabPane newPane = new NbfxTabPane(PaneRole.DETACHED, kind);
+        for (Tab tab : tabs) {
+            TabPane source = tab.getTabPane();
+            if (source != null) {
+                source.getTabs().remove(tab);
+            }
+            attachTab(newPane, tab);
+        }
+        if (activeTab != null) {
+            newPane.getSelectionModel().select(activeTab);
+        }
         showDetachedPane(newPane, x, y, width, height, configure);
         return newPane;
     }
@@ -2045,10 +2146,20 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
      */
     static boolean isFloatingPane(TabPane pane) {
         Stage stage = stageOf(pane);
-        return stage != null && Boolean.TRUE.equals(stage.getProperties().get(FLOATING_WINDOW));
+        DockArea<TabPane> area = Docking.area();
+        return stage != null && Boolean.TRUE.equals(stage.getProperties().get(FLOATING_WINDOW))
+                && (area == null || !area.contains(pane));
+    }
+
+    static boolean isClosingWindow(Stage stage) {
+        return stage != null && Boolean.TRUE.equals(stage.getProperties().get(CLOSING_WINDOW));
     }
 
     static void closeFloatingPane(NbfxTabPane pane, boolean preserveContent) {
+        closeFloatingPane(pane, preserveContent, true);
+    }
+
+    static void closeFloatingPane(NbfxTabPane pane, boolean preserveContent, boolean showIfHidden) {
         Stage stage = stageOf(pane);
         if (!isFloatingPane(pane)) {
             return;
@@ -2057,7 +2168,21 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             stage.getProperties().put(PRESERVE_CONTENT_ON_HIDE, Boolean.TRUE);
             stage.setOnCloseRequest(null);
         }
-        stage.close();
+        stage.getProperties().put(CLOSING_WINDOW, Boolean.TRUE);
+        if (!stage.isShowing() && !showIfHidden
+                && stage.getProperties().get(CLOSE_CLEANUP_KEY) instanceof Runnable cleanup) {
+            cleanup.run();
+        } else {
+            // A Stage that is already hidden does not emit WINDOW_HIDDEN when closed. Re-show it
+            // synchronously so close cleanup and public-handle invalidation always run.
+            if (!stage.isShowing()) {
+                stage.show();
+            }
+            stage.close();
+        }
+        if (preserveContent && stage.getScene() != null) {
+            stage.setScene(null);
+        }
     }
 
     /**
@@ -2122,6 +2247,9 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         stage.setOnCloseRequest(event -> {
             if (!CloseConfirmation.confirmClose(documentsOf(newPane))) {
                 event.consume();
+                stage.getProperties().remove(CLOSING_WINDOW);
+            } else {
+                stage.getProperties().put(CLOSING_WINDOW, Boolean.TRUE);
             }
         });
         stage.focusedProperty().subscribe(focused ->
@@ -2284,6 +2412,14 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         return null;
     }
 
+    /** Re-registers a previously unregistered pane, preserving its identity and wired lifecycle. */
+    static void register(NbfxTabPane pane) {
+        if (TAB_PANES.add(pane) && componentPane == null) {
+            setComponentPane(pane);
+        }
+        notifyViewTabsChanged();
+    }
+
     /**
      * Forgets a pane that is gone from the scene graph (a docked pane removed once emptied), so it is
      * no longer searched, persisted or restored focus to.
@@ -2354,7 +2490,12 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
                 Platform.runLater(() -> closeDetachedStageIfEmpty(newPane));
             }
         });
-        Objects.requireNonNull(stage).setOnHidden(_ -> {
+        Runnable cleanup = () -> {
+            boolean closing = Boolean.TRUE.equals(stage.getProperties().get(CLOSING_WINDOW));
+            stage.getProperties().remove(CLOSING_WINDOW);
+            if (!closing) {
+                return;
+            }
             boolean preserveContent = Boolean.TRUE.equals(
                     stage.getProperties().get(PRESERVE_CONTENT_ON_HIDE));
             stage.getProperties().remove(PRESERVE_CONTENT_ON_HIDE);
@@ -2395,7 +2536,9 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
                     }
                 }
             }
-        });
+        };
+        stage.getProperties().put(CLOSE_CLEANUP_KEY, cleanup);
+        stage.setOnHidden(_ -> cleanup.run());
     }
 
     /**
@@ -2416,6 +2559,7 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             PANES_PENDING_CLOSE.add(pane);
         } else {
             PANES_PENDING_CLOSE.remove(pane);
+            stage.getProperties().put(CLOSING_WINDOW, Boolean.TRUE);
             stage.close();
         }
     }

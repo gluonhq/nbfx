@@ -243,7 +243,7 @@ Acceptance: builder/XML/annotation paths produce equal `LayoutSpec`.
 - Duplicate ids, missing refs, bad dividers, cycles, unknown types, group/area mismatch.
 - Divider arity/range/order (N-1 strictly increasing positions), root shape, group reference
   uniqueness, slot-id uniqueness and slot materialization.
-- Empty policy sets are deny-all; wildcard/default policy is explicit allow-all.
+- Empty policy sets are unrestricted; a restricted dimension lists its accepted values.
 - Normalize away unreferenced transient groups, canonicalize signed-zero dividers and impose
   deterministic declaration order. Invalid geometry remains rejected rather than silently clamped;
   deterministic fallback for corrupt persisted state belongs to T1.5.

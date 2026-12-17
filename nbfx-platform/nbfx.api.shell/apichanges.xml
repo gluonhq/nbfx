@@ -290,6 +290,139 @@
             </description>
             <class package="org.netbeans.api.nbfx.shell" name="DockRequest"/>
         </change>
+        <change id="cjap.shell.dock-window">
+            <api name="netbeansfx_shell"/>
+            <summary>Public DockWindow contracts and float/redock window operations.</summary>
+            <version major="1" minor="12"/>
+            <date day="26" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" modification="yes" binary="incompatible" source="incompatible" semantic="incompatible"/>
+            <description>
+                Adds <code>WindowId</code>, <code>WindowContentState</code>,
+                <code>WindowContent</code> and <code>DockWindow</code>, plus
+                <code>WindowManager.floatContent</code>, <code>floatGroup</code>,
+                <code>redock</code> and <code>windows</code>. Floating windows preserve pane/content
+                identity and expose layout, lookup, opaque content state and geometry snapshots.
+                Main/custom window enumeration remains for the multi-window slice.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowId"/>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowContentState"/>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowContent"/>
+            <class package="org.netbeans.api.nbfx.shell" name="DockWindow"/>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
+        </change>
+        <change id="cjap.shell.custom-window">
+            <api name="netbeansfx_shell"/>
+            <summary>Product-owned custom windows through WindowManager.</summary>
+            <version major="1" minor="13"/>
+            <date day="26" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" modification="yes" binary="incompatible" source="incompatible" semantic="incompatible"/>
+            <description>
+                Adds <code>WindowManager.createCustomWindow</code>. Custom windows host a product
+                <code>WindowContent</code>, have no <code>LayoutNode</code>, participate in
+                <code>windows()</code>, and release content host resources on close. The interface
+                expansion is intentionally incompatible for external <code>WindowManager</code>
+                implementers.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
+        </change>
+        <change id="cjap.shell.close-group">
+            <api name="netbeansfx_shell"/>
+            <summary>WindowManager close-group operation.</summary>
+            <version major="1" minor="14"/>
+            <date day="26" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" modification="yes" binary="incompatible" source="incompatible" semantic="incompatible"/>
+            <description>
+                Adds <code>WindowManager.closeGroup(DockGroupId)</code>, reusing the shell's normal
+                editor/view close lifecycle and unsaved-editor confirmation. Unknown groups are
+                ignored. The interface expansion is intentionally incompatible for external
+                <code>WindowManager</code> implementers.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
+        </change>
+        <change id="cjap.shell.window-close-policy">
+            <api name="netbeansfx_shell"/>
+            <summary>Configurable window close policy.</summary>
+            <version major="1" minor="15"/>
+            <date day="26" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" modification="yes" binary="incompatible" source="compatible" semantic="incompatible"/>
+            <description>
+                Adds <code>WindowClosePolicy</code> and <code>WindowOptions.closePolicy</code> with
+                HIDE, REDOCK and CLOSE_CONTENT behavior. A compatibility constructor preserves
+                eleven-argument source call sites with CLOSE_CONTENT. The record component addition
+                is binary incompatible; REDOCK is valid only for floating shell windows.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowClosePolicy"/>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowOptions"/>
+            <class package="org.netbeans.api.nbfx.shell" name="DockWindow"/>
+        </change>
+        <change id="cjap.shell.dock-policy-spec">
+            <api name="netbeansfx_shell"/>
+            <summary>Declarative DockPolicySpec and executable policy factory.</summary>
+            <version major="1" minor="16"/>
+            <date day="27" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds immutable <code>DockPolicySpec</code> and
+                <code>DockPolicy.fromSpec</code>. The factory evaluates content kind, target area,
+                placement, transfer mode, cross-area movement and floating permission with stable
+                rejection reason keys. Empty sets are unrestricted; identity resolution remains
+                injectable so the API does not depend on a concrete content or layout manager.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="DockPolicySpec"/>
+            <class package="org.netbeans.api.nbfx.shell" name="DockPolicy"/>
+        </change>
+        <change id="cjap.shell.dock-undo">
+            <api name="netbeansfx_shell"/>
+            <summary>Programmatic docking undo and redo.</summary>
+            <version major="1" minor="17"/>
+            <date day="27" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" modification="yes" binary="incompatible" source="incompatible" semantic="incompatible"/>
+            <description>
+                Adds <code>WindowManager.canUndo</code>, <code>undo</code>,
+                <code>canRedo</code> and <code>redo</code>. One successful programmatic
+                move/attach/dock operation is one edit; redo re-executes split/edge requests so
+                removed target groups are recreated. Non-main single-pane relocations and
+                float/redock/custom/close operations currently invalidate history instead of
+                recording partial edits. The interface expansion is intentionally incompatible for
+                external <code>WindowManager</code> implementers.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
+        </change>
+        <change id="cjap.shell.move-group">
+            <api name="netbeansfx_shell"/>
+            <summary>Single-gesture group move operation.</summary>
+            <version major="1" minor="18"/>
+            <date day="27" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" modification="yes" binary="incompatible" source="incompatible" semantic="incompatible"/>
+            <description>
+                Adds <code>WindowManager.moveGroup</code>, moving all tabs from one physical group
+                into another while preserving order and recording one undo edit. Keyboard pane-join
+                moves use this operation; split/relocation remains on the direct layout path. The
+                interface expansion is intentionally incompatible for external
+                <code>WindowManager</code> implementers.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
+        </change>
+        <change id="cjap.shell.window-dispose">
+            <api name="netbeansfx_shell"/>
+            <summary>Dispose a window regardless of its close policy.</summary>
+            <version major="1" minor="19"/>
+            <date day="12" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>DockWindow.dispose()</code>. A HIDE-policy window can now be released for
+                good, so its identity becomes reusable, without changing what its close button does.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="DockWindow"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

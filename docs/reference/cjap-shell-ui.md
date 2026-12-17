@@ -498,7 +498,8 @@ Validation invariants:
 - every group reference resolves; unreferenced groups are invalid unless transient;
 - a group belongs to exactly one area; a `Slot` materializes a group in its declared area;
 - area default presentation is inherited unless the group overrides it;
-- empty `DockPolicySpec` sets mean deny-all; allow-all requires an explicit wildcard/default policy.
+- empty `DockPolicySpec` sets are unrestricted; `DockPolicySpec.allowAll()` is the explicit
+  unrestricted default, and a policy that should deny a dimension lists the accepted values.
 
 `LayoutSpec.normalized()` returns an idempotent canonical copy: unreferenced transient groups are
 removed, areas are ordered by `order`/id, groups by id, metadata by key, and signed-zero dividers are
@@ -669,7 +670,10 @@ public interface DockPolicy {
 }
 ```
 
-Built-in policies are composed from small predicates. Rejections always carry a reason key.
+Built-in policies are composed from small predicates. `DockPolicy.fromSpec(spec, contentKinds,
+groupAreas)` executes declarative specifications with injectable identity resolvers. Empty sets are
+unrestricted; rejections use `dock.policy.kind`, `dock.policy.area`, `dock.policy.placement`,
+`dock.policy.mode`, `dock.policy.cross-area` or `dock.policy.float`.
 
 ### 7.2 Placements
 
@@ -681,7 +685,9 @@ FLOAT, NEW_WINDOW
 ```
 
 `BEFORE` and `AFTER` use `DockRequest.targetContent` as the relative tab target in the target group;
-missing, foreign-group, and self targets are rejected with `dock.target.missing`.
+missing, foreign-group, and self targets are rejected with `dock.target.missing`. `FLOAT` uses the
+shell's default floating-window options; `NEW_WINDOW` remains unsupported until its distinct
+semantics are defined.
 
 ### 7.3 Hosts
 
@@ -714,19 +720,30 @@ public interface WindowManager {
     DockDecision canDock(DockRequest request);
     DockResult dock(DockRequest request);
 
+    boolean canUndo();
+    void undo();
+    boolean canRedo();
+    void redo();
+
     void attach(ContentId content, DockGroupId group, int index);
     void move(ContentId content, DockGroupId target, int index);
+    void moveGroup(DockGroupId source, DockGroupId target, int index);
     void select(ContentId content);
+    void closeGroup(DockGroupId group);
 
     DockWindow floatContent(ContentId content, WindowOptions options);
     DockWindow floatGroup(DockGroupId group, WindowOptions options);
+    DockWindow createCustomWindow(WindowId id, WindowOptions options, WindowContent content);
     DockResult redock(DockWindow window, DockRequest request);
 
     List<DockWindow> windows();
 }
 ```
 
-Public operations use content/group handles. `Tab` and `WindowPaneHost` are not target API types.
+Public operations use content/group handles. The runtime enumerates the main window first, then
+live floating windows, then live custom product windows. `Tab` and `WindowPaneHost` are not target API types.
+`moveGroup` is ignored when any tab lacks a stable content identity or the source group's lifecycle
+cannot be restored on undo.
 
 ## 8. Windows and chrome profiles
 
@@ -762,7 +779,19 @@ public interface DockWindow {
 }
 ```
 
-A `CUSTOM` window may have no `LayoutNode`; its `WindowContent` owns the scene graph.
+A `CUSTOM` window may have no `LayoutNode`; its `WindowContent` owns the scene graph. `show()`
+brings the window to the front and requests focus.
+
+```java
+public record WindowId(String namespace, String name) {}
+
+public record WindowContentState(
+        WindowId windowId,
+        LayoutNode layout,
+        Map<String, String> payload) {}
+```
+
+`WindowContentState.payload` is opaque to the shell and owned by the content implementation.
 
 ### 8.3 `WindowContent`
 
@@ -788,8 +817,18 @@ public record WindowOptions(
         double height,
         boolean resizable,
         boolean rememberBounds,
-        WindowDecoration decoration) {}
+        WindowDecoration decoration,
+        WindowClosePolicy closePolicy) {}
+
+public enum WindowClosePolicy {
+    HIDE,
+    REDOCK,
+    CLOSE_CONTENT
+}
 ```
+
+`REDOCK` is valid for floating shell windows. Custom product windows support `HIDE` and
+`CLOSE_CONTENT`.
 
 ### 8.5 Chrome profiles
 

@@ -67,7 +67,8 @@ public interface WindowManager {
 
     /**
      * Moves {@code content} to position {@code index} of {@code target}, removing it from whichever
-     * group currently holds it. This neither selects the content nor fronts its window.
+     * group currently holds it. This neither selects the content nor fronts its window. The move is
+     * ignored when a registered {@link DockPolicy} rejects it.
      *
      * @param content the content to move
      * @param target  the destination group
@@ -76,14 +77,37 @@ public interface WindowManager {
     void move(ContentId content, DockGroupId target, int index);
 
     /**
+     * Moves every tab from {@code source} into {@code target} at {@code index}, preserving tab
+     * order. The source and target must differ; unknown groups are ignored. This is one undoable
+     * gesture. The move is ignored when a tab has no stable content identity or the source group's
+     * lifecycle cannot be restored on undo.
+     *
+     * @param source the source group
+     * @param target the destination group
+     * @param index the destination position
+     * @since 1.18
+     */
+    void moveGroup(DockGroupId source, DockGroupId target, int index);
+
+    /**
      * Attaches {@code content} to {@code group} at {@code index}, selects it and fronts its window.
-     * A content id that is not open or a group that does not exist is ignored.
+     * A content id that is not open, a group that does not exist or a move refused by a registered
+     * {@link DockPolicy} is ignored.
      *
      * @param content the content to attach
      * @param group   the destination group
      * @param index   the position among the target's content, or {@code -1} to append
      */
     void attach(ContentId content, DockGroupId group, int index);
+
+    /**
+     * Closes every tab in {@code group} through the normal editor/view close lifecycle, including
+     * unsaved-editor confirmation. An unknown group is ignored.
+     *
+     * @param group the group to close
+     * @since 1.14
+     */
+    void closeGroup(DockGroupId group);
 
     /**
      * Evaluates whether {@code request} can be performed now.
@@ -100,4 +124,84 @@ public interface WindowManager {
      * @return the result, never {@code null}
      */
     DockResult dock(DockRequest request);
+
+    /**
+     * Whether a programmatic move/attach/dock gesture can be undone. Pointer and keyboard gestures
+     * are wired to the same edit units as they become available.
+     *
+     * @return whether undo is available
+     * @since 1.17
+     */
+    boolean canUndo();
+
+    /** Undoes the most recent programmatic layout gesture on the JavaFX Application Thread. */
+    void undo();
+
+    /**
+     * Whether the most recently undone gesture can be redone.
+     *
+     * @return whether redo is available
+     * @since 1.17
+     */
+    boolean canRedo();
+
+    /** Redoes the most recently undone gesture on the JavaFX Application Thread. */
+    void redo();
+
+    /**
+     * Floats {@code content} into a new window, preserving its content instance.
+     *
+     * @param content the content to float
+     * @param options initial window options
+     * @return the floating window
+     * @throws IllegalArgumentException when the content is not docked, a registered
+     *                                  {@link DockPolicy} refuses the float or the options are invalid
+     * @since 1.12
+     */
+    DockWindow floatContent(ContentId content, WindowOptions options);
+
+    /**
+     * Floats a non-main dock group into a window, preserving its pane and content instances.
+     *
+     * @param group the group to float
+     * @param options initial window options
+     * @return the floating window
+     * @throws IllegalArgumentException when the group cannot be floated, a registered
+     *                                  {@link DockPolicy} refuses the float or the options are invalid
+     * @since 1.12
+     */
+    DockWindow floatGroup(DockGroupId group, WindowOptions options);
+
+    /**
+     * Redocks the content of {@code window} according to {@code request}. Group placements move all
+     * tabs into the target group; split/edge placements reattach the whole floating pane.
+     *
+     * @param window the floating window
+     * @param request the requested dock placement
+     * @return the result, never {@code null}
+     * @since 1.12
+     */
+    DockResult redock(DockWindow window, DockRequest request);
+
+    /**
+     * Creates and shows a product-owned custom window.
+     *
+     * @param id the stable window identity
+     * @param options initial window options; kind must be {@link WindowKind#CUSTOM}
+     * @param content the product-owned content
+     * @return the custom window handle
+     * @throws IllegalArgumentException when the id is already live, the options are invalid, or the
+     *                                  content root is already attached to a scene
+     * @since 1.13
+     */
+    DockWindow createCustomWindow(WindowId id, WindowOptions options, WindowContent content);
+
+    /**
+     * Every live window managed by this manager: main first, then floating windows, then custom
+     * product windows.
+     *
+     * @return the windows, never {@code null}
+     * @since 1.12
+     */
+    List<DockWindow> windows();
 }

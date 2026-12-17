@@ -263,6 +263,117 @@ api.plugins (T1)        → api.layer, api.resources
   Owner/mismatch validation, stage cleanup, primary-pane retention, and focus restoration are
   covered. `WindowOptions` geometry, owner, modality, title and resizability are applied; icon,
   chrome profile/decoration and bounds persistence remain for the public multi-window slice.
+- C3-2j gives every runtime `DOCKED` pane a sequenced `nbfx:docked.N` identity, matching detached
+  panes. Previously all docked panes shared `nbfx:docked`, so `paneForGroup` and content/group
+  operations selected the first match and multi-group docking was ambiguous. Permanent role-based
+  identities remain stable.
+- C3-2k exposes `WindowId`, `WindowContentState`, `WindowContent` and `DockWindow`, and adds
+  `WindowManager.floatContent/floatGroup/redock/windows` over the proven runtime. Floating handles
+  preserve pane/content identity and expose layout, selected-content lookup, opaque content state
+  and view/geometry snapshots. `windows()` currently enumerates live floating windows; main/custom
+  enumeration remains for C3-3. Plain hide is separated from close cleanup so hidden windows keep
+  their content and remain redockable.
+- C3-2l routes `DockPlacement.FLOAT` through `WindowManager.canDock/dock` using default floating
+  options and returns the resulting floating group. Structural validation requires docked content;
+  policies still run and may reject/refine. `NEW_WINDOW` remains unsupported until its distinct
+  window semantics are defined.
+- C3-2m applies `WindowOptions.decoration` and `icon` before a floating stage is shown. Icons use
+  the non-initializing rendering classloader; a module-system lookup was rejected because it can
+  start module installation on the FX thread. Missing/invalid resources log and keep the default
+  icon instead of preventing the window from opening.
+- C3-2n adds a main-window `DockWindow` adapter and makes `WindowManager.windows()` return the main
+  window first, then floating windows. The adapter converts the live `DockTree` into `LayoutNode`
+  groups using the now-unique physical group ids, exposes the active component lookup, and snapshots
+  per-pane view tabs plus main geometry. Custom product windows remain for the multi-window slice.
+- C3-2o feeds `ShellApplication.snapshot()` into the main-window adapter, so `DockWindow.state()`
+  combines live pane/view state with the shell's restored geometry, maximized flag and chrome
+  profile instead of reporting stage geometry and a false/null default.
+- C3-2p adds `WindowManager.createCustomWindow` for product-owned `WindowContent`. Custom windows
+  have no `LayoutNode`, use the requested id/options/profile, participate in `windows()`, and close
+  their content host exactly once. Plain hide keeps them live; close removes them and prevents
+  re-showing. Duplicate live ids and already-attached content roots are rejected.
+- C3-2q exposes `WindowManager.closeGroup(DockGroupId)` by delegating to the existing context-menu
+  close-group lifecycle. Editor confirmation, view close, deferred tab removal and empty-pane
+  cleanup therefore stay identical between pointer and programmatic operations.
+- C3-2r honors `WindowOptions.rememberBounds` for custom windows through the existing
+  preferences-backed `AppState`. Bounds save on hide/close, restore by stable `WindowId`, override
+  constructor defaults, and are clamped to visible screens. Floating editor/view windows continue
+  to use the existing detached-pane layout persistence.
+- C3-2s adds `WindowClosePolicy` to `WindowOptions`: HIDE keeps a window/content live, REDOCK moves
+  floating tabs to their home or main pane before closing the stage, and CLOSE_CONTENT preserves
+  the existing close lifecycle. A compatibility constructor keeps CLOSE_CONTENT as the source
+  default. Custom windows reject REDOCK and support HIDE/CLOSE_CONTENT.
+- C3-2t makes keyboard move mode cancel when its window loses focus, in addition to Escape and
+  mouse press. Focus listeners are removed on every end path so a cancelled mover cannot keep
+  intercepting input or retaining the window; cancellation never mutates layout.
+- C3-2u adds immutable `DockPolicySpec` and `DockPolicy.fromSpec` for declarative kind, area,
+  placement, mode, cross-area and float predicates. Identity resolvers are injected, keeping the
+  API independent of concrete managers; empty sets are unrestricted and rejections carry stable
+  reason keys.
+- C3-2v standardizes `DockWindow.show()` as show + to-front + focus request for main, floating and
+  custom windows through one helper, so programmatic window activation matches user expectations.
+- C3-2w adds bounded `WindowManager` undo/redo for programmatic move/attach/dock gestures. Each
+  successful operation records source/tab order and selection; split/edge redo re-executes the
+  request so removed target groups are recreated. Non-main single-pane relocations and
+  float/redock/custom/close operations invalidate history rather than recording partial edits.
+- C3-2x installs the shell `WindowManager` on `DockRuntime` and routes confirmed keyboard tab
+  moves through it, producing one undo edit per Enter gesture. Keyboard pane moves and runtimes
+  without a manager retain the direct layout path; policy rejection is authoritative and does not
+  fall back to an unrecorded move.
+- C3-2y adds `WindowManager.moveGroup` and records all tab locations as one edit. Keyboard pane
+  joins use it, so one Enter gesture and one Undo restore the whole group. Split/relocation and
+  detached-pane moves remain direct until their layout inverse is defined.
+- C3-2z routes pointer tab joins/reorders and split/edge drops through the installed
+  `WindowManager`, producing one undo edit per successful drop. Same-position drops are no-ops;
+  policy-rejected splits fail the drop instead of falling back to an unrecorded layout mutation.
+  Pointer float/detach remains on the existing path.
+- C3-2aa makes programmatic `floatContent` (including FLOAT dock requests) undoable when the
+  source group survives. Undo moves the tab back to its source index; redo floats it again with
+  the same options. Whole-group float, pointer detach and redock still invalidate history until
+  their pane/window inverse is represented explicitly.
+- C3-2ab routes pointer/context-menu tab detach through a package-private recorded float entry
+  point, preserving screen coordinates and default window options while gaining the same undo
+  edit. Unresolved content or runtimes without a manager retain direct detach; whole-group float
+  and redock remain history-invalidating.
+- C3-2ac adds `DockArea.reattach(pane, anchor)` and uses it as the inverse of whole-group float.
+  Group float now records one custom edit: undo closes the floating stage without closing content
+  and restores the exact former split position/share; redo detaches and floats the same pane
+  again. Redock remains history-invalidating.
+- C3-2ad routes context-menu/pointer whole-group float through a package-private manager entry
+  point, preserving pane screen bounds and reusing the same pane instead of rebuilding a detached
+  pane. Unresolved groups or runtimes without a manager retain the legacy direct path.
+- C3-2ae records split/edge redock as a custom edit. Undo detaches the same pane and restores its
+  floating stage geometry/options; redo finds the current floating handle and reapplies the same
+  dock request. Group-placement redock still invalidates history until tab reconstruction is
+  represented explicitly.
+- C3-2af extends that inverse to group-placement redock: the edit retains the original floating
+  pane and tab instances, re-registers the pane on undo, moves the tabs back in original order,
+  recreates its stage at the prior geometry, and reuses the same request for redo. Closed/missing
+  tabs make the edit inapplicable rather than partially restoring it.
+- C3-2ag adds `DockArea.currentAnchor` and records non-main pane split/relocation as a custom edit.
+  Keyboard pane moves use the manager when possible; undo detaches the pane from its new location
+  and reattaches it at the captured original anchor, while redo repeats the relocation. Main-pane
+  and detached-pane moves keep the direct path.
+- C3-2ah routes context-menu New/Collapse Document Tab Group through `WindowManager`: new-group
+  issues a `SPLIT_RIGHT` dock request, while collapse preflights every tab with `canDock` and then
+  performs one `moveGroup`. Policy rejection is atomic and never falls back to a direct mutation;
+  missing manager/content identity retains the legacy path. Editor tabs resolve their stable
+  `EditorContent` id directly instead of depending on a global content-manager lookup.
+- C3-2ah review resolution: `moveGroup` records reversible custom edits for docked, minimized and
+  floating source panes, including tabs on loan to the sliding panel. Identity-less or otherwise
+  non-restorable sources are ignored rather than mutated without undo. `DockArea.reattach` re-arms
+  empty-pane cleanup, so redo after a restored pane releases it normally. Applicability uses
+  floating state rather than Stage presence, allowing panes in the main window. Split/edge edits
+  retain separate undo/redo selection so redo reactivates the moved content without disturbing the
+  prior selection on undo. A second review pass classifies dock requests by their policy-resolved
+  placement: genuine single-pane relocations invalidate history, while policy-refined group joins
+  and split operations that empty a disposable source record the source inverse. Group-move gesture
+  results distinguish unavailable identity from a consumed non-restorable rejection, and minimized
+  undo restores the recorded sliding side/size plus the active lent tab. Final review resolution:
+  custom dock redo uses the same source-state checks as group redo; FLOAT from a disposable source
+  captures that inverse too; root-only layouts restore their original pane after deferred disposal;
+  redo moves only the captured tab membership; and hidden floating stages run close cleanup without
+  being re-shown.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler
@@ -273,9 +384,19 @@ api.plugins (T1)        → api.layer, api.resources
   not a tab drag) and only tried after FILES/URIS/TEXT. Existing behavior is preserved when
   no handler accepts.
   `@DropRegistration`/`@DropRegistrations` write handler instances with target/source metadata
-  to `NbFx/DropHandlers`; richer node payload adaptation, accessible rejection announcements,
-  and Escape-cancel semantics remain follow-up slices. CONTENT-target drags highlight the
-  specific tab header; GROUP/AREA drags retain pane highlight.
+  to `NbFx/DropHandlers`; richer node payload adaptation and Escape-cancel semantics remain
+  follow-up slices. CONTENT-target drags highlight the specific tab header; GROUP/AREA drags retain
+  pane highlight.
+- C4-3d adds `DropRouter.resolveDetailed`, preserving the first rejection without re-evaluating
+  handlers, and accessible drop-result announcements through JavaFX accessible-text change
+  notifications. Handler acceptance, legacy file-open success, rejection/no-handler, and missing
+  content-host outcomes are announced; internal tab drags and navigator-owned drop targets stay
+  silent.
+- C4-3e extracts a neutral `ExternalDrop` payload from JavaFX `DragEvent` before routing. FILES,
+  URIS, TEXT and NODES branches are directly unit-tested without internal `Dragboard` APIs.
+  `FileDragAndDrop.localFilesFrom` now feeds routing for both native file lists and the private
+  internal-navigator format, fixing internal file drags that previously reached only the legacy
+  fallback.
 
 ### 15. Review resolution: custom-shell composition contract
 
@@ -330,7 +451,7 @@ C6-2 lands, so custom shells do not reimplement default-shell behavior.
   transient. Slot ids are unique within the tree.
 - A group belongs to exactly one area; a `Slot` materializes a group in its declared area.
 - `ViewArea.defaultPresentation` is inherited by groups unless overridden.
-- Empty `DockPolicySpec` sets mean deny-all; an explicit wildcard/default policy means allow-all.
+- Empty `DockPolicySpec` sets are unrestricted; a restricted dimension lists its accepted values.
 - Group lifetime is `PERSISTENT`, `TRANSIENT` or `PINNED`; transient empty groups are normalized away.
 
 ### 18. Review resolution: compatibility and sequencing
