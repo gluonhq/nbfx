@@ -48,6 +48,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -161,12 +162,23 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
     /** How many polls to wait for a scan to start before giving up */
     private static final int SCAN_START_GRACE_POLLS = 60;
 
+    /** An edit, by the line it was made in: no two are the same one, also of the same line. */
+    private static final class Edit {
+
+        private final int line;
+
+        Edit(int line) {
+            this.line = line;
+        }
+    }
+
     /**
-     * Line currently being edited, or {@code -1} when no suppression is needed. Cleared by the
-     * delayed re-analysis and read on the FX thread, hence volatile.
+     * The last edit, whose line is left out of what is found, or {@code null} when no line is.
+     * Taken back by the delayed re-analysis that was asked for it, and by no other: one that
+     * starts as another edit is made leaves that one for the re-analysis to come.
      */
-    private volatile int lastEditLine = -1;
-    
+    private final AtomicReference<Edit> lastEdit = new AtomicReference<>();
+
     /** Pending delayed re-analysis without suppression, reset on each keystroke. */
     private ScheduledFuture<?> delayedAnalysis;
 
@@ -263,7 +275,7 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
         cancelPendingOccurrences();
 
         // Record the line being edited so diagnostics on it can be suppressed
-        lastEditLine = start.index();
+        lastEdit.set(new Edit(start.index()));
     }
 
     /**
@@ -334,10 +346,10 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
         if (!analyzable) {
             return;
         }
-        int editLine = lastEditLine;
+        Edit edit = lastEdit.get();
         // After a typing pause, re-run analysis without suppression so that
         // real errors on the edited line become visible.
-        if (editLine >= 0) {
+        if (edit != null) {
             ScheduledFuture<?> prev = delayedAnalysis;
             if (prev != null) {
                 prev.cancel(false);
@@ -346,13 +358,17 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
             final int delayed = delayedAsked.incrementAndGet();
             delayedPending.set(delayed);
             delayedAnalysis = SCHEDULED_EXECUTOR.schedule(() -> {
-                lastEditLine = -1;
+                if (delayed != delayedAsked.get()) {
+                    // Too late to be given up, and another was asked for: that one is of the text as it is.
+                    return;
+                }
+                lastEdit.compareAndSet(edit, null);
                 // Started: from here on the end that counts is that of the analysis it asks for.
                 delayedPending.compareAndSet(delayed, 0);
                 restartJavaAnalysis(model, -1);
             }, diagnosticDelayMs, TimeUnit.MILLISECONDS);
         }
-        restartJavaAnalysis(model, editLine);
+        restartJavaAnalysis(model, edit == null ? -1 : edit.line);
     }
 
     private synchronized void restartJavaAnalysis(CodeTextModel model, int editLine) {
@@ -387,7 +403,7 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
             rerunWhenScanFinishes(model);
 
             started = analysis.process(snapshot, editLine);
-        } catch (RuntimeException | LinkageError ex) {
+        } catch (RuntimeException | LinkageError | AssertionError ex) {
             // It never started: it has ended all the same, or the marks would wait for it for good.
             LOG.log(Level.WARNING, "Could not start the java analysis of " + context.fileObject().getNameExt(), ex);
             FX_EXECUTOR.execute(() -> analysisEnded(run));

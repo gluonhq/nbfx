@@ -998,7 +998,7 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             if (Boolean.TRUE.equals(focused)) {
                 Tab selectedTab = tabPane.getSelectionModel().getSelectedItem();
                 setComponentPane(tabPane);
-                focusDocument(selectedTab);
+                focusDocument(selectedTab, true);
             }
         });
         // Also follow window focus: selecting the already-selected tab fires no selection event,
@@ -1023,7 +1023,7 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
                         // it from what is in none of them: a field of a tool bar.
                         Scene scene = tabPane.getScene();
                         if (!revealInProgress() && (holdsFocusOwner(tabPane) || scene.getFocusOwner() == null)) {
-                            focusDocument(selectedTab);
+                            focusDocument(selectedTab, scene.getFocusOwner() != null);
                         }
                     }
                 });
@@ -1164,16 +1164,28 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
     /**
      * Moves keyboard focus onto the selected tab's content so it is ready for input: an editor tab
      * focuses its caret via the {@link EditorDocument}; any other tab (e.g. a navigator tree) focuses
-     * its content node directly.
+     * its content node directly. It is done in a later turn of the JavaFX thread, and of two that
+     * are asked for, the last one has the keyboard.
      */
-    /** Focuses the content of {@code tab} (an editor through its document, so its caret shows). */
     public static void focusDocument(Tab tab) {
+        focusDocument(tab, false);
+    }
+
+    /**
+     * @param passedOn whether the pane of {@code tab} has the keyboard, and only passes it on to
+     *        what it shows: not done when another has got it by the turn of this
+     */
+    private static void focusDocument(Tab tab, boolean passedOn) {
         if (tab == null) {
             return;
         }
         EditorDocument document = focusedDocumentOf(tab);
         if (document != null) {
-            Platform.runLater(document::requestFocus);
+            Platform.runLater(() -> {
+                if (!passedOn || !keyboardIsElsewhere(tab.getTabPane())) {
+                    document.requestFocus();
+                }
+            });
             return;
         }
         Node content = tab.getContent();
@@ -1186,7 +1198,7 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
                 return;
             }
             Platform.runLater(() -> {
-                if (!content.isFocusWithin()) {
+                if (!content.isFocusWithin() && !(passedOn && keyboardIsElsewhere(pane))) {
                     content.requestFocus();
                 }
             });
@@ -1197,12 +1209,18 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             // outside the pane: queueing another request from the pane's own focus-gain listener
             // would let two panes steal focus from each other on every pulse.
             Platform.runLater(() -> {
-                if (!pane.isFocusWithin()) {
+                if (!pane.isFocusWithin() && !(passedOn && keyboardIsElsewhere(pane))) {
                     Node target = pane.getScene() == null ? null : keyboardTargetOf(content);
                     (target == null ? pane : target).requestFocus();
                 }
             });
         }
+    }
+
+    /** Whether something in the window of {@code pane} has the keyboard, and nothing in the pane. */
+    private static boolean keyboardIsElsewhere(TabPane pane) {
+        Node owner = pane == null || pane.getScene() == null ? null : pane.getScene().getFocusOwner();
+        return owner != null && !isWithin(owner, pane);
     }
 
     /**

@@ -18,6 +18,8 @@
  */
 package org.netbeans.modules.nbfx.platform.shell;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -40,6 +42,7 @@ import org.netbeans.spi.nbfx.multiview.MultiViewElementRegistration;
 import org.netbeans.api.nbfx.actions.ActionIds;
 import org.netbeans.api.nbfx.actions.ActionRegistry;
 import org.netbeans.api.nbfx.actions.Command;
+import org.netbeans.api.nbfx.actions.KeyMap;
 import javafx.scene.input.KeyCombination;
 import org.openide.util.Lookup;
 
@@ -84,6 +87,8 @@ public final class SourceElement implements MultiViewElement {
     private Button uncomment;
     private Button shiftLeft;
     private Button shiftRight;
+    /** Writes what each button tells, with its keys as they are by then. */
+    private final List<Runnable> descriptions = new ArrayList<>();
     /** What follows the mouse over the bar, until the tab is closed. */
     private Subscription overBar = Subscription.EMPTY;
 
@@ -109,6 +114,7 @@ public final class SourceElement implements MultiViewElement {
         }
         // Asked each time the bar is put in sight: a language that came since has its comment.
         commentsAsNow();
+        descriptions.forEach(Runnable::run);
         return toolBar;
     }
 
@@ -141,6 +147,7 @@ public final class SourceElement implements MultiViewElement {
         overBar = bar.hoverProperty().subscribe(over -> {
             if (over) {
                 commentsAsNow();
+                descriptions.forEach(Runnable::run);
             }
         });
         return bar;
@@ -206,12 +213,15 @@ public final class SourceElement implements MultiViewElement {
 
     /**
      * @param command the id of the command of the Edit menu that does the same: its keys are said
-     *        with what the button does, as NetBeans says them, to who points at it
+     *        with what the button does, as NetBeans says them, to who points at it; those the
+     *        user gave it in the options, also while the bar is in sight
      */
-    private static void describe(ButtonBase button, String icon, String key, String command) {
+    private void describe(ButtonBase button, String icon, String key, String command) {
         String text = NbBundle.getMessage(SourceElement.class, "MultiView.source." + key);
         button.setGraphic(ToolIcons.view(icon));
-        button.setTooltip(new Tooltip(withKeys(text, keysOf(command))));
+        Tooltip tooltip = new Tooltip();
+        descriptions.add(() -> tooltip.setText(withKeys(text, keysOf(command))));
+        button.setTooltip(tooltip);
         button.setAccessibleText(text);
         button.getStyleClass().add("multiview-tool-button");
         // The keyboard stays in the editor, with the selection the button acts on: pressed with
@@ -219,10 +229,20 @@ public final class SourceElement implements MultiViewElement {
         button.setFocusTraversable(false);
     }
 
-    /** The keys of the command {@code id}, or {@code null}: no such command here, or one with none. */
+    /**
+     * The keys of the command {@code id} as the menus have them, those the user gave it before its
+     * own; or {@code null}: no such command here, or one with none.
+     */
     private static KeyCombination keysOf(String id) {
         ActionRegistry registry = Lookup.getDefault().lookup(ActionRegistry.class);
-        return registry == null ? null : registry.find(id).map(Command::getAccelerator).orElse(null);
+        return registry == null ? null : registry.find(id).map(SourceElement::keysOf).orElse(null);
+    }
+
+    /** The keys of {@code command}, those the user gave it before its own; or {@code null} for none. */
+    static KeyCombination keysOf(Command command) {
+        KeyMap keyMap = Lookup.getDefault().lookup(KeyMap.class);
+        return keyMap == null ? command.getAccelerator()
+                : keyMap.accelerator(command.getId(), command.getAccelerator());
     }
 
     /** What a button tells who points at it: what it does and, in brackets, the keys that do the same. */

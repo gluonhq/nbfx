@@ -34,7 +34,10 @@ final class LineEdits {
      */
     static final int STEP = EditorSettings.DEFAULT_INDENTATION;
 
-    /** The most lines of a text that are read to tell its step. */
+    /**
+     * The most lines of a text that are read to tell its step, each time lines are shifted: that
+     * many take some 3 ms at first and 0.2 ms from then on, which is not worth keeping the step.
+     */
     private static final int MOST_LINES = 5_000;
 
     /** The widest step a text is taken to be indented with. */

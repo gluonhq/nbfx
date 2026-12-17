@@ -192,6 +192,91 @@ public class MultiViewTabTest {
         });
     }
 
+    /** One command, Find Next Occurrence, with keys of its own. */
+    public static final class OneCommand implements org.netbeans.api.nbfx.actions.ActionRegistry {
+
+        private final org.netbeans.api.nbfx.actions.Command findNext = new org.netbeans.api.nbfx.actions.AbstractCommand(
+                org.netbeans.api.nbfx.actions.ActionIds.FIND_NEXT, "Find Next",
+                javafx.scene.input.KeyCombination.valueOf("F3")) {
+            @Override
+            public void run() {
+            }
+        };
+
+        @Override
+        public void register(org.netbeans.api.nbfx.actions.Command command) {
+        }
+
+        @Override
+        public java.util.Optional<org.netbeans.api.nbfx.actions.Command> find(String id) {
+            return java.util.Optional.of(findNext).filter(command -> command.getId().equals(id));
+        }
+
+        @Override
+        public java.util.Collection<org.netbeans.api.nbfx.actions.Command> getCommands() {
+            return List.of(findNext);
+        }
+
+        @Override
+        public java.util.Optional<org.netbeans.api.nbfx.actions.Command> createScoped(String id,
+                javafx.beans.value.ObservableValue<EditorDocument> activeDocument) {
+            return java.util.Optional.empty();
+        }
+    }
+
+    /** The keys of the user. */
+    public static final class UserKeys implements org.netbeans.api.nbfx.actions.KeyMap {
+
+        private static final java.util.Map<String, javafx.scene.input.KeyCombination> KEYS = new java.util.HashMap<>();
+
+        @Override
+        public javafx.scene.input.KeyCombination accelerator(String id, javafx.scene.input.KeyCombination otherwise) {
+            return KEYS.containsKey(id) ? KEYS.get(id) : otherwise;
+        }
+
+        @Override
+        public void setAccelerator(String id, javafx.scene.input.KeyCombination keys) {
+            KEYS.put(id, keys);
+        }
+
+        @Override
+        public void reset(String id) {
+            KEYS.remove(id);
+        }
+
+        @Override
+        public java.util.Map<String, javafx.scene.input.KeyCombination> overrides() {
+            return KEYS;
+        }
+    }
+
+    @Test
+    public void theButtonsOfTheSourceTellTheKeysTheUserSet() throws Exception {
+        org.netbeans.junit.MockServices.setServices(OneCommand.class, UserKeys.class);
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                String id = org.netbeans.api.nbfx.actions.ActionIds.FIND_NEXT;
+                javafx.scene.input.KeyCombination own = javafx.scene.input.KeyCombination.valueOf("F3");
+                javafx.scene.input.KeyCombination set = javafx.scene.input.KeyCombination.valueOf("F8");
+                SourceElement source = new SourceElement(
+                        org.openide.util.lookup.Lookups.fixed(new Document(file("A.txt"))));
+                java.util.function.Supplier<String> told = () -> ((javafx.scene.control.ToolBar) source.getToolBar()).getItems()
+                        .stream().filter(javafx.scene.control.Button.class::isInstance)
+                        .map(button -> ((javafx.scene.control.Button) button).getTooltip().getText())
+                        .filter(text -> text.startsWith("Find Next")).findFirst().orElseThrow();
+                assertEquals(SourceElement.withKeys("Find Next Occurrence", own), told.get());
+                // Set while the tab is open, and then taken away.
+                UserKeys.KEYS.put(id, set);
+                assertEquals(SourceElement.withKeys("Find Next Occurrence", set), told.get());
+                UserKeys.KEYS.put(id, null);
+                assertEquals("Find Next Occurrence", told.get());
+            });
+        } finally {
+            UserKeys.KEYS.clear();
+            org.netbeans.junit.MockServices.setServices();
+        }
+    }
+
     @Test
     public void theSourceOfALanguageWithACommentCommentsItsLines() throws Exception {
         JavaFxTestSupport.onFx(() -> {

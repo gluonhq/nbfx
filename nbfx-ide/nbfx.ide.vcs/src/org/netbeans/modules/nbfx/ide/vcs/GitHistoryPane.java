@@ -939,7 +939,8 @@ final class GitHistoryPane extends BorderPane {
         nextDifference.setOnAction(event -> diff.next());
         previousDifference.setOnAction(event -> diff.previous());
         // With the keys of the diff tab, wherever in the History the keyboard is: in the commits
-        // too, and not in the diff only, which has them of its own.
+        // too, and not in the diff only, which has them of its own. And in the fields: the keys
+        // type nothing there, and what is filtered or searched for is stepped through from them.
         addEventFilter(KeyEvent.KEY_PRESSED, event -> {
             Button step = DiffPanel.nextKey().match(event) ? nextDifference
                     : DiffPanel.previousKey().match(event) ? previousDifference : null;

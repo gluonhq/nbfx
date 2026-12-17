@@ -34,6 +34,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ToolBar;
 import javafx.scene.control.Tooltip;
+import javafx.scene.input.MouseEvent;
 import org.netbeans.api.nbfx.actions.ActionLayerReader;
 import org.netbeans.api.nbfx.actions.ActionRef;
 import org.netbeans.api.nbfx.actions.Command;
@@ -145,10 +146,13 @@ public final class ShellToolBars {
                 toggle.setSelected(Boolean.TRUE.equals(selected.getValue()));
             }
         });
-        String tooltip = command.getAccelerator() == null
-                ? command.getText()
-                : command.getText() + " (" + command.getAccelerator().getDisplayText() + ")";
-        button.setTooltip(new Tooltip(tooltip));
+        // With the keys as they are when the mouse comes: the user may have set others since.
+        Tooltip tooltip = new Tooltip();
+        Runnable describe = () -> tooltip.setText(
+                SourceElement.withKeys(command.getText(), SourceElement.keysOf(command)));
+        describe.run();
+        button.addEventHandler(MouseEvent.MOUSE_ENTERED, event -> describe.run());
+        button.setTooltip(tooltip);
         return button;
     }
 

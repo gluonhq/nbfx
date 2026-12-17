@@ -66,7 +66,7 @@ public class JavaSyntaxDecoratorTest {
     /** The line left out of each of them. */
     private final List<Integer> editLines = new CopyOnWriteArrayList<>();
     /** What starting an analysis fails with, when it is to fail. */
-    private volatile RuntimeException refused;
+    private volatile Throwable refused;
 
     private File folder;
     private FileObject file;
@@ -165,6 +165,11 @@ public class JavaSyntaxDecoratorTest {
         assertFalse(analyzing(decorator));
         assertEquals(List.of(), kinds(decorator));
 
+        // Nor does the compiler that fails one of its own assertions leave the marks waiting.
+        refused = new AssertionError("the compiler did not expect that");
+        JavaFxTestSupport.onFx(() -> decorator.analyzeInBackground(model));
+        await(() -> !decorator.marks().isAnalyzing());
+
         // And the next one that starts is waited for as any other.
         refused = null;
         JavaFxTestSupport.onFx(() -> decorator.analyzeInBackground(model));
@@ -224,6 +229,25 @@ public class JavaSyntaxDecoratorTest {
         assertEquals(List.of(EditorMark.Kind.ERROR), kinds(decorator));
     }
 
+    @Test
+    public void anEditMadeAsTheDelayedAnalysisOfAnotherStartsIsNotForgotten() throws Exception {
+        JavaSyntaxDecorator decorator = decorator(TYPING_PAUSE_MS);
+        JavaFxTestSupport.onFx(() -> {
+            decorator.handleChange(model, TextPos.ofLeading(1, 9), TextPos.ofLeading(1, 9), 0, 0, 0);
+            decorator.analyzeInBackground(model);
+            // Made, and not analysed yet when the one that waited for the typing to stop starts.
+            decorator.handleChange(model, TextPos.ofLeading(2, 0), TextPos.ofLeading(2, 0), 0, 0, 0);
+        });
+        awaitOffFx(() -> asked.size() == 2);
+        assertEquals(List.of(1, -1), editLines);
+
+        JavaFxTestSupport.onFx(() -> decorator.analyzeInBackground(model));
+        assertEquals("its line is left out", List.of(1, -1, 2), editLines);
+        // And looked at when the typing stops.
+        awaitOffFx(() -> asked.size() == 4);
+        assertEquals(List.of(1, -1, 2, -1), editLines);
+    }
+
     // --- Helpers ---------------------------------------------------------------------------------
 
     /** The source of no project, with nothing on its class path: the one of the IDE asks the projects. */
@@ -247,9 +271,12 @@ public class JavaSyntaxDecoratorTest {
     /** A decorator whose analyses are the futures of {@link #asked}, re-analysing {@code typingPauseMs} after an edit. */
     private JavaSyntaxDecorator decorator(long typingPauseMs) throws InterruptedException {
         return JavaFxTestSupport.onFx(() -> new JavaSyntaxDecorator(file, (snapshot, editLine) -> {
-            RuntimeException failure = refused;
-            if (failure != null) {
-                throw failure;
+            Throwable failure = refused;
+            if (failure instanceof Error error) {
+                throw error;
+            }
+            if (failure instanceof RuntimeException exception) {
+                throw exception;
             }
             CompletableFuture<List<TextPosResult>> future = new CompletableFuture<>();
             editLines.add(editLine);

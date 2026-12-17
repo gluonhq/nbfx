@@ -459,8 +459,45 @@ public class JavaUnusedAnalyzerTest {
                     private A() {
                     }
                     Object all(Object o) {
-                        return java.util.List.of(String.class.getDeclaredFields(), o.getClass().getMethods(),
+                        return java.util.List.of(String.class.getDeclaredFields(), o.getClass().getDeclaredMethods(),
                                 A.class.getDeclaredConstructors());
+                    }
+                }
+                """));
+    }
+
+    @Test
+    public void theMembersOfAClassAskedForItsPublicOnesAreToldOf() throws Exception {
+        assertEquals(List.of("1:16-21 Variable field is never read", "2:17-23 method is never used",
+                "4:12-13 Constructor is never used"), warnings("""
+                class A {
+                    private int field = 1;
+                    private void method() {
+                    }
+                    private A() {
+                    }
+                    Object all(Object o) {
+                        return java.util.List.of(A.class.getFields(), A.class.getMethods(), A.class.getConstructors(),
+                                o.getClass().getFields(), o.getClass().getMethods(), o.getClass().getConstructors());
+                    }
+                }
+                """));
+    }
+
+    @Test
+    public void whatIsAskedOfAClassByItsNameAmongItsPublicMembersIsToldOf() throws Exception {
+        assertEquals(List.of("1:16-21 Variable field is never read", "2:17-23 method is never used",
+                "4:12-13 Constructor is never used"), warnings("""
+                class A {
+                    private int field = 1;
+                    private void method() {
+                    }
+                    private A() {
+                    }
+                    Object find(Object o) throws Exception {
+                        A.class.getField("field");
+                        o.getClass().getMethod("method");
+                        return A.class.getConstructor();
                     }
                 }
                 """));

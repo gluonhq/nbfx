@@ -235,6 +235,14 @@ public class GitHistoryPaneTest {
             assertTrue(taken(pane.table().view(), KeyCode.COMMA));
             assertEquals(1, stepped[1]);
         });
+        // And from a field, where they type nothing.
+        await(() -> !pane.nextDifferenceButton().isDisabled());
+        JavaFxTestSupport.onFx(() -> {
+            assertNotNull(pane.filterText().getScene());
+            assertTrue(taken(pane.filterText(), KeyCode.PERIOD));
+            assertEquals(2, stepped[0]);
+            assertEquals("", pane.filterText().getText());
+        });
     }
 
     /**
