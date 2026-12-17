@@ -40,14 +40,17 @@ import org.netbeans.api.nbfx.shell.ChromeProfilePolicy;
 import org.netbeans.api.nbfx.shell.WindowDecoration;
 import org.netbeans.api.nbfx.shell.WindowKind;
 import org.netbeans.api.nbfx.shell.WindowManager;
+import org.netbeans.api.nbfx.shell.WindowOptions;
 import org.netbeans.api.nbfx.shell.WindowPaneHost;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -72,7 +75,6 @@ import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.editor.EditorSettings;
-import org.netbeans.api.nbfx.view.ActiveComponent;
 import org.netbeans.api.nbfx.view.ActiveComponentContext;
 import org.netbeans.api.nbfx.view.ApplicationMenu;
 import org.netbeans.api.nbfx.view.ViewProvider;
@@ -87,6 +89,11 @@ import org.netbeans.spi.nbfx.shell.WindowPaneContext;
 import org.netbeans.spi.nbfx.shell.WindowPaneProvider;
 import org.netbeans.modules.nbfx.platform.workspace.DockArea;
 import org.netbeans.api.nbfx.shell.DockPolicy;
+import org.netbeans.api.nbfx.shell.ActiveWindowContext;
+import org.netbeans.api.nbfx.shell.DockWindow;
+import org.netbeans.api.nbfx.shell.SessionState;
+import org.netbeans.api.nbfx.shell.SessionWindowState;
+import org.netbeans.api.nbfx.shell.WindowId;
 import org.netbeans.api.nbfx.shell.WindowSink;
 import org.netbeans.api.nbfx.shell.WindowState;
 import org.netbeans.api.nbfx.shell.WindowSystem;
@@ -152,7 +159,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     private BorderPane root;
     private ShellChrome chrome;
     private ShellFrame shellFrame;
-    private ShellRegionHostImpl regionHost;
+    private DefaultShellRegionHost regionHost;
     private boolean shellResolverClosed;
     private ShellContext shellContext;
     private ShellBranding branding;
@@ -163,6 +170,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     private boolean shutdownStarted;
     private boolean shutdownCompleted;
     private Consumer<TabPane> activeComponentListener;
+    private Consumer<TabPane> activeGroupListener;
     private Subscription activeComponentFocusSubscription;
     /** Providers resolved for this shell, in priority order. */
     private List<WindowPaneProvider> paneProviderList = List.of();
@@ -174,6 +182,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     private final WindowManager windowManager = new DefaultWindowManager(contentManager,
             () -> Lookup.getDefault().lookupAll(DockPolicy.class),
             this::snapshot, appState, this::shellLookup, CloseConfirmation::confirmClose);
+    private FocusController focusController = new FocusController();
     /** Binds view tab open/close to this shell's content manager. */
     private NbfxTabPane.ViewLifecycle viewLifecycle;
     /** Binds editor tab open/close to this shell's content manager. */
@@ -231,7 +240,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
                 context = new ShellContext(new ProxyLookup(new AbstractLookup(frameServices), shellLookup));
                 shellContext = context;
                 ShellToolBars toolBars = new ShellToolBars(context);
-                regionHost = new ShellRegionHostImpl(context, slidingArea,
+                regionHost = new DefaultShellRegionHost(context, slidingArea,
                         DefaultShellFrame.renderers(context, toolBars));
                 frameServices.set(List.of(selection.profile(), regionHost, toolBars.container()), null);
                 if (!frameProviders.isEmpty()) {
@@ -337,6 +346,21 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         });
 
         trackWindowBounds();
+        ActiveWindowContext activeWindowContext =
+                Lookup.getDefault().lookup(ActiveWindowContext.class);
+        if (activeWindowContext instanceof ActiveWindowContextService activeWindowService) {
+            focusController = new FocusController(activeWindowService);
+            focusController.publishCurrentState();
+        }
+        if (windowManager instanceof DefaultWindowManager manager) {
+            manager.setFocusController(focusController);
+            manager.refreshWindowList();
+        }
+        stage.focusedProperty().subscribe(focused -> {
+            if (Boolean.TRUE.equals(focused)) {
+                focusController.windowFocused(SessionWindowState.MAIN_ID);
+            }
+        });
         appState.initViewSettings(Lookup.getDefault().lookup(EditorSettings.class));
         appState.installShutdownHook();
 
@@ -367,10 +391,15 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         if (!stateCaptured) {
             captureSession();
         }
-        if (windowSystemShown) {
+        if (windowSystemShown && !stateCaptured) {
             windowSystem.save();
         }
         appState.save();
+        focusController.reset();
+        if (activeGroupListener != null) {
+            NbfxTabPane.removeActivePaneListener(activeGroupListener);
+            activeGroupListener = null;
+        }
         if (activeComponentListener != null) {
             NbfxTabPane.removeActivePaneListener(activeComponentListener);
             activeComponentListener = null;
@@ -938,8 +967,49 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         sessionRestorer.captureSession(List.of(), List.of());
     }
 
+    private void captureSessionBaseline() {
+        if (windowSystem instanceof org.netbeans.modules.nbfx.platform.workspace.DefaultWindowSystem
+                defaultSystem) {
+            defaultSystem.captureSessionBaseline();
+        }
+    }
+
     protected void restoreSession() {
-        sessionRestorer.restoreSession(null);
+        restoreProductSession();
+    }
+
+    /**
+     * Hook for a product that must prepare state before the windows are restored. The default
+     * restores immediately. A product that loads projects asynchronously overrides this and calls
+     * {@link #restoreWindowSession(Consumer)} once its state is ready; that path still reads the
+     * versioned session and captures the post-restore baseline.
+     */
+    protected void restoreProductSession() {
+        restoreWindowSession();
+    }
+
+    /** Restores the versioned window session and completes the startup layout. */
+    protected final void restoreWindowSession() {
+        restoreWindowSession(null);
+    }
+
+    /**
+     * Restores the versioned window session, runs the baseline capture and then {@code done} with
+     * the focused document. The callback is part of the restore, not of focus settling.
+     */
+    protected final void restoreWindowSession(Consumer<EditorDocument> done) {
+        SessionState session = null;
+        try {
+            session = stateStore.loadSession().orElse(null);
+        } catch (RuntimeException ex) {
+            LOG.log(Level.WARNING, "Cannot read the versioned window session", ex);
+        }
+        sessionRestorer.restoreSession(document -> {
+            captureSessionBaseline();
+            if (done != null) {
+                done.accept(document);
+            }
+        }, session);
         if (dockRuntime != null) {
             dockRuntime.completeStartupLayout();
         } else {
@@ -962,13 +1032,16 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
      * the active component even when the selected tab does not change.
      */
     private void installActiveComponentBridge(Scene scene) {
+        activeGroupListener = this::trackActiveGroup;
+        NbfxTabPane.addActivePaneListener(activeGroupListener);
+        trackActiveGroup(NbfxTabPane.componentPane());
         ActiveComponentContext components =
                 Lookup.getDefault().lookup(ActiveComponentContext.class);
         if (components == null) {
             return;
         }
         activeComponentListener = pane -> {
-            publishActiveComponent(components, pane);
+            ActiveComponents.publish(components, pane);
             activateContent(pane);
         };
         NbfxTabPane.addActivePaneListener(activeComponentListener);
@@ -976,10 +1049,20 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             // Only a focus owner inside the dock area changes the active component. A toolbar or
             // menu must not republish, and must not reach into a pane of another (detached) window.
             if (owner != null && slidingArea != null && isWithin(owner, slidingArea)) {
-                publishActiveComponent(components, NbfxTabPane.focusedPane());
+                ActiveComponents.publish(components, NbfxTabPane.focusedPane());
             }
         });
-        publishActiveComponent(components, NbfxTabPane.componentPane());
+        ActiveComponents.publish(components, NbfxTabPane.componentPane());
+    }
+
+    private void trackActiveGroup(TabPane pane) {
+        TabPane target = pane != null ? pane : NbfxTabPane.componentPane();
+        NbfxTabPane nbfx = target instanceof NbfxTabPane found ? found : null;
+        WindowId window = SessionWindowState.MAIN_ID;
+        if (windowManager instanceof DefaultWindowManager manager) {
+            window = manager.windowIdFor(target).orElse(SessionWindowState.MAIN_ID);
+        }
+        focusController.paneFocused(nbfx == null ? null : nbfx.groupId(), window);
     }
 
     private static boolean isWithin(Node node, Node ancestor) {
@@ -999,20 +1082,6 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         NbfxTabPane.contentIdForTab(tab).ifPresent(contentManager::activate);
     }
 
-    private static void publishActiveComponent(ActiveComponentContext components, TabPane pane) {
-        Tab tab = pane == null ? null : pane.getSelectionModel().getSelectedItem();
-        EditorDocument document = NbfxTabPane.focusedDocumentOf(tab);
-        ViewProvider view = NbfxTabPane.viewOf(tab);
-        if (document != null) {
-            components.setActiveComponent(new ActiveComponent.EditorComponent(document));
-            EditorContexts.setActiveDocument(document);
-        } else if (view != null) {
-            components.setActiveComponent(new ActiveComponent.ViewComponent(view));
-        } else {
-            components.setActiveComponent(null);
-            EditorContexts.setActiveDocument(null);
-        }
-    }
 
     protected Tab viewTabFor(String viewId) {
         for (ViewProvider view : Lookup.getDefault().lookupAll(ViewProvider.class)) {
@@ -1064,6 +1133,77 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         double width = maximized ? restoreWidth : stage.getWidth();
         double height = maximized ? restoreHeight : stage.getHeight();
         return new WindowState(List.of(), x, y, width, height, maximized, Map.of(), profileId);
+    }
+
+    @Override
+    public SessionState snapshotSession() {
+        return sessionState(windowManager.windows(), snapshot(), focusController.activeWindowId());
+    }
+
+    /**
+     * Builds a valid session from live windows, filtering duplicate, reserved or non-canonical ids
+     * instead of failing the save. A missing MAIN entry is synthesized from {@code mainSnapshot}.
+     */
+    static SessionState sessionState(List<DockWindow> live, WindowState mainSnapshot,
+            WindowId preferredActive) {
+        List<SessionWindowState> windows = new ArrayList<>();
+        Set<WindowId> ids = new HashSet<>();
+        boolean main = false;
+        for (DockWindow window : live) {
+            WindowId id = window.id();
+            WindowKind kind = window.kind();
+            if (id == null || kind == null) {
+                continue;
+            }
+            if (kind == WindowKind.MAIN) {
+                if (main || !SessionWindowState.MAIN_ID.equals(id)) {
+                    LOG.warning("Ignoring non-canonical main window in session snapshot: " + id);
+                    continue;
+                }
+                main = true;
+            } else if (SessionWindowState.MAIN_ID.equals(id)) {
+                LOG.warning("Ignoring reserved window id in session snapshot: " + id);
+                continue;
+            }
+            if (!ids.add(id)) {
+                LOG.warning("Ignoring duplicate window id in session snapshot: " + id);
+                continue;
+            }
+            windows.add(sessionEntry(window));
+        }
+        if (!main) {
+            windows.add(0, SessionWindowState.main(mainSnapshot));
+            ids.add(SessionWindowState.MAIN_ID);
+        }
+        WindowId active = preferredActive != null && ids.contains(preferredActive)
+                ? preferredActive : SessionWindowState.MAIN_ID;
+        return new SessionState(active, windows);
+    }
+
+    private static SessionWindowState sessionEntry(DockWindow window) {
+        boolean visible = window.window() == null || window.window().isShowing();
+        return sessionEntry(window, optionsOf(window), visible);
+    }
+
+    static SessionWindowState sessionEntry(DockWindow window, WindowOptions options,
+            boolean visible) {
+        if (options == null) {
+            return new SessionWindowState(window.id(), window.kind(), window.state(), visible,
+                    null, null, null, null, null);
+        }
+        return new SessionWindowState(window.id(), window.kind(), window.state(), visible,
+                options.title(), options.decoration(), options.closePolicy(),
+                options.resizable(), options.rememberBounds());
+    }
+
+    private static WindowOptions optionsOf(DockWindow window) {
+        if (window instanceof FloatingWindow floating) {
+            return floating.options();
+        }
+        if (window instanceof CustomWindow custom) {
+            return custom.options();
+        }
+        return null;
     }
 
     @Override

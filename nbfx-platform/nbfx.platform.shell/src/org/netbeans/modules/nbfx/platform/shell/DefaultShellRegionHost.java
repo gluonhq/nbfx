@@ -60,9 +60,9 @@ import org.openide.util.lookup.Lookups;
 import org.openide.util.lookup.ProxyLookup;
 
 /** Runtime-owned declarative region mount lifecycle. */
-public final class ShellRegionHostImpl implements ShellRegionHost, AutoCloseable {
+public final class DefaultShellRegionHost implements ShellRegionHost, AutoCloseable {
 
-    private static final Logger LOG = Logger.getLogger(ShellRegionHostImpl.class.getName());
+    private static final Logger LOG = Logger.getLogger(DefaultShellRegionHost.class.getName());
 
     private final ShellContext context;
     private final Node dockRoot;
@@ -73,14 +73,14 @@ public final class ShellRegionHostImpl implements ShellRegionHost, AutoCloseable
     private final Map<Node, Mount> mounts = new IdentityHashMap<>();
     private final Map<ShellRegionId, Node> mountsById = new LinkedHashMap<>();
 
-    public ShellRegionHostImpl(ShellContext context, Node dockRoot, List<ShellRegionRenderer> renderers) {
+    public DefaultShellRegionHost(ShellContext context, Node dockRoot, List<ShellRegionRenderer> renderers) {
         this(context, dockRoot, renderers,
                 ShellRegionRegistry::forProfile,
                 ShellContributionRegistry::load,
                 id -> FileUtil.getConfigFile(LayerPaths.SHELL_REGIONS + "/" + id.value()));
     }
 
-    ShellRegionHostImpl(ShellContext context, Node dockRoot, List<ShellRegionRenderer> renderers,
+    DefaultShellRegionHost(ShellContext context, Node dockRoot, List<ShellRegionRenderer> renderers,
             Function<String, List<ShellRegionSpec>> regionSupplier,
             BiFunction<ShellRegionId, String, List<ShellContributionEntry>> contributionSupplier,
             Function<ShellRegionId, FileObject> folderSupplier) {

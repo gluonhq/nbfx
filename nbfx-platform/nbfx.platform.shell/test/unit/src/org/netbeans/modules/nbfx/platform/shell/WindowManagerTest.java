@@ -51,9 +51,11 @@ import org.netbeans.api.nbfx.shell.DockWindow;
 import org.netbeans.api.nbfx.shell.DockRequest;
 import org.netbeans.api.nbfx.shell.DockResult;
 import org.netbeans.api.nbfx.shell.PaneRole;
+import org.netbeans.api.nbfx.shell.SessionWindowState;
 import org.netbeans.api.nbfx.shell.TabHomeResolver;
 import org.netbeans.api.nbfx.shell.WindowClosePolicy;
 import org.netbeans.api.nbfx.shell.WindowDecoration;
+import org.netbeans.api.nbfx.shell.WindowId;
 import org.netbeans.api.nbfx.shell.WindowKind;
 import org.netbeans.api.nbfx.shell.WindowState;
 import org.netbeans.api.nbfx.shell.WindowManager;
@@ -123,6 +125,47 @@ public class WindowManagerTest {
                 NbfxTabPane.unregister(main);
                 NbfxTabPane.unregister(other);
                 NbfxTabPane.unregister(custom);
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void movePreservesSelectionOfMovedContent() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+            NbfxTabPane other = new NbfxTabPane(PaneRole.NAVIGATOR);
+            DefaultContentManager contentManager = new DefaultContentManager();
+            try {
+                WindowManager manager = new DefaultWindowManager(contentManager);
+                ViewContent first = new ViewContent(new FakeView("move.first", "First"));
+                ViewContent second = new ViewContent(new FakeView("move.second", "Second"));
+                contentManager.open(first);
+                contentManager.open(second);
+                Tab firstTab = new Tab("First");
+                Tab secondTab = new Tab("Second");
+                Tab mainKeep = new Tab("Keep");
+                NbfxTabPane.setViewId(firstTab, "move.first");
+                NbfxTabPane.setViewId(secondTab, "move.second");
+                NbfxTabPane.setViewId(mainKeep, "move.keep");
+                NbfxTabPane.attachTab(main, mainKeep);
+                NbfxTabPane.attachTab(main, firstTab);
+                NbfxTabPane.attachTab(other, secondTab);
+                main.getSelectionModel().select(firstTab);
+                other.getSelectionModel().select(secondTab);
+
+                manager.move(first.id(), other.groupId(), 0);
+                assertSame(firstTab, other.getSelectionModel().getSelectedItem());
+
+                manager.undo();
+                assertSame(mainKeep, main.getTabs().getFirst());
+                assertSame(firstTab, main.getSelectionModel().getSelectedItem());
+
+                manager.redo();
+                assertSame(firstTab, other.getSelectionModel().getSelectedItem());
+            } finally {
+                NbfxTabPane.unregister(main);
+                NbfxTabPane.unregister(other);
             }
             return null;
         });
@@ -1347,6 +1390,7 @@ public class WindowManagerTest {
                         id -> Optional.of(ContentKind.VIEW), WindowManagerTest::roleOfGroup);
                 DefaultWindowManager manager = new DefaultWindowManager(contentManager,
                         () -> List.of(policy));
+                Docking.runtime().setWindowManager(manager);
                 ViewContent content = new ViewContent(new FakeView("float.denied", "Denied"));
                 contentManager.open(content);
                 Tab tab = new Tab("Denied");
@@ -1361,6 +1405,11 @@ public class WindowManagerTest {
                 assertThrows(IllegalArgumentException.class,
                         () -> manager.floatContent(content.id(), floatingOptions()));
                 assertNull(manager.floatContentAtForGesture(content.id(), 20, 30));
+                assertFalse("a refused drag-out is not completed",
+                        NbfxTabPane.detachTabToWindowAt(tab, 20, 30));
+                assertFalse("a refused drag-out is not reported completed",
+                        TabDragOverlays.completeDrop(tab, 20, 30));
+                assertSame(main, tab.getTabPane());
                 assertNotNull(main.getAccessibleText());
                 assertTrue(main.getAccessibleText().contains("dock.policy.float"));
                 assertThrows(IllegalArgumentException.class,
@@ -1555,6 +1604,57 @@ public class WindowManagerTest {
                 return null;
             });
         }
+    }
+
+    @Test
+    public void windowListSeparatesOpenAndShowingWindows() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+            NbfxTabPane navigator = new NbfxTabPane(PaneRole.NAVIGATOR);
+            DefaultContentManager contentManager = new DefaultContentManager();
+            DockWindow window = null;
+            try {
+                java.util.Map<String, NbfxTabPane> created = new java.util.LinkedHashMap<>();
+                created.put(PaneRole.MAIN.name(), main);
+                created.put(PaneRole.NAVIGATOR.name(), navigator);
+                Docking.create(new WindowComposition(List.of(), null), created);
+                ActiveWindowContextService service = new ActiveWindowContextService();
+                FocusController focus = new FocusController(service);
+                DefaultWindowManager manager = new DefaultWindowManager(contentManager);
+                manager.setFocusController(focus);
+                manager.refreshWindowList();
+                ViewContent content = new ViewContent(new FakeView("showing.window", "Showing"));
+                contentManager.open(content);
+                Tab tab = new Tab("Showing");
+                NbfxTabPane.setViewId(tab, "showing.window");
+                NbfxTabPane.attachTab(main, tab);
+
+                window = manager.floatContent(content.id(), floatingOptions());
+                WindowId floating = window.id();
+                assertTrue(window.window().isShowing());
+                assertEquals(List.of(SessionWindowState.MAIN_ID, floating), service.openWindows());
+                assertEquals(List.of(SessionWindowState.MAIN_ID, floating), service.showingWindows());
+
+                window.hide();
+                assertFalse(window.window().isShowing());
+                assertEquals("hidden windows remain open", List.of(SessionWindowState.MAIN_ID, floating),
+                        service.openWindows());
+                assertEquals("hidden windows are not cyclable", List.of(SessionWindowState.MAIN_ID),
+                        service.showingWindows());
+
+                window.show();
+                assertTrue(window.window().isShowing());
+                assertEquals(List.of(SessionWindowState.MAIN_ID, floating), service.showingWindows());
+            } finally {
+                if (window != null && window.window().isShowing()) {
+                    window.close();
+                }
+                NbfxTabPane.unregister(main);
+                NbfxTabPane.unregister(navigator);
+                disposeDocking();
+            }
+            return null;
+        });
     }
 
     private static Optional<PaneRole> roleOfGroup(DockGroupId group) {

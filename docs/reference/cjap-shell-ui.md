@@ -768,6 +768,7 @@ public enum WindowKind {
 ```java
 public interface DockWindow {
     WindowId id();
+    default String title() { return id().value(); }
     WindowKind kind();
     Window window();
     LayoutNode layout();
@@ -1751,6 +1752,21 @@ Registration:
 2. logical selection (active group/content);
 3. keyboard focus.
 
+The current slice implements window and group tracking: real stage focus selects the active window,
+stage hide/close falls back to MAIN and clears the group, and the component pane updated by selection,
+click or window activation selects the active group. Products observe the result through the
+`ActiveWindowContext` service (`activeWindow()`/`activeGroup()`); the active content stays on
+`ActiveComponentContext`. The global action context additionally carries the current `WindowId` and
+`DockGroupId`, so window-scoped commands can match without reaching into the shell. Precise focus-within-window ordering for split
+groups remains future work. Group tracking is seeded at startup and its listener is removed when the
+shell stops. Closing the slid-in tab of a minimized group returns focus to the pane that held it
+before the slide, or to MAIN. When a focused docked pane disappears, the shell republishes the active
+component and moves focus to the remaining component/last-focused pane, or MAIN; hidden detached
+teardown is excluded. Keyboard focus remains the JavaFX focus owner, and `ActiveComponentContext`
+publishes the selected editor/view for the global action context. A focused custom window publishes
+its content lookup as `ActiveComponent.LookupComponent`, so global actions also follow arbitrary
+product content; an empty custom lookup keeps the last selection-bearing context.
+
 Context precedence is:
 
 1. interactive transient UI (palette, menu, overlay);
@@ -1760,6 +1776,42 @@ Context precedence is:
 5. application-global context.
 
 Menus use a context snapshot. Float/redock/close/overlay dismissal restores focus deterministically.
+Moving the selected content to another group keeps it selected there, and its content instance and
+lookup are unchanged. Undo restores the source selection and redo the target selection; unlike the
+move itself, undo/redo may reveal that content's window.
+
+#### Minimize, maximize and slide
+
+The existing context-menu/pointer operations also have Window-menu commands and shortcuts:
+`ActionIds.MAXIMIZE_PANE` (Shortcut+Shift+M) toggles the focused pane in the main area between
+maximized and restored and is disabled for detached panes; `ActionIds.MINIMIZE_PANE`
+(Shortcut+Shift+Minus) minimizes the focused view group to its sliding side and is disabled for
+MAIN, editor, detached and other non-view panes.
+
+Both operations, the pane header button and the context menu consult the pane's
+`ViewAreaCapability` set. A declared pane (`NbFx/WindowPanes` `capabilities` attribute) supplies the
+set for its role; an empty declaration keeps neutral defaults: MAIN/editor panes maximize, detach and
+close, docked view panes minimize/maximize/detach/close, detached panes only move/close, and slide
+panes only close. A denied `MINIMIZABLE`/`MAXIMIZABLE` hides or disables the corresponding operation.
+A denied `DETACHABLE` disables float/detach in the tab and Configure Window menus and blocks
+drag-out detach; floating the MAIN pane as a group floats all its tabs into a new window without
+detaching the main pane itself. A denied
+`CLOSABLE` disables closing a whole group in the tab menus; closing an individual tab and the global
+document commands remain content actions.
+
+The Window menu lists the open windows with their display titles and a radio mark on the active one;
+choosing an entry shows that window. `ActionIds.NEXT_WINDOW`/`PREVIOUS_WINDOW` cycle through the same
+list, MAIN first, wrapping around and showing the chosen window (Shortcut+Alt+Period/Comma); they skip
+hidden windows and are disabled while fewer than two windows are showing. `ActionIds.CLOSE_WINDOW` closes the active detached or custom window through its configured close
+policy and is disabled for MAIN (Shortcut+Shift+F4). `ActionIds.CLOSE_OTHER_WINDOWS` closes every
+detached/custom window except the active one and is disabled when none other exists. `ActionIds.HIDE_WINDOW` hides it without closing
+its content and has no keyboard accelerator.
+
+`ActionIds.RESTORE_MINIMIZED` (Shortcut+Alt+U) restores every user-minimized group from the sliding
+sides, last-minimized first, without moving keyboard focus. It is disabled while nothing is
+user-minimized (panes set aside by maximizing do not count) and restores a maximized pane first.
+Group side/size/anchor state is already persisted with the pane layout, so restore-all places groups
+correctly after a restart.
 
 #### Empty and recovery states
 
@@ -1790,18 +1842,49 @@ minimized-area restore and missing-content recovery return focus to a valid owne
 
 `ContentStateStore` does not own content order or window placement.
 
+The current `WindowStateStore` implementation is `ViewStateStore`. Its schema 2 persists a
+`SessionState` under one `session/windows/<hashed id>` entry per window. The shell reports every live
+`DockWindow` (MAIN, FLOATING and CUSTOM) through `WindowSink.snapshotSession()`. The active window is
+tracked by `FocusController` from real stage focus, with MAIN as the fallback. Reserved, duplicate or non-canonical
+ids are filtered and a missing MAIN entry is synthesized, so a bad product id cannot abort a save.
+The session is layout/geometry/options-level: content payloads and custom content remain in the shell
+sidecars. On restore, a custom window takes visibility, remembered bounds and geometry from its session
+entry, while the provider's current options own title, decoration, close policy, profile and
+resizability; the sidecar supplies the content payload and layout. A missing entry falls back to the
+sidecar descriptor. An entry written before the options existed keeps the sidecar visibility, and
+`REDOCK` is not applied to custom windows. Detached floating panes likewise take geometry and the safe
+profile/decoration/close-policy/resizability/visibility options from their session entry while the
+sidecar keeps the tabs, redock anchor and content. The window system writes the reported session and
+preserves loaded non-MAIN entries it does not receive.
+
+After restoring the layout the shell captures a post-restore session baseline. A window restored and
+then closed before the first regular save is therefore treated as closed instead of being preserved as
+not-yet-reported.
+
 ### 19.2 WindowState and SessionState
 
 `WindowState` is one window and contains:
 
 - areas/groups/tree/dividers;
 - content ids/order/active content;
-- geometry/profile/decoration;
+- geometry and profile;
 - references to content-state payloads.
 
-`SessionState` contains all `WindowState`s plus the active window id.
+`SessionState` contains all `WindowState`s plus the active window id. A non-empty session must contain
+exactly one MAIN entry with the canonical `nbfx:window.main` id. Each `SessionWindowState` also carries
+the safe per-window options that belong to the window rather than its content: visibility, title,
+decoration, close policy, resizability and remembered bounds. The title is the persisted creation
+option, not a live tab-derived title. Icons, owners and modality remain product-owned and are not
+persisted.
 
-`DockWindow.state()` returns `WindowState`; `WindowSystem.snapshot()` returns `SessionState`.
+`DockWindow.state()` returns `WindowState`. `WindowSink.snapshotSession()` reports the live
+all-window session for persistence; its default wraps `snapshot()` as the canonical MAIN entry, and a
+shell owning detached/custom windows overrides it. The window system persists that session and keeps
+previously loaded non-MAIN entries the shell does not report yet, so a save does not collapse them to
+MAIN-only. Once a window has been reported, a later absence is treated as closed and is not
+resurrected. An empty first report is a no-op rather than a wipe, and a loaded non-MAIN active id is
+retained while the sink reports only the default MAIN shape. A session-level
+`WindowSystem.snapshot()` that returns `SessionState` remains the final read-side wiring step.
 
 No JavaFX types are persisted.
 
@@ -1813,6 +1896,21 @@ No JavaFX types are persisted.
 - missing content/window/monitor/corruption produces diagnostics and deterministic fallback to the
   normalized product default layout;
 - public compatibility APIs are not retained.
+
+A legacy single-window snapshot is wrapped as the canonical MAIN entry and rewritten as schema 2 on
+first read while its original keys stay as the backup. The session is written only after all window
+entries, the backup and a completion marker, and the schema is flipped last; an interrupted write is
+therefore read as incomplete and falls back to the backup instead of masking it.
+
+A corrupt or incomplete session falls back to that backup, then to the defaults. An unknown future
+schema is read through the backup only and is never rewritten: reads preserve it and saves refuse to
+overwrite it, so newer data survives a downgrade.
+Window entries are read in stable identity order; duplicate or unreadable entries are skipped, a
+missing active id falls back to MAIN and then the first window, and a non-empty session without a
+single unique MAIN invalidates the session rather than resurrecting a partial one.
+
+`SessionState`/`SessionWindowState` live in `api.shell` and contain only ids, kinds, strings, numbers,
+booleans and enums; no JavaFX type is persisted.
 
 ## 20. Extensions and ownership
 

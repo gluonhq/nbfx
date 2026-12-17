@@ -184,7 +184,8 @@ api.plugins (T1)        → api.layer, api.resources
 - `SessionState` is all windows plus the active window.
 - `WindowStateStore` owns `SessionState`; `ContentStateStore` owns only per-content payloads keyed by
   `ContentId`/instance key. It does not own order or window placement.
-- `DockWindow.state()` returns `WindowState`; `WindowSystem.snapshot()` returns `SessionState`.
+- `DockWindow.state()` returns `WindowState`; the session-level `WindowSystem.snapshot()` contract that
+  returns `SessionState` remains the final wiring step.
 - Persistence implementation follows the neutral content-id/state contract; C1-3 is resequenced.
 - C4-1 lands the content vocabulary and lifecycle in `api.content` (`ContentId`, `ContentKind`,
   `ContentState`, `Content`, `ContentFactory`, `ContentRequirements`, `ContentManager`) and the
@@ -460,6 +461,101 @@ api.plugins (T1)        → api.layer, api.resources
   layout returned by `saveState()`; restore passes it unchanged to `CustomWindowProvider`. Malformed
   or oversized layout is dropped while preserving the rest of the descriptor. The shell does not
   interpret or apply custom layout; the versioned all-window schema remains unchanged.
+- C3-4a starts the versioned all-window schema: `SessionState`/`SessionWindowState` in `api.shell`
+  carry every window's stable id, kind and `WindowState` plus the active id without JavaFX types.
+  `ViewStateStore` writes schema 2 session entries behind a completion marker and last schema flip,
+  migrates the legacy single-window snapshot once as the canonical MAIN entry, retains the old keys
+  as backup, preserves unknown future schemas without rewriting, and falls back deterministically on
+  corruption, duplicates or a missing active id. The window system populates MAIN now; detached and
+  custom entries move into the session in a follow-up slice.
+- C3-4b adds `WindowSink.snapshotSession()` as the write-side session seam. The default wraps the
+  existing main snapshot as the canonical MAIN entry, so current shells stay compatible. The window
+  system persists the reported session, retains loaded non-MAIN entries the shell does not report yet,
+  treats a previously reported window's absence as closed, treats an empty first report as a no-op,
+  and retains a loaded non-MAIN active id for the default MAIN shape. Detached and custom restoration
+  still uses the shell sidecars.
+- C3-4c extends the shell's write side: `ShellApplication.snapshotSession()` reports every live
+  `DockWindow` from `WindowManager.windows()` as MAIN, FLOATING or CUSTOM with its own `WindowState`.
+  The focused window is active, falling back to the last active window and then MAIN (superseded by
+  C3-5a's stage-focus tracking). Reserved,
+  duplicate or non-canonical ids are filtered and a missing MAIN entry is synthesized, so product id
+  collisions cannot abort save/quit. The session is layout/geometry-level; payloads, visibility and
+  custom content stay in the sidecars, and restoring detached/custom entries from the session remains
+  the next read-side slice. At that point a window restored and then closed before the first save
+  could remain in the session copy; the C3-4g baseline supersedes that limitation.
+- C3-4d extends `SessionWindowState` with the safe per-window options: visibility, title, decoration,
+  close policy, resizability and remembered bounds. The shell fills them from the live floating and
+  custom windows; schema 2 persists them with product-default fallbacks for older entries. Icons,
+  owners and modality stay product-owned. Content payloads and custom content remain sidecar-owned
+  until the read-side migration.
+- C3-4e starts the read side for custom windows: `SessionRestorer` passes the versioned session to
+  `DefaultWindowManager.restoreCustomWindows`, which lets a CUSTOM entry override visibility, geometry,
+  profile, title, decoration, close policy, resizability and remembered bounds. The sidecar keeps the
+  content payload and layout, and a missing entry falls back to the sidecar descriptor unchanged.
+- C3-4f extends the read side to detached floating panes: `SessionRestorer` maps a FLOATING entry to
+  its `DockGroupId`, overrides pane geometry and profile/decoration/close-policy/resizability/visibility
+  before creation, and keeps the sidecar tabs, redock anchor and content. A missing entry keeps the
+  sidecar values; a pre-options entry keeps the sidecar visibility/options while finite session
+  geometry still applies.
+- C3-4g captures a post-restore session baseline through the shell, so a restored window that the user
+  closes before the first regular save is treated as closed instead of remaining in the session as a
+  not-yet-reported entry.
+- C3-5a adds the shell `FocusController`: real stage focus selects the active window, MAIN is the
+  fallback when the active window hides or closes, and the component pane selects the active group
+  (precise focus-within-window ordering for split groups remains future work). `ShellApplication` wires MAIN; `DefaultWindowManager` wires floating and custom stages.
+  Session saves read the active window from the controller instead of sampling focus at save time.
+  Keyboard focus and the global `ActiveComponentContext` behavior remain unchanged.
+- C3-5b adds `ActiveComponent.LookupComponent` and publishes it when a custom window gains focus, so
+  product-owned custom content drives the global action context like an editor or view. The global
+  context keeps the last selection-bearing component when the custom lookup is empty.
+- C3-5c adds keyboard/command equivalents for the existing pane operations: `ActionIds.MAXIMIZE_PANE`
+  toggles the focused pane and `ActionIds.MINIMIZE_PANE` minimizes the focused group to its sliding
+  side. Both reuse `SlidingArea` and no-op when the focused pane is not eligible.
+- C3-5d routes those operations through `ViewAreaCapability`: a declared `WindowPane` supplies the
+  pane's capability set, with neutral role/kind defaults when none is declared. Commands, context
+  menu and the pane header share the same policy, so a denied maximize/minimize is disabled or hidden.
+- C3-5f routes detach and group close through the same capabilities: `DETACHABLE` gates float/detach
+  in the tab and Configure Window menus and drag-out detach, and `CLOSABLE` gates closing a whole
+  group from those menus. The MAIN pane can detach individual tabs or float its group as tabs in a new
+  window without detaching the main pane itself. Individual tab close and global document commands
+  stay content actions, and dock/redock remains allowed so a detached pane can always return home.
+- C3-5e adds `ActionIds.RESTORE_MINIMIZED` (Shortcut+Alt+U): it restores user-minimized groups
+  last-minimized first without moving keyboard focus, is enabled only while such a group exists, and
+  restores a maximized pane first. Persisted side/size/anchor data places groups correctly after a
+  restart.
+- C3-5g tightens slid-in focus: closing the slid-in tab of a minimized group returns focus to the
+  previous pane (or MAIN) instead of leaving it on the hidden panel.
+- C3-5i captures focus intent when a pane loses its last tab and uses it during unregistration: a
+  focused docked pane's removal republishes the active component/group and moves focus to the
+  component or last-focused remaining pane, then MAIN. Hidden detached teardown does not publish or
+  steal focus, preserving the hidden-window restore behavior.
+- C3-5j preserves move selection: moving content that was selected keeps it selected in the target
+  group (including redo), while moving an unselected tab leaves the target's current selection. The
+  content instance and lookup are unchanged because only the tab moves.
+- C3-5k makes undo symmetric: undoing a selected move re-selects the content back in the source group,
+  mirroring redo's target selection, and leaves unselected moves untouched. Undo/redo may reveal the
+  content's window, unlike the non-activating move itself.
+- C3-5l publishes the focus policy: `ActiveWindowContext` (api.shell 1.25) exposes the active
+  `WindowId` and `DockGroupId` as observables through a service, fed by the shell `FocusController`.
+  Products get window-scoped context without depending on shell internals.
+- C3-5m puts the active `WindowId`/`DockGroupId` into the global action context alongside the
+  selection-bearing content lookup, republishing on focus changes. Window-scoped commands can match
+  them without looking up shell services themselves.
+- C3-5n adds `ActionIds.CLOSE_WINDOW`: enabled only for a detached/custom active window, it closes
+  that window through its configured close policy and never touches MAIN.
+- C3-5o adds `ActionIds.HIDE_WINDOW` beside it, hiding the active detached/custom window without
+  closing its content; both share the same guarded window lookup. C3-5p adds Shortcut+Shift+F4 for
+  close; Hide Window has no accelerator, avoiding Replace in Projects.
+- C3-5q adds window cycling: `ActiveWindowContext.openWindows()` publishes a read-only MAIN-first
+  live-window list, updated as detached/custom windows appear and close; Next/Previous Window
+  commands wrap through the showing windows, show the chosen window and are disabled with fewer
+  than two showing windows.
+- C3-5r adds the Window-menu window list as a dynamic section: one radio item per live window with
+  its `DockWindow.title()`, marking and activating the current window; it follows the open-window
+  list, active-window and each stage's title observables and disposes its listeners with the menu,
+  so labels follow in-place title changes as well as window/focus changes.
+- C3-5t adds `ActionIds.CLOSE_OTHER_WINDOWS`: enabled when a non-MAIN window other than the active
+  one exists, it closes those windows through their close policies and never touches MAIN.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler

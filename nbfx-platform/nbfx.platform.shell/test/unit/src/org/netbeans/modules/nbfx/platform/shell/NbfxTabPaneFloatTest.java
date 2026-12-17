@@ -271,6 +271,24 @@ public class NbfxTabPaneFloatTest {
     }
 
     @Test
+    public void slidePaneTabDragOutIsNotReportedCompleted() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane slide = new NbfxTabPane(PaneRole.SLIDE, PaneKind.VIEW);
+            try {
+                Tab tab = new Tab("Refused");
+                NbfxTabPane.attachTab(slide, tab);
+                assertFalse(NbfxTabPane.detachTabToWindowAt(tab, 5, 6));
+                assertFalse("a refused drag-out is not completed",
+                        TabDragOverlays.completeDrop(tab, 5, 6));
+                assertSame(slide, tab.getTabPane());
+            } finally {
+                NbfxTabPane.unregister(slide);
+            }
+            return null;
+        });
+    }
+
+    @Test
     public void normalFloatingWindowCloseUnregistersPane() throws InterruptedException {
         JavaFxTestSupport.onFx(() -> {
             NbfxTabPane floating = new NbfxTabPane(PaneRole.DETACHED, PaneKind.VIEW);

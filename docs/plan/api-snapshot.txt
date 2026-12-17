@@ -168,6 +168,7 @@ org.netbeans.api.nbfx.property.PropertyEditor
 org.netbeans.api.nbfx.property.PropertyEditorRegistration
 org.netbeans.api.nbfx.property.SimpleObservablePropertyModel
 org.netbeans.api.nbfx.resources.ResourceRef
+org.netbeans.api.nbfx.shell.ActiveWindowContext
 org.netbeans.api.nbfx.shell.AreaState
 org.netbeans.api.nbfx.shell.ChromeProfilePolicy
 org.netbeans.api.nbfx.shell.ChromeProfilePolicyProvider
@@ -186,6 +187,8 @@ org.netbeans.api.nbfx.shell.NavigatorRevealState
 org.netbeans.api.nbfx.shell.OnUiReady
 org.netbeans.api.nbfx.shell.PaneRole
 org.netbeans.api.nbfx.shell.ProjectSwitcher
+org.netbeans.api.nbfx.shell.SessionState
+org.netbeans.api.nbfx.shell.SessionWindowState
 org.netbeans.api.nbfx.shell.ShellBranding
 org.netbeans.api.nbfx.shell.ShellChrome
 org.netbeans.api.nbfx.shell.ShellChromeProfile

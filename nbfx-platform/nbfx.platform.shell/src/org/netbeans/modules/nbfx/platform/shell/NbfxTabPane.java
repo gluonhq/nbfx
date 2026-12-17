@@ -294,6 +294,8 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
     private final Button headerButton;
     /** What the editor pane shows while it holds no tab: an invitation to open a file; {@code null} on other panes. */
     private final Label placeholder;
+    /** Whether this pane held focus when its last tab was removed, before the area disposes it. */
+    private boolean focusWhenEmptied;
 
     /** In the properties of a scene: the pane of that window that last held the focus. */
     private static final Object LAST_FOCUSED_KEY = new Object();
@@ -719,9 +721,12 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         }
         if (role == PaneRole.SLIDE) {
             slides.dock(getSelectionModel().getSelectedItem());
-        } else if (kind == PaneKind.VIEW) {
+        } else if (kind == PaneKind.VIEW
+                && PaneCapabilities.supports(this,
+                        org.netbeans.api.nbfx.layout.ViewAreaCapability.MINIMIZABLE)) {
             slides.minimize(this);
-        } else {
+        } else if (PaneCapabilities.supports(this,
+                org.netbeans.api.nbfx.layout.ViewAreaCapability.MAXIMIZABLE)) {
             slides.toggleMaximize(getSelectionModel().getSelectedItem());
         }
     }
@@ -741,15 +746,22 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             glyph = "restore";
             tooltip = "SlidePanel.dock.tooltip";
             shown = true;
-        } else if (kind == PaneKind.VIEW) {
+        } else if (kind == PaneKind.VIEW
+                && PaneCapabilities.supports(this,
+                        org.netbeans.api.nbfx.layout.ViewAreaCapability.MINIMIZABLE)) {
             glyph = "minimize";
             tooltip = "Tab.minimizeGroup.tooltip";
             shown = inArea && this != area.mainPane();
-        } else {
+        } else if (PaneCapabilities.supports(this,
+                org.netbeans.api.nbfx.layout.ViewAreaCapability.MAXIMIZABLE)) {
             boolean maximized = inArea && area.isMaximized() && area.maximizedPane() == this;
             glyph = maximized ? "restore" : "maximize";
             tooltip = maximized ? "Tab.restoreWindow.tooltip" : "Tab.maximize.tooltip";
             shown = inArea && !getTabs().isEmpty();
+        } else {
+            glyph = "maximize";
+            tooltip = "Tab.maximize.tooltip";
+            shown = false;
         }
         if (placeholder != null) {
             placeholder.setVisible(getTabs().isEmpty());
@@ -1177,6 +1189,9 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
                     Platform.runLater(() -> removed.forEach(NbfxTabPane::unregisterIfClosed));
                 }
             }
+            if (tabPane instanceof NbfxTabPane nbfx) {
+                nbfx.captureFocusWhenEmptied();
+            }
         });
     }
 
@@ -1256,6 +1271,7 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             return pane == tabPane;
         }
         return first == tabPane;
+
     }
 
     private static boolean activationSuppressed(TabPane pane) {
@@ -2170,19 +2186,24 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         return imageView;
     }
 
-    private static void detachTabToNewWindow(Tab tab, Point2D screenLocation) {
-        detachTabToWindowAt(tab, screenLocation.getX() - DETACHED_OFFSET_X, screenLocation.getY() - DETACHED_OFFSET_Y);
+    private static boolean detachTabToNewWindow(Tab tab, Point2D screenLocation) {
+        return detachTabToWindowAt(tab, screenLocation.getX() - DETACHED_OFFSET_X,
+                screenLocation.getY() - DETACHED_OFFSET_Y);
     }
 
     /** Moves {@code tab} into a new detached window whose top-left corner is at screen {@code (x, y)}. */
-    static void detachTabToWindowAt(Tab tab, double x, double y) {
+    static boolean detachTabToWindowAt(Tab tab, double x, double y) {
+        if (tab == null || !PaneCapabilities.supports(tab.getTabPane(),
+                org.netbeans.api.nbfx.layout.ViewAreaCapability.DETACHABLE)) {
+            return false;
+        }
         Optional<org.netbeans.api.nbfx.content.ContentId> content = contentIdForTab(tab);
         WindowManager manager = Docking.windowManager();
         if (manager instanceof DefaultWindowManager defaultManager && content.isPresent()) {
-            defaultManager.floatContentAtForGesture(content.get(), x, y);
-        } else {
-            floatTab(tab, x, y, DETACHED_WIDTH, DETACHED_HEIGHT);
+            return defaultManager.floatContentAtForGesture(content.get(), x, y) != null;
         }
+        floatTab(tab, x, y, DETACHED_WIDTH, DETACHED_HEIGHT);
+        return true;
     }
 
     /**
@@ -2616,11 +2637,28 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
      * Forgets a pane that is gone from the scene graph (a docked pane removed once emptied), so it is
      * no longer searched, persisted or restored focus to.
      */
+    private void captureFocusWhenEmptied() {
+        if (!getTabs().isEmpty()) {
+            focusWhenEmptied = false;
+            return;
+        }
+        Stage stage = stageOf(this);
+        boolean showing = stage != null ? stage.isShowing() : roleOf(this) != PaneRole.DETACHED;
+        focusWhenEmptied = showing && (isFocusWithin() || componentPane == this
+                || FocusState.FOCUSED_PANE.get() == this);
+    }
+
     static void unregister(TabPane pane) {
-        DockArea<TabPane> dockArea = Docking.area();
-        if (dockArea != null && pane instanceof NbfxTabPane nbfx
-                && !dockArea.contains(nbfx) && !dockArea.isMinimized(nbfx)) {
-            dockArea.forget(nbfx);
+        boolean hadFocus = pane instanceof NbfxTabPane nbfx
+                ? nbfx.focusWhenEmptied || isShowingPane(pane) && (pane.isFocusWithin()
+                        || componentPane == pane || FocusState.FOCUSED_PANE.get() == pane)
+                : false;
+        if (pane instanceof NbfxTabPane nbfx) {
+            nbfx.focusWhenEmptied = false;
+            DockArea<TabPane> dockArea = Docking.area();
+            if (dockArea != null && !dockArea.contains(nbfx) && !dockArea.isMinimized(nbfx)) {
+                dockArea.forget(nbfx);
+            }
         }
         TAB_PANES.remove(pane);
         PANES_PENDING_CLOSE.remove(pane);
@@ -2630,12 +2668,60 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         if (activePane == pane) {
             activePane = null;
         }
+        if (FocusState.FOCUSED_PANE.get() == pane) {
+            FocusState.FOCUSED_PANE.set(null);
+        }
         if (componentPane == pane) {
-            setComponentPane(lastFocusedPane != null && TAB_PANES.contains(lastFocusedPane)
-                    ? lastFocusedPane
-                    : (TAB_PANES.isEmpty() ? null : TAB_PANES.iterator().next()));
+            TabPane fallback = focusFallback(pane);
+            setComponentPane(fallback);
+            if (hadFocus) {
+                notifyActiveTabChanged();
+                notifyActivePaneChanged(fallback);
+                if (fallback != null) {
+                    focusFallbackPane(fallback);
+                }
+            }
         }
         notifyViewTabsChanged();
+    }
+
+    private static boolean isShowingPane(TabPane pane) {
+        Stage stage = stageOf(pane);
+        return stage != null ? stage.isShowing() : roleOf(pane) != PaneRole.DETACHED;
+    }
+
+    /** The best remaining pane: content-bearing first, then component/last-focused, then MAIN. */
+    private static TabPane focusFallback(TabPane removed) {
+        List<TabPane> visible = TAB_PANES.stream()
+                .filter(pane -> pane != removed && isShowingPane(pane)).toList();
+        List<TabPane> candidates = visible.isEmpty() ? TAB_PANES.stream()
+                .filter(pane -> pane != removed).toList() : visible;
+        List<TabPane> withContent = candidates.stream()
+                .filter(pane -> pane.getSelectionModel().getSelectedItem() != null).toList();
+        List<TabPane> pool = withContent.isEmpty() ? candidates : withContent;
+        for (TabPane preferred : new TabPane[]{componentPane, lastFocusedPane}) {
+            if (preferred != null && preferred != removed && pool.contains(preferred)) {
+                return preferred;
+            }
+        }
+        for (TabPane pane : pool) {
+            if (roleOf(pane) == PaneRole.MAIN) {
+                return pane;
+            }
+        }
+        return pool.isEmpty() ? null : pool.getFirst();
+    }
+
+    private static void focusFallbackPane(TabPane pane) {
+        if (pane.getSelectionModel().getSelectedItem() != null) {
+            focusSelectedTab(pane);
+        } else {
+            Platform.runLater(() -> {
+                if (TAB_PANES.contains(pane) && pane.getScene() != null) {
+                    pane.requestFocus();
+                }
+            });
+        }
     }
 
     /**
@@ -2844,6 +2930,7 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
                 }
             }
         }
+        FocusState.FOCUSED_PANE.set(owner);
         if (owner == null || owner == activePane) {
             return;
         }

@@ -260,6 +260,20 @@ Acceptance: property/fuzz tests; normalization is idempotent.
 - Missing/corrupt persisted state produces diagnostics and falls back deterministically to the
   normalized product default layout.
 
+C3-4a starts this slice: `SessionState`/`SessionWindowState` model all windows, `ViewStateStore`
+writes schema 2, and the legacy single-window snapshot migrates once as the MAIN entry with its
+backup retained. C3-4b adds `WindowSink.snapshotSession()` and makes the window system persist the
+reported session without dropping not-yet-reported loaded non-MAIN entries. C3-4c makes
+`ShellApplication.snapshotSession()` report every live DockWindow with focused/last-active fallback and
+defensive id filtering, so the session carries MAIN, FLOATING and CUSTOM entries; the read-side
+restore from the session is the next step. C3-4d adds the safe per-window options (visibility, title,
+decoration, close policy, resizability, remembered bounds) to `SessionWindowState` and schema 2.
+C3-4e starts the read side: custom-window restore takes visibility/geometry/safe options from the
+session entry when present, with the sidecar still supplying content and layout and acting as the
+fallback. C3-4f extends this to detached floating panes, which take geometry/options from the session
+while the sidecar keeps tabs, redock anchors and content. After restore the shell captures a session
+baseline, so a restored window closed before the first regular save is treated as closed.
+
 Acceptance: old fixture migrates; new state round-trips without JavaFX types; corruption fallback is
 repeatable.
 
@@ -396,7 +410,24 @@ Acceptance: keyboard and pointer split/move/float tests.
 - C3-3k persists custom `WindowContentState.layout` as a standalone sidecar and passes it to the
   provider; malformed layout falls back safely without interpreting it in the shell.
 - Same content instance moves between windows; close policy is REDOCK/CLOSE_CONTENT/HIDE.
-- `FocusController` separates window activation, logical selection and keyboard focus.
+- C3-5a introduces `FocusController` for active window/group tracking (stage focus with MAIN
+  fallback); keyboard focus and the global `ActiveComponentContext` remain the existing paths.
+- C3-5b publishes custom-window content lookups as `ActiveComponent.LookupComponent`, so the global
+  action context follows arbitrary product content as well as editor/view tabs.
+- C3-5c adds `MAXIMIZE_PANE`/`MINIMIZE_PANE` commands and shortcuts that reuse the existing
+  sliding-area maximize/minimize behavior.
+- C3-5d routes maximize/minimize eligibility through `ViewAreaCapability`, preferring a declared
+  `WindowPane` capability set and falling back to neutral role/kind defaults. C3-5f routes
+  detach/float and whole-group close through `DETACHABLE`/`CLOSABLE`. C3-5e adds a
+  `RESTORE_MINIMIZED` command/shortcut for the persisted sliding groups. C3-5g returns focus when a
+  slid-in tab closes; C3-5i adds a captured per-pane focus intent so removing a focused docked pane
+  republishes the active component and moves focus without disturbing hidden detached teardown.
+  C3-5j keeps selected content selected when it moves to another group; C3-5k restores the source
+  selection on undo. C3-5l publishes the active window/group through `ActiveWindowContext`; C3-5m
+  adds them to the global action context for window-scoped commands. C3-5n adds a policy-aware
+  Close Window command for detached/custom windows; C3-5o adds Hide Window, C3-5p their
+  keyboard equivalents, C3-5q Next/Previous Window cycling, C3-5r the Window-menu window list,
+  and C3-5t Close Other Windows.
 
 Acceptance: float/redock preserves state; custom window hosts arbitrary content.
 
