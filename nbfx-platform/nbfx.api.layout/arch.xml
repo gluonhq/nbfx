@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements.  See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership.  The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License.  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied.  See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<!DOCTYPE api-answers PUBLIC "-//NetBeans//DTD Arch Answers//EN" "../../nbbuild/antsrc/org/netbeans/nbbuild/Arch.dtd" [
+  <!ENTITY api-questions SYSTEM "../../nbbuild/antsrc/org/netbeans/nbbuild/Arch-api-questions.xml">
+]>
+
+<api-answers
+  question-version="1.29"
+  author="svenreimers"
+>
+
+  &api-questions;
+
+  <answer id="arch-what">
+    <p>The <b>NetBeansFX Layout API</b> provides stable identities and immutable values for product-owned
+      logical areas (<code>ViewArea</code>), physical dock groups (<code>DockGroupSpec</code>) and
+      content-free layout trees (<code>LayoutSpec</code>/<code>LayoutNode</code>) built with
+      <code>LayoutBuilder</code>, read from secure standard XML or standalone node snapshots with
+      <code>LayoutXml</code>, or declared with <code>LayoutRegistration</code>, <code>ViewAreaRegistration</code> or
+      <code>DockGroupRegistration</code> and discovered through <code>LayoutRegistry</code>, including
+      caller-resolved includes, presentations, capacities,
+      capabilities, policy references, styling and lifecycle.</p>
+  </answer>
+
+  <answer id="arch-overall">
+    <p>Ids are immutable, namespaced and persistable. Built-in roles/kinds are neutral; products define
+      their own namespaced values. XML parsing disables DTDs, external entities and external resources.
+      The module contains no JavaFX or shell-rendering behavior. Runtime code is limited to stateless
+      XML parsing, layout discovery and logical-area/physical-group metadata discovery.</p>
+    <api name="org.netbeans.api.nbfx.layout" group="java" type="export" category="devel"
+         url="@TOP@/org/netbeans/api/nbfx/layout/package-summary.html">
+      Toolkit-free product layout, area/group metadata, XML authoring and registration. This API
+      remains devel until the CJAP reference product and scenarios pass.
+    </api>
+  </answer>
+
+  <answer id="arch-usecases">
+    <p><ul><li>Author a product-owned layout programmatically, as standard XML or as a source annotation.</li><li>Generate self-contained <code>NbFx/Layouts</code> resources and neutral <code>NbFx/LayoutAreas</code>/<code>NbFx/DockGroups</code> metadata, and discover them without instantiating declaration classes.</li><li>Validate areas, groups, references and split geometry before rendering.</li><li>Round-trip layout identity, policy references, styling and metadata without JavaFX or content instances.</li></ul></p>
+  </answer>
+
+  <answer id="arch-quality">
+    <p>Unit tests cover id parsing, immutable model validation, builder behavior, XML equality,
+      deterministic output, inherited defaults, caller-resolved includes, exact path diagnostics,
+      unsafe XML rejection, annotation-generated layer resources, bundle-key validation, duplicate-id
+      diagnostics, UTF-8 canonicalization, area/group metadata reconstruction, inheritance,
+      generated-layout normalization properties and registry discovery.</p>
+  </answer>
+
+  <answer id="dep-jrejdk">
+    <p>A JDK is required only to compile.</p>
+  </answer>
+
+  <answer id="deploy-packages">
+    <p>Only <code>org.netbeans.api.nbfx.layout</code> is public.</p>
+  </answer>
+
+  <answer id="lookup-lookup">
+    <p>The Java annotation processors are discovered at compile time through
+      <code>META-INF/services/javax.annotation.processing.Processor</code>. Runtime layout, area and
+      group discovery read the configuration layer directly and do not use <code>Lookup</code>.</p>
+  </answer>
+
+  <answer id="lookup-register">
+    <p><code>@ServiceProvider(service = Processor.class)</code> registers
+      <code>LayoutRegistrationProcessor</code>, <code>ViewAreaRegistrationProcessor</code> and
+      <code>DockGroupRegistrationProcessor</code> at compile time.</p>
+  </answer>
+
+  <answer id="resources-layer">
+    <p><code>LayoutRegistration</code> writes self-contained <code>NbFx/Layouts/&lt;id&gt;.xml</code>
+      resources. <code>ViewAreaRegistration</code> writes neutral
+      <code>NbFx/LayoutAreas/&lt;role&gt;</code> metadata folders, and
+      <code>DockGroupRegistration</code> writes <code>NbFx/DockGroups/&lt;id&gt;</code> metadata files.</p>
+  </answer>
+
+  <answer id="resources-read">
+    <p><code>LayoutXml</code> reads caller-provided XML and explicit include-resolver streams.
+      <code>LayoutRegistry</code> reads generated layer XML resources and area/group metadata; neither
+      performs implicit filesystem or network access.</p>
+  </answer>
+
+  <answer id="resources-preferences">
+    <p>None.</p>
+  </answer>
+
+  <answer id="exec-threading">
+    <p>XML readers/writers and the registry are stateless. Builders are local mutable operations and
+      are not thread-safe. Annotation processing happens at compile time. None of these APIs has
+      runtime thread affinity.</p>
+  </answer>
+
+  <answer id="perf-startup">
+    <p>No code runs at startup.</p>
+  </answer>
+
+  <answer id="perf-exit">
+    <p>No code runs on exit.</p>
+  </answer>
+
+  <answer id="default">
+    <p>No special requirements.</p>
+  </answer>
+
+</api-answers>
