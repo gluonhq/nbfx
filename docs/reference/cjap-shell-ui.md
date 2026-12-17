@@ -1794,19 +1794,20 @@ set for its role; an empty declaration keeps neutral defaults: MAIN/editor panes
 close, docked view panes minimize/maximize/detach/close, detached panes only move/close, and slide
 panes only close. A denied `MINIMIZABLE`/`MAXIMIZABLE` hides or disables the corresponding operation.
 A denied `DETACHABLE` disables float/detach in the tab and Configure Window menus and blocks
-drag-out detach; the MAIN pane still cannot float as a whole group, only its tabs. A denied
+drag-out detach; floating the MAIN pane as a group floats all its tabs into a new window without
+detaching the main pane itself. A denied
 `CLOSABLE` disables closing a whole group in the tab menus; closing an individual tab and the global
 document commands remain content actions.
 
 The Window menu lists the open windows with their display titles and a radio mark on the active one;
 choosing an entry shows that window. `ActionIds.NEXT_WINDOW`/`PREVIOUS_WINDOW` cycle through the same
-list, MAIN first, wrapping around and showing the chosen window (Shortcut+Alt+Period/Comma); they are
-disabled with fewer than two windows. `ActionIds.CLOSE_WINDOW` closes the active detached or custom window through its configured close
+list, MAIN first, wrapping around and showing the chosen window (Shortcut+Alt+Period/Comma); they skip
+hidden windows and are disabled while fewer than two windows are showing. `ActionIds.CLOSE_WINDOW` closes the active detached or custom window through its configured close
 policy and is disabled for MAIN (Shortcut+Shift+F4). `ActionIds.CLOSE_OTHER_WINDOWS` closes every
 detached/custom window except the active one and is disabled when none other exists. `ActionIds.HIDE_WINDOW` hides it without closing
-its content (Shortcut+Shift+H).
+its content and has no keyboard accelerator.
 
-`ActionIds.RESTORE_MINIMIZED` (Shortcut+Shift+U) restores every user-minimized group from the sliding
+`ActionIds.RESTORE_MINIMIZED` (Shortcut+Alt+U) restores every user-minimized group from the sliding
 sides, last-minimized first, without moving keyboard focus. It is disabled while nothing is
 user-minimized (panes set aside by maximizing do not count) and restores a maximized pane first.
 Group side/size/anchor state is already persisted with the pane layout, so restore-all places groups

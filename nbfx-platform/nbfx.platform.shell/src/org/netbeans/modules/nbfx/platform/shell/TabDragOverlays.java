@@ -77,6 +77,11 @@ public final class TabDragOverlays {
         overlays.stream().filter(Window::isShowing).forEach(Window::hide);
     }
 
+    /** Whether dropping {@code tab} at screen {@code (x, y)} is accepted by the configured handler. */
+    static boolean completeDrop(Tab tab, double screenX, double screenY) {
+        return dropHandler != null && dropHandler.test(tab, new Point2D(screenX, screenY));
+    }
+
     private static Stage createOverlay() {
         Pane root = new Pane();
         root.setStyle("-fx-background-color: #00000001;");
@@ -91,9 +96,7 @@ public final class TabDragOverlays {
         root.setOnDragDropped(e -> {
             Dragboard db = e.getDragboard();
             NbfxTabPane.draggedTab(db).ifPresentOrElse(tab -> {
-                boolean completed = dropHandler != null
-                        && dropHandler.test(tab, new Point2D(e.getScreenX(), e.getScreenY()));
-                e.setDropCompleted(completed);
+                e.setDropCompleted(completeDrop(tab, e.getScreenX(), e.getScreenY()));
             }, () -> e.setDropCompleted(false));
             e.consume();
         });

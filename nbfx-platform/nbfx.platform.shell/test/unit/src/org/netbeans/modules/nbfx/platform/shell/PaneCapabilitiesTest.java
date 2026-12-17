@@ -22,6 +22,7 @@ import java.util.EnumSet;
 import java.util.Set;
 import org.junit.Test;
 import org.netbeans.api.nbfx.layout.ViewAreaCapability;
+import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.views.PaneKind;
 
@@ -96,6 +97,20 @@ public class PaneCapabilitiesTest {
                 .contains(ViewAreaCapability.MAXIMIZABLE));
         assertTrue(PaneCapabilities.defaults(PaneRole.SLIDE, PaneKind.VIEW)
                 .contains(ViewAreaCapability.CLOSABLE));
+    }
+
+    @Test
+    public void mainPaneCanFloatAsAGroup() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+            try {
+                assertTrue("the main pane floats its tabs as a new group window",
+                        TabContextMenu.canDetachGroup(main));
+            } finally {
+                NbfxTabPane.unregister(main);
+            }
+            return null;
+        });
     }
 
     @Test

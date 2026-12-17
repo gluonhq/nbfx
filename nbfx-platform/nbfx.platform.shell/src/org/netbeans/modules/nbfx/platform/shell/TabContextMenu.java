@@ -391,8 +391,8 @@ public final class TabContextMenu {
                 org.netbeans.api.nbfx.layout.ViewAreaCapability.DETACHABLE);
     }
 
-    private static boolean canDetachGroup(TabPane pane) {
-        return canDetach(pane) && NbfxTabPane.roleOf(pane) != PaneRole.MAIN;
+    static boolean canDetachGroup(TabPane pane) {
+        return canDetach(pane);
     }
 
     private static boolean canClose(TabPane pane) {

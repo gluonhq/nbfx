@@ -42,6 +42,10 @@ public final class ActiveWindowContextService implements ActiveWindowContext {
             FXCollections.observableArrayList(SessionWindowState.MAIN_ID);
     private final ObservableList<WindowId> openWindowsView =
             FXCollections.unmodifiableObservableList(openWindows);
+    private final ObservableList<WindowId> showingWindows =
+            FXCollections.observableArrayList(SessionWindowState.MAIN_ID);
+    private final ObservableList<WindowId> showingWindowsView =
+            FXCollections.unmodifiableObservableList(showingWindows);
 
     @Override
     public ObservableValue<WindowId> activeWindow() {
@@ -69,5 +73,14 @@ public final class ActiveWindowContextService implements ActiveWindowContext {
     void setOpenWindows(List<WindowId> windows) {
         openWindows.setAll(windows == null || windows.isEmpty()
                 ? List.of(SessionWindowState.MAIN_ID) : windows);
+    }
+
+    /** The live windows currently showing, in the same order as {@link #openWindows()}. */
+    ObservableList<WindowId> showingWindows() {
+        return showingWindowsView;
+    }
+
+    void setShowingWindows(List<WindowId> windows) {
+        showingWindows.setAll(windows == null ? List.of() : windows);
     }
 }

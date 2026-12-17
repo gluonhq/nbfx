@@ -18,7 +18,10 @@
  */
 package org.netbeans.modules.nbfx.platform.shell;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.scene.input.KeyCode;
@@ -27,9 +30,12 @@ import javafx.scene.input.KeyCombination;
 import org.junit.Test;
 import org.netbeans.api.nbfx.actions.ActionIds;
 import org.netbeans.api.nbfx.actions.Command;
+import org.netbeans.api.nbfx.actions.CommandsProvider;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.shell.SessionWindowState;
 import org.netbeans.api.nbfx.shell.WindowId;
+import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
+import org.openide.util.Lookup;
 import org.openide.util.test.MockLookup;
 
 import static org.junit.Assert.assertEquals;
@@ -131,7 +137,7 @@ public class ShellCommandsProviderTest {
     }
 
     @Test
-    public void windowCyclingCommandsFollowOpenWindowCount() {
+    public void windowCyclingCommandsFollowShowingWindowCount() {
         ActiveWindowContextService windows = new ActiveWindowContextService();
         MockLookup.setInstances(windows);
         try {
@@ -145,14 +151,43 @@ public class ShellCommandsProviderTest {
             assertTrue("one window cannot cycle", next.isDisabled());
             assertTrue("one window cannot cycle", previous.isDisabled());
 
-            windows.setOpenWindows(List.of(SessionWindowState.MAIN_ID,
-                    WindowId.of("product:window.cycle")));
+            WindowId floating = WindowId.of("product:window.cycle");
+            windows.setOpenWindows(List.of(SessionWindowState.MAIN_ID, floating));
+            assertTrue("a hidden second window cannot cycle", next.isDisabled());
+            assertTrue("a hidden second window cannot cycle", previous.isDisabled());
+
+            windows.setShowingWindows(List.of(SessionWindowState.MAIN_ID, floating));
 
             assertFalse(next.isDisabled());
             assertFalse(previous.isDisabled());
         } finally {
             MockLookup.setInstances();
         }
+    }
+
+    @Test
+    public void registeredCommandsDoNotShareAccelerators() throws InterruptedException {
+        Map<String, String> accelerators = new LinkedHashMap<>();
+        List<String> conflicts = JavaFxTestSupport.onFx(() -> {
+            List<String> found = new ArrayList<>();
+            for (CommandsProvider provider : Lookup.getDefault().lookupAll(CommandsProvider.class)) {
+                for (Command command : provider.createCommands()) {
+                    KeyCombination accelerator = command.getAccelerator();
+                    if (accelerator == null) {
+                        continue;
+                    }
+                    String key = accelerator.toString();
+                    String owner = provider.getClass().getName() + "#" + command.getId();
+                    String previous = accelerators.putIfAbsent(key, owner);
+                    if (previous != null && !previous.equals(owner)) {
+                        found.add(key + ": " + previous + " and " + owner);
+                    }
+                }
+            }
+            return found;
+        });
+        assertTrue("commands share accelerators: " + conflicts, conflicts.isEmpty());
+        assertFalse("no command providers were discovered", accelerators.isEmpty());
     }
 
     @Test

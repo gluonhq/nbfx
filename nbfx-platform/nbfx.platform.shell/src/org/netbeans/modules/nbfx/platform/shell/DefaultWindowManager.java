@@ -166,14 +166,26 @@ final class DefaultWindowManager implements WindowManager {
     /** Publishes MAIN plus every live detached/custom window in stable order. */
     void refreshWindowList() {
         Set<WindowId> ids = new LinkedHashSet<>();
+        Set<WindowId> showing = new LinkedHashSet<>();
         ids.add(SessionWindowState.MAIN_ID);
+        DockArea<TabPane> area = Docking.area();
+        if (area == null || area.getScene() == null || area.getScene().getWindow() == null
+                || area.getScene().getWindow().isShowing()) {
+            showing.add(SessionWindowState.MAIN_ID);
+        }
         for (FloatingWindow window : floating.values()) {
             ids.add(window.id());
+            if (window.stage().isShowing()) {
+                showing.add(window.id());
+            }
         }
         for (CustomWindow window : custom.values()) {
             ids.add(window.windowId());
+            if (window.stage().isShowing()) {
+                showing.add(window.windowId());
+            }
         }
-        focusController.windowsChanged(List.copyOf(ids));
+        focusController.windowsChanged(List.copyOf(ids), List.copyOf(showing));
     }
 
     private void wireFocus(Stage stage, WindowId id) {
@@ -182,6 +194,7 @@ final class DefaultWindowManager implements WindowManager {
                 focusController.windowFocused(id);
             }
         });
+        stage.showingProperty().subscribe(_ -> refreshWindowList());
         stage.addEventHandler(WindowEvent.WINDOW_HIDDEN,
                 _ -> focusController.windowUnavailable(id));
     }

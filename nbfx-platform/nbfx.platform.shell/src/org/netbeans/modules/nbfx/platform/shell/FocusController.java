@@ -111,8 +111,14 @@ final class FocusController {
 
     /** Publishes the live window list. */
     void windowsChanged(List<WindowId> windows) {
+        windowsChanged(windows, windows);
+    }
+
+    /** Publishes the live window list and the subset currently showing. */
+    void windowsChanged(List<WindowId> windows, List<WindowId> showing) {
         if (publisher != null) {
             publisher.setOpenWindows(windows);
+            publisher.setShowingWindows(showing);
         }
     }
 

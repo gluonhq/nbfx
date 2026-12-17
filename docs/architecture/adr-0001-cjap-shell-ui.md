@@ -516,10 +516,10 @@ api.plugins (T1)        → api.layer, api.resources
   menu and the pane header share the same policy, so a denied maximize/minimize is disabled or hidden.
 - C3-5f routes detach and group close through the same capabilities: `DETACHABLE` gates float/detach
   in the tab and Configure Window menus and drag-out detach, and `CLOSABLE` gates closing a whole
-  group from those menus. The MAIN pane can still detach individual tabs but not float as a group.
-  Individual tab close and global document commands stay content actions, and dock/redock remains
-  allowed so a detached pane can always return home.
-- C3-5e adds `ActionIds.RESTORE_MINIMIZED` (Shortcut+Shift+U): it restores user-minimized groups
+  group from those menus. The MAIN pane can detach individual tabs or float its group as tabs in a new
+  window without detaching the main pane itself. Individual tab close and global document commands
+  stay content actions, and dock/redock remains allowed so a detached pane can always return home.
+- C3-5e adds `ActionIds.RESTORE_MINIMIZED` (Shortcut+Alt+U): it restores user-minimized groups
   last-minimized first without moving keyboard focus, is enabled only while such a group exists, and
   restores a maximized pane first. Persisted side/size/anchor data places groups correctly after a
   restart.
@@ -544,11 +544,12 @@ api.plugins (T1)        → api.layer, api.resources
 - C3-5n adds `ActionIds.CLOSE_WINDOW`: enabled only for a detached/custom active window, it closes
   that window through its configured close policy and never touches MAIN.
 - C3-5o adds `ActionIds.HIDE_WINDOW` beside it, hiding the active detached/custom window without
-  closing its content; both share the same guarded window lookup. C3-5p gives them keyboard
-  equivalents: Shortcut+Shift+F4 for close and Shortcut+Shift+H for hide.
+  closing its content; both share the same guarded window lookup. C3-5p adds Shortcut+Shift+F4 for
+  close; Hide Window has no accelerator, avoiding Replace in Projects.
 - C3-5q adds window cycling: `ActiveWindowContext.openWindows()` publishes a read-only MAIN-first
-  list, updated as detached/custom windows appear and close; Next/Previous Window commands wrap
-  through it, show the chosen window and are disabled with fewer than two windows.
+  live-window list, updated as detached/custom windows appear and close; Next/Previous Window
+  commands wrap through the showing windows, show the chosen window and are disabled with fewer
+  than two showing windows.
 - C3-5r adds the Window-menu window list as a dynamic section: one radio item per live window with
   its `DockWindow.title()`, marking and activating the current window; it follows the open-window
   list, active-window and each stage's title observables and disposes its listeners with the menu,

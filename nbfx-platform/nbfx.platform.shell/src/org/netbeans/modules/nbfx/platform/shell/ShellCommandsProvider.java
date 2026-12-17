@@ -80,8 +80,9 @@ public final class ShellCommandsProvider implements CommandsProvider {
                 }, windows.activeWindow());
         ObservableList<WindowId> openWindows = windows == null
                 ? javafx.collections.FXCollections.emptyObservableList() : windows.openWindows();
-        ObservableValue<Boolean> singleWindow = windows == null
-                ? new SimpleBooleanProperty(true) : Bindings.size(openWindows).lessThan(2);
+        ObservableValue<Boolean> singleWindow = windows instanceof ActiveWindowContextService service
+                ? Bindings.size(service.showingWindows()).lessThan(2)
+                : Bindings.size(openWindows).lessThan(2);
         ObservableValue<Boolean> noOtherWindows = windows == null
                 ? new SimpleBooleanProperty(true)
                 : Bindings.createBooleanBinding(() -> {
