@@ -308,14 +308,16 @@ public class GitBrowserActionsTest {
     }
 
     @Test
-    public void commitOfASelectionWithNoChangesSaysSoAndAsksForNoMessage() throws Exception {
+    public void commitOfASelectionWithNoChangesSaysSoAndMakesNoneOfItsOwn() throws Exception {
         Files.writeString(root.resolve("b.txt"), "new\n", StandardCharsets.UTF_8);
         GitRepositoryInfo repository = GitRefs.read(root);
         List<String> told = new CopyOnWriteArrayList<>();
         CountDownLatch said = new CountDownLatch(1);
         Thread answers = answer(pane -> {
-            told.add(pane.getContentText());
-            ((javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK)).fire();
+            told.add(((javafx.scene.control.Label) pane.lookup(".git-commit-scope")).getText());
+            ((javafx.scene.control.TextArea) pane.lookup(".text-area")).setText("typed");
+            told.add("disabled: " + pane.lookupButton(javafx.scene.control.ButtonType.OK).isDisable());
+            ((javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.CANCEL)).fire();
             said.countDown();
         });
 
@@ -324,7 +326,7 @@ public class GitBrowserActionsTest {
         assertTrue("nothing was said", said.await(10, TimeUnit.SECONDS));
         answers.interrupt();
         JavaFxTestSupport.onFx(() -> { });
-        assertEquals(List.of("There are no changes in a.txt to commit."), told);
+        assertEquals(List.of("No changes in a.txt. The last commit can still be amended.", "disabled: true"), told);
         assertEquals("no command was run", 1, done.getCount());
     }
 

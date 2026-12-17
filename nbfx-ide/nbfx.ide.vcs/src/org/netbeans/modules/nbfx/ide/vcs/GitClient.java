@@ -531,7 +531,7 @@ final class GitClient {
         return result(run(dir, environment, cancelled, args));
     }
 
-    private static Result result(Output output) {
+    static Result result(Output output) {
         // Read as is: the status records end with a NUL and their paths may hold any other character.
         return new Result(output.exitCode(), output.exitCode() == 0 || output.error().isBlank()
                 ? new String(output.output(), StandardCharsets.UTF_8) : output.error());

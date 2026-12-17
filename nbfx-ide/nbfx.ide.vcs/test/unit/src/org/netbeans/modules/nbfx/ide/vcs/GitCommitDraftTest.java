@@ -229,6 +229,54 @@ public class GitCommitDraftTest {
     }
 
     @Test
+    public void withNothingChangedTheMessageOfTheLastCommitCanBeAmended() throws Exception {
+        GitRepositoryInfo repository = GitRefs.read(root);
+        answer(pane -> {
+            amend(pane).fire();
+            text(pane).setText("said better");
+            ok(pane).fire();
+        });
+        JavaFxTestSupport.onFx(() -> actions.commitAll(repository));
+        isDone();
+        assertEquals("said better|Someone Else", git("log", "-1", "--format=%s|%an").strip());
+        assertEquals("2", git("rev-list", "--count", "HEAD").strip());
+        assertEquals("second\n", git("show", "HEAD:a.txt"));
+    }
+
+    @Test
+    public void theFolderOfTheGitWindowIsCommittedAndAMergeIsConcludedThereAsAWhole() throws Exception {
+        Files.createDirectories(root.resolve("project"));
+        write("project/c.txt", "new\n");
+        write("b.txt", "changed\n");
+        GitRepositoryInfo repository = GitRefs.read(root);
+        answer(pane -> {
+            text(pane).setText("project only");
+            ok(pane).fire();
+        });
+        JavaFxTestSupport.onFx(() -> actions.commitFolder(repository, root.resolve("project")));
+        isDone();
+        assertEquals("project/c.txt", git("show", "--format=", "--name-only", "HEAD").strip());
+        assertEquals(" M b.txt", git("status", "--porcelain").stripTrailing());
+
+        git("checkout", "--quiet", "--", "b.txt");
+        git("checkout", "--quiet", "-b", "side", "HEAD~1");
+        write("b.txt", "side\n");
+        git("commit", "--quiet", "-a", "-m", "side");
+        git("merge", "--no-commit", "--no-ff", "main");
+        CountDownLatch again = new CountDownLatch(1);
+        answer(pane -> {
+            text(pane).setText("merged");
+            ok(pane).fire();
+        });
+        JavaFxTestSupport.onFx(() -> new GitBrowserActions(again::countDown,
+                (title, said) -> failures.add(title + ": " + said)).commitFolder(repository, root.resolve("project")));
+        assertTrue(again.await(10, TimeUnit.SECONDS));
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(List.of(), failures);
+        assertEquals("merged", git("log", "-1", "--merges", "--format=%s").strip());
+    }
+
+    @Test
     public void anotherLastCommitIsNotAmendedNorOneWhileAMergeIsNotFinished() throws Exception {
         GitCommitDraft.Known known = GitCommitDraft.known(root);
         assertEquals(git("rev-parse", "HEAD").strip(), known.last());

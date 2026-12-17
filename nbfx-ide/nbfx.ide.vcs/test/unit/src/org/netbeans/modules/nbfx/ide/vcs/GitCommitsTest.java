@@ -214,6 +214,25 @@ public class GitCommitsTest {
     }
 
     @Test
+    public void aFileThatIsNotInUtf8IsExportedByteForByte() throws Exception {
+        JavaFxTestSupport.onFx(() -> { });
+        byte[] latin = {'c', 'a', 'f', (byte) 0xe9, '\n'};
+        Files.write(root.resolve("a.txt"), latin);
+        git("add", "a.txt");
+        git("commit", "--quiet", "-m", "R\u00e9sum\u00e9");
+        Commit commit = GitLog.read(root, Criteria.of(List.of())).commits().get(0);
+        Path file = temp.newFolder("latin").toPath().resolve("latin.patch");
+        new GitCommitActions(root, () -> { }, () -> { }).export(commit, file);
+        for (int i = 0; i < 200 && (!Files.exists(file) || Files.size(file) == 0); i++) {
+            Thread.sleep(50);
+        }
+        git("checkout", "--quiet", "-b", "elsewhere", "HEAD~1");
+        git("am", "--quiet", file.toString());
+        org.junit.Assert.assertArrayEquals(latin, Files.readAllBytes(root.resolve("a.txt")));
+        assertEquals("R\u00e9sum\u00e9", gitOutput("-c", "i18n.logOutputEncoding=UTF-8", "log", "-1", "--format=%s"));
+    }
+
+    @Test
     public void theActionsOfACommitAreThoseOfItsLinks() {
         GitCommitActions of = new GitCommitActions(root, () -> { }, () -> { });
 
@@ -850,7 +869,7 @@ public class GitCommitsTest {
         try {
             // Closed as git ends, with the patch whole: between the two halves of the export.
             actions.setPatches((in, commit, cancelled) -> {
-                GitClient.Result patch = GitCommits.patch(in, commit, cancelled);
+                GitClient.Output patch = GitCommits.patch(in, commit, cancelled);
                 actions.dispose();
                 return patch;
             });

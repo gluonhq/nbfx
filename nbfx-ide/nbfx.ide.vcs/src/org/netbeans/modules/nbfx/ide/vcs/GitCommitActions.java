@@ -20,7 +20,6 @@ package org.netbeans.modules.nbfx.ide.vcs;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -437,7 +436,7 @@ final class GitCommitActions {
          * @return the patch as the output of the result, or what git said for why there is none
          * @throws CancellationException when given up
          */
-        GitClient.Result of(Path root, Commit commit, BooleanSupplier cancelled);
+        GitClient.Output of(Path root, Commit commit, BooleanSupplier cancelled);
     }
 
     /** Has {@code patches} read the commit to export instead of git; for tests. */
@@ -491,7 +490,7 @@ final class GitCommitActions {
 
     /** Reads {@code commit} as a patch and writes it to {@code file}: how that went. */
     private GitClient.Result written(Commit commit, Path file) {
-        GitClient.Result patch;
+        GitClient.Output patch;
         try {
             // Given up with the view: nothing is changed by it, so that it can be.
             patch = patches.of(root, commit, () -> closed);
@@ -504,10 +503,10 @@ final class GitCommitActions {
             return new GitClient.Result(1, "");
         }
         if (patch.exitCode() != 0) {
-            return patch;
+            return GitClient.result(patch);
         }
         try {
-            Files.writeString(file, patch.output(), StandardCharsets.UTF_8);
+            Files.write(file, patch.output());
             FileUtil.refreshFor(file.toFile());
             return new GitClient.Result(0, "");
         } catch (IOException ex) {

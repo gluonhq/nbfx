@@ -320,7 +320,7 @@ final class GitBrowserActions {
                     ErrorReporter.report(message("Git.commit.title"), message("Git.error"), said, null);
                 } else if (read.hasConflicts()) {
                     inform("Git.commit.title", message("Git.commit.conflicts"));
-                } else if (read.files(VcsCompareMode.HEAD_VS_WORKING_TREE).isEmpty()) {
+                } else if (read.files(VcsCompareMode.HEAD_VS_WORKING_TREE).isEmpty() && known.last() == null) {
                     inform("Git.commit.title", message("Git.status.clean.HEAD_VS_WORKING_TREE"));
                 } else {
                     askAndCommit(repository, repository.name(), read.files(VcsCompareMode.HEAD_VS_WORKING_TREE),
@@ -485,6 +485,20 @@ final class GitBrowserActions {
      * file there nothing is.
      */
     void commit(GitRepositoryInfo repository, List<Path> selection) {
+        commit(repository, selection, null);
+    }
+
+    /**
+     * Commits the changes of {@code folder}, which the Git window shows, as {@link #commit} does,
+     * but that a merge that is not finished is concluded by it, as a whole, as git wants it.
+     */
+    void commitFolder(GitRepositoryInfo repository, Path folder) {
+        commit(repository, List.of(folder), drafted -> GitClient.commitAll(folder, drafted));
+    }
+
+    /** @param every commits all of one file or folder; {@code null} for {@link GitClient#commitOf} */
+    private void commit(GitRepositoryInfo repository, List<Path> selection,
+            java.util.function.Function<GitCommitDraft, GitClient.Result> every) {
         Path root = repository.root();
         READS.post(() -> {
             Chosen chosen = Chosen.of(root, selection);
@@ -514,12 +528,12 @@ final class GitBrowserActions {
                             .toList();
                     if (changes.stream().anyMatch(VcsFileStatus::conflicted)) {
                         inform("Git.commit.title", message("Git.commit.conflicts"));
-                    } else if (changes.isEmpty()) {
+                    } else if (changes.isEmpty() && known.last() == null) {
                         inform("Git.commit.title", NbBundle.getMessage(GitBrowserActions.class, "Git.commit.nothing", name));
                     } else {
                         // Of several, the files that are listed, also with every one of them ticked.
-                        askAndCommit(repository, name, chosen.listed() ? changes : null, "Git.commit.title", null, known,
-                                chosen.several() ? null
+                        askAndCommit(repository, name, chosen.listed() || changes.isEmpty() ? changes : null,
+                                "Git.commit.title", null, known, every != null ? every : chosen.several() ? null
                                         : drafted -> GitClient.commitOf(root, chosen.paths().getFirst(), drafted));
                     }
                 }
@@ -535,7 +549,8 @@ final class GitBrowserActions {
      * is first seen here.
      *
      * @param name the file or the folder that is committed, as it is said over the message
-     * @param changes the files of a folder that changed, or {@code null} for a commit of one file
+     * @param changes the files of a folder that changed, or {@code null} for a commit of one file;
+     *        empty when nothing changed: the last commit can be amended then, and no other made
      * @param okKey what the button that commits says
      * @param all what a commit of every change of the repository has at first, or {@code null}
      *        for one of what is selected
@@ -545,8 +560,10 @@ final class GitBrowserActions {
     private void askAndCommit(GitRepositoryInfo repository, String name, List<VcsFileStatus> changes, String okKey,
             GitCommitDraft all, GitCommitDraft.Known known,
             java.util.function.Function<GitCommitDraft, GitClient.Result> commit) {
-        FileList files = changes == null ? null : new FileList(changes);
-        Label scope = new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.commit.scope.file", name));
+        boolean none = changes != null && changes.isEmpty();
+        FileList files = changes == null || none ? null : new FileList(changes);
+        Label scope = new Label(NbBundle.getMessage(GitBrowserActions.class,
+                none ? "Git.commit.scope.none" : "Git.commit.scope.file", name));
         if (files != null) {
             scope.textProperty().bind(files.chosen().map(chosen -> NbBundle.getMessage(GitBrowserActions.class,
                     files.all() ? "Git.commit.scope" : "Git.commit.scope.some", chosen.intValue(), name, changes.size())));
@@ -611,7 +628,7 @@ final class GitBrowserActions {
         java.util.function.BooleanSupplier invalid = () -> {
             GitCommitDraft drafted = draft.get();
             return drafted.message().isBlank()
-                    || files != null && files.chosen().getValue().intValue() == 0 && drafted.amended() == null
+                    || (none || files != null && files.chosen().getValue().intValue() == 0) && drafted.amended() == null
                     || drafted.author() != null && !GitCommitDraft.isPerson(drafted.author())
                     || drafted.committer() != null && !GitCommitDraft.isPerson(drafted.committer());
         };
@@ -624,7 +641,7 @@ final class GitBrowserActions {
                 typed.toArray(javafx.beans.Observable[]::new)));
         if (form.confirmed(text)) {
             GitCommitDraft said = draft.get();
-            List<String> some = files == null || files.all() && commit != null ? null : files.paths();
+            List<String> some = none ? List.of() : files == null || files.all() && commit != null ? null : files.paths();
             // Read again by the commit: the changes may hold a conflict by now.
             run("Git.commit.title", repository, false, () -> some == null ? commit.apply(said)
                     : GitClient.commitOf(repository.root(), some, said));
