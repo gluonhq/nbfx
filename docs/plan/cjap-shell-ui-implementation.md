@@ -20,7 +20,7 @@
 -->
 # CJAP Shell/UI API and implementation task plan
 
-Status: proposed, 2026-11-24.
+Status: active — shell/UI foundation landed through #248–#252; remaining slices tracked below.
 Scope: the nbfx platform delivery (CJAP), M0.
 Companion reference: [`../reference/cjap-shell-ui.md`](../reference/cjap-shell-ui.md).
 Alignment source: [gluonhq/nbfx#104](https://github.com/gluonhq/nbfx/issues/104).
@@ -29,6 +29,29 @@ This is a task-based implementation plan for the new shell, layout, content, chr
 theming and UI extension contracts. It is deliberately independent of downstream product names.
 Acceptance uses four usage scenarios: live-data cockpit, architecture/knowledge workbench,
 document editor/vault and geospatial/EO workbench.
+
+## 0. Implementation status (2026-12-17)
+
+The first CJAP shell/UI slices landed through #248–#252: product/layout/resource contracts,
+declarative shell regions/profiles/contributions, action references, DockRuntime and content/view/editor
+adapters, drop routing, window lifecycle/custom windows/policies/undo, multi-window session persistence,
+and focus/window commands. The remaining plan phases are:
+
+| Phase | Status | Remaining work |
+|---|---|---|
+| T0 Baseline and contracts | foundation landed | keep module/API governance and fixtures current as later slices land |
+| T1 Pure layout and metadata | landed (model, builder, XML, validation, normalization, node snapshots) | target-only cleanup of transient `PaneRole` values and final persistence boundaries |
+| T2 Product, shell regions and chrome | landed (product metadata, regions, contributions, action references, provider/frame/context, profiles) | overlays and any final API-surface cleanup remain |
+| T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide) | `api.docking` split, `platform.docking` rename, presentation providers/hosts, `NEW_WINDOW` semantics, remaining focus-within ordering |
+| T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router) | `ContentSource`/`SourceHandler`, `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, overlays/render-loop contract |
+| T5 Nodes and scoped actions | not started (only property model/landed property sheet; action resolve/context read exists) | `NodeModel`/children/explorer context, `NodeView`, `NodeContextMenuBuilder`, remove old context-menu contributor APIs |
+| T6 Theme, design, status and overlays | not started (legacy theme implementation only) | `api.theme`/`ThemeManager`/typed tokens/scopes, `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
+| T7 Services, extensions and build | not started | workspace/settings/dialogs/diagnostics/extensions modules, NBM/product packaging and templates |
+| T8 Migration, conformance and freeze | not started | consumer migration and old-API deletion, reference product, four usage scenarios, a11y/perf/leak gates and API freeze |
+
+Follow-ups inside already-landed slices are tracked in the reference/ADR: final `WindowSystem.snapshot()`
+session read-side wiring, persisted undo history, richer `DropRouter` node/Escape semantics, and legacy
+`ShellApplication`/compatibility adapters until the C8 migration.
 
 ## 1. Architectural decisions
 
