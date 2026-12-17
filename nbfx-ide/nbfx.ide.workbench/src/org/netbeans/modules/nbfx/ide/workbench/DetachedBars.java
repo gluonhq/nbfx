@@ -19,7 +19,6 @@
 package org.netbeans.modules.nbfx.ide.workbench;
 
 import javafx.beans.value.ObservableValue;
-import javafx.scene.control.ToolBar;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import org.netbeans.api.nbfx.actions.ActionRegistry;
@@ -59,44 +58,22 @@ public final class DetachedBars {
         ShellContext menuContext = new ShellContext(new ProxyLookup(
                 Lookups.fixed(menuBars), base));
         ShellMenuBar menu = new ShellMenuBar(menuContext);
-        return new DetachedChrome(menu, toolBars, mainToolBars);
+        return new DetachedChrome(menu, toolBars);
     }
 
     private static final class DetachedChrome extends VBox implements DisposableChrome {
 
         private final ShellMenuBar menu;
         private final ShellToolBars bars;
-        private final ToolBarContainer toolBars;
 
-        DetachedChrome(ShellMenuBar menu, ShellToolBars bars, ToolBarHost mainToolBars) {
+        DetachedChrome(ShellMenuBar menu, ShellToolBars bars) {
             super(menu.menuBar(), bars.container());
             this.menu = menu;
             this.bars = bars;
-            this.toolBars = bars.container();
-            mirrorVisibility(mainToolBars);
-        }
-
-        private void mirrorVisibility(ToolBarHost mainToolBars) {
-            if (mainToolBars == null) {
-                return;
-            }
-            for (ToolBar detached : toolBars.getToolBars()) {
-                for (ToolBar main : mainToolBars.toolBars().getToolBars()) {
-                    if (detached.getId() != null && detached.getId().equals(main.getId())) {
-                        // ToolBarContainer keeps managed in step with visible itself; binding
-                        // managed here as well made its listener throw on every toggle.
-                        detached.visibleProperty().bind(main.visibleProperty());
-                        break;
-                    }
-                }
-            }
         }
 
         @Override
         public void dispose() {
-            for (ToolBar bar : toolBars.getToolBars()) {
-                bar.visibleProperty().unbind();
-            }
             bars.dispose();
             menu.dispose();
         }

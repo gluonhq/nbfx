@@ -70,6 +70,7 @@ public final class AppState {
     private static final String TOOLBARS = "toolbars.arrangement";
     private static final String TOOLBARS_HIDDEN = "toolbars.hidden";
     private static final String TOOLBARS_ITEMS_NODE = "toolbars.items";
+    private static final String TOOLBARS_OWN_NODE = "toolbars.own";
     private static final String TOOLBARS_SMALL_ICONS = "toolbars.smallIcons";
     private static final String VIEW_SHOW_LINE_NUMBERS = "view.showLineNumbers";
     private static final String VIEW_SHOW_BREADCRUMBS = "view.showBreadcrumbs";
@@ -152,7 +153,8 @@ public final class AppState {
      */
     public void initToolbars(ToolBarContainer toolBars) {
         if (toolBars.items() != null) {
-            toolBars.items().keep(toolBarItems(), this::keepToolBarItems);
+            toolBars.items().keep(toolBarNode(TOOLBARS_OWN_NODE), toolBarNode(TOOLBARS_ITEMS_NODE),
+                    this::keepToolBarItems, own -> keepOwnToolBars(own, toolBars.getArrangement()));
             toolBars.smallIconsProperty().set(prefs.getBoolean(TOOLBARS_SMALL_ICONS, false));
             toolBars.smallIconsProperty().addListener((value, was, now) -> {
                 prefs.putBoolean(TOOLBARS_SMALL_ICONS, now);
@@ -173,11 +175,11 @@ public final class AppState {
         toolBars.setOnVisibilityChanged(() -> toolbarHidden = toolBars.getHiddenToolBarIds());
     }
 
-    /** What was kept of what the user put on each tool bar, by the id of the bar. */
-    private Map<String, String> toolBarItems() {
+    /** What was kept for each tool bar, by its id: what the user put on it, or the name of one of their own. */
+    private Map<String, String> toolBarNode(String name) {
         Map<String, String> kept = new HashMap<>();
         try {
-            Preferences node = prefs.node(TOOLBARS_ITEMS_NODE);
+            Preferences node = prefs.node(name);
             for (String bar : node.keys()) {
                 kept.put(bar, node.get(bar, ""));
             }
@@ -185,6 +187,22 @@ public final class AppState {
             LOG.log(Level.WARNING, "Failed to read what is on the tool bars", ex);
         }
         return kept;
+    }
+
+    /**
+     * Keeps the names of the tool bars of the user's own, at once, and with them how all are
+     * arranged: an arrangement of other bars than there are is of no use.
+     */
+    private void keepOwnToolBars(Map<String, String> own, String arrangement) {
+        try {
+            Preferences node = prefs.node(TOOLBARS_OWN_NODE);
+            node.clear();
+            own.forEach(node::put);
+            prefs.put(TOOLBARS, arrangement);
+            flush();
+        } catch (BackingStoreException | RuntimeException ex) {
+            LOG.log(Level.WARNING, "Failed to keep the tool bars of the user", ex);
+        }
     }
 
     /** Keeps what the user put on a tool bar, at once; {@code null} when it has what is registered. */

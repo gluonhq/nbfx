@@ -302,11 +302,26 @@ public class GitMenuEntriesTest {
                 assertEquals(command.getText(), 16, icon.getImage().getHeight(), 0);
                 assertEquals(0, icon.getFitWidth(), 0);
             }
+            assertIcons(entries.all());
             // No project is selected: the entries of a repository are not shown.
             assertFalse(entries.showHistory.isVisible());
             assertTrue(JavaFxTestSupport.onFx(menu::items).containsAll(entries.all()));
         } finally {
             JavaFxTestSupport.onFx(menu::dispose);
+        }
+    }
+
+    /** Each command has one, and of the size it is drawn at, also in the menus in the menu. */
+    private static void assertIcons(List<MenuItem> items) {
+        for (MenuItem item : items) {
+            if (item instanceof Menu menu) {
+                assertIcons(menu.getItems());
+            } else if (!(item instanceof javafx.scene.control.SeparatorMenuItem)) {
+                ImageView icon = (ImageView) item.getGraphic();
+                assertNotNull(item.getText(), icon);
+                assertEquals(item.getText(), 16, icon.getImage().getWidth(), 0);
+                assertEquals(item.getText(), 0, icon.getFitWidth(), 0);
+            }
         }
     }
 

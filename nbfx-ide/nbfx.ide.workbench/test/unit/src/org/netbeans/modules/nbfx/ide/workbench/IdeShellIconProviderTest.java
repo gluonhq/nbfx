@@ -33,8 +33,6 @@ import org.netbeans.api.nbfx.shell.ShellIconProvider;
 import org.netbeans.modules.nbfx.ide.actions.IdeActionIds;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /** The icons of the commands of the IDE: one with none can be on no tool bar. */
@@ -74,10 +72,18 @@ public class IdeShellIconProviderTest {
     }
 
     @Test
-    public void thoseForTheToolBarsOnlyAreNotInTheMenus() {
-        for (String id : List.of(ActionIds.FIND_NEXT, IdeActionIds.DEBUG_STEP_OVER, IdeActionIds.CLOSE_PROJECT)) {
-            assertNull(id, IdeShellIconProvider.INSTANCE.icon(id, ShellIconProvider.MENU_SIZE));
+    public void inTheMenusAnIconIsTheSmallDrawing() throws Exception {
+        for (Class<?> ids : List.of(ActionIds.class, IdeActionIds.class)) {
+            for (java.lang.reflect.Field field : ids.getFields()) {
+                String id = (String) field.get(null);
+                Node icon = IdeShellIconProvider.INSTANCE.icon(id, ShellIconProvider.MENU_SIZE);
+                if (icon == null) {
+                    assertTrue(id, NOT_HERE.contains(id));
+                } else {
+                    // The system menu bar of macOS does not scale it.
+                    assertEquals(id, 16, ((ImageView) icon).getImage().getWidth(), 0);
+                }
+            }
         }
-        assertNotNull(IdeShellIconProvider.INSTANCE.icon(ActionIds.SAVE, ShellIconProvider.MENU_SIZE));
     }
 }

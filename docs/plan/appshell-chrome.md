@@ -257,6 +257,13 @@ No `File`/`Edit`/`View`/`Window` switch.
 - a command with no icon, of its own or from the `ShellIconProvider`, is on no tool bar and is not offered;
 - the context menu of the tool bars is View ▸ Toolbars (`ToolBarMenu`), also in a detached window, where it is of
   the bars of the main one; Small Toolbar Icons has the icons at 16 pixels in every window, and is kept.
+- Customize... stays open beside the window, and the bars change as it is used: OK keeps that, and closing it any other
+  way has all as it was (`ToolBarItems.hold` and `release`). Meanwhile (`ToolBarEdit`) the buttons are dragged and not
+  pressed: to another place or bar, off the bars when dropped elsewhere in the window or on the dialog, and commands
+  from the dialog onto them;
+- the user can have bars of their own, with a name (`user.1`, `user.2`...): they are in every window, and
+  `includeToolBarItem` is asked for them too;
+- the menus have icons of 16 pixels drawn at that size (`-16.png`), as the system menu bar of macOS does not scale them.
 
 ### 5.5 Icons and labels
 

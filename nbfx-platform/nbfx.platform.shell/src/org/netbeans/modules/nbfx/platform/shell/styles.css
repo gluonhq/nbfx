@@ -109,6 +109,18 @@
     -fx-border-insets: 0;
 }
 
+/* Where a command dragged onto a tool bar is put, and a bar with nothing on it meanwhile. */
+.toolbar-insertion {
+    -fx-background-color: -nbfx-drop-indicator;
+    -fx-pref-width: 2;
+}
+.toolbar-empty {
+    -fx-min-width: 30;
+    -fx-min-height: 30;
+    -fx-border-color: -nbfx-border;
+    -fx-border-style: segments(4, 3);
+}
+
 /* Sliding sides (minimized window groups) */
 
 .nbfx-icon-button {

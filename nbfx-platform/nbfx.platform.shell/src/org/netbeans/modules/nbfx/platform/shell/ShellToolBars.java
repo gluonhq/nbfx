@@ -48,6 +48,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ToolBar;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.MouseEvent;
+import javafx.scene.layout.Region;
 import org.netbeans.api.nbfx.actions.ActionLayerReader;
 import org.netbeans.api.nbfx.actions.ActionRef;
 import org.netbeans.api.nbfx.actions.Command;
@@ -80,6 +81,9 @@ public final class ShellToolBars {
     /** Whether the icons are small: of the main window, also for the bars that follow it. */
     private final BooleanProperty smallIcons;
     private final ChangeListener<Boolean> sizeListener = (value, was, now) -> fillAll();
+    private final Runnable barsListener = this::ownBarsChanged;
+    /** The bars of the main window, or {@code null} for those of this one. */
+    private final ToolBarContainer main;
 
     public ShellToolBars(ShellContext context) {
         this(context, null);
@@ -95,6 +99,7 @@ public final class ShellToolBars {
     public ShellToolBars(ShellContext context, ToolBarContainer main) {
         this.context = context;
         this.profile = context.profile();
+        this.main = main;
         this.container = build();
         this.follows = main != null && main.items() != null;
         this.items = follows ? main.items() : new ToolBarItems(registered.values().stream()
@@ -107,15 +112,66 @@ public final class ShellToolBars {
         this.smallIcons = follows ? main.smallIconsProperty() : container.smallIconsProperty();
         container.setItems(context, items);
         container.setMain(main);
+        container.getToolBars().forEach(this::followVisible);
+        ownBarsChanged();
         fillAll();
         items.addListener(itemsListener);
+        items.addBarsListener(barsListener);
         smallIcons.addListener(sizeListener);
+        // A bar with nothing on it is there to be given something while they are customized.
+        container.customizingProperty().addListener((value, was, now) -> registered.keySet().stream()
+                .filter(bar -> items.has(bar.getId()) && items.items(bar.getId()).isEmpty()).forEach(this::fill));
     }
 
     /** Stops following the bars of the main window. */
     public void dispose() {
         items.removeListener(itemsListener);
+        items.removeBarsListener(barsListener);
+        container.getToolBars().forEach(bar -> bar.visibleProperty().unbind());
         smallIcons.removeListener(sizeListener);
+    }
+
+    /** A bar of another window is shown while that of the main one is. */
+    private void followVisible(ToolBar bar) {
+        if (main != null) {
+            main.getToolBars().stream().filter(other -> bar.getId().equals(other.getId())).findFirst()
+                    .ifPresent(other -> bar.visibleProperty().bind(other.visibleProperty()));
+        }
+    }
+
+    /** Has the bars of the user's own that there are, with their names: in every window, as what the user put on a bar. */
+    private void ownBarsChanged() {
+        Map<String, String> own = new LinkedHashMap<>(items.own());
+        boolean changed = false;
+        for (ToolBar bar : container.getToolBars()) {
+            if (!ToolBarItems.isOwn(bar.getId())) {
+                continue;
+            }
+            String name = own.remove(bar.getId());
+            if (name == null) {
+                bar.visibleProperty().unbind();
+                registered.remove(bar);
+                handles.remove(bar);
+                container.remove(bar);
+                changed = true;
+            } else if (!name.equals(bar.getAccessibleText())) {
+                bar.setAccessibleText(name);
+                if (handles.get(bar) instanceof Label handle) {
+                    handle.getTooltip().setText(name);
+                }
+                changed = true;
+            }
+        }
+        for (Map.Entry<String, String> one : own.entrySet()) {
+            ToolBar bar = createBar(one.getKey(), one.getValue(), List.of());
+            container.add(bar);
+            followVisible(bar);
+            fill(bar);
+            changed = true;
+        }
+        if (changed) {
+            container.barsChanged();
+        }
     }
 
     private void fillAll() {
@@ -186,6 +242,11 @@ public final class ShellToolBars {
                 .filter(item -> ToolBarItems.isSeparator(item) || has(as, item)).toList())) {
             nodes.add(ToolBarItems.isSeparator(item) ? new Separator(Orientation.VERTICAL) : button(command(item)));
         }
+        if (nodes.isEmpty() && container.customizingProperty().get() && items.has(as.id())) {
+            Region empty = new Region();
+            empty.getStyleClass().add("toolbar-empty");
+            nodes.add(empty);
+        }
         if (!nodes.isEmpty() && handles.containsKey(bar)) {
             nodes.addFirst(handles.get(bar));
         }
@@ -234,11 +295,15 @@ public final class ShellToolBars {
         if (!any) {
             return null;
         }
+        return createBar(folder.getName(), stringAttribute(folder, "displayName", folder.getName()),
+                ToolBarItems.parted(all));
+    }
+
+    private ToolBar createBar(String id, String displayName, List<String> all) {
         ToolBar bar = new ToolBar();
-        bar.setId(folder.getName());
-        String displayName = stringAttribute(folder, "displayName", folder.getName());
+        bar.setId(id);
         bar.setAccessibleText(displayName);
-        registered.put(bar, new ToolBarItems.Bar(folder.getName(), displayName, ToolBarItems.parted(all)));
+        registered.put(bar, new ToolBarItems.Bar(id, displayName, all));
         if (profile.movableToolBars()) {
             Label handle = new Label("\u22ee");
             handle.getStyleClass().add("toolbar-drag-handle");

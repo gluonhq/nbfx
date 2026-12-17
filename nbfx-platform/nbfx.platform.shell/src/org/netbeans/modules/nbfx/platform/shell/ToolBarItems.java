@@ -20,6 +20,7 @@ package org.netbeans.modules.nbfx.platform.shell;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -39,6 +40,8 @@ import java.util.function.Consumer;
  * shown next to those it is registered next to; and one that is no longer there is passed over,
  * and is in its place again if it comes back.
  *
+ * <p>The user can have bars of their own too, with a name: nothing is registered for them.
+ *
  * <p>The items of a bar are the ids of its commands, and {@link #SEPARATOR}. FX thread.
  *
  * @since 1.0
@@ -47,6 +50,8 @@ final class ToolBarItems {
 
     /** Stands for a separator among the items of a bar. */
     static final String SEPARATOR = "|";
+    /** What the id of a bar of the user's own starts with; a number follows. */
+    static final String OWN = "user.";
 
     /**
      * A tool bar.
@@ -73,7 +78,19 @@ final class ToolBarItems {
     private final Map<String, Change> changes = new LinkedHashMap<>();
     private final List<Consumer<String>> listeners = new ArrayList<>();
     private final BiPredicate<String, String> there;
+    private final List<Runnable> barsListeners = new ArrayList<>();
     private BiConsumer<String, String> keeper = (bar, change) -> { };
+    private Consumer<Map<String, String>> ownKeeper = own -> { };
+    /** What was there when the user began to change the bars, or {@code null} when they are not. */
+    private Held held;
+
+    /**
+     * @param bars the bars as they were
+     * @param changes what was changed of them
+     * @param changed the bars whose items changed since
+     */
+    private record Held(Map<String, Bar> bars, Map<String, Change> changes, Set<String> changed) {
+    }
 
     /**
      * @param bars those the user can customize
@@ -90,6 +107,103 @@ final class ToolBarItems {
 
     boolean has(String bar) {
         return bars.containsKey(bar);
+    }
+
+    /** Whether {@code bar} can have the command {@code item}; a separator can be on any. */
+    boolean canHave(String bar, String item) {
+        return has(bar) && (isSeparator(item) || there.test(bar, item));
+    }
+
+    // --- the bars of the user's own --------------------------------------------
+
+    static boolean isOwn(String bar) {
+        return bar.startsWith(OWN);
+    }
+
+    /** The names of the bars of the user's own, by their ids. */
+    Map<String, String> own() {
+        Map<String, String> own = new LinkedHashMap<>();
+        bars.values().stream().filter(bar -> isOwn(bar.id())).forEach(bar -> own.put(bar.id(), bar.name()));
+        return own;
+    }
+
+    /** Makes a bar of the user's own, with nothing on it, and tells its id. */
+    String create(String name) {
+        int last = own().keySet().stream().mapToInt(ToolBarItems::number).max().orElse(0);
+        String id = OWN + (last + 1);
+        bars.put(id, new Bar(id, name, List.of()));
+        barsChanged();
+        return id;
+    }
+
+    void rename(String own, String name) {
+        bars.replace(own, new Bar(own, name, List.of()));
+        barsChanged();
+    }
+
+    /** Does away with a bar of the user's own, and with what is on it. */
+    void delete(String own) {
+        bars.remove(own);
+        changes.remove(own);
+        keepChange(own);
+        barsChanged();
+    }
+
+    private static int number(String own) {
+        try {
+            return Integer.parseInt(own.substring(OWN.length()));
+        } catch (NumberFormatException ex) {
+            return 0;
+        }
+    }
+
+    /** Has {@code listener} told when there are other bars of the user's own, or with other names. */
+    void addBarsListener(Runnable listener) {
+        barsListeners.add(listener);
+    }
+
+    void removeBarsListener(Runnable listener) {
+        barsListeners.remove(listener);
+    }
+
+    /** Tells first, so that the bars are there when they are kept. */
+    private void barsChanged() {
+        List.copyOf(barsListeners).forEach(Runnable::run);
+        if (held == null) {
+            ownKeeper.accept(own());
+        }
+    }
+
+    // --- changes that can be taken back ----------------------------------------
+
+    /** From now on what changes is shown, and is not kept until {@link #release} says so. */
+    void hold() {
+        held = new Held(new LinkedHashMap<>(bars), new LinkedHashMap<>(changes), new LinkedHashSet<>());
+    }
+
+    /** Keeps what changed since {@link #hold}, or has all as it was then. */
+    void release(boolean keep) {
+        Held before = held;
+        held = null;
+        if (before == null) {
+            return;
+        }
+        boolean others = !before.bars().equals(bars);
+        if (keep) {
+            before.changed().forEach(this::keepChange);
+            if (others) {
+                ownKeeper.accept(own());
+            }
+            return;
+        }
+        bars.clear();
+        bars.putAll(before.bars());
+        changes.clear();
+        changes.putAll(before.changes());
+        if (others) {
+            List.copyOf(barsListeners).forEach(Runnable::run);
+        }
+        before.changed().stream().filter(this::has).forEach(this::tell);
     }
 
     /** Has {@code listener} told of each bar whose items change. */
@@ -145,8 +259,16 @@ final class ToolBarItems {
     }
 
     private void changed(String bar) {
-        keeper.accept(bar, format(changes.get(bar)));
+        keepChange(bar);
         tell(bar);
+    }
+
+    private void keepChange(String bar) {
+        if (held != null) {
+            held.changed().add(bar);
+        } else {
+            keeper.accept(bar, format(changes.get(bar)));
+        }
     }
 
     private void tell(String bar) {
@@ -157,8 +279,17 @@ final class ToolBarItems {
      * Takes up what was kept of each bar, and has {@code keeper} keep what changes from now on:
      * the id of the bar with its change, or with {@code null} when it has none any longer. What
      * was kept of a bar that is not there is left as it is.
+     *
+     * @param own the names of the bars of the user's own, by their ids
+     * @param ownKeeper handed the same when they are others
      */
-    void keep(Map<String, String> kept, BiConsumer<String, String> keeper) {
+    void keep(Map<String, String> own, Map<String, String> kept, BiConsumer<String, String> keeper,
+            Consumer<Map<String, String>> ownKeeper) {
+        own.keySet().stream().filter(ToolBarItems::isOwn).sorted(Comparator.comparingInt(ToolBarItems::number))
+                .forEach(id -> bars.put(id, new Bar(id, own.get(id), List.of())));
+        if (!own.isEmpty()) {
+            barsChanged();
+        }
         kept.forEach((bar, text) -> {
             Change change = has(bar) ? parse(text) : null;
             if (change != null) {
@@ -167,6 +298,7 @@ final class ToolBarItems {
             }
         });
         this.keeper = Objects.requireNonNull(keeper);
+        this.ownKeeper = Objects.requireNonNull(ownKeeper);
     }
 
     private static String format(Change change) {

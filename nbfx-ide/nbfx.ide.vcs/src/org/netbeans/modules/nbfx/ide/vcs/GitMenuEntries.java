@@ -102,20 +102,20 @@ final class GitMenuEntries {
         this.actions = actions;
         Function<String, Node> icon = menuBar ? GitIcons::menuView : GitIcons::view;
         this.showChanges = item("CTL_SelectGitCommand", icon.apply(GitIcons.SHOW_CHANGES), actions::showChanges);
-        this.diffToHead = item("Git.diff.toHead", null, actions::diff);
-        this.diffToTracked = item("Git.diff.toTracked", null, actions::diffToTracked);
-        this.diffTo = item("Git.diff.to", null, actions::diffTo);
+        this.diffToHead = item("Git.diff.toHead", icon.apply(GitIcons.DIFF), actions::diff);
+        this.diffToTracked = item("Git.diff.toTracked", icon.apply(GitIcons.DIFF_TO_TRACKED), actions::diffToTracked);
+        this.diffTo = item("Git.diff.to", icon.apply(GitIcons.DIFF_TO), actions::diffTo);
         this.diff = new Menu(message("Git.diff"), icon.apply(GitIcons.DIFF), diffToHead, diffToTracked, diffTo);
         this.add = item("Git.add", icon.apply(GitIcons.ADD), actions::add);
         this.commit = item("Git.commit.selection", icon.apply(GitIcons.COMMIT), actions::commit);
-        this.checkoutRevision = item("Git.branch.checkout", null, actions::checkoutRevision);
-        this.checkoutFiles = item("Git.checkout.files", null, actions::checkoutFiles);
+        this.checkoutRevision = item("Git.branch.checkout", icon.apply(GitIcons.CHECKOUT), actions::checkoutRevision);
+        this.checkoutFiles = item("Git.checkout.files", icon.apply(GitIcons.CHECKOUT_FILES), actions::checkoutFiles);
         this.checkout = new Menu(message("Git.checkout.menu"), icon.apply(GitIcons.CHECKOUT), checkoutRevision,
                 checkoutFiles);
-        this.revert = item("Git.revert", null, actions::revert);
-        this.recoverFiles = item("Git.checkout.files", null, actions::checkoutFiles);
-        this.revertCommit = item("Git.commit.revert", null, actions::revertCommit);
-        this.reset = item("Git.reset", null, actions::reset);
+        this.revert = item("Git.revert", icon.apply(GitIcons.REVERT), actions::revert);
+        this.recoverFiles = item("Git.checkout.files", icon.apply(GitIcons.CHECKOUT_FILES), actions::checkoutFiles);
+        this.revertCommit = item("Git.commit.revert", icon.apply(GitIcons.REVERT_COMMIT), actions::revertCommit);
+        this.reset = item("Git.reset", icon.apply(GitIcons.RESET), actions::reset);
         this.recover = new Menu(message("Git.recover.menu"), icon.apply(GitIcons.REVERT), revert, recoverFiles,
                 revertCommit, reset);
         // TODO(#275): Show Annotations, next - a toggle: who changed each line and in which
@@ -123,29 +123,29 @@ final class GitMenuEntries {
         this.showHistory = item("Git.history.menu", icon.apply(GitIcons.SHOW_HISTORY), actions::showHistory);
         // TODO(#276): Resolve Conflicts, here - the merge editor on a file in conflict.
         // Icon: GitIcons.RESOLVE_CONFLICTS.
-        this.ignoreIt = item("Git.ignore", null, actions::ignore);
-        this.unignoreIt = item("Git.unignore", null, actions::unignore);
+        this.ignoreIt = item("Git.ignore", icon.apply(GitIcons.IGNORE), actions::ignore);
+        this.unignoreIt = item("Git.unignore", icon.apply(GitIcons.UNIGNORE), actions::unignore);
         this.ignore = new Menu(message("Git.ignore.menu"), null, ignoreIt, unignoreIt);
-        this.exportCommit = item("Git.commit.export", null, actions::exportCommit);
-        this.exportChanges = item("Git.patch.export", null, actions::exportChanges);
-        this.applyPatch = item("Git.patch.apply", null, actions::applyPatch);
+        this.exportCommit = item("Git.commit.export", icon.apply(GitIcons.EXPORT_COMMIT), actions::exportCommit);
+        this.exportChanges = item("Git.patch.export", icon.apply(GitIcons.EXPORT_CHANGES), actions::exportChanges);
+        this.applyPatch = item("Git.patch.apply", icon.apply(GitIcons.APPLY_PATCH), actions::applyPatch);
         this.patches = new Menu(message("Git.patches.menu"), null, exportCommit, exportChanges, applyPatch);
-        this.createBranch = item("Git.branch.create", null, actions::createBranch);
-        this.createTag = item("Git.branch.tag", null, actions::createTag);
-        this.switchBranch = item("Git.branch.switch", null, actions::switchBranch);
+        this.createBranch = item("Git.branch.create", icon.apply(GitIcons.CREATE_BRANCH), actions::createBranch);
+        this.createTag = item("Git.branch.tag", icon.apply(GitIcons.CREATE_TAG), actions::createTag);
+        this.switchBranch = item("Git.branch.switch", icon.apply(GitIcons.SWITCH_BRANCH), actions::switchBranch);
         this.branches = new Menu(message("Git.menu.branches"), null, createBranch, switchBranch, createTag);
-        this.fetchFrom = item("Git.remote.fetch.from", null, actions::fetchFrom);
-        this.fetch = item("Git.remote.fetch.all", null, actions::fetch);
-        this.pullFrom = item("Git.remote.pull", null, actions::pullFrom);
-        this.pull = item("Git.remote.pull.upstream", null, actions::pull);
-        this.pushTo = item("Git.remote.push", null, actions::pushTo);
-        this.push = item("Git.remote.push.upstream", null, actions::push);
+        this.fetchFrom = item("Git.remote.fetch.from", icon.apply(GitIcons.FETCH_FROM), actions::fetchFrom);
+        this.fetch = item("Git.remote.fetch.all", icon.apply(GitIcons.FETCH), actions::fetch);
+        this.pullFrom = item("Git.remote.pull", icon.apply(GitIcons.PULL_FROM), actions::pullFrom);
+        this.pull = item("Git.remote.pull.upstream", icon.apply(GitIcons.PULL), actions::pull);
+        this.pushTo = item("Git.remote.push", icon.apply(GitIcons.PUSH_TO), actions::pushTo);
+        this.push = item("Git.remote.push.upstream", icon.apply(GitIcons.PUSH), actions::push);
         this.remote = new Menu(message("Git.remote.menu"), null, fetchFrom, fetch, pullFrom, pull, pushTo, push);
-        this.browser = item("Git.browser.menu", null, actions::showBrowser);
+        this.browser = item("Git.browser.menu", icon.apply(GitIcons.BROWSER), actions::showBrowser);
         this.repository = new Menu(message("Git.repository.menu"), null, browser,
-                item("Git.config.open", null, actions::openConfiguration));
+                item("Git.config.open", icon.apply(GitIcons.CONFIGURATION), actions::openConfiguration));
         this.shelve = new Menu(message("Git.menu.shelve"), null,
-                item("Git.stash.save", null, actions::stash));
+                item("Git.stash.save", icon.apply(GitIcons.STASH), actions::stash));
         this.all = List.of(this.showChanges, diff, add, commit, checkout, recover, this.showHistory, ignore, patches,
                 new SeparatorMenuItem(), branches, remote, new SeparatorMenuItem(), repository,
                 new SeparatorMenuItem(), shelve);
