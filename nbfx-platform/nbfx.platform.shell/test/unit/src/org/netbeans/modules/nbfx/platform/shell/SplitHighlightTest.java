@@ -142,9 +142,10 @@ public class SplitHighlightTest {
 
     /** Gives the keyboard to {@code half}: to the text itself, where it goes in it. */
     private static void focus(Node half) {
-        Node text = half.lookupAll("*").stream().filter(Node::isFocusTraversable).findFirst().orElse(half);
+        Node text = half.lookupAll("*").stream()
+                .filter(jfx.incubator.scene.control.richtext.CodeArea.class::isInstance).findFirst().orElseThrow();
         text.requestFocus();
-        assertTrue("the keyboard is in that half", half.isFocusWithin() || half.isFocused());
+        assertTrue("the keyboard is in the text of that half", text.isFocused());
     }
 
     private static MultiViewDescription description(String id,

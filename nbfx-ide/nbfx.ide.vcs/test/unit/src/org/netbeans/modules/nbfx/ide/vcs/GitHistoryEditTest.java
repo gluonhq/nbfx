@@ -234,19 +234,29 @@ public class GitHistoryEditTest {
     }
 
     /**
-     * Answers the question that is asked next as the user would, with {@code button}, and keeps
-     * what was asked: it is asked in a loop of its own, in which this runs.
+     * Answers the question of Revert All that is asked next as the user would, with
+     * {@code button}, and keeps what was asked: it is asked in a loop of its own, in which this
+     * runs, again until it is there. One that is not asked is missed by who reads {@code asked}.
      */
     private static void answerTheQuestion(ButtonType button, List<String> asked) {
-        Platform.runLater(() -> {
-            for (Window window : List.copyOf(Window.getWindows())) {
-                if (window.getScene() != null && window.getScene().getRoot() instanceof DialogPane dialog) {
-                    asked.add(dialog.getContentText());
-                    ((javafx.scene.control.Button) dialog.lookupButton(button)).fire();
-                    return;
+        long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+        Platform.runLater(new Runnable() {
+            @Override
+            public void run() {
+                for (Window window : List.copyOf(Window.getWindows())) {
+                    if (window.isShowing() && window.getScene() != null
+                            && window.getScene().getRoot() instanceof DialogPane dialog
+                            && dialog.getContentText() != null && dialog.getContentText().contains("App.txt")
+                            && dialog.lookupButton(button) instanceof javafx.scene.control.Button answer) {
+                        asked.add(dialog.getContentText());
+                        answer.fire();
+                        return;
+                    }
+                }
+                if (System.nanoTime() < until) {
+                    Platform.runLater(this);
                 }
             }
-            throw new AssertionError("nothing was asked");
         });
     }
 

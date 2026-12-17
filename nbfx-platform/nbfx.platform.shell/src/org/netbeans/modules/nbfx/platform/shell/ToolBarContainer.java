@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import javafx.geometry.Orientation;
 import javafx.scene.Node;
 import javafx.scene.control.ToolBar;
 import javafx.scene.input.ClipboardContent;
@@ -34,12 +35,11 @@ import javafx.scene.input.Dragboard;
 import javafx.scene.input.TransferMode;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Region;
-import javafx.scene.shape.Rectangle;
 
 /**
  * Hosts the application tool bars in an explicit list of rows and lets the user reorder them by
  * dragging their leading drag handle. Tool bars are always packed to the left within a row and the
- * rows are packed to the top.
+ * rows are packed to the top. A row with no room for all its bars goes on in a line below.
  * <p>A drag gesture can reorder tool bars inside a row, move one to another row, and create a brand-new row
  * (including above the first row and below the last).</p>
  * <p>While the gesture is in progress, the dragged tool bar is shown at its prospective drop slot as a
@@ -72,7 +72,7 @@ public final class ToolBarContainer extends Pane {
     private boolean dragging;
     private ToolBar dragged;
     private Target dragTarget;
-    private double dragPinnedHeight, draggedWidth, draggedHeight;
+    private double dragPinnedHeight;
 
     public ToolBarContainer(ToolBar... toolBars) {
         getStyleClass().add("toolbar-container");
@@ -280,19 +280,18 @@ public final class ToolBarContainer extends Pane {
         });
     }
 
-    private void beginDrag(ToolBar toolBar) {
+    /** Starts dragging {@code toolBar}; package-private for tests, which have no drag of the system. */
+    void beginDrag(ToolBar toolBar) {
         dragging = true;
         dragged = toolBar;
         dragTarget = null;
-        dragPinnedHeight = rowsHeight(rows);
-        draggedWidth = toolBar.prefWidth(-1);
-        draggedHeight = toolBar.prefHeight(-1);
+        dragPinnedHeight = rowsHeight(rows, getWidth());
         dragOthers = rowsWithoutDragged();
         dragged.getStyleClass().add(PLACEHOLDER_STYLE_CLASS);
         requestLayout();
     }
 
-    private void endDrag() {
+    void endDrag() {
         dragging = false;
         if (dragged != null) {
             dragged.getStyleClass().remove(PLACEHOLDER_STYLE_CLASS);
@@ -309,34 +308,37 @@ public final class ToolBarContainer extends Pane {
     private void onDragOver(DragEvent e) {
         if (dragging && e.getDragboard().hasContent(TOOLBAR)) {
             e.acceptTransferModes(TransferMode.MOVE);
-            Target target = computeTarget(dragOthers, e.getX(), e.getY());
-            if (!target.equals(dragTarget)) {
-                dragTarget = target;
-                requestLayout();
-            }
+            dragTo(e.getX(), e.getY());
         }
         e.consume();
     }
 
-    private void onDragDropped(DragEvent e) {
-        if (dragging && dragTarget != null) {
-            List<List<ToolBar>> model = copyRows(dragOthers);
-            if (dragTarget.newRow) {
-                List<ToolBar> row = new ArrayList<>();
-                row.add(dragged);
-                model.add(dragTarget.rowIndex, row);
-            } else {
-                model.get(dragTarget.rowIndex).add(dragTarget.pos, dragged);
-            }
-            rows = model;
-            e.setDropCompleted(true);
-            if (onArrangementChanged != null) {
-                onArrangementChanged.run();
-            }
-        } else {
-            e.setDropCompleted(false);
+    /** Previews a drop at the given container-local point. */
+    void dragTo(double x, double y) {
+        Target target = computeTarget(dragOthers, x, y);
+        if (!target.equals(dragTarget)) {
+            dragTarget = target;
+            // Before the height is asked for, which is with the row it may have of its own.
+            dragged.setVisible(true);
+            requestLayout();
         }
+    }
+
+    private void onDragDropped(DragEvent e) {
+        e.setDropCompleted(drop());
         e.consume();
+    }
+
+    /** Arranges the bars as they are previewed, if they are. */
+    boolean drop() {
+        if (!dragging || dragTarget == null) {
+            return false;
+        }
+        rows = rowsWithDragged();
+        if (onArrangementChanged != null) {
+            onArrangementChanged.run();
+        }
+        return true;
     }
 
     private void onDragExited(DragEvent e) {
@@ -363,33 +365,39 @@ public final class ToolBarContainer extends Pane {
         return result;
     }
 
+    /** The rows with the dragged tool bar at {@link #dragTarget}: what is previewed, and what a drop makes. */
+    private List<List<ToolBar>> rowsWithDragged() {
+        List<List<ToolBar>> model = copyRows(dragOthers);
+        if (dragTarget.newRow) {
+            model.add(dragTarget.rowIndex, new ArrayList<>(List.of(dragged)));
+        } else {
+            model.get(dragTarget.rowIndex).add(dragTarget.pos, dragged);
+        }
+        return model;
+    }
+
     /**
      * Computes where the dragged tool bar should be inserted among {@code others} for a drop at the
      * given container-local point.
      */
     private Target computeTarget(List<List<ToolBar>> others, double x, double y) {
-        double left = getInsets().getLeft();
-        double top = getInsets().getTop();
-        if (others.isEmpty()) {
-            return new Target(0, 0, true);
-        }
-        double rowTop = top;
-        for (int i = 0; i < others.size(); i++) {
-            List<ToolBar> row = others.get(i);
-            double rowHeight = rowHeight(row);
-            double rowBottom = rowTop + rowHeight;
-            if (y < rowTop) {
-                // Above this row (or in the gap before it): start a new row here.
-                return new Target(i, 0, true);
+        double rowTop = getInsets().getTop();
+        List<Line> lines = lines(others, getWidth());
+        for (int i = 0; i < lines.size(); i++) {
+            Line line = lines.get(i);
+            double rowBottom = rowTop + rowHeight(line.bars);
+            // Between two lines of one row there is no place for another row: it would part them.
+            boolean first = i == 0 || lines.get(i - 1).rowIndex != line.rowIndex;
+            boolean last = i == lines.size() - 1 || lines.get(i + 1).rowIndex != line.rowIndex;
+            if (first && y < rowTop + NEW_ROW_EDGE) {
+                // Above this row, in the gap before it, or at its edge: start a new row here.
+                return new Target(line.rowIndex, 0, true);
             }
-            if (y <= rowBottom) {
-                if (y < rowTop + NEW_ROW_EDGE) {
-                    return new Target(i, 0, true);
+            if (y <= rowBottom || !last && y < rowBottom + VGAP) {
+                if (last && y > rowBottom - NEW_ROW_EDGE) {
+                    return new Target(line.rowIndex + 1, 0, true);
                 }
-                if (y > rowBottom - NEW_ROW_EDGE) {
-                    return new Target(i + 1, 0, true);
-                }
-                return new Target(i, horizontalPos(row, x, left), false);
+                return new Target(line.rowIndex, line.start + horizontalPos(line.bars, x, getInsets().getLeft()), false);
             }
             rowTop = rowBottom + VGAP;
         }
@@ -397,17 +405,20 @@ public final class ToolBarContainer extends Pane {
         return new Target(others.size(), 0, true);
     }
 
-    /** Insertion position within a row for horizontal coordinate {@code x} (by tool bar midpoints). */
-    private int horizontalPos(List<ToolBar> row, double x, double left) {
+    /** Insertion position within a line for horizontal coordinate {@code x} (by tool bar midpoints). */
+    private int horizontalPos(List<ToolBar> line, double x, double left) {
         double cx = left;
-        for (int j = 0; j < row.size(); j++) {
-            double w = barWidth(row.get(j));
-            if (x < cx + w / 2) {
-                return j;
+        for (int j = 0; j < line.size(); j++) {
+            ToolBar bar = line.get(j);
+            if (bar.isVisible()) {
+                double w = barWidth(bar);
+                if (x < cx + w / 2) {
+                    return j;
+                }
+                cx += w + HGAP;
             }
-            cx += w + HGAP;
         }
-        return row.size();
+        return line.size();
     }
 
     private static Node findDragHandle(ToolBar toolBar) {
@@ -431,111 +442,98 @@ public final class ToolBarContainer extends Pane {
     }
 
     /**
-     * Lays the rows out, each bar as wide as it likes while its row has the room. The bar that
-     * passes the end of its row is given what is left of it: what does not fit goes to the menu
-     * at its end, where it is still reached, and is not cut by the window. A bar with no room
-     * for that menu - past the end of its row, or right before it - is not shown until there is
-     * some, nor are those after it.
+     * Tells the rows as the lines they are shown in: one for each row, and more for a row that
+     * does not fit in {@code width}. The bar that passes the end of its line is given what is
+     * left of it, with what does not fit in the menu at its end; where that is no room even for
+     * the menu, the row goes on in a line below, as a text does. No bar is out of sight, or out
+     * of reach, for being where there is no room: with its handle it can be dragged elsewhere.
+     * The rows themselves are as the user arranged them, and are shown so once there is room.
+     *
+     * <p>Hidden bars are in the line they would be in, and a row of nothing else has no line.
      */
+    private List<Line> lines(List<List<ToolBar>> model, double width) {
+        double room = width - getInsets().getLeft() - getInsets().getRight();
+        List<Line> lines = new ArrayList<>();
+        for (int r = 0; r < model.size(); r++) {
+            List<ToolBar> row = model.get(r);
+            int start = 0;
+            boolean any = false;
+            double x = 0;
+            for (int j = 0; j < row.size(); j++) {
+                ToolBar bar = row.get(j);
+                if (!bar.isVisible()) {
+                    continue;
+                }
+                double w = barWidth(bar);
+                // Not laid out yet, it has no width, and none to go by.
+                if (any && width > 0 && x + w > room && room - x < bar.minWidth(-1)) {
+                    lines.add(new Line(r, start, row.subList(start, j)));
+                    start = j;
+                    x = 0;
+                }
+                any = true;
+                x += w + HGAP;
+            }
+            if (any) {
+                lines.add(new Line(r, start, row.subList(start, row.size())));
+            }
+        }
+        return lines;
+    }
+
+    /** Lays the bars out in their {@link #lines}, each as wide as it likes while its line has the room. */
     private void layoutRows(List<List<ToolBar>> model) {
         double left = getInsets().getLeft();
         double right = getWidth() - getInsets().getRight();
         double y = getInsets().getTop();
-        for (List<ToolBar> row : model) {
-            double rowHeight = rowHeight(row);
+        for (Line line : lines(model, getWidth())) {
+            double rowHeight = rowHeight(line.bars);
             double x = left;
-            for (ToolBar bar : row) {
-                double w = barWidth(bar);
-                boolean room = true;
-                if (bar.isVisible() && x + w > right) {
-                    w = Math.max(0, right - x);
-                    room = w > 0 && w >= bar.minWidth(-1);
-                    if (!room) {
-                        // The end of the row, for this one and for those after it.
-                        x = right;
-                        w = 0;
-                    }
+            for (ToolBar bar : line.bars) {
+                if (bar.isVisible()) {
+                    // No narrower than its menu, also in a window that is.
+                    double w = Math.min(barWidth(bar), Math.max(bar.minWidth(-1), right - x));
+                    bar.resizeRelocate(x, y, w, rowHeight);
+                    x += w + HGAP;
                 }
-                setRoom(bar, room);
-                bar.resizeRelocate(x, y, w, rowHeight);
-                x += w + HGAP;
             }
             y += rowHeight + VGAP;
         }
     }
 
     /**
-     * Has {@code bar} in sight and in the way of the keyboard, or neither when its row has no
-     * {@code room} for it: a bar of no width would show its menu past its end all the same.
-     * Apart from whether it is visible, which is what the user chose, and is kept.
-     */
-    private static void setRoom(ToolBar bar, boolean room) {
-        if (room != (bar.getClip() == null)) {
-            bar.setClip(room ? null : new Rectangle());
-            bar.setDisable(!room);
-        }
-    }
-
-    /**
-     * Lays out the resting tool bars and places the dragged tool bar at {@link #dragTarget} as a
-     * placeholder, so its neighbors move aside to preview the result. A mouse-transparent overlay
-     * draws the red dashed outline around the slot.
+     * Lays the resting tool bars out with the dragged one at {@link #dragTarget} as a placeholder,
+     * as a drop there would have them, so its neighbors move aside to preview the result. A
+     * mouse-transparent overlay draws the red dashed outline around the slot.
      */
     private void layoutDragging() {
-        if (dragTarget == null) {
-            // Outside the container: no preview — show only the resting tool bars.
-            dragged.setVisible(false);
-            dropOutline.setVisible(false);
-            layoutRows(dragOthers);
-            return;
-        }
-        dragged.setVisible(true);
-        double left = getInsets().getLeft();
-        double y = getInsets().getTop();
-        for (int r = 0; r <= dragOthers.size(); r++) {
-            if (dragTarget.newRow && dragTarget.rowIndex == r) {
-                placeDragged(left, y, draggedWidth, draggedHeight);
-                y += draggedHeight + VGAP;
-            }
-            if (r == dragOthers.size()) {
-                break;
-            }
-            List<ToolBar> row = dragOthers.get(r);
-            double rowHeight = rowHeight(row);
-            double x = left;
-            for (int j = 0; j < row.size(); j++) {
-                if (!dragTarget.newRow && dragTarget.rowIndex == r && dragTarget.pos == j) {
-                    placeDragged(x, y, draggedWidth, rowHeight);
-                    x += draggedWidth + HGAP;
-                }
-                ToolBar bar = row.get(j);
-                double w = barWidth(bar);
-                setRoom(bar, true);
-                bar.resizeRelocate(x, y, w, rowHeight);
-                x += w + HGAP;
-            }
-            if (!dragTarget.newRow && dragTarget.rowIndex == r && dragTarget.pos == row.size()) {
-                placeDragged(x, y, draggedWidth, rowHeight);
-            }
-            y += rowHeight + VGAP;
+        // Outside the container: no preview - show only the resting tool bars.
+        boolean preview = dragTarget != null;
+        dragged.setVisible(preview);
+        dropOutline.setVisible(preview);
+        layoutRows(preview ? rowsWithDragged() : dragOthers);
+        if (preview) {
+            dropOutline.resizeRelocate(dragged.getLayoutX(), dragged.getLayoutY(), dragged.getWidth(),
+                    dragged.getHeight());
+            dropOutline.toFront();
         }
     }
 
-    private void placeDragged(double x, double y, double w, double h) {
-        setRoom(dragged, true);
-        dragged.resizeRelocate(x, y, w, h);
-        dropOutline.resizeRelocate(x, y, w, h);
-        dropOutline.setVisible(true);
-        dropOutline.toFront();
+    /** As high as its lines, and those are as many as its width makes them. */
+    @Override
+    public Orientation getContentBias() {
+        return Orientation.HORIZONTAL;
     }
 
     @Override
     protected double computePrefWidth(double height) {
         double max = 0;
         for (List<ToolBar> row : rows) {
-            double width = HGAP * Math.max(0, row.size() - 1);
+            double width = 0;
             for (ToolBar bar : row) {
-                width += barWidth(bar);
+                if (bar.isVisible()) {
+                    width += (width > 0 ? HGAP : 0) + barWidth(bar);
+                }
             }
             max = Math.max(max, width);
         }
@@ -546,21 +544,18 @@ public final class ToolBarContainer extends Pane {
     protected double computePrefHeight(double width) {
         double content;
         if (dragging) {
-            double base = rowsHeight(dragOthers);
-            if (dragTarget != null && dragTarget.newRow) {
-                base += draggedHeight + VGAP;
-            }
-            content = Math.max(dragPinnedHeight, base);
+            content = Math.max(dragPinnedHeight, rowsHeight(dragTarget == null ? dragOthers : rowsWithDragged(), width));
         } else {
-            content = rowsHeight(rows);
+            content = rowsHeight(rows, width);
         }
         return getInsets().getTop() + content + getInsets().getBottom();
     }
 
-    private static double rowsHeight(List<List<ToolBar>> model) {
+    private double rowsHeight(List<List<ToolBar>> model, double width) {
         double height = 0;
-        for (int i = 0; i < model.size(); i++) {
-            height += rowHeight(model.get(i));
+        List<Line> lines = lines(model, width);
+        for (int i = 0; i < lines.size(); i++) {
+            height += rowHeight(lines.get(i).bars);
             if (i > 0) {
                 height += VGAP;
             }
@@ -592,6 +587,16 @@ public final class ToolBarContainer extends Pane {
             copy.add(new ArrayList<>(row));
         }
         return copy;
+    }
+
+    /**
+     * A line of a row as it is shown.
+     *
+     * @param rowIndex the row it is of
+     * @param start where in the row its first bar is
+     * @param bars those in it, with the hidden ones among them
+     */
+    private record Line(int rowIndex, int start, List<ToolBar> bars) {
     }
 
     /** An insertion target: either a new row at {@code rowIndex}, or position {@code pos} in row {@code rowIndex}. */
