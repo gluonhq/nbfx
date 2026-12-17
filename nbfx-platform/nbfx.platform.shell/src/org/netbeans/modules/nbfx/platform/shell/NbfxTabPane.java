@@ -538,7 +538,6 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             // A click anywhere in a pane makes it the active component, even when its only tab is
             // already selected and focus does not move. Notify only when the pane actually changed,
             // so clicks in the already-active pane do not rebuild the menus on every press.
-            rememberWindowFocus(this);
             if (setComponentPane(this)) {
                 notifyActiveTabChanged();
                 notifyActivePaneChanged(this);
