@@ -221,6 +221,10 @@ final class GitBrowserActions {
             String said = text.getText();
             boolean all = untracked.isSelected();
             Path root = repository.root();
+            // Stashed is what is on disk.
+            if (!GitUnsaved.saved(message("Git.stash.save.title"), root, List.of(root), failed)) {
+                return;
+            }
             act(repository, () -> {
                 GitClient.Result result = attempt(() -> {
                     GitClient.Result saved = GitStashes.save(root, said, all);
@@ -441,12 +445,14 @@ final class GitBrowserActions {
 
     /** Ignore: writes each of {@code selection} to the {@code .gitignore} of the working tree ({@link GitIgnore}). */
     void ignore(GitRepositoryInfo repository, List<Path> selection) {
-        run("Git.ignore", repository, true, () -> each(repository.root(), selection, GitIgnore::ignore));
+        run("Git.ignore", repository, true, List.of(repository.root().resolve(GitIgnore.FILE)),
+                () -> each(repository.root(), selection, GitIgnore::ignore));
     }
 
     /** Unignore: takes each of {@code selection} out of the {@code .gitignore} of the working tree. */
     void unignore(GitRepositoryInfo repository, List<Path> selection) {
-        run("Git.unignore", repository, true, () -> each(repository.root(), selection, GitIgnore::unignore));
+        run("Git.unignore", repository, true, List.of(repository.root().resolve(GitIgnore.FILE)),
+                () -> each(repository.root(), selection, GitIgnore::unignore));
     }
 
     /**
@@ -951,6 +957,10 @@ final class GitBrowserActions {
      */
     private void runRemote(String titleKey, String runningKey, String doneKey, GitRepositoryInfo repository, String from,
             boolean changesFiles, Supplier<GitClient.Result> command) {
+        // Before it is said to run.
+        if (changesFiles && !GitUnsaved.saved(message(titleKey), repository.root(), List.of(repository.root()), failed)) {
+            return;
+        }
         StatusMessageService status = Lookup.getDefault().lookup(StatusMessageService.class);
         if (status != null) {
             status.setMessage(NbBundle.getMessage(GitBrowserActions.class, runningKey, from));
@@ -1188,6 +1198,7 @@ final class GitBrowserActions {
             // what is not listed too - a change that is only staged, what was changed meanwhile.
             List<String> listed = files == null ? null : files.paths();
             run("Git.checkout.files.title", repository, true,
+                    listed == null ? selected.paths() : listed.stream().map(root::resolve).toList(),
                     () -> listed == null ? GitRevert.checkoutFiles(root, selected.paths().getFirst(), chosen)
                             : GitRevert.checkoutFiles(root, listed, chosen));
         }
@@ -1337,6 +1348,8 @@ final class GitBrowserActions {
                     : workingTree.isSelected() ? GitRevert.Kind.WORKING_TREE : GitRevert.Kind.ALL;
             boolean remove = removeNew.isSelected() && kind != GitRevert.Kind.INDEX;
             run("Git.revert.title", repository, true,
+                    // The index alone is no file on disk.
+                    kind == GitRevert.Kind.INDEX ? List.of() : some == null ? selected.paths() : some.stream().map(repository.root()::resolve).toList(),
                     () -> some == null ? GitRevert.revert(repository.root(), selected.paths().getFirst(), kind, remove)
                             : GitRevert.revert(repository.root(), some, kind, remove));
         }
@@ -1501,6 +1514,21 @@ final class GitBrowserActions {
      * @param changesFiles whether the command changes the working tree, whose files are then looked at again
      */
     void run(String titleKey, GitRepositoryInfo repository, boolean changesFiles, Supplier<GitClient.Result> command) {
+        run(titleKey, repository, changesFiles, List.of(repository.root()), command);
+    }
+
+    /**
+     * As {@link #run(String, GitRepositoryInfo, boolean, Supplier)}. The files that {@code command}
+     * may change and that have changes in an editor are saved first, if the user says so; nothing
+     * is run otherwise ({@link GitUnsaved}).
+     *
+     * @param concerned the files, or the folders of those, that it may change
+     */
+    private void run(String titleKey, GitRepositoryInfo repository, boolean changesFiles, List<Path> concerned,
+            Supplier<GitClient.Result> command) {
+        if (changesFiles && !GitUnsaved.saved(message(titleKey), repository.root(), concerned, failed)) {
+            return;
+        }
         act(repository, () -> {
             // One that could not be run to its end is a failure like any other: said, and followed
             // by the browser reading again.
@@ -1555,11 +1583,16 @@ final class GitBrowserActions {
     }
 
     static boolean confirmed(String titleKey, String question) {
-        Alert alert = new Alert(Alert.AlertType.CONFIRMATION, question, ButtonType.OK, ButtonType.CANCEL);
-        alert.setTitle(message(titleKey));
+        return confirmed(message(titleKey), question, ButtonType.OK);
+    }
+
+    /** As the other, under {@code title}, with {@code yes} for the button that agrees. */
+    static boolean confirmed(String title, String question, ButtonType yes) {
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION, question, yes, ButtonType.CANCEL);
+        alert.setTitle(title);
         alert.setHeaderText(null);
         own(alert);
-        return alert.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK;
+        return alert.showAndWait().orElse(ButtonType.CANCEL) == yes;
     }
 
     /** Says {@code text}, which is no failure, and waits for it to be read. */

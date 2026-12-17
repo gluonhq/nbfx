@@ -547,16 +547,22 @@ final class GitCommitActions {
         if (!reserve()) {
             return false;
         }
-        execute(titleKey, title, changesFiles, changesHistory, command);
-        return true;
+        return execute(titleKey, title, changesFiles, changesHistory, command);
     }
 
     /**
      * Runs {@code command} as {@link #run(String, String, boolean, boolean, Supplier)} does, with
-     * the repository taken already by who calls this: given back when the command is back.
+     * the repository taken already by who calls this: given back when the command is back, or at
+     * once when there are files to save first and they are not ({@link GitUnsaved}).
+     *
+     * @return whether it was begun
      */
-    private void execute(String titleKey, String title, boolean changesFiles, boolean changesHistory,
+    private boolean execute(String titleKey, String title, boolean changesFiles, boolean changesHistory,
             Supplier<GitClient.Result> command) {
+        if (changesFiles && !GitUnsaved.saved(title, root, List.of(root), failed)) {
+            release();
+            return false;
+        }
         offFx(() -> {
             // One that could not be run to its end is a failure like any other: said.
             Unfinished[] left = new Unfinished[1];
@@ -573,6 +579,7 @@ final class GitCommitActions {
             });
             return () -> ended(titleKey, title, changesFiles, changesHistory, result, left[0]);
         });
+        return true;
     }
 
     /**

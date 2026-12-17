@@ -24,6 +24,8 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javafx.beans.property.BooleanProperty;
+import javafx.beans.property.ReadOnlyObjectWrapper;
+import javafx.beans.value.ObservableValue;
 import javafx.geometry.Orientation;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
@@ -60,7 +62,9 @@ import org.openide.util.Lookup;
  * the search; what shifts the lines selected to the left and to the right; and what comments
  * and uncomments them. The buttons do not take the keyboard from the editor they act on: with
  * the keyboard each is reached from the Edit menu, by its shortcut where it has one. In a tab
- * that is split they act on the half that has the keyboard, as the menu does.
+ * that is split they act on the half that has the keyboard, as the menu does. Each does what its
+ * command does, made for this document ({@link ActionRegistry#createScoped}); in an application
+ * without those commands the buttons do it by themselves.
  * <p>
  * Its registration names no icon, on purpose: the button that picks an element reads its name,
  * as the Source, History and Design buttons of a NetBeans editor do.
@@ -79,6 +83,12 @@ public final class SourceElement implements MultiViewElement {
     private final StackPane holder;
     /** The editor the tool bar acts on: of a tab that is split, the half with the keyboard. */
     private Supplier<EditorDocument> target = () -> null;
+    /** The editor the commands act on: what {@link #target} gave when it was last asked. */
+    private final ReadOnlyObjectWrapper<EditorDocument> scope = new ReadOnlyObjectWrapper<>();
+    /** The commands of the bar, each made for {@link #scope}; none of an application without them. */
+    private final List<Command> commands = new ArrayList<>();
+    /** Whether the lines could be commented when that was last asked. */
+    private boolean commentsThen;
     private ToolBar toolBar;
     private ToggleButton highlight;
     /** The highlight of the search of the document, as the toggle is bound to it. */
@@ -89,6 +99,11 @@ public final class SourceElement implements MultiViewElement {
     private Button shiftRight;
     /** Writes what each button tells, with its keys as they are by then. */
     private final List<Runnable> descriptions = new ArrayList<>();
+    /** The buttons that do what a command does, and can be pressed when it says so. */
+    private final List<Button> byCommand = new ArrayList<>();
+    /** What has the toggle say whether the highlight is on, by its command. */
+    private Subscription highlighted = Subscription.EMPTY;
+    private boolean closed;
     /** What follows the mouse over the bar, until the tab is closed. */
     private Subscription overBar = Subscription.EMPTY;
 
@@ -124,8 +139,21 @@ public final class SourceElement implements MultiViewElement {
         Button findNext = button(ToolIcons.FIND_NEXT, "findNext", ActionIds.FIND_NEXT, EditorDocument::findNext);
         highlight = new ToggleButton();
         describe(highlight, ToolIcons.TOGGLE_HIGHLIGHT, "highlight", ActionIds.TOGGLE_SEARCH_HIGHLIGHT);
-        highlightOf = document.searchHighlightProperty();
-        highlight.selectedProperty().bindBidirectional(highlightOf);
+        Command toggle = scoped(ActionIds.TOGGLE_SEARCH_HIGHLIGHT);
+        if (toggle != null && toggle.selectedProperty() != null) {
+            ObservableValue<Boolean> on = toggle.selectedProperty();
+            highlighted = on.subscribe(now -> highlight.setSelected(Boolean.TRUE.equals(now)));
+            highlight.disableProperty().bind(toggle.disabledProperty());
+            highlight.setOnAction(event -> {
+                follow();
+                toggle.run();
+                // What the command says, and not what the press made of the button.
+                highlight.setSelected(Boolean.TRUE.equals(on.getValue()));
+            });
+        } else {
+            highlightOf = document.searchHighlightProperty();
+            highlight.selectedProperty().bindBidirectional(highlightOf);
+        }
         shiftLeft = button(ToolIcons.SHIFT_LINE_LEFT, "shiftLeft", ActionIds.SHIFT_LINE_LEFT, EditorDocument::shiftLeft);
         shiftRight = button(ToolIcons.SHIFT_LINE_RIGHT, "shiftRight", ActionIds.SHIFT_LINE_RIGHT,
                 EditorDocument::shiftRight);
@@ -133,7 +161,9 @@ public final class SourceElement implements MultiViewElement {
         uncomment = button(ToolIcons.UNCOMMENT, "uncomment", ActionIds.UNCOMMENT_LINES, EditorDocument::uncomment);
         // Of a text that takes edits; and, to comment it, of a language that has a comment.
         for (Button edits : new Button[] {shiftLeft, shiftRight}) {
-            edits.disableProperty().bind(document.editableProperty().not());
+            if (!edits.disableProperty().isBound()) {
+                edits.disableProperty().bind(document.editableProperty().not());
+            }
         }
         // A tool bar, which sends what does not fit in a narrow tab to the menu at its end:
         // not in sight, a button is not in the way of the keyboard either, and is still there
@@ -161,8 +191,18 @@ public final class SourceElement implements MultiViewElement {
         if (comment == null) {
             return;
         }
+        follow();
         boolean comments = document.canComment();
+        if (comments != commentsThen) {
+            // A command asks it of a document as it gets it: given it again.
+            commentsThen = comments;
+            scope.set(null);
+            follow();
+        }
         for (Button edits : new Button[] {comment, uncomment}) {
+            if (byCommand.contains(edits)) {
+                continue;
+            }
             edits.disableProperty().unbind();
             if (comments) {
                 edits.disableProperty().bind(document.editableProperty().not());
@@ -180,10 +220,19 @@ public final class SourceElement implements MultiViewElement {
     @Override
     public void componentClosed() {
         if (highlight != null) {
-            highlight.selectedProperty().unbindBidirectional(highlightOf);
+            if (highlightOf != null) {
+                highlight.selectedProperty().unbindBidirectional(highlightOf);
+            }
+            highlighted.unsubscribe();
+            highlight.disableProperty().unbind();
+            byCommand.forEach(button -> button.disableProperty().unbind());
             for (Button edits : new Button[] {shiftLeft, shiftRight, comment, uncomment}) {
                 edits.disableProperty().unbind();
             }
+            commands.forEach(Command::dispose);
+            commands.clear();
+            scope.set(null);
+            closed = true;
             overBar.unsubscribe();
             overBar = Subscription.EMPTY;
         }
@@ -192,8 +241,40 @@ public final class SourceElement implements MultiViewElement {
     private Button button(String icon, String key, String command, Consumer<EditorDocument> action) {
         Button button = new Button();
         describe(button, icon, key, command);
-        button.setOnAction(event -> action.accept(acted()));
+        Command does = scoped(command);
+        if (does == null) {
+            button.setOnAction(event -> action.accept(acted()));
+        } else {
+            byCommand.add(button);
+            button.disableProperty().bind(does.disabledProperty());
+            button.setOnAction(event -> {
+                follow();
+                does.run();
+            });
+        }
         return button;
+    }
+
+    /**
+     * The command {@code id} made for the editor the bar acts on, which is not always the active
+     * one: what a button does, and when it can, is said there once, for the menu and for the bar.
+     * {@code null} in an application that has no such command: the button does it by itself.
+     */
+    private Command scoped(String id) {
+        follow();
+        ActionRegistry registry = Lookup.getDefault().lookup(ActionRegistry.class);
+        Command command = registry == null ? null : registry.createScoped(id, scope.getReadOnlyProperty()).orElse(null);
+        if (command != null) {
+            commands.add(command);
+        }
+        return command;
+    }
+
+    /** Has the commands act on the half of a split that has the keyboard by now. */
+    private void follow() {
+        if (!closed) {
+            scope.set(acted());
+        }
     }
 
     /** The editor to act on: the one told by the tab, or the document when it tells none. */

@@ -52,7 +52,6 @@ import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
-import org.openide.util.NbPreferences;
 import org.openide.util.lookup.ServiceProvider;
 
 /**
@@ -71,7 +70,6 @@ import org.openide.util.lookup.ServiceProvider;
  */
 final class GitDiff {
 
-    private static final String KEY_MODE = "diff.mode";
     /** The largest file compared: beyond it a diff side by side is of no use, and slow to make. */
     static final long MOST_BYTES = 8L << 20;
 
@@ -207,30 +205,21 @@ final class GitDiff {
         }
     }
 
-    /** The way the diff last shown compared: what the next one opened from a menu compares as. */
-    static VcsCompareMode lastMode() {
-        try {
-            return VcsCompareMode.valueOf(NbPreferences.forModule(GitDiff.class)
-                    .get(KEY_MODE, VcsCompareMode.HEAD_VS_WORKING_TREE.name()));
-        } catch (IllegalArgumentException ex) {
-            return VcsCompareMode.HEAD_VS_WORKING_TREE;
-        }
-    }
-
     /** Whether a diff can be opened for {@code file}: a file or a folder on disk in a working tree. */
     static boolean canDiff(FileObject file) {
         return file != null && FileUtil.toFile(file) != null && GitMenus.inWorkingTree(file);
     }
 
     /**
-     * Opens the diff of {@code file}, comparing as the diff last shown did - the last commit with
-     * the working tree at first. Nothing for a file that is in no working tree. Must run on the FX
-     * thread.
+     * Diff To HEAD: opens the diff of {@code file} between the last commit and the working tree,
+     * whatever a diff was last set to compare: what its name says. Nothing for a file that is in
+     * no working tree. Must run on the FX thread.
      */
     static void open(FileObject file) {
         Target target = target(file);
         if (target != null) {
-            open(target.root(), target.path(), target.single(), target.name(), lastMode(), null);
+            open(target.root(), target.path(), target.single(), target.name(),
+                    VcsCompareMode.HEAD_VS_WORKING_TREE, null);
         }
     }
 
@@ -375,12 +364,6 @@ final class GitDiff {
         @Override
         public boolean listed() {
             return !single;
-        }
-
-        /** The mode the user chose is the one the next diff opened from a menu compares as. */
-        @Override
-        public void modeChosen(DiffMode chosen) {
-            NbPreferences.forModule(GitDiff.class).put(KEY_MODE, chosen.id());
         }
 
         @Override
