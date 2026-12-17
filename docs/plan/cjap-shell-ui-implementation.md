@@ -327,7 +327,8 @@ and View-menu controls; duplicate providers, missing DOCK mounts and invalid roo
   selected main profile before frame creation and applies its decoration; menu/toolbar builders and
   shell-region action reads consume profile-filtered references.
 - C2-6c: optional `WindowState.profileId` persistence with backward-compatible state loading.
-  Restored-profile selection before frame creation is completed with C3-3 multi-window restore.
+  C3-3a restores a valid persisted MAIN-window profile before frame creation; complete multi-window
+  profile/frame restoration remains part of C3-3.
 
 Acceptance for C2-6a: profile metadata round-trips through annotations/layer discovery, malformed
 entries are isolated, neutral profiles expose exactly one reusable `DOCK`, and allow-lists narrow
@@ -373,6 +374,27 @@ Acceptance: keyboard and pointer split/move/float tests.
 - `WindowKind.MAIN/FLOATING/CUSTOM`.
 - `DockWindow`, `WindowContent`, `WindowOptions`, `WindowClosePolicy`.
 - Geometry, owner, focus, close and persistence.
+- C3-3b adopts restored detached panes into `WindowManager`, preserving kind/tabs/selection/bounds;
+  whole-pane redock is captured as a docked group rather than losing its tabs.
+- C3-3c resolves FLOATING/CUSTOM profile and decoration before first show and retains the effective
+  profile in window state.
+- C3-3d delivers that profile to detached bars before show; IDE chrome intersects it with the legacy
+  reduced predicates and uses its id for action filtering.
+- C3-3e persists detached profile/decoration/close-policy/resizability with legacy fallback and
+  minimal undecorated window controls; full session schema, visibility, custom windows and original
+  redock anchors remain follow-up.
+- C3-3f persists detached visibility with legacy-visible fallback, restores hidden stages without
+  showing or activating them, and falls back to MAIN when persisted focus names a hidden window.
+- C3-3g persists whole-group redock anchors against the pruned dock tree, resolves them only after an
+  exact tree restore, and makes REDOCK close return the same group to its original split/share.
+- C3-3h persists detached group/window identities with pre-shaping reservation, legacy fallback and
+  deterministic duplicate/live-collision handling.
+- C3-3i reconciles product-recreated custom windows with persisted visibility and remembered bounds,
+  pruning closed windows without treating legacy bounds as liveness.
+- C3-3j restores custom content through a single product provider per stable id, persisting opaque
+  content payloads and safe options while skipping missing/ambiguous providers.
+- C3-3k persists custom `WindowContentState.layout` as a standalone sidecar and passes it to the
+  provider; malformed layout falls back safely without interpreting it in the shell.
 - Same content instance moves between windows; close policy is REDOCK/CLOSE_CONTENT/HIDE.
 - `FocusController` separates window activation, logical selection and keyboard focus.
 

@@ -35,8 +35,8 @@ import org.netbeans.api.nbfx.shell.ShellProfileHint;
 import org.netbeans.api.nbfx.shell.ShellProfileRegistry;
 import org.netbeans.api.nbfx.shell.ShellProfileResolver;
 import org.netbeans.api.nbfx.shell.ShellProfileSelection;
+import org.netbeans.api.nbfx.shell.ShellProfileSpec;
 import org.netbeans.api.nbfx.shell.ChromeProfilePolicy;
-import org.netbeans.api.nbfx.shell.ChromeProfilePolicyProvider;
 import org.netbeans.api.nbfx.shell.WindowDecoration;
 import org.netbeans.api.nbfx.shell.WindowKind;
 import org.netbeans.api.nbfx.shell.WindowManager;
@@ -82,7 +82,6 @@ import org.netbeans.api.nbfx.content.Content;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.modules.nbfx.platform.launcher.Budget;
 import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
-import org.netbeans.api.nbfx.product.ProductProvider;
 import org.netbeans.spi.nbfx.shell.WindowPane;
 import org.netbeans.spi.nbfx.shell.WindowPaneContext;
 import org.netbeans.spi.nbfx.shell.WindowPaneProvider;
@@ -132,6 +131,16 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
 
     private final AppState appState = new AppState();
     private final SessionRestorer sessionRestorer = new SessionRestorer(appState, this::viewTabFor, this::viewStateStore);
+    /** Persisted MAIN-window state read narrowly before profile/frame selection; injectable for tests. */
+    private final org.netbeans.modules.nbfx.platform.workspace.ViewStateStore stateStore;
+
+    public ShellApplication() {
+        this(new org.netbeans.modules.nbfx.platform.workspace.ViewStateStore());
+    }
+
+    ShellApplication(org.netbeans.modules.nbfx.platform.workspace.ViewStateStore stateStore) {
+        this.stateStore = Objects.requireNonNull(stateStore, "stateStore");
+    }
 
     private NbfxTabPane mainPane;
     /** The chrome profile id the main window selected, or {@code null} on the legacy path. */
@@ -164,7 +173,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             new org.netbeans.modules.nbfx.platform.content.DefaultContentManager();
     private final WindowManager windowManager = new DefaultWindowManager(contentManager,
             () -> Lookup.getDefault().lookupAll(DockPolicy.class),
-            this::snapshot, appState);
+            this::snapshot, appState, this::shellLookup, CloseConfirmation::confirmClose);
     /** Binds view tab open/close to this shell's content manager. */
     private NbfxTabPane.ViewLifecycle viewLifecycle;
     /** Binds editor tab open/close to this shell's content manager. */
@@ -173,11 +182,17 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     @Override
     public final void start(Stage stage) {
         Budget.mark("fxStart");
+        sessionRestorer.reservePersistedIdentities();
         this.stage = stage;
         bindViewContentLifecycle();
         bindEditorContentLifecycle();
         NbfxTheme.install();
-        prepare();
+        try {
+            prepare();
+        } catch (RuntimeException | Error ex) {
+            unbindContentLifecycles();
+            throw ex;
+        }
         WindowComposition composition = WindowCompositionResolver.resolve();
         Lookup shellLookup = shellLookup();
         WindowPaneContext paneContext = new WindowPaneContext(shellLookup, composition.panes(), this,
@@ -207,7 +222,8 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             ShellFrame frame = null;
             Node frameRoot = null;
             try {
-                ShellProfileSelection selection = selectMainProfile(shellLookup);
+                ShellProfileSelection selection = selectMainProfile(shellLookup,
+                        stateStore.loadProfileId().orElse(null));
                 profileId = selection.profile().id();
                 applyWindowDecoration(stage, selection.decoration());
                 InstanceContent frameServices = new InstanceContent();
@@ -387,6 +403,17 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         LifecycleManager.getDefault().exit();
     }
 
+    void unbindContentLifecycles() {
+        if (viewLifecycle != null) {
+            NbfxTabPane.removeViewLifecycle(viewLifecycle);
+            viewLifecycle = null;
+        }
+        if (editorLifecycle != null) {
+            NbfxTabPane.removeEditorLifecycle(editorLifecycle);
+            editorLifecycle = null;
+        }
+    }
+
     private void closeShellFrame() {
         if (shellFrame == null) {
             try {
@@ -433,22 +460,29 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
 
     /** Resolves the main-window profile without requiring product metadata. */
     static ShellProfileSelection selectMainProfile(Lookup lookup) {
-        List<ProductProvider> productProviders = List.copyOf(lookup.lookupAll(ProductProvider.class));
-        if (productProviders.size() > 1) {
-            throw new IllegalStateException("Exactly one ProductProvider is allowed; found "
-                    + productProviders.size());
-        }
-        ChromeProfilePolicy policy = null;
-        if (!productProviders.isEmpty()) {
-            String policyId = ProductProvider.resolve(lookup).chromeProfilePolicyId();
-            policy = ChromeProfilePolicyProvider.resolve(policyId, lookup).orElseThrow(
-                    () -> new IllegalStateException("No ChromeProfilePolicyProvider for product policy "
-                            + policyId));
-        }
+        return selectMainProfile(lookup, null);
+    }
+
+    /**
+     * Resolves the main-window profile with the persisted session id between a valid startup hint
+     * and product policy. Explicit profiles and valid hints remain authoritative; unknown ids fall
+     * through without making startup fail.
+     */
+    static ShellProfileSelection selectMainProfile(Lookup lookup, String restoredProfileId) {
+        ChromeProfilePolicy policy = WindowChromeProfiles.productPolicy(lookup);
+        List<ShellProfileSpec> profiles = ShellProfileRegistry.discover();
+        ShellChromeProfile explicit = single(lookup, ShellChromeProfile.class, "ShellChromeProfile");
+        ShellProfileHint hint = WindowChromeProfiles.hint(lookup);
+        String restoredId = restoredProfileId == null || restoredProfileId.isBlank()
+                ? null : restoredProfileId;
+        boolean hintDeclared = hint != null
+                && profiles.stream().anyMatch(profile -> profile.id().equals(hint.profileId()));
+        ShellProfileSpec restored = explicit == null && !hintDeclared && restoredId != null
+                ? profiles.stream().filter(profile -> profile.id().equals(restoredId))
+                        .findFirst().orElse(null)
+                : null;
         return ShellProfileResolver.resolve(WindowKind.MAIN,
-                single(lookup, ShellChromeProfile.class, "ShellChromeProfile"),
-                single(lookup, ShellProfileHint.class, "ShellProfileHint"),
-                policy, ShellProfileRegistry.discover());
+                restored == null ? explicit : restored, hint, policy, profiles);
     }
 
     private static <T> T single(Lookup lookup, Class<T> type, String description) {
@@ -663,18 +697,6 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             }
         };
         NbfxTabPane.addEditorLifecycle(editorLifecycle);
-    }
-
-    /** Removes the content lifecycles this shell registered. */
-    void unbindContentLifecycles() {
-        if (viewLifecycle != null) {
-            NbfxTabPane.removeViewLifecycle(viewLifecycle);
-            viewLifecycle = null;
-        }
-        if (editorLifecycle != null) {
-            NbfxTabPane.removeEditorLifecycle(editorLifecycle);
-            editorLifecycle = null;
-        }
     }
 
     /**

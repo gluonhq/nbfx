@@ -24,6 +24,7 @@ import java.util.Collection;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -31,6 +32,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.net.URL;
 import java.util.logging.Level;
@@ -47,16 +49,23 @@ import org.netbeans.api.nbfx.content.ContentId;
 import org.netbeans.api.nbfx.content.ContentManager;
 import org.netbeans.api.nbfx.content.DockPlacement;
 import org.netbeans.api.nbfx.content.TransferMode;
+import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.layout.DockGroupId;
 import org.netbeans.api.nbfx.resources.ResourceRef;
 import org.netbeans.api.nbfx.shell.DockDecision;
+import org.netbeans.api.nbfx.shell.CustomWindowProvider;
+import org.netbeans.api.nbfx.shell.CustomWindowRestoration;
 import org.netbeans.api.nbfx.shell.DockPolicy;
 import org.netbeans.api.nbfx.shell.DockWindow;
 import org.netbeans.api.nbfx.shell.DockRequest;
 import org.netbeans.api.nbfx.shell.DockResult;
 import org.netbeans.api.nbfx.shell.PaneRole;
+import org.netbeans.api.nbfx.shell.ShellChromeProfile;
+import org.netbeans.api.nbfx.shell.ShellProfileRegistry;
 import org.netbeans.api.nbfx.shell.WindowClosePolicy;
 import org.netbeans.api.nbfx.shell.WindowContent;
+import org.netbeans.api.nbfx.shell.WindowContentState;
+import org.netbeans.api.nbfx.shell.WindowDecoration;
 import org.netbeans.api.nbfx.shell.WindowId;
 import org.netbeans.api.nbfx.shell.WindowKind;
 import org.netbeans.api.nbfx.shell.WindowManager;
@@ -64,6 +73,9 @@ import org.netbeans.api.nbfx.shell.WindowOptions;
 import org.netbeans.api.nbfx.shell.WindowState;
 import org.netbeans.api.nbfx.views.ViewContent;
 import org.netbeans.modules.nbfx.platform.workspace.DockArea;
+import org.netbeans.modules.nbfx.platform.workspace.DockArea.Anchor;
+import org.netbeans.modules.nbfx.platform.workspace.DockTree;
+import org.netbeans.modules.nbfx.platform.workspace.DockTrees;
 import org.netbeans.modules.nbfx.platform.workspace.DropTarget;
 import org.openide.util.Lookup;
 
@@ -79,8 +91,13 @@ final class DefaultWindowManager implements WindowManager {
     private final Supplier<Collection<? extends DockPolicy>> policies;
     private final Supplier<WindowState> mainState;
     private final AppState appState;
+    private final Predicate<List<EditorDocument>> closeConfirmation;
+    private final Supplier<Lookup> chromeLookup;
     private final Map<NbfxTabPane, FloatingWindow> floating = new LinkedHashMap<>();
     private final Map<WindowId, CustomWindow> custom = new LinkedHashMap<>();
+    private final Set<WindowId> unresolvedCustomWindows = new LinkedHashSet<>();
+    private boolean customWindowSnapshotUnavailable;
+    private boolean customWindowsRestored;
     private final Deque<DockEdit> undoStack = new ArrayDeque<>();
     private final Deque<DockEdit> redoStack = new ArrayDeque<>();
     private MainDockWindow mainWindow;
@@ -105,7 +122,12 @@ final class DefaultWindowManager implements WindowManager {
     }
 
     DefaultWindowManager(ContentManager contentManager) {
-        this(contentManager, () -> Lookup.getDefault().lookupAll(DockPolicy.class), () -> null);
+        this(contentManager, CloseConfirmation::confirmClose);
+    }
+
+    DefaultWindowManager(ContentManager contentManager, Predicate<List<EditorDocument>> closeConfirmation) {
+        this(contentManager, () -> Lookup.getDefault().lookupAll(DockPolicy.class), () -> null,
+                null, closeConfirmation);
     }
 
     DefaultWindowManager(ContentManager contentManager, Supplier<Collection<? extends DockPolicy>> policies) {
@@ -119,10 +141,24 @@ final class DefaultWindowManager implements WindowManager {
 
     DefaultWindowManager(ContentManager contentManager, Supplier<Collection<? extends DockPolicy>> policies,
             Supplier<WindowState> mainState, AppState appState) {
+        this(contentManager, policies, mainState, appState, CloseConfirmation::confirmClose);
+    }
+
+    DefaultWindowManager(ContentManager contentManager, Supplier<Collection<? extends DockPolicy>> policies,
+            Supplier<WindowState> mainState, AppState appState,
+            Predicate<List<EditorDocument>> closeConfirmation) {
+        this(contentManager, policies, mainState, appState, Lookup::getDefault, closeConfirmation);
+    }
+
+    DefaultWindowManager(ContentManager contentManager, Supplier<Collection<? extends DockPolicy>> policies,
+            Supplier<WindowState> mainState, AppState appState, Supplier<Lookup> chromeLookup,
+            Predicate<List<EditorDocument>> closeConfirmation) {
         this.contentManager = Objects.requireNonNull(contentManager, "contentManager");
         this.policies = Objects.requireNonNull(policies, "policies");
         this.mainState = Objects.requireNonNull(mainState, "mainState");
         this.appState = appState;
+        this.closeConfirmation = Objects.requireNonNull(closeConfirmation, "closeConfirmation");
+        this.chromeLookup = Objects.requireNonNull(chromeLookup, "chromeLookup");
     }
 
     @Override
@@ -311,6 +347,7 @@ final class DefaultWindowManager implements WindowManager {
                 NbfxTabPane.closeFloatingPane(pane, true, false);
             }
             NbfxTabPane.showDetachedPane(pane, state.x(), state.y(), state.width(), state.height(),
+                    state.options().profile(),
                     windowStageConfigurator(state.options(), state.x(), state.y()));
             registerFloating(pane, state.floatingAnchor(), state.options());
         } else {
@@ -318,6 +355,11 @@ final class DefaultWindowManager implements WindowManager {
             if (current != null && !current.isShowing()) {
                 current.show();
             }
+        }
+        if (state.floating()) {
+            pane.markFloating();
+        } else {
+            pane.markDocked();
         }
     }
 
@@ -817,6 +859,21 @@ final class DefaultWindowManager implements WindowManager {
 
     // --- Floating windows ------------------------------------------------------------------------
 
+    private WindowOptions effectiveWindowOptions(WindowOptions options, Lookup contentLookup) {
+        return WindowChromeProfiles.effective(options, contentLookup, chromeLookup.get());
+    }
+
+    private Lookup contentLookup(Content content) {
+        return content == null ? Lookup.EMPTY : content.getLookup();
+    }
+
+    private Lookup tabLookup(List<Tab> tabs, Tab active) {
+        Tab tab = active != null ? active : tabs.isEmpty() ? null : tabs.getFirst();
+        Content content = NbfxTabPane.contentIdForTab(tab)
+                .flatMap(contentManager::find).orElse(null);
+        return contentLookup(content);
+    }
+
     @Override
     public DockWindow floatContent(ContentId content, WindowOptions options) {
         if (!allowFloat(content)) {
@@ -842,26 +899,31 @@ final class DefaultWindowManager implements WindowManager {
     private DockWindow floatContentRecorded(ContentId content, WindowOptions options, double x, double y) {
         Location before = location(content);
         Tab sourceTab = findTab(content).orElse(null);
+        if (sourceTab == null) {
+            throw new IllegalArgumentException("Content is not docked");
+        }
         TabPane sourcePane = logicalPane(sourceTab);
         boolean alreadyFloating = sourcePane instanceof NbfxTabPane source
                 && NbfxTabPane.isFloatingPane(source);
         GroupSourceState sourceState = sourcePane instanceof NbfxTabPane nbfx
                 && !nbfx.role().isPermanent() && groupTabs(sourcePane).size() == 1
                 ? captureGroupSource(nbfx) : null;
-        DockWindow window = floatContentAt(content, options, x, y);
+        WindowOptions effective = alreadyFloating ? options
+                : effectiveWindowOptions(options, contentLookup(contentManager.find(content).orElse(null)));
+        DockWindow window = floatContentAt(content, effective, x, y);
         if (alreadyFloating) {
             return window;
         }
         if (sourceState != null && sourceState.supported()) {
             recordCustomEdit(() -> restoreGroupSource(sourceState, List.of(sourceTab)), () -> {
-                floatContentAt(content, options, x, y);
+                floatContentAt(content, effective, x, y);
                 return true;
             }, before == null || !before.selected() ? null : content,
                     () -> groupSourceUndoApplicable(sourceState, List.of(sourceTab)),
                     () -> groupSourceRedoApplicable(sourceState, List.of(sourceTab)));
         } else if (sourceState == null && before != null && paneForGroup(before.group()) != null) {
             recordEdit(content, before, before.selected(), () -> {
-                floatContentAt(content, options, x, y);
+                floatContentAt(content, effective, x, y);
                 return true;
             });
         } else {
@@ -884,7 +946,8 @@ final class DefaultWindowManager implements WindowManager {
             return existing;
         }
         Consumer<Stage> configure = windowStageConfigurator(checked, x, y);
-        NbfxTabPane pane = NbfxTabPane.floatTab(tab, x, y, checked.width(), checked.height(), configure);
+        NbfxTabPane pane = NbfxTabPane.floatTab(tab, x, y, checked.width(), checked.height(),
+                checked.profile(), configure);
         return registerFloating(pane, null, checked);
     }
 
@@ -924,22 +987,29 @@ final class DefaultWindowManager implements WindowManager {
 
     private DockWindow floatGroupRecorded(DockGroupId group, WindowOptions options, double x, double y) {
         TabPane pane = paneForGroup(group);
-        boolean alreadyFloating = pane instanceof NbfxTabPane nbfx && NbfxTabPane.isFloatingPane(nbfx);
-        ContentId selected = null;
-        if (pane != null && pane.getSelectionModel().getSelectedItem() != null) {
-            selected = NbfxTabPane.contentIdForTab(pane.getSelectionModel().getSelectedItem()).orElse(null);
+        if (!(pane instanceof NbfxTabPane)) {
+            throw new IllegalArgumentException("Unknown dock group: " + group);
         }
-        FloatingWindow window = floatGroupAt(group, options, x, y);
+        boolean alreadyFloating = NbfxTabPane.isFloatingPane(pane);
+        List<Tab> tabs = pane == null ? List.of() : groupTabs(pane);
+        Tab active = pane == null ? null : pane.getSelectionModel().getSelectedItem();
+        ContentId selected = NbfxTabPane.contentIdForTab(active).orElse(null);
+        WindowOptions effective = alreadyFloating ? options
+                : effectiveWindowOptions(options, tabLookup(tabs, active));
+        FloatingWindow window = floatGroupAt(group, effective, x, y);
         if (alreadyFloating) {
             return window;
         }
         DockArea.Anchor<TabPane> anchor = window.anchor();
         if (anchor != null) {
             recordCustomEdit(() -> {
-                NbfxTabPane.closeFloatingPane(window.pane(), true);
+                NbfxTabPane.closeFloatingPane(window.pane(), true, false);
+                window.markClosed();
+                floating.remove(window.pane(), window);
                 Docking.area().reattach(window.pane(), anchor);
+                window.pane().markDocked();
             }, () -> {
-                floatGroupAt(group, options, x, y);
+                floatGroupAt(group, effective, x, y);
                 return true;
             }, selected, () -> Docking.area() != null && paneForGroup(group) != null,
                 () -> Docking.area() != null && paneForGroup(group) != null);
@@ -995,8 +1065,10 @@ final class DefaultWindowManager implements WindowManager {
             throw new IllegalArgumentException("Dock group is not in the dock area: " + group);
         }
         DockArea.Anchor<TabPane> anchor = area.detach(nbfx);
+        nbfx.markFloating();
         Consumer<Stage> configure = windowStageConfigurator(checked, x, y);
-        NbfxTabPane.showDetachedPane(nbfx, x, y, checked.width(), checked.height(), configure);
+        NbfxTabPane.showDetachedPane(nbfx, x, y, checked.width(), checked.height(),
+                checked.profile(), configure);
         return registerFloating(nbfx, anchor, checked);
     }
 
@@ -1016,23 +1088,31 @@ final class DefaultWindowManager implements WindowManager {
         }
         double x = defaultFloatingX(options);
         double y = defaultFloatingY(options);
-        WindowOptions effective = options;
-        if (options.rememberBounds() && appState != null) {
-            AppState.WindowBounds bounds = appState.customWindowBounds(id);
+        WindowOptions effective = effectiveWindowOptions(options, content.lookup());
+        AppState.CustomWindowState stored = appState == null ? null : appState.customWindowState(id);
+        // An explicit create always shows the window; session restore is the only path that
+        // preserves a stored hidden state.
+        boolean visible = true;
+        if (effective.rememberBounds() && appState != null) {
+            AppState.WindowBounds bounds = stored == null ? appState.customWindowBounds(id)
+                    : stored.rememberBounds() ? stored.bounds() : null;
             if (bounds != null) {
                 double[] clamped = AppState.clampBounds(bounds.x(), bounds.y(),
                         bounds.width(), bounds.height());
                 x = clamped[0];
                 y = clamped[1];
-                effective = new WindowOptions(options.kind(), options.profile(), options.title(),
-                        options.icon(), options.owner(), options.modal(), clamped[2], clamped[3],
-                        options.resizable(), true, options.decoration(), options.closePolicy());
+                effective = new WindowOptions(effective.kind(), effective.profile(), effective.title(),
+                        effective.icon(), effective.owner(), effective.modal(), clamped[2], clamped[3],
+                        effective.resizable(), true, effective.decoration(), effective.closePolicy());
             }
         }
         Consumer<Stage> configure = windowStageConfigurator(effective, x, y);
         CustomWindow window = new CustomWindow(this, id, effective, content, configure);
         custom.put(id, window);
-        window.show();
+        unresolvedCustomWindows.remove(id);
+        if (visible) {
+            window.show();
+        }
         undoStack.clear();
         redoStack.clear();
         return window;
@@ -1094,7 +1174,7 @@ final class DefaultWindowManager implements WindowManager {
                     NbfxTabPane.moveTab(floating.pane(), tabs.get(i), i);
                 }
                 NbfxTabPane.showDetachedPane(floating.pane(), x, y, width, height,
-                        windowStageConfigurator(options, x, y));
+                        options.profile(), windowStageConfigurator(options, x, y));
                 registerFloating(floating.pane(), null, options);
             }, () -> {
                 FloatingWindow current = floatingWindow(group);
@@ -1155,7 +1235,7 @@ final class DefaultWindowManager implements WindowManager {
                 int index = isRelativePlacement(placement) ? base + i : pane.getTabs().size();
                 NbfxTabPane.moveTab(pane, tabs.get(i), index);
             }
-            NbfxTabPane.closeFloatingPane(window.pane(), true);
+            NbfxTabPane.closeFloatingPane(window.pane(), true, false);
             window.markClosed();
             if (window.pane().role() == PaneRole.DETACHED || window.pane().role() == PaneRole.DOCKED) {
                 NbfxTabPane.unregister(window.pane());
@@ -1175,9 +1255,10 @@ final class DefaultWindowManager implements WindowManager {
                     && (targetPane == null || !area.contains(targetPane) || targetPane == window.pane())) {
                 return DockResult.rejected(DockDecision.reject("dock.target.missing"));
             }
-            NbfxTabPane.closeFloatingPane(window.pane(), true);
+            NbfxTabPane.closeFloatingPane(window.pane(), true, false);
             window.markClosed();
             area.dockDetached(window.pane(), dropTargetFor(placement, targetPane));
+            window.pane().markDocked();
             floating.remove(window.pane());
             NbfxTabPane.selectTabAndMoveToFront(selected);
             return DockResult.accepted(decision, window.pane().groupId());
@@ -1217,8 +1298,203 @@ final class DefaultWindowManager implements WindowManager {
         }
     }
 
+    /** Captures only live custom windows; legacy remembered bounds do not imply liveness. */
+    void captureCustomWindows(AppState appState) {
+        if (customWindowSnapshotUnavailable) {
+            LOG.warning("Preserving custom-window session because its descriptor snapshot was unavailable");
+            return;
+        }
+        List<AppState.CustomWindowState> states = new ArrayList<>();
+        for (CustomWindow window : List.copyOf(custom.values())) {
+            WindowId id = window.windowId();
+            if (custom.get(id) != window) {
+                continue;
+            }
+            Stage stage = window.stage();
+            AppState.CustomWindowState previous;
+            try {
+                previous = appState.customWindowState(id);
+            } catch (RuntimeException ex) {
+                customWindowSnapshotUnavailable = true;
+                LOG.log(Level.WARNING, "Cannot read custom-window descriptor; preserving session", ex);
+                return;
+            }
+            Map<String, String> payload = previous == null ? Map.of() : previous.contentState();
+            org.netbeans.api.nbfx.layout.LayoutNode layout = previous == null ? null : previous.layout();
+            try {
+                WindowContentState contentState = window.content().saveState();
+                if (contentState != null) {
+                    payload = contentState.payload();
+                    layout = contentState.layout();
+                }
+            } catch (RuntimeException ex) {
+                LOG.log(Level.WARNING, "Cannot save custom-window content state for " + id, ex);
+            }
+            if (custom.get(id) != window) {
+                continue;
+            }
+            WindowOptions options = window.options();
+            states.add(new AppState.CustomWindowState(id, stage.isShowing(),
+                    new AppState.WindowBounds(stage.getX(), stage.getY(),
+                            stage.getWidth(), stage.getHeight(), false),
+                    options.rememberBounds(), null, null, null, null, null, payload, layout));
+        }
+        for (WindowId id : unresolvedCustomWindows) {
+            if (!custom.containsKey(id)) {
+                try {
+                    AppState.CustomWindowState previous = appState.customWindowState(id);
+                    if (previous != null) {
+                        states.add(previous);
+                    }
+                } catch (RuntimeException ex) {
+                    customWindowSnapshotUnavailable = true;
+                    LOG.log(Level.WARNING, "Cannot read unresolved custom-window descriptor; preserving session", ex);
+                    return;
+                }
+            }
+        }
+        if (!customWindowsRestored) {
+            // Capture without a prior restore must not prune descriptors the product has not had
+            // a chance to recreate yet: keep every stored descriptor that is not live.
+            try {
+                Set<WindowId> live = new HashSet<>();
+                for (AppState.CustomWindowState state : states) {
+                    live.add(state.id());
+                }
+                for (AppState.CustomWindowState previous : appState.customWindowStates()) {
+                    if (!live.contains(previous.id())) {
+                        states.add(previous);
+                    }
+                }
+            } catch (RuntimeException ex) {
+                customWindowSnapshotUnavailable = true;
+                LOG.log(Level.WARNING, "Cannot read custom-window descriptors; preserving session", ex);
+                return;
+            }
+        }
+        appState.saveCustomWindows(states);
+    }
+
+    /** Restores persisted custom windows through the single provider supporting each stable id. */
+    void restoreCustomWindows(AppState appState) {
+        List<AppState.CustomWindowState> states;
+        try {
+            states = appState.customWindowStates();
+        } catch (RuntimeException ex) {
+            customWindowSnapshotUnavailable = true;
+            LOG.log(Level.WARNING, "Cannot read custom-window session; preserving stored descriptors", ex);
+            return;
+        }
+        customWindowSnapshotUnavailable = false;
+        customWindowsRestored = true;
+        unresolvedCustomWindows.clear();
+        states.forEach(state -> unresolvedCustomWindows.add(state.id()));
+        for (AppState.CustomWindowState state : states) {
+            if (custom.containsKey(state.id())) {
+                unresolvedCustomWindows.remove(state.id());
+                continue;
+            }
+            List<CustomWindowProvider> providers = new ArrayList<>();
+            try {
+                for (CustomWindowProvider provider : Lookup.getDefault().lookupAll(CustomWindowProvider.class)) {
+                    try {
+                        if (provider.supports(state.id())) {
+                            providers.add(provider);
+                        }
+                    } catch (RuntimeException ex) {
+                        LOG.log(Level.WARNING, "Custom-window provider failed for " + state.id(), ex);
+                    }
+                }
+            } catch (RuntimeException ex) {
+                LOG.log(Level.WARNING, "Cannot discover custom-window providers for " + state.id(), ex);
+            }
+            if (providers.size() != 1) {
+                unresolvedCustomWindows.add(state.id());
+                LOG.warning(() -> "Skipping custom window " + state.id() + ": "
+                        + (providers.isEmpty() ? "no provider" : "ambiguous providers"));
+                continue;
+            }
+            CustomWindowRestoration restoration = null;
+            try {
+                WindowContentState contentState = new WindowContentState(
+                        state.id(), state.layout(), state.contentState());
+                restoration = providers.getFirst().restore(state.id(), contentState);
+                restoreCustomWindow(state, restoration);
+                unresolvedCustomWindows.remove(state.id());
+            } catch (RuntimeException ex) {
+                unresolvedCustomWindows.add(state.id());
+                if (restoration != null) {
+                    try {
+                        restoration.content().close();
+                    } catch (RuntimeException closeFailure) {
+                        ex.addSuppressed(closeFailure);
+                    }
+                }
+                LOG.log(Level.WARNING, "Cannot restore custom window " + state.id(), ex);
+            }
+        }
+    }
+
+    private void restoreCustomWindow(AppState.CustomWindowState state, CustomWindowRestoration restoration) {
+        WindowOptions current = restoration.options();
+        WindowContent content = restoration.content();
+        CustomWindow window = null;
+        try {
+            // The provider's current options drive profile/hint/policy selection; a persisted
+            // profile id no longer overrides a changed product declaration.
+            ShellChromeProfile profile = current.profile();
+            double width = current.width();
+            double height = current.height();
+            double x = defaultFloatingX(current);
+            double y = defaultFloatingY(current);
+            if (state.rememberBounds() && current.rememberBounds()) {
+                double[] clamped = AppState.clampBounds(state.bounds().x(), state.bounds().y(),
+                        state.bounds().width(), state.bounds().height());
+                x = clamped[0];
+                y = clamped[1];
+                width = clamped[2];
+                height = clamped[3];
+            }
+            // The product declaration owns the static presentation (title, decoration, policy,
+            // profile); persisted state owns only user geometry and visibility.
+            WindowOptions restored = new WindowOptions(WindowKind.CUSTOM, profile,
+                    current.title(), current.icon(), current.owner(), current.modal(), width, height,
+                    current.resizable(), current.rememberBounds(), current.decoration(),
+                    current.closePolicy());
+            WindowOptions effective = effectiveWindowOptions(restored, content.lookup());
+            Consumer<Stage> configure = windowStageConfigurator(effective, x, y);
+            window = new CustomWindow(this, state.id(), effective, content, configure);
+            if (custom.putIfAbsent(state.id(), window) != null) {
+                throw new IllegalStateException("Custom window already exists: " + state.id());
+            }
+            if (state.visible()) {
+                window.stage().show();
+            }
+            undoStack.clear();
+            redoStack.clear();
+        } catch (RuntimeException ex) {
+            if (window != null) {
+                if (custom.remove(state.id(), window)) {
+                    unresolvedCustomWindows.add(state.id());
+                }
+                try {
+                    window.stage().setOnCloseRequest(null);
+                    window.stage().close();
+                } catch (RuntimeException closeFailure) {
+                    ex.addSuppressed(closeFailure);
+                }
+            }
+            throw ex;
+        }
+    }
+
     void removeCustomWindow(CustomWindow window) {
-        custom.remove(window.windowId(), window);
+        if (custom.remove(window.windowId(), window)) {
+            unresolvedCustomWindows.remove(window.windowId());
+            if (appState != null) {
+                appState.removeCustomWindowState(window.windowId());
+            }
+        }
         undoStack.clear();
         redoStack.clear();
     }
@@ -1250,27 +1526,46 @@ final class DefaultWindowManager implements WindowManager {
                 DockPlacement.FLOAT, TransferMode.MOVE, Set.of())).allowed();
     }
 
-    void closeFloatingWindow(FloatingWindow window) {
+    /** Releases an emptied floating window without invoking its HIDE/REDOCK close policy. */
+    boolean closeEmptyFloatingWindow(NbfxTabPane pane) {
+        if (!pane.getTabs().isEmpty() || !NbfxTabPane.isFloatingPane(pane)) {
+            return false;
+        }
+        FloatingWindow window = floating.get(pane);
+        if (window == null) {
+            return false;
+        }
+        floating.remove(pane, window);
+        window.markClosed();
+        window.detachClosePolicy();
+        undoStack.clear();
+        redoStack.clear();
+        NbfxTabPane.closeFloatingPane(pane, false, false);
+        return true;
+    }
+
+    boolean closeFloatingWindow(FloatingWindow window) {
         if (window.owner() != this) {
             throw new IllegalArgumentException("Window belongs to another manager");
         }
+        boolean closed = false;
         switch (window.options().closePolicy()) {
             case HIDE -> window.hide();
-            case REDOCK -> redockFloatingOnClose(window);
+            case REDOCK -> closed = redockFloatingOnClose(window);
             case CLOSE_CONTENT -> {
-                if (!CloseConfirmation.confirmClose(NbfxTabPane.documentsOf(window.pane()))) {
-                    return;
-                }
-                NbfxTabPane.closeFloatingPane(window.pane(), false);
-                if (!window.stage().isShowing()) {
-                    floating.remove(window.pane(), window);
+                if (closeConfirmation.test(NbfxTabPane.documentsOf(window.pane()))) {
+                    NbfxTabPane.closeFloatingPane(window.pane(), false, false);
+                    closed = !window.stage().isShowing();
                 }
             }
         }
-        if (!window.stage().isShowing()) {
+        if (closed) {
+            window.markClosed();
+            floating.remove(window.pane(), window);
             undoStack.clear();
             redoStack.clear();
         }
+        return closed;
     }
 
     /** Docks a floating permanent pane back at the position it was floated from. */
@@ -1297,16 +1592,29 @@ final class DefaultWindowManager implements WindowManager {
         redoStack.clear();
     }
 
-    private void redockFloatingOnClose(FloatingWindow window) {
+    /** Whether the live tree still has the structure captured when the group was floated. */
+    private static boolean isAnchorUsable(FloatingWindow window, DockArea<TabPane> area) {
+        Anchor<TabPane> anchor = window.anchor();
+        return anchor != null && !anchor.joins() && window.anchorShape() != null
+                && window.anchorLeaves() != null && window.anchorLeaves().equals(area.leaves())
+                && DockTrees.sameShape(area.tree(), window.anchorShape())
+                && area.contains(anchor.leaf()) && area.contains(anchor.farLeaf());
+    }
+
+    /** Returns whether the window was fully redocked; hidden state is not a success signal. */
+    private boolean redockFloatingOnClose(FloatingWindow window) {
         List<Tab> tabs = List.copyOf(window.pane().getTabs());
+        Tab selected = window.pane().getSelectionModel().getSelectedItem();
+        boolean activate = window.stage().isShowing() && window.stage().isFocused();
         if (tabs.isEmpty()) {
-            NbfxTabPane.closeFloatingPane(window.pane(), true);
-            window.markClosed();
-            floating.remove(window.pane());
-            return;
+            NbfxTabPane.closeFloatingPane(window.pane(), true, false);
+            if (window.pane().role() == PaneRole.DETACHED || window.pane().role() == PaneRole.DOCKED) {
+                NbfxTabPane.unregister(window.pane());
+            }
+            return true;
         }
         DockArea<TabPane> area = Docking.area();
-        boolean restoreAtAnchor = area != null && window.anchor() != null
+        boolean restoreAtAnchor = area != null && isAnchorUsable(window, area)
                 && window.pane() != area.mainPane() && !area.contains(window.pane())
                 && !area.isMinimized(window.pane()) && !area.isSetAside(window.pane());
         Map<Tab, TabPane> targets = null;
@@ -1324,7 +1632,7 @@ final class DefaultWindowManager implements WindowManager {
                 }
                 if (target == null || target == window.pane()) {
                     DropAccessibility.dockRejected(window.pane(), "dock.target.missing");
-                    return;
+                    return false;
                 }
                 targets.put(tab, target);
             }
@@ -1333,7 +1641,7 @@ final class DefaultWindowManager implements WindowManager {
                 ? window.pane().role() : PaneRole.MAIN;
         for (Tab tab : tabs) {
             Optional<ContentId> content = NbfxTabPane.contentIdForTab(tab);
-            if (content.isPresent()) {
+            if (content.isPresent() && contentManager.find(content.get()).isPresent()) {
                 TabPane destination = restoreAtAnchor ? window.pane() : targets.get(tab);
                 PaneRole targetArea = restoreAtAnchor ? anchorArea
                         : destination instanceof NbfxTabPane nbfx ? nbfx.role() : null;
@@ -1342,41 +1650,106 @@ final class DefaultWindowManager implements WindowManager {
                         TransferMode.MOVE, Set.of()));
                 if (!decision.allowed()) {
                     DropAccessibility.dockRejected(window.pane(), decision.reasonKey());
-                    return;
+                    return false;
                 }
             }
         }
         if (restoreAtAnchor) {
-            Tab selectedTab = window.pane().getSelectionModel().getSelectedItem();
-            NbfxTabPane.closeFloatingPane(window.pane(), true);
-            area.reattach(window.pane(), window.anchor());
-            window.markClosed();
-            floating.remove(window.pane());
-            if (selectedTab != null) {
-                NbfxTabPane.selectTabAndMoveToFront(selectedTab);
+            Anchor<TabPane> anchor = window.anchor();
+            NbfxTabPane.closeFloatingPane(window.pane(), true, false);
+            area.reattach(window.pane(), anchor);
+            window.pane().markDocked();
+            if (selected != null) {
+                if (activate) {
+                    NbfxTabPane.selectTabAndMoveToFront(selected);
+                } else {
+                    NbfxTabPane.selectTabWithoutActivation(selected);
+                }
             }
-            return;
+            return true;
         }
-        Tab selected = window.pane().getSelectionModel().getSelectedItem();
-        targets.forEach((tab, target) -> NbfxTabPane.moveTab(target, tab, target.getTabs().size()));
-        NbfxTabPane.closeFloatingPane(window.pane(), true);
-        window.markClosed();
+        targets.forEach((tab, target) -> NbfxTabPane.moveTabWithoutActivation(
+                target, tab, target.getTabs().size()));
+        NbfxTabPane.closeFloatingPane(window.pane(), true, false);
         if (window.pane().role() == PaneRole.DETACHED || window.pane().role() == PaneRole.DOCKED) {
             NbfxTabPane.unregister(window.pane());
         }
-        floating.remove(window.pane());
         if (selected != null) {
-            NbfxTabPane.selectTabAndMoveToFront(selected);
+            if (activate) {
+                NbfxTabPane.selectTabAndMoveToFront(selected);
+            } else {
+                NbfxTabPane.selectTabWithoutActivation(selected);
+            }
         }
+        return true;
+    }
+
+    /** Effective options retained by a manager-owned floating pane, or {@code null} for raw panes. */
+    WindowOptions floatingOptions(NbfxTabPane pane) {
+        FloatingWindow window = floating.get(pane);
+        return window == null ? null : window.options();
+    }
+
+    /** Original whole-group anchor retained by a manager-owned floating pane, if any. */
+    Anchor<TabPane> floatingAnchor(NbfxTabPane pane) {
+        FloatingWindow window = floating.get(pane);
+        return window == null ? null : window.anchor();
+    }
+
+    /** Resolves neutral restored-window options before the restored stage is shown. */
+    WindowOptions restoredFloatingOptions(List<Tab> tabs, Tab active, double width, double height) {
+        return restoredFloatingOptions(tabs, active, width, height, null);
+    }
+
+    /** Restores persisted detached options, with a valid profile id taking precedence over hints. */
+    WindowOptions restoredFloatingOptions(List<Tab> tabs, Tab active, double width, double height,
+            AppState.PaneLayout.FloatingOptions stored) {
+        ShellChromeProfile profile = stored == null || stored.profileId() == null ? null
+                : ShellProfileRegistry.find(stored.profileId()).orElse(null);
+        WindowOptions restored = new WindowOptions(WindowKind.FLOATING, profile, null, null, null,
+                false, width, height, stored == null || stored.resizable(), false,
+                stored == null ? null : stored.decoration(),
+                stored == null ? WindowClosePolicy.CLOSE_CONTENT : stored.closePolicy());
+        return effectiveWindowOptions(restored, tabLookup(tabs, active));
+    }
+
+    /** Adopts a pane recreated by session restore without recording a user gesture. */
+    FloatingWindow adoptRestoredFloating(NbfxTabPane pane, WindowOptions options) {
+        return adoptRestoredFloating(pane, options, null);
+    }
+
+    /** Adopts a restored pane together with its resolved original whole-group anchor. */
+    FloatingWindow adoptRestoredFloating(NbfxTabPane pane, WindowOptions options, Anchor<TabPane> anchor) {
+        WindowOptions checked = requireFloatingOptions(options);
+        if (floating.containsKey(pane)) {
+            throw new IllegalStateException("Floating pane is already registered");
+        }
+        if (!NbfxTabPane.isFloatingPane(pane)) {
+            throw new IllegalArgumentException("Restored pane is not in a floating window");
+        }
+        Stage stage = NbfxTabPane.stageOf(pane);
+        windowStageConfigurator(checked, stage.getX(), stage.getY()).accept(stage);
+        FloatingWindow window = registerFloating(pane, anchor, checked);
+        undoStack.clear();
+        redoStack.clear();
+        return window;
     }
 
     private FloatingWindow registerFloating(NbfxTabPane pane, DockArea.Anchor<TabPane> anchor,
             WindowOptions options) {
+        if (floating.containsKey(pane)) {
+            throw new IllegalStateException("Floating pane is already registered");
+        }
         Stage stage = NbfxTabPane.stageOf(pane);
         if (stage == null) {
             throw new IllegalStateException("Floating pane has no stage");
         }
-        FloatingWindow window = new FloatingWindow(this, pane, stage, anchor, options);
+        pane.markFloating();
+        DockTree anchorShape = anchor == null || Docking.area() == null ? null : Docking.area().tree();
+        List<TabPane> anchorLeaves = anchor == null || Docking.area() == null
+                ? null : List.copyOf(Docking.area().leaves());
+        FloatingWindow window = new FloatingWindow(
+                this, pane, stage, anchor, anchorShape, anchorLeaves, options);
         floating.put(pane, window);
         stage.addEventFilter(WindowEvent.WINDOW_HIDDEN, _ -> {
             if (NbfxTabPane.isClosingWindow(stage)) {
@@ -1417,6 +1790,9 @@ final class DefaultWindowManager implements WindowManager {
             }
             applyWindowIcon(stage, options.icon());
             stage.setResizable(options.resizable());
+            if (options.kind() == WindowKind.FLOATING && options.decoration() == WindowDecoration.UNDECORATED) {
+                DetachedWindowChrome.install(stage, options.resizable());
+            }
             stage.setX(x);
             stage.setY(y);
         };
