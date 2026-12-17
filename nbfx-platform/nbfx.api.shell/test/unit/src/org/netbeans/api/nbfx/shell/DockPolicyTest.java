@@ -157,6 +157,14 @@ public class DockPolicyTest {
         assertEquals("dock.policy.cross-area", crossPolicy.evaluate(crossArea).reasonKey());
         assertTrue(DockPolicy.fromSpec(cross, id -> Optional.empty(),
                 group -> Optional.of(PaneRole.NAVIGATOR)).evaluate(crossArea).allowed());
+        // A floating pane has the transient DETACHED role: returning it to an area is not a
+        // cross-area move, which is governed by allowFloat instead.
+        assertTrue(DockPolicy.fromSpec(cross, id -> Optional.empty(),
+                group -> Optional.of(PaneRole.DETACHED)).evaluate(crossArea).allowed());
+        assertTrue(DockPolicy.fromSpec(cross, id -> Optional.empty(),
+                group -> Optional.of(PaneRole.MAIN)).evaluate(new DockRequest(content, source,
+                        PaneRole.DETACHED, null, DockPlacement.INTO_GROUP, TransferMode.COPY,
+                        Set.of())).allowed());
 
         DockPolicySpec noFloat = new DockPolicySpec(Set.of(), Set.of(), Set.of(), Set.of(),
                 true, false);

@@ -154,6 +154,36 @@ public class CustomWindowTest {
         });
     }
 
+    @Test
+    public void hashesLongCustomWindowIdsToFitPreferenceKeyLimit() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            Preferences prefs = Preferences.userRoot().node("nbfx-custom-long-id-" + System.nanoTime());
+            try {
+                AppState state = new AppState(prefs);
+                WindowId id = WindowId.of("product:window." + "x".repeat(80));
+                state.saveCustomWindowBounds(id, 12, 34, 320, 240);
+                AppState.WindowBounds bounds = state.customWindowBounds(id);
+                assertNotNull(bounds);
+                assertEquals(12, bounds.x(), 0.001);
+                assertEquals(34, bounds.y(), 0.001);
+                assertEquals(320, bounds.width(), 0.001);
+                assertEquals(240, bounds.height(), 0.001);
+                for (String key : prefs.keys()) {
+                    assertTrue("preference key longer than 80: " + key, key.length() <= 80);
+                }
+            } catch (java.util.prefs.BackingStoreException ex) {
+                throw new RuntimeException(ex);
+            } finally {
+                try {
+                    prefs.removeNode();
+                } catch (java.util.prefs.BackingStoreException ex) {
+                    throw new RuntimeException(ex);
+                }
+            }
+            return null;
+        });
+    }
+
     private static final class FakeContent implements WindowContent {
 
         private final WindowId id;

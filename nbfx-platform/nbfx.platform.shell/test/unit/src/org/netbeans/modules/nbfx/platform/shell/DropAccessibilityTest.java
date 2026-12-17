@@ -46,6 +46,13 @@ public class DropAccessibilityTest {
             DropAccessibility.accepted(pane);
             assertEquals("Editor drop area", pane.getAccessibleText());
             assertEquals("Drop accepted.", pane.getAccessibleHelp());
+
+            TabPane movePane = new TabPane();
+            DropAccessibility.dockRejected(movePane, "dock.policy.denied");
+            assertEquals("Move rejected: dock.policy.denied.", movePane.getAccessibleText());
+            TabPane missingPane = new TabPane();
+            DropAccessibility.dockRejected(missingPane, "dock.target.missing");
+            assertTrue(missingPane.getAccessibleText().contains("target pane is not available"));
             return null;
         });
     }

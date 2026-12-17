@@ -84,7 +84,10 @@ public interface DockPolicy {
             }
             if (!spec.allowCrossArea() && request.sourceGroup() != null && targetArea != null) {
                 PaneRole sourceArea = resolve(groupAreas, request.sourceGroup());
-                if (sourceArea == null || !sourceArea.equals(targetArea)) {
+                // Floating panes carry the transient DETACHED role; moving to or from a floating
+                // window is governed by allowFloat, not by the area-crossing restriction.
+                if (sourceArea != PaneRole.DETACHED && targetArea != PaneRole.DETACHED
+                        && (sourceArea == null || !sourceArea.equals(targetArea))) {
                     return DockDecision.reject("dock.policy.cross-area");
                 }
             }

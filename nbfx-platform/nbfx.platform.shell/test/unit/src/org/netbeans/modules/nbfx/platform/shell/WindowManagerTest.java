@@ -30,9 +30,11 @@ import javafx.stage.Stage;
 import javafx.stage.WindowEvent;
 import org.junit.Test;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import org.netbeans.api.nbfx.content.ContentId;
+import org.netbeans.api.nbfx.content.ContentKind;
 import org.netbeans.api.nbfx.content.DockPlacement;
 import org.netbeans.api.nbfx.content.TransferMode;
 import org.netbeans.api.nbfx.layout.DockGroupId;
@@ -40,10 +42,13 @@ import org.netbeans.api.nbfx.layout.LayoutNode;
 import org.netbeans.api.nbfx.resources.ResourceRef;
 import org.netbeans.api.nbfx.shell.AreaState;
 import org.netbeans.api.nbfx.shell.DockDecision;
+import org.netbeans.api.nbfx.shell.DockPolicy;
+import org.netbeans.api.nbfx.shell.DockPolicySpec;
 import org.netbeans.api.nbfx.shell.DockWindow;
 import org.netbeans.api.nbfx.shell.DockRequest;
 import org.netbeans.api.nbfx.shell.DockResult;
 import org.netbeans.api.nbfx.shell.PaneRole;
+import org.netbeans.api.nbfx.shell.TabHomeResolver;
 import org.netbeans.api.nbfx.shell.WindowClosePolicy;
 import org.netbeans.api.nbfx.shell.WindowDecoration;
 import org.netbeans.api.nbfx.shell.WindowKind;
@@ -53,12 +58,16 @@ import org.netbeans.api.nbfx.shell.WindowOptions;
 import org.netbeans.api.nbfx.view.ViewProvider;
 import org.netbeans.api.nbfx.views.ViewContent;
 import org.netbeans.modules.nbfx.platform.content.DefaultContentManager;
+import org.openide.util.lookup.Lookups;
+import org.openide.util.test.MockLookup;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -805,6 +814,302 @@ public class WindowManagerTest {
             }
             return null;
         });
+    }
+
+
+    @Test
+    public void restrictedPolicyRedocksOnCloseToTabHome() throws InterruptedException {
+        AtomicReference<Tab> homeTab = new AtomicReference<>();
+        AtomicReference<TabPane> homePane = new AtomicReference<>();
+        TabHomeResolver resolver = candidate -> candidate == homeTab.get() ? homePane.get() : null;
+        MockLookup.setInstances(new DefaultWindowEnvironment(Lookups.fixed(resolver)));
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+                NbfxTabPane navigator = new NbfxTabPane(PaneRole.NAVIGATOR);
+                DefaultContentManager contentManager = new DefaultContentManager();
+                DockWindow window = null;
+                try {
+                    java.util.Map<String, NbfxTabPane> created = new java.util.LinkedHashMap<>();
+                    created.put(PaneRole.MAIN.name(), main);
+                    created.put(PaneRole.NAVIGATOR.name(), navigator);
+                    Docking.create(new WindowComposition(List.of(), null), created);
+                    DockPolicySpec spec = new DockPolicySpec(Set.of(), Set.of(PaneRole.NAVIGATOR),
+                            Set.of(), Set.of(), false, true);
+                    DockPolicy policy = DockPolicy.fromSpec(spec,
+                            id -> Optional.of(ContentKind.VIEW), WindowManagerTest::roleOfGroup);
+                    DefaultWindowManager manager = new DefaultWindowManager(contentManager,
+                            () -> List.of(policy));
+                    ViewContent content = new ViewContent(new FakeView("redock.home", "Projects"));
+                    contentManager.open(content);
+                    Tab tab = new Tab("Projects");
+                    NbfxTabPane.setViewId(tab, "redock.home");
+                    NbfxTabPane.attachTab(navigator, tab);
+                    homeTab.set(tab);
+                    homePane.set(navigator);
+
+                    window = manager.floatContent(content.id(),
+                            floatingOptions(WindowClosePolicy.REDOCK));
+                    assertTrue(window.window().isShowing());
+                    assertTrue(navigator.getTabs().isEmpty());
+
+                    window.close();
+                    assertFalse(window.window().isShowing());
+                    assertSame(navigator, tab.getTabPane());
+                    assertEquals(List.of(tab), navigator.getTabs());
+                    assertTrue(manager.windows().stream()
+                            .noneMatch(w -> w.kind() == WindowKind.FLOATING));
+                } finally {
+                    homeTab.set(null);
+                    homePane.set(null);
+                    if (window != null && window.window().isShowing()) {
+                        NbfxTabPane.closeFloatingPane((NbfxTabPane) window.content().root(), true);
+                    }
+                    NbfxTabPane.unregister(main);
+                    NbfxTabPane.unregister(navigator);
+                    disposeDocking();
+                }
+                return null;
+            });
+        } finally {
+            MockLookup.setInstances();
+        }
+    }
+
+    @Test
+    public void restrictedPolicyRejectsFloatRoutes() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+            NbfxTabPane navigator = new NbfxTabPane(PaneRole.NAVIGATOR);
+            DefaultContentManager contentManager = new DefaultContentManager();
+            try {
+                java.util.Map<String, NbfxTabPane> created = new java.util.LinkedHashMap<>();
+                created.put(PaneRole.MAIN.name(), main);
+                created.put(PaneRole.NAVIGATOR.name(), navigator);
+                Docking.create(new WindowComposition(List.of(), null), created);
+                DockPolicySpec spec = new DockPolicySpec(Set.of(), Set.of(), Set.of(), Set.of(),
+                        true, false);
+                DockPolicy policy = DockPolicy.fromSpec(spec,
+                        id -> Optional.of(ContentKind.VIEW), WindowManagerTest::roleOfGroup);
+                DefaultWindowManager manager = new DefaultWindowManager(contentManager,
+                        () -> List.of(policy));
+                ViewContent content = new ViewContent(new FakeView("float.denied", "Denied"));
+                contentManager.open(content);
+                Tab tab = new Tab("Denied");
+                NbfxTabPane.setViewId(tab, "float.denied");
+                NbfxTabPane.attachTab(main, tab);
+
+                DockDecision decision = manager.canDock(new DockRequest(content.id(),
+                        main.groupId(), null, null, DockPlacement.FLOAT, TransferMode.MOVE,
+                        Set.of()));
+                assertFalse(decision.allowed());
+                assertEquals("dock.policy.float", decision.reasonKey());
+                assertThrows(IllegalArgumentException.class,
+                        () -> manager.floatContent(content.id(), floatingOptions()));
+                assertNull(manager.floatContentAtForGesture(content.id(), 20, 30));
+                assertNotNull(main.getAccessibleText());
+                assertTrue(main.getAccessibleText().contains("dock.policy.float"));
+                assertThrows(IllegalArgumentException.class,
+                        () -> manager.floatGroup(main.groupId(), floatingOptions()));
+            } finally {
+                NbfxTabPane.unregister(main);
+                NbfxTabPane.unregister(navigator);
+                disposeDocking();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void floatingMainGroupRedocksWhenCrossAreaIsDisabled() throws InterruptedException {
+        AtomicReference<Set<Tab>> homeTabs = new AtomicReference<>(Set.of());
+        AtomicReference<TabPane> homePane = new AtomicReference<>();
+        TabHomeResolver resolver = candidate -> homeTabs.get().contains(candidate) ? homePane.get() : null;
+        MockLookup.setInstances(new DefaultWindowEnvironment(Lookups.fixed(resolver)));
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+                NbfxTabPane navigator = new NbfxTabPane(PaneRole.NAVIGATOR);
+                DefaultContentManager contentManager = new DefaultContentManager();
+                DockWindow window = null;
+                try {
+                    java.util.Map<String, NbfxTabPane> created = new java.util.LinkedHashMap<>();
+                    created.put(PaneRole.MAIN.name(), main);
+                    created.put(PaneRole.NAVIGATOR.name(), navigator);
+                    Docking.create(new WindowComposition(List.of(), null), created);
+                    DockPolicySpec spec = new DockPolicySpec(Set.of(), Set.of(), Set.of(), Set.of(),
+                            false, true);
+                    DockPolicy policy = DockPolicy.fromSpec(spec,
+                            id -> Optional.of(ContentKind.VIEW), WindowManagerTest::roleOfGroup);
+                    DefaultWindowManager manager = new DefaultWindowManager(contentManager,
+                            () -> List.of(policy));
+                    ViewContent first = new ViewContent(new FakeView("float.cross.one", "One"));
+                    ViewContent second = new ViewContent(new FakeView("float.cross.two", "Two"));
+                    contentManager.open(first);
+                    contentManager.open(second);
+                    Tab firstTab = new Tab("One");
+                    Tab secondTab = new Tab("Two");
+                    NbfxTabPane.setViewId(firstTab, "float.cross.one");
+                    NbfxTabPane.setViewId(secondTab, "float.cross.two");
+                    NbfxTabPane.attachTab(main, firstTab);
+                    NbfxTabPane.attachTab(main, secondTab);
+                    homeTabs.set(Set.of(firstTab, secondTab));
+                    homePane.set(main);
+
+                    window = manager.floatGroup(main.groupId(),
+                            floatingOptions(WindowClosePolicy.REDOCK));
+                    assertTrue(window.window().isShowing());
+                    assertTrue(main.getTabs().isEmpty());
+
+                    window.close();
+                    assertFalse(window.window().isShowing());
+                    assertEquals(2, main.getTabs().size());
+                    assertTrue(main.getTabs().containsAll(List.of(firstTab, secondTab)));
+                } finally {
+                    homeTabs.set(Set.of());
+                    homePane.set(null);
+                    if (window != null && window.window().isShowing()) {
+                        NbfxTabPane.closeFloatingPane((NbfxTabPane) window.content().root(), true);
+                    }
+                    NbfxTabPane.unregister(main);
+                    NbfxTabPane.unregister(navigator);
+                    disposeDocking();
+                }
+                return null;
+            });
+        } finally {
+            MockLookup.setInstances();
+        }
+    }
+
+    @Test
+    public void refusedMoveAndRedockAnnounceReason() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+            NbfxTabPane navigator = new NbfxTabPane(PaneRole.NAVIGATOR);
+            DefaultContentManager contentManager = new DefaultContentManager();
+            DockWindow window = null;
+            try {
+                java.util.Map<String, NbfxTabPane> created = new java.util.LinkedHashMap<>();
+                created.put(PaneRole.MAIN.name(), main);
+                created.put(PaneRole.NAVIGATOR.name(), navigator);
+                Docking.create(new WindowComposition(List.of(), null), created);
+                DockPolicy policy = request -> request.placement() == DockPlacement.INTO_GROUP
+                        && request.targetGroup() != null
+                        ? DockDecision.reject("dock.policy.denied")
+                        : DockDecision.allow(request.placement());
+                DefaultWindowManager manager = new DefaultWindowManager(contentManager,
+                        () -> List.of(policy));
+                ViewContent moving = new ViewContent(new FakeView("move.refused", "Moving"));
+                contentManager.open(moving);
+                Tab movingTab = new Tab("Moving");
+                NbfxTabPane.setViewId(movingTab, "move.refused");
+                NbfxTabPane.attachTab(main, movingTab);
+                main.setAccessibleText(null);
+
+                manager.move(moving.id(), navigator.groupId(), 0);
+                assertEquals(List.of(movingTab), main.getTabs());
+                assertEquals("Move rejected: dock.policy.denied.", main.getAccessibleText());
+
+                ViewContent floating = new ViewContent(new FakeView("redock.refused", "Floating"));
+                contentManager.open(floating);
+                Tab floatingTab = new Tab("Floating");
+                NbfxTabPane.setViewId(floatingTab, "redock.refused");
+                NbfxTabPane.attachTab(main, floatingTab);
+                window = manager.floatContent(floating.id(), floatingOptions());
+                assertTrue(window.window().isShowing());
+                NbfxTabPane floatingPane = (NbfxTabPane) window.content().root();
+                floatingPane.setAccessibleText(null);
+                DockRequest redock = new DockRequest(floating.id(), floatingPane.groupId(),
+                        PaneRole.NAVIGATOR, navigator.groupId(), DockPlacement.INTO_GROUP,
+                        TransferMode.MOVE, Set.of());
+                DockResult result = manager.redock(window, redock);
+                assertFalse(result.decision().allowed());
+                assertEquals("dock.policy.denied", result.decision().reasonKey());
+                assertTrue(window.window().isShowing());
+                assertEquals("Move rejected: dock.policy.denied.", floatingPane.getAccessibleText());
+            } finally {
+                if (window != null && window.window().isShowing()) {
+                    window.close();
+                }
+                NbfxTabPane.unregister(main);
+                NbfxTabPane.unregister(navigator);
+                disposeDocking();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void undoingMainGroupFloatReturnsOnlyTabsStillOpen() throws InterruptedException {
+        NbfxTabPane[] panes = new NbfxTabPane[2];
+        DockWindow[] window = new DockWindow[1];
+        Tab[] tabs = new Tab[2];
+        DefaultWindowManager[] manager = new DefaultWindowManager[1];
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+                NbfxTabPane navigator = new NbfxTabPane(PaneRole.NAVIGATOR);
+                panes[0] = main;
+                panes[1] = navigator;
+                DefaultContentManager contentManager = new DefaultContentManager();
+                java.util.Map<String, NbfxTabPane> created = new java.util.LinkedHashMap<>();
+                created.put(PaneRole.MAIN.name(), main);
+                created.put(PaneRole.NAVIGATOR.name(), navigator);
+                Docking.create(new WindowComposition(List.of(), null), created);
+                manager[0] = new DefaultWindowManager(contentManager);
+                ViewContent first = new ViewContent(new FakeView("float.undo.one", "One"));
+                ViewContent second = new ViewContent(new FakeView("float.undo.two", "Two"));
+                contentManager.open(first);
+                contentManager.open(second);
+                Tab firstTab = new Tab("One");
+                Tab secondTab = new Tab("Two");
+                NbfxTabPane.setViewId(firstTab, "float.undo.one");
+                NbfxTabPane.setViewId(secondTab, "float.undo.two");
+                NbfxTabPane.attachTab(main, firstTab);
+                NbfxTabPane.attachTab(main, secondTab);
+                tabs[0] = firstTab;
+                tabs[1] = secondTab;
+
+                window[0] = manager[0].floatGroup(main.groupId(), floatingOptions());
+                assertTrue(window[0].window().isShowing());
+                assertTrue(main.getTabs().isEmpty());
+                NbfxTabPane floating = (NbfxTabPane) window[0].content().root();
+                floating.getTabs().remove(secondTab);
+                return null;
+            });
+            JavaFxTestSupport.onFx(() -> {
+                assertTrue(manager[0].canUndo());
+                manager[0].undo();
+                assertFalse(window[0].window().isShowing());
+                assertEquals(List.of(tabs[0]), panes[0].getTabs());
+                assertNull(tabs[1].getTabPane());
+                return null;
+            });
+        } finally {
+            JavaFxTestSupport.onFx(() -> {
+                if (window[0] != null && window[0].window().isShowing()) {
+                    NbfxTabPane.closeFloatingPane((NbfxTabPane) window[0].content().root(), true);
+                }
+                if (panes[1] != null) {
+                    NbfxTabPane.unregister(panes[1]);
+                }
+                if (panes[0] != null) {
+                    NbfxTabPane.unregister(panes[0]);
+                }
+                disposeDocking();
+                return null;
+            });
+        }
+    }
+
+    private static Optional<PaneRole> roleOfGroup(DockGroupId group) {
+        for (TabPane pane : NbfxTabPane.tabPanes()) {
+            if (pane instanceof NbfxTabPane nbfx && nbfx.groupId().equals(group)) {
+                return Optional.of(nbfx.role());
+            }
+        }
+        return Optional.empty();
     }
 
     private static void disposeDocking() {

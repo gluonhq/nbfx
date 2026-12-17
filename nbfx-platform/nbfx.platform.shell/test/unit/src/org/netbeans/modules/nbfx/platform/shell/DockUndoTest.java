@@ -1044,6 +1044,70 @@ public class DockUndoTest {
         });
     }
 
+    @Test
+    public void throwingUndoIsDroppedAndOlderUndoStillWorks() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+            NbfxTabPane other = new NbfxTabPane(PaneRole.NAVIGATOR);
+            DefaultContentManager contentManager = new DefaultContentManager();
+            try {
+                Map<String, NbfxTabPane> panes = new LinkedHashMap<>();
+                panes.put(PaneRole.MAIN.name(), main);
+                panes.put(PaneRole.NAVIGATOR.name(), other);
+                Docking.create(new WindowComposition(List.of(), null), panes);
+                DefaultWindowManager manager = new DefaultWindowManager(contentManager);
+                ViewContent content = new ViewContent(new FakeView("undo.throw", "Throw"));
+                contentManager.open(content);
+                Tab tab = new Tab("Throw");
+                NbfxTabPane.setViewId(tab, "undo.throw");
+                NbfxTabPane.attachTab(main, tab);
+                manager.move(content.id(), other.groupId(), 0);
+                assertTrue(manager.canUndo());
+
+                Object throwing;
+                java.util.Deque<Object> stack;
+                try {
+                    Class<?> dockEdit = Class.forName(
+                            "org.netbeans.modules.nbfx.platform.shell.DefaultWindowManager$DockEdit");
+                    java.lang.reflect.Constructor<?> ctor = dockEdit.getDeclaredConstructors()[0];
+                    ctor.setAccessible(true);
+                    throwing = ctor.newInstance(List.of(), List.of(),
+                            (Runnable) () -> {
+                                throw new IllegalStateException("undo failed");
+                            },
+                            (java.util.function.Supplier<Boolean>) () -> false,
+                            null, null,
+                            (java.util.function.BooleanSupplier) () -> true,
+                            (java.util.function.BooleanSupplier) () -> true);
+                    java.lang.reflect.Field undoField = DefaultWindowManager.class
+                            .getDeclaredField("undoStack");
+                    undoField.setAccessible(true);
+                    @SuppressWarnings("unchecked")
+                    java.util.Deque<Object> found = (java.util.Deque<Object>) undoField.get(manager);
+                    stack = found;
+                } catch (ReflectiveOperationException ex) {
+                    throw new AssertionError(ex);
+                }
+                stack.push(throwing);
+
+                manager.undo();
+                assertEquals(other.groupId(), manager.groupOf(content.id()).orElseThrow());
+                assertTrue(manager.canUndo());
+                manager.undo();
+                assertEquals(main.groupId(), manager.groupOf(content.id()).orElseThrow());
+                assertFalse(manager.canUndo());
+            } finally {
+                NbfxTabPane.unregister(main);
+                NbfxTabPane.unregister(other);
+                DockRuntime runtime = Docking.runtime();
+                if (runtime != null) {
+                    runtime.dispose();
+                }
+            }
+            return null;
+        });
+    }
+
     private record FloatLentFixture(DefaultWindowManager manager, NbfxTabPane main,
             Tab tab, NbfxTabPane source) {
     }

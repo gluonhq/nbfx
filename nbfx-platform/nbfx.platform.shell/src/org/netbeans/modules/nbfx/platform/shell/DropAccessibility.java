@@ -22,7 +22,7 @@ import javafx.scene.AccessibleAttribute;
 import javafx.scene.control.TabPane;
 import org.openide.util.NbBundle;
 
-/** Accessible status announcements for external drag-and-drop results. */
+/** Accessible status announcements for external drag-and-drop and refused docking results. */
 final class DropAccessibility {
 
     private DropAccessibility() {
@@ -33,12 +33,34 @@ final class DropAccessibility {
     }
 
     static void rejected(TabPane pane, String reasonKey) {
-        String reason = switch (reasonKey == null ? "" : reasonKey) {
+        announce(pane, NbBundle.getMessage(DropAccessibility.class, "DnD.drop.rejected",
+                reasonText(reasonKey)));
+    }
+
+    static void dockRejected(TabPane pane, String reasonKey) {
+        announce(pane, NbBundle.getMessage(DropAccessibility.class, "DnD.dock.rejected",
+                dockReasonText(reasonKey)));
+    }
+
+    private static String reasonText(String reasonKey) {
+        return switch (reasonKey == null ? "" : reasonKey) {
             case "drop.no-handler" -> NbBundle.getMessage(DropAccessibility.class, "DnD.drop.rejected.noHandler");
             case "drop.open.failed" -> NbBundle.getMessage(DropAccessibility.class, "DnD.drop.rejected.noHost");
             default -> reasonKey == null || reasonKey.isBlank() ? "drop.no-handler" : reasonKey;
         };
-        announce(pane, NbBundle.getMessage(DropAccessibility.class, "DnD.drop.rejected", reason));
+    }
+
+    private static String dockReasonText(String reasonKey) {
+        return switch (reasonKey == null ? "" : reasonKey) {
+            case "dock.content.missing" -> NbBundle.getMessage(DropAccessibility.class,
+                    "DnD.dock.rejected.contentMissing");
+            case "dock.target.missing" -> NbBundle.getMessage(DropAccessibility.class,
+                    "DnD.dock.rejected.targetMissing");
+            case "dock.placement.unsupported" -> NbBundle.getMessage(DropAccessibility.class,
+                    "DnD.dock.rejected.placementUnsupported");
+            default -> reasonKey == null || reasonKey.isBlank()
+                    ? "dock.placement.unsupported" : reasonKey;
+        };
     }
 
     private static void announce(TabPane pane, String message) {
