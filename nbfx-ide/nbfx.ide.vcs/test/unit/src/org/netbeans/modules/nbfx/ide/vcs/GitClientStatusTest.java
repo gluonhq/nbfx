@@ -90,6 +90,25 @@ public class GitClientStatusTest {
     }
 
     @Test
+    public void aFileThatIsGoneIsCommittedWithAnotherInConflictAndNoMergeUnderWay() throws Exception {
+        // A stash applied over a commit: in conflict, and no merge is under way.
+        write("both.txt", "stashed\n");
+        git("stash", "--quiet");
+        write("both.txt", "committed\n");
+        git("commit", "--quiet", "-am", "committed");
+        assertTrue(GitClient.result(root, Map.of(), "stash", "apply").exitCode() != 0);
+        assertTrue(GitClient.status(root).hasConflicts());
+        Files.delete(root.resolve("deleted.txt"));
+
+        GitClient.Result commit = GitClient.commitOf(root, List.of("deleted.txt"), "gone");
+
+        // The one in conflict is three times in the index, and is neither committed nor resolved.
+        assertEquals(commit.output(), 0, commit.exitCode());
+        assertEquals("deleted.txt", GitClient.result(root, Map.of(), "log", "-1", "--format=", "--name-only").output().strip());
+        assertTrue("left as it was", GitClient.status(root).hasConflicts());
+    }
+
+    @Test
     public void freshCommitIsClean() throws IOException {
         assertTrue(GitClient.status(root).isClean());
     }

@@ -143,8 +143,9 @@ final class GitRemotes {
 
     /**
      * The arguments of a pull, from {@code remote} or as the branch has it. Branches that both have
-     * commits the other has not are merged or rebased as the configuration of git says; where it
-     * says neither ({@code reconciles} is not so), git refuses to choose, and they are merged, as
+     * commits the other has not are merged or rebased as the configuration of git says, or
+     * neither, and the pull fails, where it allows no more than to go forward
+     * ({@code pull.ff=only}); where it says nothing ({@code reconciles} is not so), git refuses to choose, and they are merged, as
      * git did before it asked.
      */
     static String[] pullArguments(boolean reconciles, Remote remote) {

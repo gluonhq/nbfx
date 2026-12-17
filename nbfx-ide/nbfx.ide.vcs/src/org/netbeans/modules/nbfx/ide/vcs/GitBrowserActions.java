@@ -292,6 +292,11 @@ final class GitBrowserActions {
      * the conflict resolved.
      */
     void commitAll(GitRepositoryInfo repository) {
+        commitAll(repository, "");
+    }
+
+    /** As {@link #commitAll(GitRepositoryInfo)}, with {@code text} as the message at first. */
+    private void commitAll(GitRepositoryInfo repository, String text) {
         Path root = repository.root();
         READS.post(() -> {
             VcsStatus status;
@@ -313,7 +318,7 @@ final class GitBrowserActions {
                     inform("Git.commit.title", message("Git.status.clean.HEAD_VS_WORKING_TREE"));
                 } else {
                     askAndCommit(repository, repository.name(), read.files(VcsCompareMode.HEAD_VS_WORKING_TREE),
-                            "Git.commit.all", said2 -> GitClient.commitAll(root, said2));
+                            "Git.commit.all", text, said2 -> GitClient.commitAll(root, said2));
                 }
             });
         });
@@ -356,9 +361,14 @@ final class GitBrowserActions {
                 return String.valueOf(paths.getFirst().getFileName());
             }
             // By their paths: two folders of one name are told apart.
-            return named.size() <= NAMED ? String.join(", ", named)
+            return listed(named);
+        }
+
+        /** {@code paths} in one line: the first of them, and how many more there are. */
+        static String listed(List<String> paths) {
+            return paths.size() <= NAMED ? String.join(", ", paths)
                     : NbBundle.getMessage(GitBrowserActions.class, "Git.selection.more",
-                            String.join(", ", named.subList(0, NAMED)), named.size() - NAMED);
+                            String.join(", ", paths.subList(0, NAMED)), paths.size() - NAMED);
         }
 
         /** Whether it is of the whole working tree. */
@@ -383,15 +393,50 @@ final class GitBrowserActions {
 
     /**
      * Add: stages {@code selection}, files and folders of the working tree, as they are on disk.
-     * Nothing is said where nothing changed in them.
+     * Nothing is said where nothing changed in them. With files in conflict among them it is
+     * asked first: to git, adding one is saying that its conflict is resolved.
      */
     void add(GitRepositoryInfo repository, List<Path> selection) {
-        run("Git.add", repository, false, () -> {
-            Chosen chosen = Chosen.of(repository.root(), selection);
+        Path root = repository.root();
+        Supplier<GitClient.Result> add = () -> {
+            Chosen chosen = Chosen.of(root, selection);
             return chosen.outside() != null ? new GitClient.Result(1, chosen.saysOutside())
-                    : chosen.several() ? GitClient.withPaths(repository.root(), chosen.named(), "add", "-A")
-                    : GitClient.add(repository.root(), chosen.paths().getFirst());
+                    : chosen.several() ? GitClient.withPaths(root, chosen.named(), "add", "-A")
+                    : GitClient.add(root, chosen.paths().getFirst());
+        };
+        act(repository, () -> {
+            List<String> conflicts = conflicts(root, selection);
+            if (conflicts.isEmpty()) {
+                GitClient.Result result = attempt(add);
+                Platform.runLater(() -> finish("Git.add", result));
+                return;
+            }
+            Platform.runLater(() -> {
+                if (confirmed("Git.add", NbBundle.getMessage(GitBrowserActions.class, "Git.add.conflict",
+                        Chosen.listed(conflicts)))) {
+                    run("Git.add", repository, false, add);
+                }
+            });
         });
+    }
+
+    /** The files in conflict among {@code selection}, as git names them; none where git cannot tell. Runs git. */
+    private static List<String> conflicts(Path root, List<Path> selection) {
+        try {
+            Chosen chosen = Chosen.of(root, selection);
+            if (chosen.outside() != null) {
+                return List.of();
+            }
+            List<String> args = new java.util.ArrayList<>(List.of("--literal-pathspecs", "diff", "--name-only", "-z",
+                    "--diff-filter=U", "--"));
+            args.addAll(chosen.named());
+            GitClient.Result told = GitClient.result(root, Map.of("GIT_OPTIONAL_LOCKS", "0"), args.toArray(String[]::new));
+            return told.exitCode() != 0 ? List.of()
+                    : java.util.Arrays.stream(told.output().split("\0")).filter(path -> !path.isEmpty()).distinct().toList();
+        } catch (RuntimeException ex) {
+            // Add says what is wrong.
+            return List.of();
+        }
     }
 
     /** Ignore: writes each of {@code selection} to the {@code .gitignore} of the working tree ({@link GitIgnore}). */
@@ -464,7 +509,7 @@ final class GitBrowserActions {
                         inform("Git.commit.title", NbBundle.getMessage(GitBrowserActions.class, "Git.commit.nothing", name));
                     } else {
                         // Of several, the files that are listed, also with every one of them ticked.
-                        askAndCommit(repository, name, chosen.listed() ? changes : null, "Git.commit.title",
+                        askAndCommit(repository, name, chosen.listed() ? changes : null, "Git.commit.title", null,
                                 chosen.several() ? null
                                         : said2 -> GitClient.commitOf(root, chosen.paths().getFirst(), said2));
                     }
@@ -476,15 +521,19 @@ final class GitBrowserActions {
     /**
      * Asks for the message of a commit, and commits with it. Of a folder, its files that
      * changed are listed to choose from, all of them at first: with some left out, those chosen
-     * are committed and no other.
+     * are committed and no other. From a commit of what is selected, Commit All... goes on to
+     * that of the repository, with the message as it is by then: what the tool bar has selected
+     * is first seen here.
      *
      * @param name the file or the folder that is committed, as it is said over the message
      * @param changes the files of a folder that changed, or {@code null} for a commit of one file
      * @param okKey what the button that commits says
+     * @param all the message at first of a commit of every change of the repository, or
+     *        {@code null} for one of what is selected
      * @param commit commits all of it; {@code null} to commit the files ticked, also when all are
      */
     private void askAndCommit(GitRepositoryInfo repository, String name, List<VcsFileStatus> changes, String okKey,
-            java.util.function.Function<String, GitClient.Result> commit) {
+            String all, java.util.function.Function<String, GitClient.Result> commit) {
         FileList files = changes == null ? null : new FileList(changes);
         Label scope = new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.commit.scope.file", name));
         if (files != null) {
@@ -493,7 +542,7 @@ final class GitBrowserActions {
         }
         scope.setWrapText(true);
         scope.getStyleClass().add("git-commit-scope");
-        TextArea text = new TextArea();
+        TextArea text = new TextArea(all == null ? "" : all);
         text.setPromptText(message("Git.commit.message"));
         text.setPrefRowCount(5);
         text.setPrefColumnCount(36);
@@ -506,6 +555,9 @@ final class GitBrowserActions {
         }
         form.add(text);
         form.okText(message(okKey));
+        if (all == null) {
+            form.instead(message("Git.commit.menu"), () -> commitAll(repository, text.getText()));
+        }
         // Nothing to commit without a message, nor with no file chosen.
         form.invalidWhen(files == null ? text.textProperty().map(String::isBlank) : Bindings.createBooleanBinding(
                 () -> text.getText().isBlank() || files.chosen().getValue().intValue() == 0,
@@ -533,7 +585,8 @@ final class GitBrowserActions {
     void pull(GitRepositoryInfo repository) {
         Branch branch = current(repository);
         if (branch != null && branch.upstream() != null && confirmed("Git.remote.pull.title", NbBundle.getMessage(
-                GitBrowserActions.class, "Git.remote.pull.question", branch.upstream(), branch.name()))) {
+                GitBrowserActions.class, "Git.remote.pull.question", branch.upstream(), branch.name())
+                + "\n\n" + message("Git.remote.pull.how"))) {
             runRemote("Git.remote.pull.title", "Git.remote.pulling", "Git.remote.pulled", repository, branch.upstream(), true,
                     () -> GitRemotes.pull(repository.root(), branch));
         }
@@ -594,7 +647,8 @@ final class GitBrowserActions {
                     ? branch.name() : known.get(0));
         };
         from(from, propose);
-        Label into = new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.remote.pull.into", branch.name()));
+        Label into = new Label(NbBundle.getMessage(GitBrowserActions.class, "Git.remote.pull.into", branch.name())
+                + " " + message("Git.remote.pull.how"));
         into.setWrapText(true);
         into.getStyleClass().add("git-commit-scope");
         Form form = new Form("Git.remote.pull.title", null, null, null);
@@ -728,8 +782,13 @@ final class GitBrowserActions {
     void diffToTracked(GitRepositoryInfo repository, FileObject file) {
         Branch branch = current(repository);
         if (branch != null && branch.upstream() != null) {
-            diffTo(repository, file, branch.upstream(), "refs/remotes/" + branch.upstream());
+            diffTo(repository, file, branch.upstream(), tracked(branch));
         }
+    }
+
+    /** What names the branch that {@code branch} tracks to git, be it one of a remote or of the repository itself. */
+    static String tracked(Branch branch) {
+        return branch.name() + "@{upstream}";
     }
 
     /**
@@ -852,7 +911,8 @@ final class GitBrowserActions {
     void pull(GitRepositoryInfo repository, Remote remote) {
         Branch branch = current(repository);
         if (branch != null && confirmed("Git.remote.pull.title", NbBundle.getMessage(GitBrowserActions.class,
-                "Git.remote.pull.question", remote.name(), branch.name()))) {
+                "Git.remote.pull.question", remote.name(), branch.name())
+                + "\n\n" + message("Git.remote.pull.how"))) {
             runRemote("Git.remote.pull.title", "Git.remote.pulling", "Git.remote.pulled", repository, remote.name(), true,
                     () -> GitRemotes.pull(repository.root(), remote, branch));
         }
@@ -960,6 +1020,22 @@ final class GitBrowserActions {
                 () -> !asNew.isSelected() && GitRevert.valid(typed.getValue()) && !local.contains(typed.getValue()),
                 asNew.selectedProperty(), typed));
         detached.managedProperty().bind(detached.visibleProperty());
+        // Of a branch of a remote a new one of its name is proposed, as by the menu of that branch
+        // in the Repository Browser; not over a name that was typed.
+        String[] proposed = {""};
+        typed.subscribe(text -> {
+            if (name.getText().equals(proposed[0])) {
+                String before = proposed[0];
+                proposed[0] = repository.remoteBranches().stream().filter(branch -> branch.name().equals(text))
+                        .findFirst().map(branch -> proposedName(repository, branch)).orElse("");
+                name.setText(proposed[0]);
+                if (!proposed[0].isEmpty()) {
+                    asNew.setSelected(true);
+                } else if (!before.isEmpty()) {
+                    asNew.setSelected(false);
+                }
+            }
+        });
         Form form = new Form("Git.branch.checkout.title", null, null, "Git.branch.checkout.prompt");
         form.add("Git.branch.revision", revision);
         form.add(asNew);
@@ -1532,7 +1608,6 @@ final class GitBrowserActions {
 
         /** How many rows show before the table scrolls. */
         private static final int ROWS = 8;
-        private static final double ROW_HEIGHT = 24;
         private static final javafx.css.PseudoClass LEFT_OUT = javafx.css.PseudoClass.getPseudoClass("left-out");
 
         private final javafx.scene.control.TableView<Row> view = new javafx.scene.control.TableView<>();
@@ -1586,14 +1661,13 @@ final class GitBrowserActions {
 
             javafx.scene.control.TableColumn<Row, Boolean> ticked = new javafx.scene.control.TableColumn<>();
             ticked.setGraphic(every);
+            ticked.setText(message("Git.files.chosen"));
+            ticked.getStyleClass().add("git-file-chosen");
             ticked.setCellValueFactory(cell -> cell.getValue().chosen());
             ticked.setCellFactory(javafx.scene.control.cell.CheckBoxTableCell.forTableColumn(ticked));
             ticked.setSortable(false);
             ticked.setReorderable(false);
             ticked.setResizable(false);
-            ticked.setMinWidth(32);
-            ticked.setPrefWidth(32);
-            ticked.setMaxWidth(32);
 
             javafx.scene.control.TableColumn<Row, Row> name = column("Git.files.file", 150);
             name.setCellFactory(column -> new NameCell());
@@ -1614,10 +1688,20 @@ final class GitBrowserActions {
             view.setEditable(true);
             view.getStyleClass().add("git-file-list");
             view.setAccessibleText(message("Git.files.list"));
-            view.setFixedCellSize(ROW_HEIGHT);
-            // The rows, the heading of the columns and the border.
-            view.setPrefHeight((Math.min(rows, ROWS) + 1) * ROW_HEIGHT + 6);
-            view.setMinHeight((Math.min(rows, 3) + 1) * ROW_HEIGHT + 6);
+            // The height of a row goes by the font, in the style sheet: known once that is applied.
+            view.fixedCellSizeProperty().subscribe(size -> {
+                double height = size.doubleValue();
+                if (height > 0) {
+                    // The rows, the heading of the columns and the border.
+                    view.setPrefHeight((Math.min(rows, ROWS) + 1) * height + 6);
+                    view.setMinHeight((Math.min(rows, 3) + 1) * height + 6);
+                    // A box grows with the font as well.
+                    double width = Math.ceil(height * 4 / 3);
+                    ticked.setMinWidth(width);
+                    ticked.setMaxWidth(width);
+                    ticked.setPrefWidth(width);
+                }
+            });
             view.setPrefWidth(520);
             GridPane.setVgrow(view, Priority.SOMETIMES);
             // Space ticks the row with the focus, or takes its tick away, as a click on its box does.
@@ -1650,6 +1734,7 @@ final class GitBrowserActions {
         private static final class NameCell extends javafx.scene.control.TableCell<Row, Row> {
 
             private javafx.util.Subscription follows = javafx.util.Subscription.EMPTY;
+            private final javafx.scene.control.Tooltip tooltip = new javafx.scene.control.Tooltip();
 
             NameCell() {
                 getStyleClass().add("git-file-cell");
@@ -1670,7 +1755,8 @@ final class GitBrowserActions {
                     pseudoClassStateChanged(LEFT_OUT, false);
                 } else {
                     setText(row.name());
-                    setTooltip(new javafx.scene.control.Tooltip(text(row.file())));
+                    tooltip.setText(text(row.file()));
+                    setTooltip(tooltip);
                     setAccessibleText(text(row.file()));
                     follows = row.chosen().subscribe(ticked -> pseudoClassStateChanged(LEFT_OUT, !ticked));
                 }
@@ -1681,11 +1767,12 @@ final class GitBrowserActions {
         private static final class TextCell extends javafx.scene.control.TableCell<Row, Row> {
 
             private final java.util.function.Function<Row, String> text;
-            private final boolean path;
+            /** Of a path, or {@code null}. */
+            private final javafx.scene.control.Tooltip tooltip;
 
             TextCell(java.util.function.Function<Row, String> text, boolean path) {
                 this.text = text;
-                this.path = path;
+                this.tooltip = path ? new javafx.scene.control.Tooltip() : null;
                 if (path) {
                     setTextOverrun(javafx.scene.control.OverrunStyle.LEADING_ELLIPSIS);
                 }
@@ -1695,7 +1782,10 @@ final class GitBrowserActions {
             protected void updateItem(Row row, boolean empty) {
                 super.updateItem(row, empty);
                 setText(empty || row == null ? null : text.apply(row));
-                setTooltip(path && !empty && row != null ? new javafx.scene.control.Tooltip(row.file().path()) : null);
+                if (tooltip != null) {
+                    tooltip.setText(empty || row == null ? null : row.file().path());
+                    setTooltip(empty || row == null ? null : tooltip);
+                }
             }
         }
 
@@ -1749,6 +1839,9 @@ final class GitBrowserActions {
         private final Dialog<ButtonType> dialog = new Dialog<>();
         private final GridPane grid = new GridPane();
         private int rows;
+        /** What else can be chosen, and what it does; {@code null} without. */
+        private ButtonType other;
+        private Runnable instead;
 
         /**
          * @param repository the repository of {@code revision}, to tell its commit; {@code null} tells none
@@ -1866,6 +1959,13 @@ final class GitBrowserActions {
             ((Button) dialog.getDialogPane().lookupButton(ButtonType.OK)).setText(text);
         }
 
+        /** Has a button that says {@code text}, and does {@code action} once the dialog is closed by it: nothing is confirmed. */
+        void instead(String text, Runnable action) {
+            other = new ButtonType(text, javafx.scene.control.ButtonBar.ButtonData.LEFT);
+            instead = action;
+            dialog.getDialogPane().getButtonTypes().add(other);
+        }
+
         /** There is nothing to choose: the dialog tells, and is closed. */
         void closeOnly() {
             dialog.getDialogPane().getButtonTypes().setAll(ButtonType.CLOSE);
@@ -1892,6 +1992,9 @@ final class GitBrowserActions {
                 }
             });
             Optional<ButtonType> chosen = dialog.showAndWait();
+            if (other != null && chosen.orElse(null) == other) {
+                instead.run();
+            }
             return chosen.isPresent() && chosen.get() == ButtonType.OK;
         }
     }
