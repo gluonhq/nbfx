@@ -27,7 +27,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -93,7 +96,13 @@ import org.openide.util.RequestProcessor;
  */
 final class GitBrowserActions {
 
-    private static final RequestProcessor RP = new RequestProcessor("nbfx-git-branch", 1);
+    /**
+     * What the dialogs show is read apart from the actions: a long fetch or push keeps none of it
+     * waiting. Two at a time, as one that is no longer wanted may take a moment to be given up.
+     */
+    private static final RequestProcessor READS = new RequestProcessor("nbfx-git-dialog-reads", 2);
+    /** The actions of each repository, by its folder, one after the other. */
+    private static final Map<Path, RequestProcessor> ACTIONS = new java.util.concurrent.ConcurrentHashMap<>();
     /** How much of the id of a commit is shown, as in NetBeans. */
     private static final int ID_LENGTH = 10;
     /** The date of a commit, as the user's locale writes one, in the user's time. */
@@ -110,6 +119,14 @@ final class GitBrowserActions {
     private final Runnable done;
     /** Says on the FX thread what failed: given the title, and what git said. */
     private final BiConsumer<String, String> failed;
+    private final Differ differ;
+
+    /** What tells the files a checkout would change: {@link #differing}, or a test. */
+    @FunctionalInterface
+    interface Differ {
+
+        Differing differing(Path root, List<Path> selection, String revision, BooleanSupplier cancelled);
+    }
 
     GitBrowserActions(Runnable done) {
         this(done, (title, said) -> ErrorReporter.report(title, message("Git.error"), said, null));
@@ -117,8 +134,20 @@ final class GitBrowserActions {
 
     /** As {@link #GitBrowserActions(Runnable)}, with what a failure is told to; for tests. */
     GitBrowserActions(Runnable done, BiConsumer<String, String> failed) {
+        this(done, failed, GitBrowserActions::differing);
+    }
+
+    /** As the other, with what tells the files a checkout would change; for tests. */
+    GitBrowserActions(Runnable done, BiConsumer<String, String> failed, Differ differ) {
         this.done = Objects.requireNonNull(done);
         this.failed = Objects.requireNonNull(failed);
+        this.differ = Objects.requireNonNull(differ);
+    }
+
+    /** Runs {@code action} off the FX thread, after those of {@code repository} asked for before, and beside those of others. */
+    private static void act(GitRepositoryInfo repository, Runnable action) {
+        ACTIONS.computeIfAbsent(repository.root().toAbsolutePath().normalize(),
+                root -> new RequestProcessor("nbfx-git-actions " + root.getFileName(), 1)).post(action);
     }
 
     /**
@@ -192,7 +221,7 @@ final class GitBrowserActions {
             String said = text.getText();
             boolean all = untracked.isSelected();
             Path root = repository.root();
-            RP.post(() -> {
+            act(repository, () -> {
                 GitClient.Result result = attempt(() -> {
                     GitClient.Result saved = GitStashes.save(root, said, all);
                     FileUtil.refreshFor(root.toFile());
@@ -264,7 +293,7 @@ final class GitBrowserActions {
      */
     void commitAll(GitRepositoryInfo repository) {
         Path root = repository.root();
-        RP.post(() -> {
+        READS.post(() -> {
             VcsStatus status;
             String problem = null;
             try {
@@ -404,7 +433,7 @@ final class GitBrowserActions {
      */
     void commit(GitRepositoryInfo repository, List<Path> selection) {
         Path root = repository.root();
-        RP.post(() -> {
+        READS.post(() -> {
             Chosen chosen = Chosen.of(root, selection);
             VcsStatus status = null;
             String problem = null;
@@ -731,7 +760,7 @@ final class GitBrowserActions {
         if (target == null) {
             return;
         }
-        RP.post(() -> {
+        READS.post(() -> {
             GitClient.Result id = attempt(() -> GitRevisionDiff.resolve(target.root(), revision));
             Platform.runLater(() -> {
                 if (id.exitCode() != 0) {
@@ -746,7 +775,7 @@ final class GitBrowserActions {
     /** Open Configuration: opens the configuration file of the repository in the editor. */
     void openConfiguration(GitRepositoryInfo repository) {
         Path root = repository.root();
-        RP.post(() -> {
+        READS.post(() -> {
             FileObject file;
             String problem = null;
             try {
@@ -999,6 +1028,10 @@ final class GitBrowserActions {
         // Of a folder, its files that differ from what is chosen, to choose from: read again as that changes.
         FileList files = folder ? new FileList(4) : null;
         javafx.beans.property.BooleanProperty reading = new javafx.beans.property.SimpleBooleanProperty();
+        // Counts the reads asked for: one that is not the last is given up, and shows nothing.
+        AtomicInteger asked = new AtomicInteger();
+        // Not at every letter: once what is typed has stood for a moment.
+        javafx.animation.PauseTransition typing = new javafx.animation.PauseTransition(javafx.util.Duration.millis(300));
         if (files != null) {
             // Headed, and set apart from the choice over it: the table is of either, not of the last one.
             Label heading = new Label();
@@ -1013,9 +1046,8 @@ final class GitBrowserActions {
             GridPane.setMargin(heading, new javafx.geometry.Insets(10, 0, 0, 0));
             form.add(heading);
             form.add(files.view());
-            int[] asked = {0};
             Runnable read = () -> {
-                int mine = ++asked[0];
+                int mine = asked.incrementAndGet();
                 String chosen = fromRevision.isSelected() ? typed.getValue() : null;
                 files.set(List.of(), file -> "");
                 if (chosen != null && !GitRevert.valid(chosen)) {
@@ -1025,11 +1057,17 @@ final class GitBrowserActions {
                 }
                 reading.set(true);
                 files.say(message("Git.revision.loading"));
-                RP.post(() -> {
-                    Differing differing = differing(root, selected.paths(), chosen);
+                READS.post(() -> {
+                    Differing differing;
+                    try {
+                        differing = differ.differing(root, selected.paths(), chosen, () -> mine != asked.get());
+                    } catch (CancellationException ex) {
+                        // Another is asked for by now, or the dialog is closed.
+                        return;
+                    }
                     Platform.runLater(() -> {
                         // Not what is asked for by now: another revision is typed, or the index chosen.
-                        if (mine == asked[0]) {
+                        if (mine == asked.get()) {
                             reading.set(false);
                             files.say(differing.problem() != null ? differing.problem()
                                     : NbBundle.getMessage(GitBrowserActions.class, "Git.checkout.files.same", name));
@@ -1042,10 +1080,13 @@ final class GitBrowserActions {
                     });
                 });
             };
-            // Not at every letter: once what is typed has stood for a moment.
-            javafx.animation.PauseTransition typing = new javafx.animation.PauseTransition(javafx.util.Duration.millis(300));
             typing.setOnFinished(event -> read.run());
-            typed.subscribe((before, now) -> typing.playFromStart());
+            typed.subscribe((before, now) -> {
+                // The files listed are of another revision from now on, and not of the one typed.
+                asked.incrementAndGet();
+                reading.set(true);
+                typing.playFromStart();
+            });
             fromRevision.selectedProperty().subscribe((before, now) -> {
                 typing.stop();
                 read.run();
@@ -1061,7 +1102,11 @@ final class GitBrowserActions {
                 : Bindings.createBooleanBinding(() -> reading.get() || files.chosen().getValue().intValue() == 0
                         || fromRevision.isSelected() && !GitRevert.valid(typed.getValue()),
                         reading, files.chosen(), fromRevision.selectedProperty(), typed));
-        if (form.confirmed(revision)) {
+        boolean confirmed = form.confirmed(revision);
+        // Nothing is read for a dialog that is closed.
+        typing.stop();
+        asked.incrementAndGet();
+        if (confirmed) {
             String chosen = fromRevision.isSelected() ? typed.getValue() : null;
             // Those ticked and no other, also with every one ticked: of the folder, git would take back
             // what is not listed too - a change that is only staged, what was changed meanwhile.
@@ -1087,8 +1132,11 @@ final class GitBrowserActions {
      * that differ from it and that it has. A file that is new since then is not among them: it
      * stays. One in conflict is told as such from a revision, which would end its conflict, and
      * left out from the index, which has no one state of it to give. Runs git: not for the FX thread.
+     *
+     * @param cancelled whether they are no longer wanted: git is ended then
+     * @throws CancellationException when {@code cancelled} answered {@code true}
      */
-    static Differing differing(Path root, List<Path> selection, String revision) {
+    static Differing differing(Path root, List<Path> selection, String revision, BooleanSupplier cancelled) {
         Chosen chosen = Chosen.of(root, selection);
         if (chosen.outside() != null) {
             return new Differing(List.of(), chosen.saysOutside());
@@ -1096,7 +1144,7 @@ final class GitBrowserActions {
         try {
             String id = null;
             if (revision != null) {
-                GitClient.Result resolved = GitRevisionDiff.resolve(root, revision);
+                GitClient.Result resolved = GitRevisionDiff.resolve(root, revision, cancelled);
                 if (resolved.exitCode() != 0) {
                     return new Differing(List.of(), resolved.output().strip());
                 }
@@ -1105,14 +1153,14 @@ final class GitBrowserActions {
             List<VcsFileStatus> files = new java.util.ArrayList<>();
             for (String named : chosen.named()) {
                 // Asked for by itself: compared with a revision, git tells one in conflict as modified.
-                GitClient.Result unmerged = GitClient.result(root, java.util.Map.of(), "--literal-pathspecs",
+                GitClient.Result unmerged = GitClient.result(root, java.util.Map.of(), cancelled, "--literal-pathspecs",
                         "diff", "--name-only", "-z", "--diff-filter=U", "--", named);
                 if (unmerged.exitCode() != 0) {
                     return new Differing(List.of(), unmerged.output().strip());
                 }
                 java.util.Set<String> conflicts = new java.util.HashSet<>(List.of(unmerged.output().split("\0")));
                 for (GitRevisionDiff.Change change : GitRevisionDiff.changes(root, id, ".".equals(named) ? "" : named,
-                        () -> false)) {
+                        cancelled)) {
                     // Not in what is checked out from: nothing of it is taken back.
                     boolean conflict = change.kind() == VcsChangeKind.CONFLICTED || conflicts.contains(change.path());
                     if (change.kind() != VcsChangeKind.ADDED && !(conflict && id == null)) {
@@ -1123,6 +1171,8 @@ final class GitBrowserActions {
             }
             files.sort(java.util.Comparator.comparing(VcsFileStatus::path));
             return new Differing(files, null);
+        } catch (CancellationException ex) {
+            throw ex;
         } catch (IOException | RuntimeException ex) {
             return new Differing(List.of(), ex.getMessage() == null ? ex.toString() : ex.getMessage());
         }
@@ -1136,7 +1186,7 @@ final class GitBrowserActions {
      */
     void revert(GitRepositoryInfo repository, List<Path> selection) {
         Path root = repository.root();
-        RP.post(() -> {
+        READS.post(() -> {
             Chosen chosen = Chosen.of(root, selection);
             VcsStatus status = null;
             String problem = null;
@@ -1306,7 +1356,7 @@ final class GitBrowserActions {
             return;
         }
         Path root = repository.root();
-        RP.post(() -> {
+        act(repository, () -> {
             GitClient.Result result = attempt(() -> GitBranches.delete(root, branch, false));
             if (!GitBranches.notMerged(result)) {
                 Platform.runLater(() -> finish("Git.branch.delete.title", result));
@@ -1346,7 +1396,7 @@ final class GitBrowserActions {
         form.add("Git.revision.message", text);
         form.closeOnly();
         Path root = repository.root();
-        RP.post(() -> {
+        READS.post(() -> {
             GitRepositoryInfo.TagDetails details;
             String missing = message("Git.tag.plain");
             try {
@@ -1375,7 +1425,7 @@ final class GitBrowserActions {
      * @param changesFiles whether the command changes the working tree, whose files are then looked at again
      */
     void run(String titleKey, GitRepositoryInfo repository, boolean changesFiles, Supplier<GitClient.Result> command) {
-        RP.post(() -> {
+        act(repository, () -> {
             // One that could not be run to its end is a failure like any other: said, and followed
             // by the browser reading again.
             GitClient.Result result = attempt(() -> {
@@ -1764,7 +1814,7 @@ final class GitBrowserActions {
             }
             GridPane.setVgrow(text, Priority.ALWAYS);
             GridPane.setVgrow(box, Priority.ALWAYS);
-            RP.post(() -> {
+            READS.post(() -> {
                 GitRepositoryInfo.Commit commit;
                 try {
                     commit = GitRefs.commit(root, revision.ref());

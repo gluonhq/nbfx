@@ -124,6 +124,60 @@ public class GitRepositoryReadsTest {
         JavaFxTestSupport.onFx(() -> { });
     }
 
+    @Test
+    public void aReadThatEndsAfterANewerOneDoesNotCountAndWhoAskedForItIsToldTheNewer() throws Exception {
+        Path root = Path.of("/repos/one");
+        CountDownLatch olderStarted = new CountDownLatch(1);
+        CountDownLatch olderEnds = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger count = new java.util.concurrent.atomic.AtomicInteger();
+        GitRepositoryReads reads = new GitRepositoryReads(asked -> {
+            if (count.incrementAndGet() % 2 == 1) {
+                olderStarted.countDown();
+                await(olderEnds);
+                return GitToolBarTest.info(asked, "older", null, false);
+            }
+            return GitToolBarTest.info(asked, "newer", null, false);
+        });
+        List<String> told = new CopyOnWriteArrayList<>();
+        CountDownLatch newer = new CountDownLatch(1);
+        CountDownLatch older = new CountDownLatch(1);
+
+        reads.read(root, info -> tell(told, older, "first: " + info.head()), failure -> { });
+        assertTrue(olderStarted.await(5, TimeUnit.SECONDS));
+        // It is being read: what changed meanwhile is read by one more, which ends first.
+        reads.read(root, info -> tell(told, newer, "second: " + info.head()), failure -> { });
+        assertTrue(newer.await(5, TimeUnit.SECONDS));
+        olderEnds.countDown();
+        assertTrue(older.await(5, TimeUnit.SECONDS));
+
+        assertEquals(List.of("second: newer", "first: newer"), told);
+        assertEquals("newer", reads.last(root).head());
+
+        // So with a newer one that found no repository: what the older had is not known to hold.
+        told.clear();
+        CountDownLatch startedAgain = new CountDownLatch(1);
+        CountDownLatch endsAgain = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger again = new java.util.concurrent.atomic.AtomicInteger();
+        GitRepositoryReads failing = new GitRepositoryReads(asked -> {
+            if (again.incrementAndGet() == 1) {
+                startedAgain.countDown();
+                await(endsAgain);
+                return GitToolBarTest.info(asked, "older", null, false);
+            }
+            throw new IOException("no repository any more");
+        });
+        CountDownLatch both = new CountDownLatch(2);
+        failing.read(root, info -> tell(told, both, "first: " + info.head()), failure -> tell(told, both, "first failed"));
+        assertTrue(startedAgain.await(5, TimeUnit.SECONDS));
+        failing.read(root, info -> tell(told, both, "second: " + info.head()), failure -> {
+            tell(told, both, "second failed");
+            endsAgain.countDown();
+        });
+        assertTrue(both.await(5, TimeUnit.SECONDS));
+        assertEquals(List.of("second failed", "first failed"), told);
+        assertNull(failing.last(root));
+    }
+
     private static void tell(List<String> told, CountDownLatch all, String who) {
         told.add(who);
         all.countDown();

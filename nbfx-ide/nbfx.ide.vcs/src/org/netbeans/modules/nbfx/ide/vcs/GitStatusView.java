@@ -37,6 +37,7 @@ import org.netbeans.modules.nbfx.project.context.ProjectContext;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.prefs.Preferences;
 import javafx.application.Platform;
 import javafx.collections.ListChangeListener;
@@ -174,7 +175,7 @@ final class GitStatusView extends BorderPane {
         }
         // What the trees mark is found changed - a file saved, an action of the Git menus or of
         // the tool bar done (Add, Commit, Ignore), the IDE come back to: the rows are of then too.
-        GitStatusCache.getDefault().addChangeListener(statusListener);
+        GitStatusCache.getDefault().addRepositoryListener(statusListener);
         reload();
     }
 
@@ -192,7 +193,7 @@ final class GitStatusView extends BorderPane {
             result.removeLookupListener(contextListener);
         }
         contextResults.clear();
-        GitStatusCache.getDefault().removeChangeListener(statusListener);
+        GitStatusCache.getDefault().removeRepositoryListener(statusListener);
         request = null;
         reads.incrementAndGet();
         reader.cancel();
@@ -200,7 +201,25 @@ final class GitStatusView extends BorderPane {
 
     private volatile boolean disposed;
     /** Told off the FX thread, when the state of the files of a repository is read and has changed. */
-    private final Runnable statusListener = () -> Platform.runLater(this::reload);
+    private final Consumer<Path> statusListener = root -> Platform.runLater(() -> {
+        if (target == null || concerns(root, target.folder())) {
+            reload();
+        }
+    });
+
+    /**
+     * Whether a change of the repository at {@code root} may be one of {@code folder}: it is in
+     * that repository, or has it in it, as a submodule; wherever a link to either leads. Of a
+     * repository that is not told, {@code null}, it may be.
+     */
+    static boolean concerns(Path root, Path folder) {
+        if (root == null || folder.startsWith(root) || root.startsWith(folder)) {
+            return true;
+        }
+        Path realRoot = realPath(root.toFile());
+        Path realFolder = realPath(folder.toFile());
+        return realRoot == null || realFolder == null || realFolder.startsWith(realRoot) || realRoot.startsWith(realFolder);
+    }
 
     /**
      * The open projects changed. With the project shown among them no more, the view moves to the

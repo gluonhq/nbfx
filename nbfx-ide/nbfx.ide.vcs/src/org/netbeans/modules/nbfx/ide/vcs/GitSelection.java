@@ -162,7 +162,13 @@ final class GitSelection {
                 if (!disposed && now.equals(tree)) {
                     tell(read);
                 }
-            }, failure -> LOG.log(Level.FINE, "Not read, its commands stay as of any repository: " + now, failure));
+            }, failure -> {
+                LOG.log(Level.FINE, "Not read, its commands are as of any repository: " + now, failure);
+                // What it had when it was last read is not known to hold any more.
+                if (!disposed && now.equals(tree)) {
+                    tell(null);
+                }
+            });
         }
     }
 
