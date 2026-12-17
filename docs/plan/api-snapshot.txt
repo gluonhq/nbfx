@@ -2,6 +2,7 @@
 # nbfx-ide/nbfx.api.project
 # nbfx-ide/nbfx.api.vcs
 # nbfx-platform/nbfx.api.actions
+# nbfx-platform/nbfx.api.content
 # nbfx-platform/nbfx.api.editor
 # nbfx-platform/nbfx.api.layer
 # nbfx-platform/nbfx.api.layout
@@ -44,6 +45,25 @@ org.netbeans.api.nbfx.completion.CompletionContext
 org.netbeans.api.nbfx.completion.CompletionItem
 org.netbeans.api.nbfx.completion.CompletionProvider
 org.netbeans.api.nbfx.completion.SimpleCompletionItem
+org.netbeans.api.nbfx.content.Content
+org.netbeans.api.nbfx.content.ContentCreationException
+org.netbeans.api.nbfx.content.ContentFactory
+org.netbeans.api.nbfx.content.ContentId
+org.netbeans.api.nbfx.content.ContentKind
+org.netbeans.api.nbfx.content.ContentManager
+org.netbeans.api.nbfx.content.ContentRequirements
+org.netbeans.api.nbfx.content.ContentState
+org.netbeans.api.nbfx.content.DockPlacement
+org.netbeans.api.nbfx.content.DropDecision
+org.netbeans.api.nbfx.content.DropHandler
+org.netbeans.api.nbfx.content.DropRegistration
+org.netbeans.api.nbfx.content.DropRegistrations
+org.netbeans.api.nbfx.content.DropRequest
+org.netbeans.api.nbfx.content.DropTarget
+org.netbeans.api.nbfx.content.DropTargetKind
+org.netbeans.api.nbfx.content.TransferKind
+org.netbeans.api.nbfx.content.TransferMode
+org.netbeans.api.nbfx.content.TransferSource
 org.netbeans.api.nbfx.css.CssTokens
 org.netbeans.api.nbfx.diff.Diff
 org.netbeans.api.nbfx.diff.DiffOptions
@@ -153,6 +173,11 @@ org.netbeans.api.nbfx.shell.ChromeProfilePolicy
 org.netbeans.api.nbfx.shell.ChromeProfilePolicyProvider
 org.netbeans.api.nbfx.shell.DetachedBarsContext
 org.netbeans.api.nbfx.shell.DetachedBarsProvider
+org.netbeans.api.nbfx.shell.DockDecision
+org.netbeans.api.nbfx.shell.DockModifier
+org.netbeans.api.nbfx.shell.DockPolicy
+org.netbeans.api.nbfx.shell.DockRequest
+org.netbeans.api.nbfx.shell.DockResult
 org.netbeans.api.nbfx.shell.NavigatorRevealState
 org.netbeans.api.nbfx.shell.OnUiReady
 org.netbeans.api.nbfx.shell.PaneRole
@@ -247,6 +272,7 @@ org.netbeans.api.nbfx.views.ToolbarRegistration
 org.netbeans.api.nbfx.views.ToolbarRegistrations
 org.netbeans.api.nbfx.views.ViewArea
 org.netbeans.api.nbfx.views.ViewAreaRegistry
+org.netbeans.api.nbfx.views.ViewContent
 org.netbeans.api.nbfx.views.ViewKind
 org.netbeans.api.nbfx.views.ViewRegistration
 org.netbeans.api.nbfx.views.ViewRegistry

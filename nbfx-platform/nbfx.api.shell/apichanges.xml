@@ -193,6 +193,103 @@
             <class package="org.netbeans.api.nbfx.shell" name="ShellProfileHint"/>
             <class package="org.netbeans.api.nbfx.shell" name="WindowOptions"/>
         </change>
+        <change id="cjap.shell.profile.persistence">
+            <api name="netbeansfx_shell"/>
+            <summary>Optional chrome profile id in the persisted window state.</summary>
+            <version major="1" minor="6"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds the optional <code>profileId</code> component to <code>WindowState</code> and keeps
+                the previous constructor source-compatible by delegating with a {@code null} profile.
+                The window state store writes the profile only when one is recorded and treats a
+                missing or blank key as the pre-profile format. Restore-time profile selection before
+                frame creation remains the multi-window slice's work.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowState"/>
+        </change>
+        <change id="cjap.shell.window-manager.content-ids">
+            <api name="netbeansfx_shell"/>
+            <summary>WindowManager operates on content and dock-group identities.</summary>
+            <version major="1" minor="7"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" deletion="yes" modification="yes" binary="incompatible" source="incompatible" semantic="incompatible"/>
+            <description>
+                Evolves <code>WindowManager</code> from tab/pane operations to stable
+                <code>ContentId</code>/<code>DockGroupId</code> operations: groups, primary group,
+                groupOf, select, move and attach. Tab- and <code>WindowPaneHost</code>-based methods
+                are removed from the public operation surface, matching the CJAP target that public
+                docking operations use content/group handles. Dock request/decision/result, float,
+                redock and window enumeration follow in later C3 slices.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
+        </change>
+        <change id="cjap.shell.dock-request">
+            <api name="netbeansfx_shell"/>
+            <summary>Dock request, decision and result contracts on WindowManager.</summary>
+            <version major="1" minor="8"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>DockRequest</code>, <code>DockDecision</code>, <code>DockResult</code> and
+                <code>DockModifier</code>, and exposes <code>canDock</code>/<code>dock</code> on
+                <code>WindowManager</code>. The initial implementation accepts group/tab-strip
+                placements into existing groups and rejects unsupported placements with a reason key;
+                split, float, redock and window enumeration follow in later C3 slices.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="DockModifier"/>
+            <class package="org.netbeans.api.nbfx.shell" name="DockRequest"/>
+            <class package="org.netbeans.api.nbfx.shell" name="DockDecision"/>
+            <class package="org.netbeans.api.nbfx.shell" name="DockResult"/>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
+        </change>
+        <change id="cjap.shell.dock-policy">
+            <api name="netbeansfx_shell"/>
+            <summary>DockPolicy SPI consulted by WindowManager docking decisions.</summary>
+            <version major="1" minor="9"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>DockPolicy</code>. <code>WindowManager.canDock</code> consults registered
+                policies after basic structural validation; the first rejection wins and an allowing
+                policy may refine the effective decision.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="DockPolicy"/>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
+        </change>
+        <change id="cjap.shell.dock-policy-composition">
+            <api name="netbeansfx_shell"/>
+            <summary>Composable DockPolicy all-of and any-of policies.</summary>
+            <version major="1" minor="10"/>
+            <date day="26" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>DockPolicy.allOf</code> and <code>DockPolicy.anyOf</code>. All-of keeps
+                the first rejection and lets allowing policies refine the placement; any-of returns
+                the first allowance or, when every policy rejects, the first rejection.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="DockPolicy"/>
+        </change>
+        <change id="cjap.shell.dock-request-relative-target">
+            <api name="netbeansfx_shell"/>
+            <summary>DockRequest carries an optional BEFORE/AFTER target content.</summary>
+            <version major="1" minor="11"/>
+            <date day="26" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" modification="yes" binary="incompatible" source="compatible" semantic="incompatible"/>
+            <description>
+                Adds <code>targetContent</code> to <code>DockRequest</code> for relative tab
+                placements. A compatibility constructor preserves existing seven-argument source
+                call sites. Record equality/string representation and the canonical constructor
+                change, so binary compatibility is intentionally not retained.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="DockRequest"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

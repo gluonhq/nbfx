@@ -77,6 +77,9 @@ import org.netbeans.api.nbfx.view.ActiveComponentContext;
 import org.netbeans.api.nbfx.view.ApplicationMenu;
 import org.netbeans.api.nbfx.view.ViewProvider;
 import org.netbeans.api.nbfx.views.PaneKind;
+import org.netbeans.api.nbfx.views.ViewContent;
+import org.netbeans.api.nbfx.content.Content;
+import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.modules.nbfx.platform.launcher.Budget;
 import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
 import org.netbeans.api.nbfx.product.ProductProvider;
@@ -130,6 +133,10 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     private final SessionRestorer sessionRestorer = new SessionRestorer(appState, this::viewTabFor, this::viewStateStore);
 
     private NbfxTabPane mainPane;
+    /** The chrome profile id the main window selected, or {@code null} on the legacy path. */
+    private String profileId;
+    /** The application-scoped docking runtime this shell owns. */
+    private DockRuntime dockRuntime;
     private DockArea<TabPane> dockArea;
     private SlidingArea slidingArea;
     private BorderPane root;
@@ -151,12 +158,21 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     private List<WindowPaneProvider> paneProviderList = List.of();
     /** Providers that created a pane, so their resources are released with the shell. */
     private final Map<WindowPaneHost, WindowPaneProvider> paneProviders = new LinkedHashMap<>();
-    private final WindowManager windowManager = new DefaultWindowManager();
+    /** The per-shell content lifecycle and routing owner. */
+    private final org.netbeans.api.nbfx.content.ContentManager contentManager =
+            new org.netbeans.modules.nbfx.platform.content.DefaultContentManager();
+    private final WindowManager windowManager = new DefaultWindowManager(contentManager);
+    /** Binds view tab open/close to this shell's content manager. */
+    private NbfxTabPane.ViewLifecycle viewLifecycle;
+    /** Binds editor tab open/close to this shell's content manager. */
+    private NbfxTabPane.EditorLifecycle editorLifecycle;
 
     @Override
     public final void start(Stage stage) {
         Budget.mark("fxStart");
         this.stage = stage;
+        bindViewContentLifecycle();
+        bindEditorContentLifecycle();
         NbfxTheme.install();
         prepare();
         WindowComposition composition = WindowCompositionResolver.resolve();
@@ -173,6 +189,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             mainPane = panes.values().iterator().next();
         }
         dockArea = Docking.create(composition, panes);
+        dockRuntime = Docking.runtime();
         slidingArea = Docking.slides();
         ShellContext context = new ShellContext(shellLookup);
         shellContext = context;
@@ -187,6 +204,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             Node frameRoot = null;
             try {
                 ShellProfileSelection selection = selectMainProfile(shellLookup);
+                profileId = selection.profile().id();
                 applyWindowDecoration(stage, selection.decoration());
                 InstanceContent frameServices = new InstanceContent();
                 frameServices.set(List.of(selection.profile()), null);
@@ -325,6 +343,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
 
     @Override
     public void stop() {
+        unbindContentLifecycles();
         if (!stateCaptured) {
             captureSession();
         }
@@ -356,6 +375,10 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         NbfxTheme.dispose();
         disposePanes();
         stopping();
+        if (dockRuntime != null) {
+            dockRuntime.dispose();
+            dockRuntime = null;
+        }
         LOG.info("JavaFX shell stopping, shutting down the NetBeans Platform...");
         LifecycleManager.getDefault().exit();
     }
@@ -458,6 +481,14 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         return mainPane;
     }
 
+    /**
+     * The application-scoped docking runtime this shell owns, or {@code null} before the shell has
+     * started. Products and tests use it to reach the runtime without the static Docking facade.
+     */
+    protected final DockRuntime getDockRuntime() {
+        return dockRuntime;
+    }
+
     /** The dock area holding the main pane and any docked panes. */
     protected final DockArea<TabPane> getDockArea() {
         return dockArea;
@@ -539,7 +570,107 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
      * @return the lookup, never {@code null}
      */
     protected Lookup shellLookup() {
-        return new ProxyLookup(Lookups.fixed(this, windowManager), Lookup.getDefault());
+        return new ProxyLookup(Lookups.fixed(this, windowManager, contentManager), Lookup.getDefault());
+    }
+
+    /**
+     * The per-shell content lifecycle and routing owner; it is also published in the shell lookup so
+     * views, editors and products resolve the same instance.
+     *
+     * @return the content manager, never {@code null}
+     */
+    protected final org.netbeans.api.nbfx.content.ContentManager getContentManager() {
+        return contentManager;
+    }
+
+    /**
+     * Binds view tab open/close to this shell's content manager, so a view and an editor share one
+     * lifecycle. A close without a matching open content falls back to the view's own
+     * {@link ViewProvider#viewClosed()}.
+     */
+    void bindViewContentLifecycle() {
+        viewLifecycle = new NbfxTabPane.ViewLifecycle() {
+            @Override
+            public void viewOpened(ViewProvider view) {
+                contentManager.open(new ViewContent(view));
+            }
+
+            @Override
+            public void viewClosed(ViewProvider view) {
+                closeViewContent(view);
+            }
+
+            @Override
+            public void viewWindowClosed(ViewProvider view) {
+                closeViewContent(view);
+            }
+
+            private void closeViewContent(ViewProvider view) {
+                Content content = new ViewContent(view);
+                Content open = contentManager.find(content.id()).orElse(null);
+                if (open != null) {
+                    contentManager.close(open);
+                } else {
+                    view.viewClosed();
+                }
+            }
+        };
+        NbfxTabPane.addViewLifecycle(viewLifecycle);
+    }
+
+    /**
+     * Binds editor tab open/close to this shell's content manager, so an editor and a view share one
+     * lifecycle. A close without a matching open content falls back to unregistering the document.
+     */
+    void bindEditorContentLifecycle() {
+        editorLifecycle = new NbfxTabPane.EditorLifecycle() {
+            @Override
+            public void editorOpened(EditorDocument document) {
+                contentManager.open(new EditorContent(document));
+            }
+
+            @Override
+            public void editorClosed(EditorDocument document) {
+                // A tab that was just closed may already be on its way back: the document must
+                // keep its content until the new tab is attached.
+                if (NbfxTabPane.isShownOrArriving(document)) {
+                    return;
+                }
+                closeEditorContent(document);
+            }
+
+            @Override
+            public void editorWindowClosed(EditorDocument document) {
+                closeEditorContent(document);
+            }
+
+            private void closeEditorContent(EditorDocument document) {
+                Content content = new EditorContent(document);
+                Content open = contentManager.find(content.id()).orElse(null);
+                if (open != null) {
+                    contentManager.close(open);
+                } else {
+                    org.netbeans.api.nbfx.editor.EditorContext context =
+                            org.openide.util.Lookup.getDefault().lookup(org.netbeans.api.nbfx.editor.EditorContext.class);
+                    if (context != null) {
+                        context.unregister(document);
+                    }
+                }
+            }
+        };
+        NbfxTabPane.addEditorLifecycle(editorLifecycle);
+    }
+
+    /** Removes the content lifecycles this shell registered. */
+    void unbindContentLifecycles() {
+        if (viewLifecycle != null) {
+            NbfxTabPane.removeViewLifecycle(viewLifecycle);
+            viewLifecycle = null;
+        }
+        if (editorLifecycle != null) {
+            NbfxTabPane.removeEditorLifecycle(editorLifecycle);
+            editorLifecycle = null;
+        }
     }
 
     /**
@@ -783,7 +914,11 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
 
     protected void restoreSession() {
         sessionRestorer.restoreSession(null);
-        Docking.completeStartupLayout();
+        if (dockRuntime != null) {
+            dockRuntime.completeStartupLayout();
+        } else {
+            Docking.completeStartupLayout();
+        }
     }
 
     private static NbfxTabPane createMainPane() {
@@ -806,7 +941,10 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         if (components == null) {
             return;
         }
-        activeComponentListener = pane -> publishActiveComponent(components, pane);
+        activeComponentListener = pane -> {
+            publishActiveComponent(components, pane);
+            activateContent(pane);
+        };
         NbfxTabPane.addActivePaneListener(activeComponentListener);
         activeComponentFocusSubscription = scene.focusOwnerProperty().subscribe(owner -> {
             // Only a focus owner inside the dock area changes the active component. A toolbar or
@@ -825,6 +963,14 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             }
         }
         return false;
+    }
+
+    private void activateContent(TabPane pane) {
+        Tab tab = pane == null ? null : pane.getSelectionModel().getSelectedItem();
+        if (tab == null) {
+            return;
+        }
+        NbfxTabPane.contentIdForTab(tab).ifPresent(contentManager::activate);
     }
 
     private static void publishActiveComponent(ActiveComponentContext components, TabPane pane) {
@@ -891,7 +1037,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         double y = maximized ? restoreY : stage.getY();
         double width = maximized ? restoreWidth : stage.getWidth();
         double height = maximized ? restoreHeight : stage.getHeight();
-        return new WindowState(List.of(), x, y, width, height, maximized, Map.of());
+        return new WindowState(List.of(), x, y, width, height, maximized, Map.of(), profileId);
     }
 
     @Override

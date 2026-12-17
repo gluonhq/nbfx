@@ -186,6 +186,16 @@ api.plugins (T1)        → api.layer, api.resources
   `ContentId`/instance key. It does not own order or window placement.
 - `DockWindow.state()` returns `WindowState`; `WindowSystem.snapshot()` returns `SessionState`.
 - Persistence implementation follows the neutral content-id/state contract; C1-3 is resequenced.
+- C4-1 lands the content vocabulary and lifecycle in `api.content` (`ContentId`, `ContentKind`,
+  `ContentState`, `Content`, `ContentFactory`, `ContentRequirements`, `ContentManager`) and the
+  per-application `DefaultContentManager` in `platform.content`. The per-content persistence owner
+  `ContentStateStore` stores only opaque payloads keyed by `ContentId` and instance key; ordering and
+  placement stay with the window state. Content sources, drop handling and overlays remain
+  C4-3/C6-2; the manager accepts ready-made content until then.
+- C4-3 lands the neutral transfer vocabulary in `api.content`: `TransferKind`, `TransferMode`,
+  `DockPlacement`, `TransferSource`, `DropTargetKind`, `DropTarget`, `DropRequest`, `DropDecision`
+  and `DropHandler`. Routing, registration and drag/drop UI integration follow; an accepted decision
+  is authoritative and every rejection carries a reason key.
 
 ### 14. Review resolution: runtime ownership and public handles
 
@@ -197,6 +207,75 @@ api.plugins (T1)        → api.layer, api.resources
   and no T0 `DockRuntime` type.
 - `DockHost.content()` is read-only. `remove` detaches without disposal; `dispose` detaches host
   content and releases host resources. `ContentManager` owns content close/dispose.
+- C3-1 makes `DockRuntime` the per-shell owner of the dock area, slides, composition and
+  pane/location lookups, and has `ShellApplication` create, use and dispose it. The legacy static
+  `Docking` facade delegates to the most recent runtime until the T8.2 migration removes it, so
+  existing readers keep working while runtimes become instance-scoped and testable in isolation.
+- C4-2b has `ShellApplication` own one `DefaultContentManager` and publish it in the shell lookup,
+  so views, editors and products resolve the same per-shell lifecycle. C4-2c binds view tab
+  open/close to it through `ViewContent`; C4-2d does the same for editor documents through an
+  internal `EditorContent` adapter. A close without an open content falls back to the view's own
+  `viewClosed()` or to editor context unregister. Editor split-clone cleanup stays tab-owned;
+  extracting the manager into a `ShellRuntime` and programmatic tab-close via manager follow.
+- Product navigator integration uses `NbfxTabPane` view-tab helpers for view-specific tab
+  lookup/attach/select operations; it must not call removed tab/pane methods on `WindowManager`.
+  This keeps the public manager content/group-based and prevents product build/load regressions
+  such as the missing Projects view.
+- C3-2a evolves `WindowManager` to the CJAP content/group identity surface (`groups`,
+  `primary(PaneRole)`, `groupOf`, `select`, `move`, `attach` on `ContentId`/`DockGroupId`) and
+  removes tab/pane handle operations from the public API. NbfxTabPane carries a stable group id;
+  DefaultWindowManager resolves content through the per-shell ContentManager.
+- C3-2b adds `DockRequest`/`DockDecision`/`DockResult`/`DockModifier` and
+  `WindowManager.canDock`/`dock`. The initial implementation accepts INTO_GROUP/TAB_STRIP into
+  existing groups and rejects missing content/target or unsupported placements with reason keys;
+  split, float, redock, group close/undo and window enumeration remain for later C3 slices. The
+  types live in `api.shell` for now to avoid a PaneRole dependency cycle; the target module map
+  still places docking contracts in `api.docking`.
+- C3-2c adds `DockPolicy` in `api.shell`; `DefaultWindowManager.canDock` consults registered
+  policies after structural validation. The first rejection wins; an allowing policy may refine
+  the effective decision. Policy discovery currently uses `Lookup.getDefault()` through the
+  manager's default constructor. `DockPolicy.allOf`/`anyOf` provide deterministic composition
+  (first rejection for all-of, first allowance or first rejection for any-of); richer declarative
+  predicates and `api.docking` placement remain follow-ups.
+- C3-2d extends `DefaultWindowManager.canDock`/`dock` to SPLIT_LEFT/RIGHT/TOP/BOTTOM and
+  EDGE_LEFT/RIGHT/TOP/BOTTOM via `DockArea.split`/`relocate`. Single-tab sources in the area are
+  relocated for edge moves or splits beside a different pane; splitting a pane relative to itself
+  falls back to remove+split to create a new group.
+- C3-2f adds an optional `DockRequest.targetContent` and implements BEFORE/AFTER relative to that
+  content in the target group. Missing, foreign-group, or self targets reject with
+  `dock.target.missing`; same-pane index adjustment keeps before/after semantics correct when the
+  source already precedes the target. Structural validation is centralized and re-run after policy
+  placement refinement. FLOAT, NEW_WINDOW, group close/split lifecycle, redock, and undo-per-gesture
+  remain follow-ups.
+- C3-2g adds `DockArea.detach`/`dockDetached` lifecycle primitives for future float/redock:
+  detaching preserves pane identity/content and returns its former anchor; re-docking accepts a
+  requested pane/area target and re-establishes emptiness tracking. The main pane, the only pane,
+  contained/minimized/set-aside panes, and invalid targets are rejected. The private tree-removal
+  helper is renamed `detachNode` so internal collapse/relocate paths keep their original semantics.
+- C3-2h adds shell-side floating lifecycle helpers: `NbfxTabPane.floatTab` creates a detached pane
+  with the source/editor kind, `showDetachedPane` rejects double-showing, and `closeFloatingPane`
+  can preserve pane/document registration for redock while still releasing detached chrome.
+  Normal close keeps the existing unregister/close-confirmation behavior. Public `DockWindow`
+  contracts and `WindowManager` float/redock operations follow separately.
+- C3-2i proves package-private `DefaultWindowManager` float/redock runtime semantics with a
+  `FloatingWindow` handle: float content or a non-main group, enumerate live windows, redock all
+  tabs into a group (including relative placement) or reattach the whole pane at a split/edge.
+  Owner/mismatch validation, stage cleanup, primary-pane retention, and focus restoration are
+  covered. `WindowOptions` geometry, owner, modality, title and resizability are applied; icon,
+  chrome profile/decoration and bounds persistence remain for the public multi-window slice.
+- C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
+  handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
+  `resolve(...)` tries caller-supplied targets in priority order, returning the first handler
+  whose target/source kind matches and whose evaluation is accepted. NbfxTabPane external-drag
+  handlers now consult DropRouter for FILES/URIS/TEXT/NODES sources and CONTENT/GROUP/AREA
+  targets (CONTENT resolved conservatively from the tab header under the cursor) before the
+  legacy file-open fallback. NODES adaptation is conservative (intra-app Node gesture source,
+  not a tab drag) and only tried after FILES/URIS/TEXT. Existing behavior is preserved when
+  no handler accepts.
+  `@DropRegistration`/`@DropRegistrations` write handler instances with target/source metadata
+  to `NbFx/DropHandlers`; richer node payload adaptation, accessible rejection announcements,
+  and Escape-cancel semantics remain follow-up slices. CONTENT-target drags highlight the
+  specific tab header; GROUP/AREA drags retain pane highlight.
 
 ### 15. Review resolution: custom-shell composition contract
 
@@ -287,8 +366,10 @@ split/minimize/maximize/drop behavior and tests are preserved.
   native/undecorated style before showing, and makes menu/toolbar/shell-region action reads
   profile-aware. Ambiguous multiple explicit profiles/hints fail. Null/blank profile
   queries mean all profiles; absent MIME/language/context dimensions still exclude restricted refs.
-- `WindowState.profileId` persistence remains C2-6c. Persisted state round-trip does not imply
-  restored-frame selection; that sequencing is completed with C3-3.
+- C2-6c adds an optional `WindowState.profileId` with a source-compatible constructor and a
+  missing/blank-key fallback in the state store, so a session round-trips the id. Persisted state
+  round-trip does not imply restored-frame selection; selecting a restored profile before frame
+  creation remains C3-3.
 
 ## Consequences
 

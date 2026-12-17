@@ -103,7 +103,7 @@
                     <code-name-base>org.netbeans.modules.nbfx.api.shell</code-name-base>
                     <build-prerequisite/>
                     <compile-dependency/>
-                    <run-dependency><specification-version>1.5</specification-version></run-dependency>
+                    <run-dependency><specification-version>1.11</specification-version></run-dependency>
                 </dependency>
                 <dependency>
                     <code-name-base>org.netbeans.modules.nbfx.platform.workspace</code-name-base>
@@ -154,6 +154,18 @@
             <build-prerequisite/>
             <compile-dependency/>
             <run-dependency><specification-version>1.0</specification-version></run-dependency>
+        </dependency>
+        <dependency>
+            <code-name-base>org.netbeans.modules.nbfx.platform.content</code-name-base>
+            <build-prerequisite/>
+            <compile-dependency/>
+            <run-dependency><specification-version>1.0</specification-version></run-dependency>
+        </dependency>
+        <dependency>
+            <code-name-base>org.netbeans.modules.nbfx.api.content</code-name-base>
+            <build-prerequisite/>
+            <compile-dependency/>
+            <run-dependency><specification-version>1.6</specification-version></run-dependency>
         </dependency>
     </module-dependencies>
             <test-dependencies>
