@@ -22,7 +22,9 @@ import org.netbeans.api.nbfx.shell.ShellChrome;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import javafx.application.Platform;
@@ -30,11 +32,13 @@ import javafx.scene.Node;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
 import javafx.scene.control.MenuItem;
+import javafx.scene.input.KeyCombination;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 import junit.framework.Test;
 import org.netbeans.api.nbfx.actions.ActionIds;
 import org.netbeans.api.nbfx.actions.ActionRegistry;
+import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.project.ProjectLifecycle;
 import org.netbeans.junit.NbModuleSuite;
 import org.netbeans.junit.NbTestCase;
@@ -135,6 +139,35 @@ public class AppChromeTest extends NbTestCase {
         Class<?> optionsDisplayer = system.loadClass("org.netbeans.api.nbfx.options.OptionsDisplayer");
         assertNotNull("the Options service cannot be loaded",
                 Lookup.getDefault().lookup(optionsDisplayer));
+    }
+
+    public void testRegisteredCommandsHaveNoDuplicateAccelerators() throws Exception {
+        startFx();
+        ActionRegistry registry = Lookup.getDefault().lookup(ActionRegistry.class);
+        assertNotNull("no action registry", registry);
+        Map<String, String> conflicts = ScenarioSupport.onFx(() -> {
+            Map<String, String> owners = new LinkedHashMap<>();
+            Map<String, String> found = new LinkedHashMap<>();
+            for (Command command : registry.getCommands()) {
+                KeyCombination accelerator = command.getAccelerator();
+                if (accelerator == null) {
+                    continue;
+                }
+                // Navigator file commands and console commands intentionally share keys with the
+                // active editor context (and are disabled outside it); everything else must be unique.
+                if (command.getId().startsWith("file.") || command.getId().startsWith("output")) {
+                    continue;
+                }
+                String key = accelerator.toString();
+                String owner = command.getId();
+                String previous = owners.putIfAbsent(key, owner);
+                if (previous != null && !previous.equals(owner)) {
+                    found.put(owner, key + " already used by " + previous);
+                }
+            }
+            return found;
+        });
+        assertTrue("registered commands share accelerators: " + conflicts, conflicts.isEmpty());
     }
 
     private static ShellChrome chrome(JavaFXLaunchApp application) throws Exception {
