@@ -160,7 +160,7 @@ public class GitIgnoreTest {
     public void theEntriesOfAMenuAreToldApartAsItOpensAndIgnoreWhatTheMenuIsOf() throws Exception {
         FileObject target = FileUtil.toFileObject(root.resolve("target").toFile());
         GitMenuEntries entries = JavaFxTestSupport.onFx(() -> new GitMenuEntries(false,
-                new GitActions(new GitRepositoryReads(GitRefs::read), () -> root, () -> { }, () -> target,
+                new GitActions(new GitRepositoryReads(GitRefs::read), () -> root, () -> { }, () -> List.of(target),
                         () -> { }, () -> { })));
         assertEquals(List.of("Ignore", "Unignore"), entries.ignore.getItems().stream().map(MenuItem::getText).toList());
         // Until it is read both can be chosen.

@@ -130,12 +130,8 @@ public final class GitTeamMenuFactory implements DynamicMenu.Factory {
             // By what was last read of the repository now selected, until the menu opens.
             entries.tell(entries.able());
             entries.setVisible(versioned);
-            // Shown for what choosing it would compare: the file in the context, or the project.
-            entries.diff.setVisible(GitActions.diffTarget() != null);
-            entries.add.setVisible(GitActions.diffTarget() != null);
-            entries.ignore.setVisible(GitActions.diffTarget() != null);
-            entries.checkoutFiles.setVisible(GitActions.diffTarget() != null);
-            entries.revert.setVisible(GitActions.diffTarget() != null);
+            // Shown for what choosing it would be of: what is selected.
+            entries.setOfFilesVisible(GitActions.hasTargets());
             git.setVisible(!versioned);
         }
 

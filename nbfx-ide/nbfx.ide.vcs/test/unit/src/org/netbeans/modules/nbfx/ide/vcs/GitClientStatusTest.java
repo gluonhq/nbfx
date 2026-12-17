@@ -72,6 +72,24 @@ public class GitClientStatusTest {
     }
 
     @Test
+    public void theStatusIsReadWithoutWritingTheIndexSoThatAnAddOfThatMomentDoesNotFail() throws Exception {
+        Path index = root.resolve(".git/index");
+        // Touched, and as it was: what git would keep in the index, so as not to look at it again.
+        Path file = root.resolve("modified.txt");
+        GitRefsTest.git(root, "add", "-A");
+        Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.fromMillis(
+                Files.getLastModifiedTime(file).toMillis() - 60_000));
+        byte[] before = Files.readAllBytes(index);
+
+        GitClient.status(root);
+
+        org.junit.Assert.assertArrayEquals(before, Files.readAllBytes(index));
+        // Nothing of the test to blame: without being told not to, git does write it.
+        GitRefsTest.git(root, "status");
+        assertFalse(java.util.Arrays.equals(before, Files.readAllBytes(index)));
+    }
+
+    @Test
     public void freshCommitIsClean() throws IOException {
         assertTrue(GitClient.status(root).isClean());
     }

@@ -111,6 +111,9 @@ public class GitMenusTest {
         List<FileObject> folders = List.of(fileObject(model), fileObject(view));
         List<MenuItem> menus = JavaFxTestSupport.onFx(() -> new GitMenuContributor().itemsForFolders(folders));
         assertEquals(List.of("Git"), menus.stream().map(MenuItem::getText).toList());
+        // Files too, as they can be selected together for the Team menu and the tool bar.
+        Files.writeString(model.toPath().resolve("A.java"), "class A {}");
+        assertEquals(new File(root.toFile(), "src/app"), shared(new File(model, "A.java"), view));
     }
 
     @Test

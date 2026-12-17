@@ -163,7 +163,7 @@ public class GitMenuEntriesTest {
             return info[0];
         });
         GitMenuEntries entries = JavaFxTestSupport.onFx(() -> new GitMenuEntries(false,
-                new GitActions(reads, () -> root, () -> { }, () -> null, () -> { }, () -> { })));
+                new GitActions(reads, () -> root, () -> { }, List::of, () -> { }, () -> { })));
         List<MenuItem> ofARepository = List.of(entries.createBranch, entries.createTag, entries.fetch, entries.pull,
                 entries.push);
         // Not read: all can be chosen, and say what is missing when they are.

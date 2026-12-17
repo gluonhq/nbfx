@@ -291,65 +291,153 @@ final class GitBrowserActions {
     }
 
     /**
-     * Add: stages {@code selection}, a file or a folder of the working tree, as it is on disk.
-     * Nothing is said where nothing changed in it.
+     * What an action that changes something is of: the files and the folders selected, each by
+     * itself, and never the folder that holds them all. One that is in another of them is of
+     * that one.
+     *
+     * @param paths those selected, without what is in another of them
+     * @param named each as git names it from the working tree
+     * @param name what they are called in a dialog: the name of one; the paths of several
+     * @param listed whether the files that changed in them are listed to choose from: not for one file
+     * @param outside one that is not in the working tree, or {@code null}: nothing is done then
      */
-    void add(GitRepositoryInfo repository, Path selection) {
-        run("Git.add", repository, false, () -> GitClient.add(repository.root(), selection));
-    }
+    record Chosen(List<Path> paths, List<String> named, String name, boolean listed, Path outside) {
 
-    /** Ignore: writes {@code selection} to the {@code .gitignore} of the working tree ({@link GitIgnore}). */
-    void ignore(GitRepositoryInfo repository, Path selection) {
-        run("Git.ignore", repository, true, () -> GitIgnore.ignore(repository.root(), selection));
-    }
+        /** How many of several are named before the rest is counted. */
+        private static final int NAMED = 3;
 
-    /** Unignore: takes {@code selection} out of the {@code .gitignore} of the working tree. */
-    void unignore(GitRepositoryInfo repository, Path selection) {
-        run("Git.unignore", repository, true, () -> GitIgnore.unignore(repository.root(), selection));
+        static Chosen of(Path root, List<Path> selection) {
+            Map<String, Path> all = new java.util.LinkedHashMap<>();
+            for (Path path : selection) {
+                String named = GitClient.named(root, path);
+                if (named == null) {
+                    return new Chosen(List.of(), List.of(), String.valueOf(path.getFileName()), false, path);
+                }
+                all.putIfAbsent(named, path);
+            }
+            List<String> named = all.keySet().stream().filter(path -> all.keySet().stream()
+                    .noneMatch(other -> !other.equals(path) && GitClient.within(other, path))).toList();
+            List<Path> paths = named.stream().map(all::get).toList();
+            return new Chosen(paths, named, name(paths, named),
+                    paths.size() > 1 || GitClient.isFolder(root, paths.getFirst()), null);
+        }
+
+        private static String name(List<Path> paths, List<String> named) {
+            if (paths.size() == 1) {
+                return String.valueOf(paths.getFirst().getFileName());
+            }
+            // By their paths: two folders of one name are told apart.
+            return named.size() <= NAMED ? String.join(", ", named)
+                    : NbBundle.getMessage(GitBrowserActions.class, "Git.selection.more",
+                            String.join(", ", named.subList(0, NAMED)), named.size() - NAMED);
+        }
+
+        /** Whether it is of the whole working tree. */
+        boolean all() {
+            return named.contains(".");
+        }
+
+        boolean several() {
+            return paths.size() > 1;
+        }
+
+        /** Whether {@code file}, as git names it, is one of them or in one. */
+        boolean has(String file) {
+            return named.stream().anyMatch(one -> GitClient.within(one, file));
+        }
+
+        /** That one of them is outside the working tree. */
+        String saysOutside() {
+            return NbBundle.getMessage(GitBrowserActions.class, "Git.selection.outside", outside);
+        }
     }
 
     /**
-     * Commit: commits the changes of {@code selection}, a file or a folder of the working tree,
+     * Add: stages {@code selection}, files and folders of the working tree, as they are on disk.
+     * Nothing is said where nothing changed in them.
+     */
+    void add(GitRepositoryInfo repository, List<Path> selection) {
+        run("Git.add", repository, false, () -> {
+            Chosen chosen = Chosen.of(repository.root(), selection);
+            return chosen.outside() != null ? new GitClient.Result(1, chosen.saysOutside())
+                    : chosen.several() ? GitClient.withPaths(repository.root(), chosen.named(), "add", "-A")
+                    : GitClient.add(repository.root(), chosen.paths().getFirst());
+        });
+    }
+
+    /** Ignore: writes each of {@code selection} to the {@code .gitignore} of the working tree ({@link GitIgnore}). */
+    void ignore(GitRepositoryInfo repository, List<Path> selection) {
+        run("Git.ignore", repository, true, () -> each(repository.root(), selection, GitIgnore::ignore));
+    }
+
+    /** Unignore: takes each of {@code selection} out of the {@code .gitignore} of the working tree. */
+    void unignore(GitRepositoryInfo repository, List<Path> selection) {
+        run("Git.unignore", repository, true, () -> each(repository.root(), selection, GitIgnore::unignore));
+    }
+
+    /**
+     * Does {@code action} with each of {@code selection}, also after one that failed: what is
+     * said is of all that did. Given the working tree, and one of them.
+     */
+    private static GitClient.Result each(Path root, List<Path> selection,
+            java.util.function.BiFunction<Path, Path, GitClient.Result> action) {
+        Chosen chosen = Chosen.of(root, selection);
+        if (chosen.outside() != null) {
+            return new GitClient.Result(1, chosen.saysOutside());
+        }
+        List<String> failed = new java.util.ArrayList<>();
+        for (Path path : chosen.paths()) {
+            GitClient.Result result = action.apply(root, path);
+            if (result.exitCode() != 0) {
+                failed.add(result.output().strip());
+            }
+        }
+        return new GitClient.Result(failed.isEmpty() ? 0 : 1, String.join("\n", failed));
+    }
+
+    /**
+     * Commit: commits the changes of {@code selection}, files and folders of the working tree,
      * and no other, with the message asked for; of the tree itself it is
      * {@link #commitAll(GitRepositoryInfo)}. It reads the changes first, off the FX thread, as
      * that does: with none in the selection there is nothing to commit, and with a conflicted
      * file there nothing is.
      */
-    void commit(GitRepositoryInfo repository, Path selection) {
+    void commit(GitRepositoryInfo repository, List<Path> selection) {
         Path root = repository.root();
         RP.post(() -> {
-            String named = GitClient.named(root, selection);
+            Chosen chosen = Chosen.of(root, selection);
             VcsStatus status = null;
             String problem = null;
             try {
-                if (named != null && !".".equals(named)) {
+                if (chosen.outside() == null && !chosen.all()) {
                     status = GitClient.status(root);
                 }
             } catch (IOException | RuntimeException ex) {
                 problem = ex.getMessage();
             }
-            boolean folder = GitClient.isFolder(root, selection);
             VcsStatus read = status;
             String said = problem;
             Platform.runLater(() -> {
-                String name = String.valueOf(selection.getFileName());
-                if (named == null) {
-                    inform("Git.commit.title", NbBundle.getMessage(GitBrowserActions.class, "Git.selection.outside", selection));
-                } else if (".".equals(named)) {
+                String name = chosen.name();
+                if (chosen.outside() != null) {
+                    inform("Git.commit.title", chosen.saysOutside());
+                } else if (chosen.all()) {
                     commitAll(repository);
                 } else if (read == null) {
                     ErrorReporter.report(message("Git.commit.title"), message("Git.error"), said, null);
                 } else {
                     List<VcsFileStatus> changes = read.files(VcsCompareMode.HEAD_VS_WORKING_TREE).stream()
-                            .filter(file -> GitClient.within(named, file.path(VcsCompareMode.HEAD_VS_WORKING_TREE)))
+                            .filter(file -> chosen.has(file.path(VcsCompareMode.HEAD_VS_WORKING_TREE)))
                             .toList();
                     if (changes.stream().anyMatch(VcsFileStatus::conflicted)) {
                         inform("Git.commit.title", message("Git.commit.conflicts"));
                     } else if (changes.isEmpty()) {
                         inform("Git.commit.title", NbBundle.getMessage(GitBrowserActions.class, "Git.commit.nothing", name));
                     } else {
-                        askAndCommit(repository, name, folder ? changes : null,
-                                "Git.commit.title", said2 -> GitClient.commitOf(root, selection, said2));
+                        // Of several, the files that are listed, also with every one of them ticked.
+                        askAndCommit(repository, name, chosen.listed() ? changes : null, "Git.commit.title",
+                                chosen.several() ? null
+                                        : said2 -> GitClient.commitOf(root, chosen.paths().getFirst(), said2));
                     }
                 }
             });
@@ -364,7 +452,7 @@ final class GitBrowserActions {
      * @param name the file or the folder that is committed, as it is said over the message
      * @param changes the files of a folder that changed, or {@code null} for a commit of one file
      * @param okKey what the button that commits says
-     * @param commit commits all of it
+     * @param commit commits all of it; {@code null} to commit the files ticked, also when all are
      */
     private void askAndCommit(GitRepositoryInfo repository, String name, List<VcsFileStatus> changes, String okKey,
             java.util.function.Function<String, GitClient.Result> commit) {
@@ -395,7 +483,7 @@ final class GitBrowserActions {
                 text.textProperty(), files.chosen()));
         if (form.confirmed(text)) {
             String said = text.getText().strip();
-            List<String> some = files == null || files.all() ? null : files.paths();
+            List<String> some = files == null || files.all() && commit != null ? null : files.paths();
             // Read again by the commit: the changes may hold a conflict by now.
             run("Git.commit.title", repository, false, () -> some == null ? commit.apply(said)
                     : GitClient.commitOf(repository.root(), some, said));
@@ -864,16 +952,26 @@ final class GitBrowserActions {
     }
 
     /**
-     * Checkout Files: takes {@code selection}, a file or a folder of the working tree, back to
-     * what it is in a revision that is asked for, or in the index. Its changes since are lost,
-     * which is said before it is done. Of a folder, its files that differ from what is chosen are
-     * in a table to choose from, all of them at first, and read again when another revision is
-     * typed or the index chosen: with some left out, those ticked are taken back and no other.
+     * Checkout Files: takes {@code selection}, files and folders of the working tree, back to
+     * what they are in a revision that is asked for, or in the index. Their changes since are
+     * lost, which is said before it is done. But for one file, the files that differ from what is
+     * chosen are in a table to choose from, all of them at first, and read again when another
+     * revision is typed or the index chosen: with some left out, those ticked are taken back and
+     * no other.
+     * <p>
+     * What differs is what is on disk. A change that is only staged, of a file that is on disk as
+     * in the revision, is not listed and stays staged: nothing of the file would change, and
+     * Revert Modifications is what takes back what is staged.
      */
-    void checkoutFiles(GitRepositoryInfo repository, Path selection) {
+    void checkoutFiles(GitRepositoryInfo repository, List<Path> selection) {
         Path root = repository.root();
-        String name = String.valueOf(selection.getFileName());
-        boolean folder = GitClient.isFolder(root, selection);
+        Chosen selected = Chosen.of(root, selection);
+        if (selected.outside() != null) {
+            inform("Git.checkout.files.title", selected.saysOutside());
+            return;
+        }
+        String name = selected.name();
+        boolean folder = selected.listed();
         ToggleGroup from = new ToggleGroup();
         RadioButton fromRevision = new RadioButton(message("Git.checkout.files.revision"));
         RadioButton fromIndex = new RadioButton(message("Git.checkout.files.index"));
@@ -928,7 +1026,7 @@ final class GitBrowserActions {
                 reading.set(true);
                 files.say(message("Git.revision.loading"));
                 RP.post(() -> {
-                    Differing differing = differing(root, selection, chosen);
+                    Differing differing = differing(root, selected.paths(), chosen);
                     Platform.runLater(() -> {
                         // Not what is asked for by now: another revision is typed, or the index chosen.
                         if (mine == asked[0]) {
@@ -969,7 +1067,7 @@ final class GitBrowserActions {
             // what is not listed too - a change that is only staged, what was changed meanwhile.
             List<String> listed = files == null ? null : files.paths();
             run("Git.checkout.files.title", repository, true,
-                    () -> listed == null ? GitRevert.checkoutFiles(root, selection, chosen)
+                    () -> listed == null ? GitRevert.checkoutFiles(root, selected.paths().getFirst(), chosen)
                             : GitRevert.checkoutFiles(root, listed, chosen));
         }
     }
@@ -984,16 +1082,16 @@ final class GitBrowserActions {
     }
 
     /**
-     * The files of {@code selection}, a folder of the working tree at {@code root}, that a
+     * The files of {@code selection}, in the working tree at {@code root}, that a
      * checkout from {@code revision} - from the index, for {@code null} - would change: those
      * that differ from it and that it has. A file that is new since then is not among them: it
      * stays. One in conflict is told as such from a revision, which would end its conflict, and
      * left out from the index, which has no one state of it to give. Runs git: not for the FX thread.
      */
-    static Differing differing(Path root, Path selection, String revision) {
-        String named = GitClient.named(root, selection);
-        if (named == null) {
-            return new Differing(List.of(), NbBundle.getMessage(GitBrowserActions.class, "Git.selection.outside", selection));
+    static Differing differing(Path root, List<Path> selection, String revision) {
+        Chosen chosen = Chosen.of(root, selection);
+        if (chosen.outside() != null) {
+            return new Differing(List.of(), chosen.saysOutside());
         }
         try {
             String id = null;
@@ -1004,23 +1102,26 @@ final class GitBrowserActions {
                 }
                 id = resolved.output();
             }
-            // Asked for by itself: compared with a revision, git tells one in conflict as modified.
-            GitClient.Result unmerged = GitClient.result(root, java.util.Map.of(), "--literal-pathspecs",
-                    "diff", "--name-only", "-z", "--diff-filter=U", "--", named);
-            if (unmerged.exitCode() != 0) {
-                return new Differing(List.of(), unmerged.output().strip());
-            }
-            java.util.Set<String> conflicts = new java.util.HashSet<>(List.of(unmerged.output().split("\0")));
             List<VcsFileStatus> files = new java.util.ArrayList<>();
-            for (GitRevisionDiff.Change change : GitRevisionDiff.changes(root, id, ".".equals(named) ? "" : named,
-                    () -> false)) {
-                // Not in what is checked out from: nothing of it is taken back.
-                boolean conflict = change.kind() == VcsChangeKind.CONFLICTED || conflicts.contains(change.path());
-                if (change.kind() != VcsChangeKind.ADDED && !(conflict && id == null)) {
-                    files.add(new VcsFileStatus(change.path(), null, null,
-                            conflict ? null : change.kind(), conflict));
+            for (String named : chosen.named()) {
+                // Asked for by itself: compared with a revision, git tells one in conflict as modified.
+                GitClient.Result unmerged = GitClient.result(root, java.util.Map.of(), "--literal-pathspecs",
+                        "diff", "--name-only", "-z", "--diff-filter=U", "--", named);
+                if (unmerged.exitCode() != 0) {
+                    return new Differing(List.of(), unmerged.output().strip());
+                }
+                java.util.Set<String> conflicts = new java.util.HashSet<>(List.of(unmerged.output().split("\0")));
+                for (GitRevisionDiff.Change change : GitRevisionDiff.changes(root, id, ".".equals(named) ? "" : named,
+                        () -> false)) {
+                    // Not in what is checked out from: nothing of it is taken back.
+                    boolean conflict = change.kind() == VcsChangeKind.CONFLICTED || conflicts.contains(change.path());
+                    if (change.kind() != VcsChangeKind.ADDED && !(conflict && id == null)) {
+                        files.add(new VcsFileStatus(change.path(), null, null,
+                                conflict ? null : change.kind(), conflict));
+                    }
                 }
             }
+            files.sort(java.util.Comparator.comparing(VcsFileStatus::path));
             return new Differing(files, null);
         } catch (IOException | RuntimeException ex) {
             return new Differing(List.of(), ex.getMessage() == null ? ex.toString() : ex.getMessage());
@@ -1028,19 +1129,19 @@ final class GitBrowserActions {
     }
 
     /**
-     * Revert Modifications: undoes the changes of {@code selection}, a file or a folder of the
+     * Revert Modifications: undoes the changes of {@code selection}, files and folders of the
      * working tree, that are not committed - all of them, those of the working tree, or those of
      * the index, as is chosen - and deletes its new files as well when asked to. It reads the
      * changes first, off the FX thread: with none there, that is said and nothing asked.
      */
-    void revert(GitRepositoryInfo repository, Path selection) {
+    void revert(GitRepositoryInfo repository, List<Path> selection) {
         Path root = repository.root();
         RP.post(() -> {
-            String named = GitClient.named(root, selection);
+            Chosen chosen = Chosen.of(root, selection);
             VcsStatus status = null;
             String problem = null;
             try {
-                if (named != null) {
+                if (chosen.outside() == null) {
                     status = GitClient.status(root);
                 }
             } catch (IOException | RuntimeException ex) {
@@ -1049,18 +1150,18 @@ final class GitBrowserActions {
             VcsStatus read = status;
             String said = problem;
             Platform.runLater(() -> {
-                String name = ".".equals(named) ? repository.name() : String.valueOf(selection.getFileName());
-                if (named == null) {
-                    inform("Git.revert.title", NbBundle.getMessage(GitBrowserActions.class, "Git.selection.outside", selection));
+                String name = chosen.all() ? repository.name() : chosen.name();
+                if (chosen.outside() != null) {
+                    inform("Git.revert.title", chosen.saysOutside());
                 } else if (read == null) {
                     ErrorReporter.report(message("Git.revert.title"), message("Git.error"), said, null);
                 } else {
                     List<VcsFileStatus> changes = read.files().stream()
-                            .filter(file -> GitClient.within(named, file.path())).toList();
+                            .filter(file -> chosen.has(file.path())).toList();
                     if (changes.isEmpty()) {
                         inform("Git.revert.title", NbBundle.getMessage(GitBrowserActions.class, "Git.revert.nothing", name));
                     } else {
-                        askAndRevert(repository, selection, name, changes, GitClient.isFolder(root, selection));
+                        askAndRevert(repository, chosen, name, changes);
                     }
                 }
             });
@@ -1071,9 +1172,8 @@ final class GitBrowserActions {
      * Asks what to revert of {@code changes}, and reverts it. Of a folder, they are listed to
      * choose from, all of them at first: with some left out, those chosen are reverted and no other.
      */
-    private void askAndRevert(GitRepositoryInfo repository, Path selection, String name, List<VcsFileStatus> changes,
-            boolean folder) {
-        FileList files = folder ? new FileList(changes) : null;
+    private void askAndRevert(GitRepositoryInfo repository, Chosen selected, String name, List<VcsFileStatus> changes) {
+        FileList files = selected.listed() ? new FileList(changes) : null;
         ToggleGroup kinds = new ToggleGroup();
         RadioButton all = new RadioButton(message("Git.revert.all"));
         RadioButton workingTree = new RadioButton(message("Git.revert.workingTree"));
@@ -1104,12 +1204,14 @@ final class GitBrowserActions {
         form.add(removeNew);
         form.okText(message("Git.revert.ok"));
         if (form.confirmed(all)) {
-            List<String> some = files == null || files.all() ? null : files.paths();
+            // With all of them ticked, of what is selected itself: a folder that is new goes with its files.
+            List<String> some = files != null && !files.all() ? files.paths()
+                    : selected.several() ? selected.named() : null;
             GitRevert.Kind kind = index.isSelected() ? GitRevert.Kind.INDEX
                     : workingTree.isSelected() ? GitRevert.Kind.WORKING_TREE : GitRevert.Kind.ALL;
             boolean remove = removeNew.isSelected() && kind != GitRevert.Kind.INDEX;
             run("Git.revert.title", repository, true,
-                    () -> some == null ? GitRevert.revert(repository.root(), selection, kind, remove)
+                    () -> some == null ? GitRevert.revert(repository.root(), selected.paths().getFirst(), kind, remove)
                             : GitRevert.revert(repository.root(), some, kind, remove));
         }
     }

@@ -281,6 +281,87 @@ public class GitToolBarTest {
         });
     }
 
+    @Test
+    public void aSelectedFileThatCannotBeComparedIsNotTakenAsItsProject() throws Exception {
+        Path repository = repository("repo");
+        File inside = Files.writeString(repository.resolve("App.java"), "class App {}").toFile();
+        File outside = Files.writeString(temp.newFolder("plain").toPath().toRealPath().resolve("notes.txt"), "notes").toFile();
+        FileObject notOnDisk = FileUtil.createMemoryFileSystem().getRoot().createData("Generated.java");
+        FileObject project = FileUtil.toFileObject(repository.toFile());
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(repository));
+        GitSelection selection = selection();
+        GitCommand revert = command(GitCommand.REVERT, selection.nothingToDiffProperty());
+
+        // With nothing selected they are of nothing; of a project when its folder is selected.
+        assertEquals(List.of(), GitActions.targets());
+        select(project);
+        assertEquals(List.of(project), GitActions.targets());
+        assertFalse(revert.isDisabled());
+
+        for (FileObject file : List.of(FileUtil.toFileObject(outside), notOnDisk)) {
+            select(file);
+            assertEquals(file.getPath(), List.of(), GitActions.targets());
+            assertTrue(file.getPath(), revert.isDisabled());
+            // Nor is it left out from among others.
+            Selected.CONTENT.set(List.of(FileUtil.toFileObject(inside), file), null);
+            JavaFxTestSupport.onFx(() -> { });
+            assertEquals(file.getPath(), List.of(), GitActions.targets());
+            assertTrue(file.getPath(), revert.isDisabled());
+        }
+        select(FileUtil.toFileObject(inside));
+        assertFalse(revert.isDisabled());
+    }
+
+    @Test
+    public void inTheTeamMenuNothingIsOfAFileThatCannotBeComparedAndTheRestIsOfTheRepository() throws Exception {
+        Path repository = repository("repo");
+        File inside = Files.writeString(repository.resolve("App.java"), "class App {}").toFile();
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(repository));
+        select(FileUtil.toFileObject(inside));
+        GitTeamMenuFactory.TeamMenu menu = JavaFxTestSupport.onFx(GitTeamMenuFactory.TeamMenu::new);
+        try {
+            GitMenuEntries entries = menu.entries();
+            List<javafx.scene.control.MenuItem> ofFiles = List.of(entries.diff, entries.add, entries.commit,
+                    entries.checkoutFiles, entries.revert, entries.ignore);
+            assertTrue(ofFiles.stream().allMatch(javafx.scene.control.MenuItem::isVisible));
+
+            JavaFxTestSupport.onFx(() -> entries.setOfFilesVisible(false));
+            assertTrue(ofFiles.stream().noneMatch(javafx.scene.control.MenuItem::isVisible));
+            assertTrue("of the repository", entries.checkoutRevision.isVisible() && entries.branches.isVisible());
+
+            select(FileUtil.createMemoryFileSystem().getRoot().createData("Generated.java"));
+            JavaFxTestSupport.onFx(menu::refresh);
+            assertTrue(ofFiles.stream().noneMatch(javafx.scene.control.MenuItem::isVisible));
+        } finally {
+            JavaFxTestSupport.onFx(menu::dispose);
+        }
+    }
+
+    @Test
+    public void theBarIsOfEveryFileSelectedTogether() throws Exception {
+        org.junit.Assume.assumeTrue("git is not installed", GitRefsTest.gitAvailable());
+        Path repository = temp.newFolder("several").toPath().toRealPath();
+        GitRefsTest.git(repository, "init", "--quiet");
+        List<FileObject> files = new java.util.ArrayList<>();
+        for (String name : List.of("One.java", "Two.java", "Left.java")) {
+            files.add(FileUtil.toFileObject(Files.writeString(repository.resolve(name), "class A {}").toFile()));
+        }
+        Selected.CONTENT.set(files.subList(0, 2), null);
+        List<Command> commands = JavaFxTestSupport.onFx(() -> List.copyOf(new GitCommandsProvider().createCommands()));
+        await("of them", () -> !find(commands, GitCommand.ADD).isDisabled());
+
+        JavaFxTestSupport.onFx(() -> find(commands, GitCommand.ADD).run());
+
+        await("staged", () -> {
+            try {
+                return List.of("One.java", "Two.java").equals(GitClient.status(repository).files().stream()
+                        .filter(file -> file.unstaged() == null).map(file -> file.path()).sorted().toList());
+            } catch (java.io.IOException ex) {
+                throw new java.io.UncheckedIOException(ex);
+            }
+        });
+    }
+
     private static Command find(List<Command> commands, String id) {
         return commands.stream().filter(command -> command.getId().equals(id)).findFirst().orElseThrow();
     }

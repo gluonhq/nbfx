@@ -19,27 +19,34 @@
 package org.netbeans.modules.nbfx.ide.vcs;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.netbeans.api.nbfx.actions.ActionContext;
 import org.netbeans.api.nbfx.dialogs.ErrorReporter;
 import org.netbeans.api.nbfx.editor.EditorDocument;
-import org.netbeans.api.nbfx.project.OpenProject;
 import org.netbeans.modules.nbfx.ide.vcs.GitRepositoryInfo.Branch;
 import org.netbeans.modules.nbfx.project.context.ProjectContext;
 import org.openide.filesystems.FileObject;
 import org.openide.util.NbBundle;
 
 /**
- * What the Git commands do, for what they are of: a file, a folder or a project of a menu, or
- * the selected project of the Team menu and of the Git tool bar. Show Changes, the Diffs, Add,
- * Commit, Checkout Files, Revert Modifications, Show History, Ignore and Unignore act on that; the others on the repository it is in, read when one is chosen and done as
- * the Repository Browser does them ({@link GitBrowserActions}). With no branch checked out, no
- * branch tracked or no remote, they say so - which is for a repository that changed since its
- * entries were told apart ({@link Able}), where they are disabled as in that browser. The reads
- * are those all the menus and the tool bar share ({@link GitRepositoryReads}). All on the JavaFX
- * Application Thread.
+ * What the Git commands do, for what they are of: the files, the folders or the project of a
+ * menu, or those selected of the Team menu and of the Git tool bar. Show Changes, the Diffs, Add,
+ * Commit, Checkout Files, Revert Modifications, Show History, Ignore and Unignore act on that;
+ * the others on the repository it is in, read when one is chosen and done as the Repository
+ * Browser does them ({@link GitBrowserActions}).
+ * <p>
+ * Of several selected together, what changes something - Add, Commit, Checkout Files, Revert
+ * Modifications, Ignore and Unignore - is of each of them, and of nothing else; what only shows -
+ * Show Changes, the Diffs and Show History - is of the nearest folder that holds them all.
+ * <p>
+ * With no branch checked out, no branch tracked or no remote, they say so - which is for a
+ * repository that changed since its entries were told apart ({@link Able}), where they are
+ * disabled as in that browser. The reads are those all the menus and the tool bar share
+ * ({@link GitRepositoryReads}). All on the JavaFX Application Thread.
  *
  * @since 1.2
  */
@@ -69,7 +76,7 @@ final class GitActions {
     private final GitRepositoryReads reads;
     private final Supplier<Path> root;
     private final Runnable showChanges;
-    private final Supplier<FileObject> diffed;
+    private final Supplier<List<FileObject>> chosen;
     private final Runnable showHistory;
     private final Runnable showBrowser;
 
@@ -77,22 +84,23 @@ final class GitActions {
      * @param root gives the working tree the actions of the repository are done in, when one is chosen;
      *        those of a file or a folder are done in the one it is in
      * @param showChanges what Show Changes does
-     * @param diffed gives what Diff compares, and what Add and Commit are of, when one is chosen
+     * @param chosen gives the files and the folders the actions are of, when one is chosen: all in
+     *        one working tree, or none
      * @param showHistory what Show History does
      * @param showBrowser what Repository Browser does
      */
-    GitActions(Supplier<Path> root, Runnable showChanges, Supplier<FileObject> diffed, Runnable showHistory,
+    GitActions(Supplier<Path> root, Runnable showChanges, Supplier<List<FileObject>> chosen, Runnable showHistory,
             Runnable showBrowser) {
-        this(GitRepositoryReads.getDefault(), root, showChanges, diffed, showHistory, showBrowser);
+        this(GitRepositoryReads.getDefault(), root, showChanges, chosen, showHistory, showBrowser);
     }
 
     /** As the other, with what reads the repository; for tests. */
-    GitActions(GitRepositoryReads reads, Supplier<Path> root, Runnable showChanges, Supplier<FileObject> diffed,
+    GitActions(GitRepositoryReads reads, Supplier<Path> root, Runnable showChanges, Supplier<List<FileObject>> chosen,
             Runnable showHistory, Runnable showBrowser) {
         this.reads = reads;
         this.root = root;
         this.showChanges = showChanges;
-        this.diffed = diffed;
+        this.chosen = chosen;
         this.showHistory = showHistory;
         this.showBrowser = showBrowser;
     }
@@ -107,7 +115,7 @@ final class GitActions {
                         view.show(ProjectContext.selectedProject());
                     }
                 },
-                GitActions::diffTarget,
+                GitActions::targets,
                 () -> GitHistoryView.show(ProjectContext.selectedProject()),
                 () -> {
                     GitRepositoryBrowserProvider view = GitRepositoryBrowserProvider.instance();
@@ -149,23 +157,27 @@ final class GitActions {
     }
 
     /**
-     * What Diff is of, for the selected project: the file or the folder selected - the file of the
-     * editor, when it has the focus - when it is in a working tree, else the selected project.
-     * {@code null} with nothing to compare.
+     * What the Team menu and the tool bar are of: the files and the folders selected - a project
+     * by its folder - or the file of the editor, when it has the focus. Empty with none, when one
+     * of them is in no working tree or not on disk, and when they are in more than one: what is
+     * selected is never taken for more than it is, its project or the rest of it.
      */
-    static FileObject diffTarget() {
+    static List<FileObject> targets() {
         ActionContext context = ActionContext.getDefault();
-        FileObject selected = context == null ? null : context.lookup(FileObject.class);
-        if (selected == null && context != null) {
-            EditorDocument document = context.lookup(EditorDocument.class);
-            selected = document == null ? null : document.getFileObject();
+        List<FileObject> selected = new ArrayList<>();
+        if (context != null) {
+            selected.addAll(context.lookupAll(FileObject.class));
+            EditorDocument document = selected.isEmpty() ? context.lookup(EditorDocument.class) : null;
+            if (document != null && document.getFileObject() != null) {
+                selected.add(document.getFileObject());
+            }
         }
-        if (GitDiff.canDiff(selected)) {
-            return selected;
-        }
-        OpenProject project = ProjectContext.selectedProject();
-        FileObject folder = project == null ? null : project.getRoot();
-        return GitDiff.canDiff(folder) ? folder : null;
+        return GitMenuContributor.shared(selected) == null ? List.of() : List.copyOf(selected);
+    }
+
+    /** Whether there is anything for the Diffs and for what changes the files to be of: see {@link #targets()}. */
+    static boolean hasTargets() {
+        return !targets().isEmpty();
     }
 
     void showChanges() {
@@ -173,7 +185,7 @@ final class GitActions {
     }
 
     void diff() {
-        GitDiff.open(diffed.get());
+        GitDiff.open(shown());
     }
 
     void showHistory() {
@@ -184,24 +196,21 @@ final class GitActions {
         showBrowser.run();
     }
 
-    /** Add: stages the file or the folder the actions are of, as it is on disk. */
+    /** Add: stages the files and the folders the actions are of, as they are on disk. */
     void add() {
-        Path selected = selected();
-        if (selected != null) {
+        List<Path> selected = selected();
+        if (!selected.isEmpty()) {
             of(treeOf(selected), (actions, read) -> actions.add(read, selected));
         }
     }
 
     /**
-     * Commit: the changes of the file or the folder the actions are of, and no other, with the
-     * message asked for; every change of the repository where they are of all of it, or of
-     * nothing on disk.
+     * Commit: the changes of the files and the folders the actions are of, and no other, with the
+     * message asked for; every change of the repository where they are of all of it.
      */
     void commit() {
-        Path selected = selected();
-        if (selected == null) {
-            commitAll();
-        } else {
+        List<Path> selected = selected();
+        if (!selected.isEmpty()) {
             of(treeOf(selected), (actions, read) -> actions.commit(read, selected));
         }
     }
@@ -211,34 +220,34 @@ final class GitActions {
         of((actions, read) -> actions.checkoutRevision(read));
     }
 
-    /** Checkout Files: the file or the folder the actions are of, as it is in a revision that is asked for. */
+    /** Checkout Files: the files and the folders the actions are of, as they are in a revision that is asked for. */
     void checkoutFiles() {
-        Path selected = selected();
-        if (selected != null) {
+        List<Path> selected = selected();
+        if (!selected.isEmpty()) {
             of(treeOf(selected), (actions, read) -> actions.checkoutFiles(read, selected));
         }
     }
 
-    /** Revert Modifications: the changes of the file or the folder the actions are of, as is asked. */
+    /** Revert Modifications: the changes of the files and the folders the actions are of, as is asked. */
     void revert() {
-        Path selected = selected();
-        if (selected != null) {
+        List<Path> selected = selected();
+        if (!selected.isEmpty()) {
             of(treeOf(selected), (actions, read) -> actions.revert(read, selected));
         }
     }
 
-    /** Ignore: the file or the folder the actions are of is written to the {@code .gitignore} of its working tree. */
+    /** Ignore: the files and the folders the actions are of are written to the {@code .gitignore} of their working tree. */
     void ignore() {
-        Path selected = selected();
-        if (selected != null) {
+        List<Path> selected = selected();
+        if (!selected.isEmpty()) {
             of(treeOf(selected), (actions, read) -> actions.ignore(read, selected));
         }
     }
 
-    /** Unignore: the file or the folder the actions are of is taken out of that {@code .gitignore}. */
+    /** Unignore: the files and the folders the actions are of are taken out of that {@code .gitignore}. */
     void unignore() {
-        Path selected = selected();
-        if (selected != null) {
+        List<Path> selected = selected();
+        if (!selected.isEmpty()) {
             of(treeOf(selected), (actions, read) -> actions.unignore(read, selected));
         }
     }
@@ -248,8 +257,8 @@ final class GitActions {
      * tells {@code then}, unless they are of something else by then.
      */
     void readIgnore(Consumer<GitIgnore.State> then) {
-        Path selected = selected();
-        Path tree = selected == null ? null : treeOf(selected);
+        List<Path> selected = selected();
+        Path tree = selected.isEmpty() ? null : treeOf(selected);
         if (tree != null) {
             GitIgnore.read(tree, selected, state -> {
                 if (selected.equals(selected())) {
@@ -260,23 +269,34 @@ final class GitActions {
     }
 
     /**
-     * What Add and Commit are of, as it is when one is chosen: what Diff compares - the file or
-     * the folder of a menu, the one selected or the selected project of the Team menu and of the
-     * tool bar. {@code null} with nothing on disk.
+     * What Add, Commit and the others that change something are of, as it is when one is chosen:
+     * the files and the folders of a menu, or those selected of the Team menu and of the tool
+     * bar. Empty with one that is not on disk: none is left out unsaid.
      */
-    private Path selected() {
-        FileObject file = diffed.get();
-        java.io.File onDisk = file == null ? null : org.openide.filesystems.FileUtil.toFile(file);
-        return onDisk == null ? null : onDisk.toPath();
+    private List<Path> selected() {
+        List<Path> selected = new ArrayList<>();
+        for (FileObject file : chosen.get()) {
+            java.io.File onDisk = org.openide.filesystems.FileUtil.toFile(file);
+            if (onDisk == null) {
+                return List.of();
+            }
+            selected.add(onDisk.toPath());
+        }
+        return selected;
+    }
+
+    /** What a Diff is of: what is selected, or of several the folder that holds them all; {@code null} for none. */
+    private FileObject shown() {
+        return GitMenuContributor.shared(chosen.get());
     }
 
     /**
      * The working tree {@code selected} is in, which is where what is done to it is done: not
      * always that of the selected project - the file of an editor may be of no open project, or
-     * in a repository of its own within one.
+     * in a repository of its own within one. Those selected together are all in one.
      */
-    private Path treeOf(Path selected) {
-        Path own = GitMenus.workingTreeOf(selected.toFile());
+    private Path treeOf(List<Path> selected) {
+        Path own = GitMenus.workingTreeOf(selected.getFirst().toFile());
         return own != null ? own : root.get();
     }
 
@@ -366,7 +386,7 @@ final class GitActions {
 
     /** Diff To Tracked: what the actions are of, as the branch that the one checked out tracks has it. */
     void diffToTracked() {
-        FileObject file = diffed.get();
+        FileObject file = shown();
         if (file != null) {
             of((actions, read) -> {
                 if (tracking(read, "Git.diff.to.title")) {
@@ -378,7 +398,7 @@ final class GitActions {
 
     /** Diff To...: what the actions are of, as a revision that is asked for has it. */
     void diffTo() {
-        FileObject file = diffed.get();
+        FileObject file = shown();
         if (file != null) {
             of((actions, read) -> actions.diffTo(read, file));
         }

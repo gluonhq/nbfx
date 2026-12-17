@@ -104,7 +104,9 @@ final class GitClient {
      * @throws CancellationException when {@code cancelled} answered {@code true}
      */
     static VcsStatus status(Path dir, BooleanSupplier cancelled) throws IOException {
-        Output output = run(dir, Map.of(), cancelled, "status", "--porcelain=v2", "-z", "--untracked-files=all",
+        // Asked for in the background too: without the lock of the index, which git takes to keep
+        // what it found, and which an Add or a Commit of that moment would fail for.
+        Output output = run(dir, Map.of("GIT_OPTIONAL_LOCKS", "0"), cancelled, "status", "--porcelain=v2", "-z", "--untracked-files=all",
                 "--", ".");
         // Read as is: the status records end with a NUL and their paths may hold any other character.
         Result result = new Result(output.exitCode(), output.exitCode() == 0 || output.error().isBlank()

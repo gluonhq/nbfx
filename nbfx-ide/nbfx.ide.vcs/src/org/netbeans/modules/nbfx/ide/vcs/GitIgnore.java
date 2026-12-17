@@ -87,10 +87,17 @@ final class GitIgnore {
         return new State(!ignored && !kept(root, path, named), ignored);
     }
 
-    /** Reads {@link #state(Path, Path)} off the FX thread, and tells it on that thread. */
-    static void read(Path root, Path path, Consumer<State> then) {
+    /** What can be done with all of {@code paths}: ignored when each of them can be, and so unignored; runs git. */
+    static State state(Path root, List<Path> paths) {
+        List<State> states = paths.stream().map(path -> state(root, path)).toList();
+        return new State(!states.isEmpty() && states.stream().allMatch(State::ignorable),
+                !states.isEmpty() && states.stream().allMatch(State::unignorable));
+    }
+
+    /** Reads {@link #state(Path, List)} off the FX thread, and tells it on that thread. */
+    static void read(Path root, List<Path> paths, Consumer<State> then) {
         RP.post(() -> {
-            State state = state(root, path);
+            State state = state(root, paths);
             Platform.runLater(() -> then.accept(state));
         });
     }
