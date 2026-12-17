@@ -26,6 +26,19 @@
         <apidef name="netbeansfx_shell">NetBeansFX Shell API</apidef>
     </apidefs>
     <changes>
+        <change id="chrome.profile.customizable">
+            <api name="netbeansfx_shell"/>
+            <summary>A product can keep a tool bar as it is registered.</summary>
+            <version major="1" minor="1"/>
+            <date day="17" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ShellChromeProfile.customizableToolBar(String)</code>: whether the user
+                can choose what is on a tool bar. It is <code>true</code> by default.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellChromeProfile"/>
+        </change>
         <change id="shell.extraction">
             <api name="netbeansfx_shell"/>
             <summary>The product-facing shell contract, extracted from the shell implementation.</summary>

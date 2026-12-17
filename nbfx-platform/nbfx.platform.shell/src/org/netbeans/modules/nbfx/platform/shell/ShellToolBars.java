@@ -18,6 +18,19 @@
  */
 package org.netbeans.modules.nbfx.platform.shell;
 
+import javafx.beans.property.BooleanProperty;
+import javafx.scene.image.ImageView;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.function.Consumer;
+import javafx.geometry.Orientation;
+import javafx.scene.Node;
+import javafx.scene.control.Separator;
 import org.netbeans.api.nbfx.shell.ShellChromeProfile;
 import org.netbeans.api.nbfx.shell.ShellContext;
 import org.netbeans.api.nbfx.shell.ShellIconProvider;
@@ -48,14 +61,135 @@ import org.openide.filesystems.FileUtil;
  */
 public final class ShellToolBars {
 
+    private static final Logger LOG = Logger.getLogger(ShellToolBars.class.getName());
+
     private final ShellContext context;
     private final ShellChromeProfile profile;
     private final ToolBarContainer container;
+    /** What is registered for each bar, also what the profile leaves out. */
+    private final Map<ToolBar, ToolBarItems.Bar> registered = new LinkedHashMap<>();
+    private final Map<ToolBar, Node> handles = new HashMap<>();
+    /** One of each: the bars are filled again when they are customized. */
+    private final Map<String, Command> commands = new HashMap<>();
+    /** Those told of as having no icon: once each. */
+    private final Set<String> withoutIcon = new HashSet<>();
+    private final ToolBarItems items;
+    /** Whether the items are those of another window, which these bars follow. */
+    private final boolean follows;
+    private final Consumer<String> itemsListener = this::itemsChanged;
+    /** Whether the icons are small: of the main window, also for the bars that follow it. */
+    private final BooleanProperty smallIcons;
+    private final ChangeListener<Boolean> sizeListener = (value, was, now) -> fillAll();
 
     public ShellToolBars(ShellContext context) {
+        this(context, null);
+    }
+
+    /**
+     * Bars that have what the user put on those of {@code main}, in as far as they are the same:
+     * without what the profile of this window leaves out of what is registered. To be
+     * {@link #dispose() disposed}.
+     *
+     * @param main the bars of the main window, or {@code null} for bars of their own
+     */
+    public ShellToolBars(ShellContext context, ToolBarContainer main) {
         this.context = context;
         this.profile = context.profile();
         this.container = build();
+        this.follows = main != null && main.items() != null;
+        this.items = follows ? main.items() : new ToolBarItems(registered.values().stream()
+                .filter(bar -> profile.customizableToolBar(bar.id()))
+                .map(bar -> new ToolBarItems.Bar(bar.id(), bar.name(), bar.registered().stream()
+                        .filter(item -> ToolBarItems.isSeparator(item)
+                                || profile.includeToolBarItem(bar.id(), item)).toList()))
+                .toList(),
+                (bar, id) -> profile.includeToolBarItem(bar, id) && command(id) != null);
+        this.smallIcons = follows ? main.smallIconsProperty() : container.smallIconsProperty();
+        container.setItems(context, items);
+        container.setMain(main);
+        fillAll();
+        items.addListener(itemsListener);
+        smallIcons.addListener(sizeListener);
+    }
+
+    /** Stops following the bars of the main window. */
+    public void dispose() {
+        items.removeListener(itemsListener);
+        smallIcons.removeListener(sizeListener);
+    }
+
+    private void fillAll() {
+        registered.keySet().forEach(this::fill);
+    }
+
+    private void itemsChanged(String id) {
+        registered.forEach((bar, as) -> {
+            if (as.id().equals(id)) {
+                fill(bar);
+            }
+        });
+    }
+
+    /**
+     * The command of {@code id}, or {@code null}; one that is not there yet is asked for again.
+     * One with no icon is not for a tool bar, and as good as not there.
+     */
+    private Command command(String id) {
+        return commands.computeIfAbsent(id, key -> {
+            Command command = context.command(key);
+            if (command != null && icon(context, command, ShellIconProvider.TOOLBAR_SIZE) == null) {
+                if (withoutIcon.add(key)) {
+                    LOG.log(Level.INFO, "The command {0} has no icon, and is on no tool bar", key);
+                }
+                return null;
+            }
+            return command;
+        });
+    }
+
+    /**
+     * The icon of {@code command} at {@code size}, or at its own size if that is smaller, or
+     * {@code null}. One the command has for the menus only is not used if the shell has a larger.
+     */
+    static Node icon(ShellContext context, Command command, double size) {
+        Node icon = context.icon(command, ShellIconProvider.TOOLBAR_SIZE);
+        ShellIconProvider provider = context.lookup().lookup(ShellIconProvider.class);
+        if (provider != null && icon instanceof ImageView own && own.getImage() != null
+                && own.getImage().getWidth() < ShellIconProvider.TOOLBAR_SIZE) {
+            Node larger = provider.icon(command.getId(), ShellIconProvider.TOOLBAR_SIZE);
+            icon = larger == null ? icon : larger;
+        }
+        if (icon instanceof ImageView view && view.getImage() != null) {
+            // Not a drawing of 16 pixels made larger.
+            double fit = Math.min(size, view.getImage().getWidth());
+            view.setFitWidth(fit);
+            view.setFitHeight(fit);
+            view.setPreserveRatio(true);
+        }
+        return icon;
+    }
+
+    /** Whether {@code bar} has the command {@code id}, which is among its items. */
+    private boolean has(ToolBarItems.Bar bar, String id) {
+        // What the user put on a bar of the main window is on this one too: what the profile of
+        // this window leaves out is of what is registered.
+        return command(id) != null && (profile.includeToolBarItem(bar.id(), id)
+                || follows && !bar.registered().contains(id));
+    }
+
+    /** Puts on {@code bar} what it is to have. With nothing on it, it has no handle either, and takes no place. */
+    private void fill(ToolBar bar) {
+        ToolBarItems.Bar as = registered.get(bar);
+        List<String> all = items.has(as.id()) ? items.items(as.id()) : as.registered();
+        List<Node> nodes = new ArrayList<>();
+        for (String item : ToolBarItems.parted(all.stream()
+                .filter(item -> ToolBarItems.isSeparator(item) || has(as, item)).toList())) {
+            nodes.add(ToolBarItems.isSeparator(item) ? new Separator(Orientation.VERTICAL) : button(command(item)));
+        }
+        if (!nodes.isEmpty() && handles.containsKey(bar)) {
+            nodes.addFirst(handles.get(bar));
+        }
+        bar.getItems().setAll(nodes);
     }
 
     /** The built tool bar container. */
@@ -78,7 +212,7 @@ public final class ShellToolBars {
                     .thenComparing(FileObject::getName));
             for (FileObject folder : folders) {
                 ToolBar bar = createBar(folder);
-                if (!bar.getItems().isEmpty()) {
+                if (bar != null) {
                     bars.add(bar);
                 }
             }
@@ -86,32 +220,33 @@ public final class ShellToolBars {
         return new ToolBarContainer(bars.toArray(ToolBar[]::new));
     }
 
+    /** The bar of {@code folder}, with its handle and nothing else yet, or {@code null} when it has no commands. */
     private ToolBar createBar(FileObject folder) {
+        List<String> all = new ArrayList<>();
+        boolean any = false;
+        for (ActionRef ref : ActionLayerReader.read(folder)) {
+            if (ref.separatorBefore()) {
+                all.add(ToolBarItems.SEPARATOR);
+            }
+            all.add(ref.actionId());
+            any |= profile.includeToolBarItem(folder.getName(), ref.actionId()) && command(ref.actionId()) != null;
+        }
+        if (!any) {
+            return null;
+        }
         ToolBar bar = new ToolBar();
         bar.setId(folder.getName());
         String displayName = stringAttribute(folder, "displayName", folder.getName());
         bar.setAccessibleText(displayName);
-        List<ButtonBase> buttons = new ArrayList<>();
-        for (ActionRef ref : ActionLayerReader.read(folder)) {
-            if (!profile.includeToolBarItem(folder.getName(), ref.actionId())) {
-                continue;
-            }
-            Command command = context.command(ref.actionId());
-            if (command != null) {
-                buttons.add(button(command));
-            }
-        }
-        if (buttons.isEmpty()) {
-            return bar;
-        }
+        registered.put(bar, new ToolBarItems.Bar(folder.getName(), displayName, ToolBarItems.parted(all)));
         if (profile.movableToolBars()) {
             Label handle = new Label("\u22ee");
             handle.getStyleClass().add("toolbar-drag-handle");
             handle.setFocusTraversable(false);
             handle.setTooltip(new Tooltip(displayName));
+            handles.put(bar, handle);
             bar.getItems().add(handle);
         }
-        bar.getItems().addAll(buttons);
         return bar;
     }
 
@@ -133,12 +268,8 @@ public final class ShellToolBars {
         }
         button.getStyleClass().add("toolbar-button");
         button.setFocusTraversable(false);
-        javafx.scene.Node icon = context.icon(command, ShellIconProvider.TOOLBAR_SIZE);
-        if (icon != null) {
-            button.setGraphic(icon);
-        } else {
-            button.setText(command.getText());
-        }
+        button.setGraphic(icon(context, command,
+                smallIcons.get() ? ShellIconProvider.MENU_SIZE : ShellIconProvider.TOOLBAR_SIZE));
         button.disableProperty().bind(command.disabledProperty());
         button.setOnAction(event -> {
             command.run();

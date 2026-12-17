@@ -80,3 +80,29 @@
 .shutdown-dialog-choice {
     -fx-pref-width: 220;
 }
+
+/* What has the keyboard is told by the accent of the theme, as everywhere, and with no glow. */
+.toolbar-customizer-dialog {
+    -fx-focus-color: -nbfx-accent;
+    -fx-faint-focus-color: transparent;
+}
+
+.toolbar-customizer {
+    -fx-spacing: 10;
+    -fx-pref-width: 600;
+    -fx-pref-height: 400;
+}
+
+.toolbar-customizer-column,
+.toolbar-customizer-row {
+    -fx-spacing: 6;
+}
+
+.toolbar-customizer-row {
+    -fx-alignment: center-left;
+}
+
+.toolbar-customizer .tree-view,
+.toolbar-customizer .list-view {
+    -fx-pref-width: 220;
+}

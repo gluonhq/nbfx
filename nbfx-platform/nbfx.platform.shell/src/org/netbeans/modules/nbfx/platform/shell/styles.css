@@ -78,7 +78,7 @@
     -fx-opacity: 0.7;
 }
 
-.tool-bar > .container > .button.toolbar-button {
+.tool-bar > .container > .toolbar-button {
     -fx-background-color: transparent;
     -fx-background-radius: 4;
     -fx-background-insets: 0;
@@ -86,10 +86,11 @@
     -fx-padding: 3;
     -fx-content-display: graphic-only;
 }
-.tool-bar > .container > .button.toolbar-button:hover {
+.tool-bar > .container > .toolbar-button:hover {
     -fx-background-color: -nbfx-hover;
 }
-.tool-bar > .container > .button.toolbar-button:armed {
+.tool-bar > .container > .toolbar-button:armed,
+.tool-bar > .container > .toolbar-button:selected {
     -fx-background-color: -nbfx-pressed;
 }
 

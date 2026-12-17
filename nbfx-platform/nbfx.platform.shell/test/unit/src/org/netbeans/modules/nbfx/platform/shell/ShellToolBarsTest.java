@@ -269,7 +269,12 @@ public class ShellToolBarsTest {
                 try {
                     createRef(folder, "action.ref", "test.keys");
                     ShellToolBars bars = new ShellToolBars(new ShellContext(Lookups.fixed((ShellCommandResolver) id ->
-                            "test.keys".equals(id) ? new RunnableCommand(id, "Test", own, () -> { }) : null)));
+                            "test.keys".equals(id) ? new RunnableCommand(id, "Test", own, () -> { }) {
+                    @Override
+                    public Node getIcon() {
+                        return new javafx.scene.shape.Rectangle(16, 16);
+                    }
+                            } : null)));
                     Button button = (Button) bars.container().getToolBars().stream()
                             .filter(bar -> "keysbar".equals(bar.getId())).findFirst().orElseThrow().getItems().get(1);
                     assertEquals(SourceElement.withKeys("Test", own), button.getTooltip().getText());
@@ -312,6 +317,11 @@ public class ShellToolBarsTest {
                         on.set(!on.get());
                     }
                 }) {
+                    @Override
+                    public Node getIcon() {
+                        return new javafx.scene.shape.Rectangle(16, 16);
+                    }
+
                     @Override
                     public javafx.beans.value.ObservableValue<Boolean> selectedProperty() {
                         return on;
@@ -579,7 +589,12 @@ public class ShellToolBarsTest {
     private static ShellCommandResolver resolver() {
         return id -> "test.action".equals(id)
                 ? new RunnableCommand(id, "Test", null, () -> {
-                })
+                }) {
+                    @Override
+                    public Node getIcon() {
+                        return new javafx.scene.shape.Rectangle(16, 16);
+                    }
+                }
                 : null;
     }
 

@@ -90,6 +90,8 @@ final class GitHistoryPathWay extends Pane {
         this.repository = repository;
         getStyleClass().add("git-history-path-way");
         more.getStyleClass().add("git-history-path-more");
+        // The click that hides the menu is not one on the link under it too.
+        leftOut.setConsumeAutoHidingEvents(true);
         more.setOnAction(event -> {
             // Chosen once, it is not shown as a link followed.
             more.setVisited(false);
@@ -126,8 +128,10 @@ final class GitHistoryPathWay extends Pane {
         // The folders that have no link in the way - left out of it, or with no room - are one
         // step away all the same: in the menu of the way.
         setOnContextMenuRequested(event -> {
+            leftOut.hide();
             if (fillLeftOut()) {
-                leftOut.show(this, event.getScreenX(), event.getScreenY());
+                // Of the window, and not of this node: a click on the way would not hide it then.
+                leftOut.show(getScene().getWindow(), event.getScreenX(), event.getScreenY());
                 event.consume();
             }
         });
@@ -147,7 +151,10 @@ final class GitHistoryPathWay extends Pane {
     }
 
     private void showLeftOut(Node anchor, Side side, double dx, double dy) {
-        if (fillLeftOut()) {
+        if (leftOut.isShowing()) {
+            // Chosen again: a click on what it is shown from does not hide it by itself.
+            leftOut.hide();
+        } else if (fillLeftOut()) {
             leftOut.show(anchor, side, dx, dy);
         }
     }

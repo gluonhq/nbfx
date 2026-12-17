@@ -63,6 +63,17 @@ public interface ShellChromeProfile {
         return true;
     }
 
+    /**
+     * Whether the user can choose what is on the tool bar {@code toolBarId}. One that cannot be
+     * customized has what is registered. The commands that {@link #includeToolBarItem} leaves out
+     * of a bar are not offered for it.
+     *
+     * @since 1.1
+     */
+    default boolean customizableToolBar(String toolBarId) {
+        return true;
+    }
+
     /** Whether the menu bar uses the platform menu bar. */
     default boolean useSystemMenuBar() {
         return true;

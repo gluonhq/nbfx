@@ -22,11 +22,8 @@ import org.netbeans.api.nbfx.views.DynamicMenu;
 
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
-import javafx.scene.control.CheckMenuItem;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuItem;
-import javafx.scene.control.SeparatorMenuItem;
-import javafx.scene.control.ToolBar;
 import org.netbeans.api.nbfx.views.DynamicMenuRegistration;
 import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
@@ -56,22 +53,9 @@ public final class ViewMenuFactory implements DynamicMenu.Factory {
             ToolBarContainer toolBars = context.lookup(ToolBarContainer.class);
             if (toolBars != null && !toolBars.getToolBars().isEmpty()) {
                 Menu toolbars = new Menu(message("Menu.view.toolbars"));
-                for (ToolBar bar : toolBars.getToolBars()) {
-                    CheckMenuItem item = new CheckMenuItem(name(bar));
-                    item.selectedProperty().bindBidirectional(bar.visibleProperty());
-                    toolbars.getItems().add(item);
-                }
-                toolbars.getItems().add(new SeparatorMenuItem());
-                MenuItem reset = new MenuItem(message("Menu.view.resetToolbars"));
-                reset.setOnAction(event -> toolBars.resetArrangement());
-                toolbars.getItems().add(reset);
+                toolbars.getItems().setAll(ToolBarMenu.items(toolBars));
                 items.add(toolbars);
             }
-        }
-
-        private static String name(ToolBar bar) {
-            String text = bar.getAccessibleText();
-            return text == null || text.isBlank() ? bar.getId() : text;
         }
 
         @Override

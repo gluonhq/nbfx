@@ -26,6 +26,21 @@
         <apidef name="netbeansfx_actions">NetBeansFX Actions API</apidef>
     </apidefs>
     <changes>
+        <change id="command.category">
+            <api name="netbeansfx_actions"/>
+            <summary>A command can say under which name it is listed.</summary>
+            <version major="1" minor="3"/>
+            <date day="17" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>Command.getCategory()</code>: the name of the group a command is listed
+                in where the user chooses among all of them, as to customize the tool bars. It is
+                <code>null</code> by default: the command is listed under its menu, or else under
+                its tool bar.
+            </description>
+            <class package="org.netbeans.api.nbfx.actions" name="Command"/>
+        </change>
         <change id="command.selected">
             <api name="netbeansfx_actions"/>
             <summary>A command that toggles says whether it is on.</summary>

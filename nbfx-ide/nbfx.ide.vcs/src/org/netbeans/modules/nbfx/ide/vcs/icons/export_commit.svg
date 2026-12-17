@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements.  See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership.  The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License.  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied.  See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<!-- A commit, written to a file: drawn for NetBeansFX, in the style and with parts of the icons of NetBeans -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" version="1.1" viewBox="0 0 24 24">
+<svg x="0" y="0" width="20" height="20" viewBox="0 0 16 16">  <defs>
+    <linearGradient id="p13bin" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3D8BCB"/>
+<stop offset="0.75" stop-color="#2A6FB0"/>
+<stop offset="1" stop-color="#1F5A96"/>
+    </linearGradient>
+    <linearGradient id="p13back" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#408BC3"/>
+<stop offset="1" stop-color="#73ABD8"/>
+    </linearGradient>
+    <linearGradient id="p13sheetEdge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#61A022"/>
+<stop offset="1" stop-color="#3A690D"/>
+    </linearGradient>
+    <linearGradient id="p13sheet" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E6F3E0"/>
+<stop offset="1" stop-color="#A3D28E"/>
+    </linearGradient>
+    <linearGradient id="p13rim" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#92C1E0"/>
+<stop offset="0.3" stop-color="#92C1E0"/>
+<stop offset="0.55" stop-color="#6299C8"/>
+      <stop offset="0.8" stop-color="#7BB1DC"/>
+<stop offset="1" stop-color="#4F90C3"/>
+    </linearGradient>
+    <linearGradient id="p13front" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8FC6F0"/>
+<stop offset="0.15" stop-color="#B4DCF9"/>
+<stop offset="0.35" stop-color="#E8F5FF"/>
+      <stop offset="0.5" stop-color="#C4E4FA"/>
+<stop offset="0.75" stop-color="#A8D4F6"/>
+<stop offset="1" stop-color="#7BB5DF"/>
+    </linearGradient>
+    <linearGradient id="p13shade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2E78B7" stop-opacity="0"/>
+<stop offset="0.6" stop-color="#2E78B7" stop-opacity="0.25"/>
+      <stop offset="1" stop-color="#2E78B7" stop-opacity="0.45"/>
+    </linearGradient>
+  </defs>
+  <rect x="3.5" y="13.9" width="9" height="1" rx="0.5" fill="#000" opacity="0.15"/>
+  <path d="M2.5 5.5 V4.5 Q2.5 2.5 4.5 2.5 H11.5 Q13.5 2.5 13.5 4.5 V5.5 Z" fill="url(#p13back)"/>
+  <rect x="2.5" y="2.5" width="11" height="11.5" rx="2.0" fill="none" stroke="url(#p13bin)" stroke-width="0.8"/>
+  <rect x="4.2" y="0.3" width="7.6" height="6" fill="url(#p13sheetEdge)"/>
+  <rect x="5" y="1.1" width="6" height="5.2" fill="url(#p13sheet)"/>
+  <rect x="6" y="2.2" width="4" height="0.9" fill="#81A859"/>
+  <rect x="6" y="3.9" width="2.5" height="0.9" fill="#81A859"/>
+  <path d="M2.5 5.5 H13.5 V12.0 Q13.5 14.0 11.5 14.0 H4.5 Q2.5 14.0 2.5 12.0 Z" fill="url(#p13front)"/>
+  <path d="M2.5 5.5 H13.5 V12.0 Q13.5 14.0 11.5 14.0 H4.5 Q2.5 14.0 2.5 12.0 Z" fill="url(#p13shade)"/>
+  <rect x="2.5" y="5.5" width="11" height="0.9" fill="url(#p13rim)"/>
+  <path d="M2.5 5.5 V12 Q2.5 14 4.5 14 H11.5 Q13.5 14 13.5 12 V5.5" fill="none" stroke="url(#p13bin)" stroke-width="0.8"/>
+</svg>
+<g transform="translate(12 11)">
+<path d="M3.5 12.5V7.5H.5V5.5L6 .5L11.5 5.5V7.5H8.5V12.5Z" fill="#fbc26d" stroke="#a87237" stroke-linejoin="miter"/>
+</g>
+</svg>

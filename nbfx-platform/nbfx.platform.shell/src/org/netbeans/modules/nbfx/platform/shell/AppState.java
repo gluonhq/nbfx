@@ -29,9 +29,11 @@ import org.netbeans.modules.nbfx.platform.workspace.DockTrees;
 import org.netbeans.api.nbfx.editor.EditorSettings;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -67,6 +69,8 @@ public final class AppState {
     private static final String WINDOW_MAXIMIZED = "window.maximized";
     private static final String TOOLBARS = "toolbars.arrangement";
     private static final String TOOLBARS_HIDDEN = "toolbars.hidden";
+    private static final String TOOLBARS_ITEMS_NODE = "toolbars.items";
+    private static final String TOOLBARS_SMALL_ICONS = "toolbars.smallIcons";
     private static final String VIEW_SHOW_LINE_NUMBERS = "view.showLineNumbers";
     private static final String VIEW_SHOW_BREADCRUMBS = "view.showBreadcrumbs";
     private static final String EDITOR_INDENTATION = "editor.indentation";
@@ -147,6 +151,14 @@ public final class AppState {
      * tracking further user reorderings into the snapshot.
      */
     public void initToolbars(ToolBarContainer toolBars) {
+        if (toolBars.items() != null) {
+            toolBars.items().keep(toolBarItems(), this::keepToolBarItems);
+            toolBars.smallIconsProperty().set(prefs.getBoolean(TOOLBARS_SMALL_ICONS, false));
+            toolBars.smallIconsProperty().addListener((value, was, now) -> {
+                prefs.putBoolean(TOOLBARS_SMALL_ICONS, now);
+                flush();
+            });
+        }
         String stored = get(TOOLBARS, null);
         if (stored != null) {
             toolBars.applyArrangement(stored);
@@ -159,6 +171,35 @@ public final class AppState {
         toolbarHidden = toolBars.getHiddenToolBarIds();
         toolBars.setOnArrangementChanged(() -> toolbarArrangement = toolBars.getArrangement());
         toolBars.setOnVisibilityChanged(() -> toolbarHidden = toolBars.getHiddenToolBarIds());
+    }
+
+    /** What was kept of what the user put on each tool bar, by the id of the bar. */
+    private Map<String, String> toolBarItems() {
+        Map<String, String> kept = new HashMap<>();
+        try {
+            Preferences node = prefs.node(TOOLBARS_ITEMS_NODE);
+            for (String bar : node.keys()) {
+                kept.put(bar, node.get(bar, ""));
+            }
+        } catch (BackingStoreException | RuntimeException ex) {
+            LOG.log(Level.WARNING, "Failed to read what is on the tool bars", ex);
+        }
+        return kept;
+    }
+
+    /** Keeps what the user put on a tool bar, at once; {@code null} when it has what is registered. */
+    private void keepToolBarItems(String bar, String items) {
+        try {
+            Preferences node = prefs.node(TOOLBARS_ITEMS_NODE);
+            if (items == null) {
+                node.remove(bar);
+            } else {
+                node.put(bar, items);
+            }
+            flush();
+        } catch (RuntimeException ex) {
+            LOG.log(Level.WARNING, "Failed to keep what is on the tool bar " + bar, ex);
+        }
     }
 
     /**

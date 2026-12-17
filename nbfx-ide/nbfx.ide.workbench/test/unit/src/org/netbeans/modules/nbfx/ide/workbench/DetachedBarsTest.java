@@ -44,6 +44,7 @@ import org.netbeans.api.nbfx.actions.RunnableCommand;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.junit.NbModuleSuite;
 import org.netbeans.junit.NbTestCase;
+import org.netbeans.modules.nbfx.ide.actions.IdeActionIds;
 import org.netbeans.modules.nbfx.platform.shell.ToolBarContainer;
 import org.netbeans.modules.nbfx.platform.shell.ToolBarHost;
 import org.netbeans.api.nbfx.shell.DetachedBarsContext;
@@ -153,6 +154,36 @@ public class DetachedBarsTest extends NbTestCase {
             assertFalse("a hidden detached toolbar still takes up space", detachedFile.isManaged());
             return null;
         });
+    }
+
+    public void testTheToolBarsHaveWhatTheUserPutOnThoseOfTheMainWindow() throws Exception {
+        startFx();
+        java.util.prefs.Preferences preferences =
+                java.util.prefs.Preferences.userRoot().node("nbfx-test-detached-" + System.nanoTime());
+        // As it is kept: what was registered, and what is on the bar.
+        preferences.node("toolbars.items").put("edit", ActionIds.UNDO + "\n" + ActionIds.REDO + "\n\n"
+                + ActionIds.REDO + "\n" + IdeActionIds.FIND_USAGES);
+        try {
+            ScenarioSupport.onFx(() -> {
+                RecordingRegistry registry = new RecordingRegistry();
+                org.netbeans.api.nbfx.shell.ShellIconProvider icons =
+                        (id, size) -> new javafx.scene.shape.Rectangle(size, size);
+                Lookup services = new ProxyLookup(Lookups.fixed(registry, icons), Lookup.getDefault());
+                ToolBarContainer main = new org.netbeans.modules.nbfx.platform.shell.ShellToolBars(
+                        new org.netbeans.api.nbfx.shell.ShellContext(services)).container();
+                new org.netbeans.modules.nbfx.platform.shell.AppState(preferences).initToolbars(main);
+                VBox box = (VBox) DetachedBars.create(new DetachedBarsContext(services,
+                        new SimpleObjectProperty<EditorDocument>(), new ArrayList<>()), () -> main);
+
+                ToolBar edit = ((ToolBarContainer) box.getChildren().get(1)).getToolBars().stream()
+                        .filter(bar -> "edit".equals(bar.getId())).findFirst().orElseThrow();
+                assertEquals(List.of(ActionIds.REDO, IdeActionIds.FIND_USAGES), edit.getItems().stream()
+                        .map(item -> ((javafx.scene.control.ButtonBase) item).getTooltip().getText()).toList());
+                return null;
+            });
+        } finally {
+            preferences.removeNode();
+        }
     }
 
     private static void startFx() throws Exception {

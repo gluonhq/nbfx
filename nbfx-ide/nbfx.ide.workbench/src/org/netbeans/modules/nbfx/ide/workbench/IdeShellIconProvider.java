@@ -67,6 +67,59 @@ final class IdeShellIconProvider implements ShellIconProvider {
         ICONS.put(IdeActionIds.TEST, "test.png");
         ICONS.put(IdeActionIds.RUN, "run.png");
         ICONS.put(IdeActionIds.DEBUG_FILE, "debug.png");
+        // For the tool bars only, each drawn as an SVG and made an image of 64 pixels out of it
+        // ("rsvg-convert -w 64 -h 64"): see #229 for the rest.
+        ICONS.put(IdeActionIds.NEW_FILE, "icons/new_file.png");
+        ICONS.put(IdeActionIds.CLOSE_PROJECT, "icons/close_project.png");
+        ICONS.put(IdeActionIds.CLOSE_ALL_PROJECTS, "icons/close_all_projects.png");
+        ICONS.put(IdeActionIds.NEXT_PROJECT, "icons/next_project.png");
+        ICONS.put(IdeActionIds.PREVIOUS_PROJECT, "icons/previous_project.png");
+        ICONS.put(IdeActionIds.SAVE_PROJECT, "icons/save_project.png");
+        ICONS.put(IdeActionIds.FILE_FIND, "icons/find_in_folders.png");
+        ICONS.put(IdeActionIds.FIND_USAGES, "icons/find_usages.png");
+        ICONS.put(IdeActionIds.FIND_IN_PROJECTS, "icons/find_in_projects.png");
+        ICONS.put(IdeActionIds.REPLACE_IN_PROJECTS, "icons/replace_in_projects.png");
+        ICONS.put(IdeActionIds.INSPECT_MEMBERS, "icons/inspect_members.png");
+        ICONS.put(IdeActionIds.INSPECT_FILE_MEMBERS, "icons/inspect_file_members.png");
+        ICONS.put(IdeActionIds.GO_TO_SOURCE, "icons/go_to_source.png");
+        ICONS.put(IdeActionIds.GO_TO_DECLARATION, "icons/go_to_declaration.png");
+        ICONS.put(IdeActionIds.GO_TO_SUPER_IMPLEMENTATION, "icons/go_to_super_implementation.png");
+        ICONS.put(IdeActionIds.GO_TO_IMPLEMENTATION, "icons/go_to_implementation.png");
+        ICONS.put(IdeActionIds.JAVADOC, "icons/javadoc.png");
+        ICONS.put(IdeActionIds.TOGGLE_BREAKPOINT, "icons/toggle_breakpoint.png");
+        ICONS.put(IdeActionIds.DEBUG_CONTINUE, "icons/debug_continue.png");
+        ICONS.put(IdeActionIds.DEBUG_STEP_OVER, "icons/debug_step_over.png");
+        ICONS.put(IdeActionIds.DEBUG_STEP_INTO, "icons/debug_step_into.png");
+        ICONS.put(IdeActionIds.DEBUG_STEP_OUT, "icons/debug_step_out.png");
+        ICONS.put(IdeActionIds.DEBUG_STOP, "icons/debug_stop.png");
+        ICONS.put(IdeActionIds.SELECT_PLUGINS, "icons/plugins.png");
+        ICONS.put(ActionIds.FIND_NEXT, "icons/find_next.png");
+        ICONS.put(ActionIds.FIND_PREVIOUS, "icons/find_previous.png");
+        ICONS.put(ActionIds.FIND_SELECTION, "icons/find_selection.png");
+        ICONS.put(ActionIds.REPLACE, "icons/replace.png");
+        ICONS.put(ActionIds.TOGGLE_SEARCH_HIGHLIGHT, "icons/toggle_highlight.png");
+        ICONS.put(ActionIds.SHIFT_LINE_LEFT, "icons/shift_line_left.png");
+        ICONS.put(ActionIds.SHIFT_LINE_RIGHT, "icons/shift_line_right.png");
+        ICONS.put(ActionIds.COMMENT_LINES, "icons/comment.png");
+        ICONS.put(ActionIds.UNCOMMENT_LINES, "icons/uncomment.png");
+        ICONS.put(ActionIds.CLOSE_DOCUMENT, "icons/close_document.png");
+        ICONS.put(ActionIds.CLOSE_ALL_DOCUMENTS, "icons/close_all_documents.png");
+        ICONS.put(ActionIds.CLOSE_OTHER_DOCUMENTS, "icons/close_other_documents.png");
+        ICONS.put(ActionIds.RESET_WINDOWS, "icons/reset_windows.png");
+        ICONS.put(ActionIds.SELECT_OPTIONS, "icons/options.png");
+        ICONS.put(ActionIds.SELECT_PROPERTIES, "icons/properties.png");
+        ICONS.put(ActionIds.SHOW_PROGRESS, "icons/progress.png");
+        ICONS.put(ActionIds.OUTPUT_WRAP_TEXT, "icons/output_wrap.png");
+        ICONS.put(ActionIds.OUTPUT_LARGER_FONT, "icons/output_larger_font.png");
+        ICONS.put(ActionIds.OUTPUT_SMALLER_FONT, "icons/output_smaller_font.png");
+        ICONS.put(ActionIds.OUTPUT_SAVE_AS, "icons/output_save_as.png");
+        ICONS.put(ActionIds.OUTPUT_CLEAR, "icons/output_clear.png");
+        ICONS.put(ActionIds.OUTPUT_CLOSE, "icons/output_close.png");
+        // These bring the one of the menus, which is too small.
+        ICONS.put(ActionIds.SELECT_OUTPUT, "icons/output.png");
+        ICONS.put(IdeActionIds.SELECT_NAVIGATOR, "icons/navigator.png");
+        ICONS.put(IdeActionIds.SELECT_USAGES, "icons/usages.png");
+        ICONS.put(IdeActionIds.SELECT_SEARCH_RESULTS, "icons/search_results.png");
     }
 
     private final Map<String, Image> imageCache = new HashMap<>();
@@ -74,7 +127,7 @@ final class IdeShellIconProvider implements ShellIconProvider {
     @Override
     public Node icon(String commandId, double size) {
         String resource = ICONS.get(commandId);
-        if (resource == null) {
+        if (resource == null || resource.startsWith("icons/") && size <= ShellIconProvider.MENU_SIZE) {
             return null;
         }
         String name = size <= ShellIconProvider.MENU_SIZE
