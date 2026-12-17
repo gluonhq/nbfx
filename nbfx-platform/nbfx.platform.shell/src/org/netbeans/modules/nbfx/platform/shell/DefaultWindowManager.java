@@ -1654,7 +1654,6 @@ final class DefaultWindowManager implements WindowManager {
                     return false;
                 }
             }
-            }
         }
         if (restoreAtAnchor) {
             Anchor<TabPane> anchor = window.anchor();

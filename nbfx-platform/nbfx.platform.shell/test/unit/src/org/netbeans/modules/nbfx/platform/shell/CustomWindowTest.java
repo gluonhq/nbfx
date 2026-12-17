@@ -29,6 +29,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 import org.junit.Test;
+import org.netbeans.api.nbfx.layout.DockGroupId;
+import org.netbeans.api.nbfx.layout.LayoutNode;
 import org.netbeans.api.nbfx.shell.CustomWindowProvider;
 import org.netbeans.api.nbfx.shell.CustomWindowRestoration;
 import org.netbeans.api.nbfx.shell.DockWindow;
@@ -296,11 +298,12 @@ public class CustomWindowTest {
                         () -> java.util.List.of(), () -> null, appState);
                 WindowId id = WindowId.of("product:window.automatic");
                 Map<String, String> payload = Map.of("selection", "saved", "empty", "");
+                LayoutNode layout = new LayoutNode.Group(DockGroupId.of("product:inspector"));
                 WindowOptions options = new WindowOptions(WindowKind.CUSTOM,
                         ShellProfileRegistry.find("presentation").orElseThrow(), "Saved\tTitle",
                         null, null, false, 300, 200, false, true, WindowDecoration.UNDECORATED,
                         WindowClosePolicy.HIDE);
-                original = originalManager.createCustomWindow(id, options, new FakeContent(id, payload));
+                original = originalManager.createCustomWindow(id, options, new FakeContent(id, payload, layout));
                 Stage originalStage = (Stage) original.window();
                 originalStage.setX(70);
                 originalStage.setY(80);
@@ -686,16 +689,22 @@ public class CustomWindowTest {
         private final WindowId id;
         private final StackPane root = new StackPane();
         private final Map<String, String> payload;
+        private final LayoutNode layout;
         private boolean closed;
         private boolean failSave;
 
         FakeContent(WindowId id) {
-            this(id, Map.of());
+            this(id, Map.of(), null);
         }
 
         FakeContent(WindowId id, Map<String, String> payload) {
+            this(id, payload, null);
+        }
+
+        FakeContent(WindowId id, Map<String, String> payload, LayoutNode layout) {
             this.id = id;
             this.payload = Map.copyOf(payload);
+            this.layout = layout;
         }
 
         @Override
@@ -713,7 +722,7 @@ public class CustomWindowTest {
             if (failSave) {
                 throw new IllegalStateException("save failed");
             }
-            return new WindowContentState(id, null, payload);
+            return new WindowContentState(id, layout, payload);
         }
 
         @Override
