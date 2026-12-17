@@ -154,7 +154,7 @@ final class GitSelection {
         boolean other = !Objects.equals(now, tree);
         tree = now;
         unversioned.set(now == null);
-        nothingToDiff.set(GitActions.diffTarget() == null);
+        nothingToDiff.set(!GitActions.hasTargets());
         tell(reads.last(now));
         if (now != null && (other || again)) {
             reads.read(now, read -> {

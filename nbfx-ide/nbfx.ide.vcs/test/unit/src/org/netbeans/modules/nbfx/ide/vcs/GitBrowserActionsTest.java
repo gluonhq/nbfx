@@ -157,7 +157,7 @@ public class GitBrowserActionsTest {
         Files.writeString(root.resolve("b.txt"), "new\n", StandardCharsets.UTF_8);
         GitRepositoryInfo repository = GitRefs.read(root);
 
-        JavaFxTestSupport.onFx(() -> actions.add(repository, root.resolve("a.txt")));
+        JavaFxTestSupport.onFx(() -> actions.add(repository, List.of(root.resolve("a.txt"))));
 
         assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
         JavaFxTestSupport.onFx(() -> { });
@@ -174,7 +174,7 @@ public class GitBrowserActionsTest {
         org.openide.filesystems.FileObject file = org.openide.filesystems.FileUtil.toFileObject(
                 root.resolve("a.txt").toFile());
         GitMenuEntries entries = JavaFxTestSupport.onFx(() -> new GitMenuEntries(false,
-                new GitActions(new GitRepositoryReads(GitRefs::read), () -> root, () -> { }, () -> file,
+                new GitActions(new GitRepositoryReads(GitRefs::read), () -> root, () -> { }, () -> List.of(file),
                         () -> { }, () -> { })));
 
         JavaFxTestSupport.onFx(() -> entries.add.fire());
@@ -204,7 +204,7 @@ public class GitBrowserActionsTest {
             ok.fire();
         });
 
-        JavaFxTestSupport.onFx(() -> actions.commit(repository, root.resolve("a.txt")));
+        JavaFxTestSupport.onFx(() -> actions.commit(repository, List.of(root.resolve("a.txt"))));
 
         assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
         answers.interrupt();
@@ -254,7 +254,7 @@ public class GitBrowserActionsTest {
             ok.fire();
         });
 
-        JavaFxTestSupport.onFx(() -> actions.commit(repository, root.resolve("src")));
+        JavaFxTestSupport.onFx(() -> actions.commit(repository, List.of(root.resolve("src"))));
 
         assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
         answers.interrupt();
@@ -294,7 +294,7 @@ public class GitBrowserActionsTest {
             ok.fire();
         });
 
-        JavaFxTestSupport.onFx(() -> actions.revert(repository, root.resolve("src")));
+        JavaFxTestSupport.onFx(() -> actions.revert(repository, List.of(root.resolve("src"))));
 
         assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
         answers.interrupt();
@@ -319,7 +319,7 @@ public class GitBrowserActionsTest {
             said.countDown();
         });
 
-        JavaFxTestSupport.onFx(() -> actions.commit(repository, root.resolve("a.txt")));
+        JavaFxTestSupport.onFx(() -> actions.commit(repository, List.of(root.resolve("a.txt"))));
 
         assertTrue("nothing was said", said.await(10, TimeUnit.SECONDS));
         answers.interrupt();
@@ -351,7 +351,7 @@ public class GitBrowserActionsTest {
             ok.fire();
         });
 
-        JavaFxTestSupport.onFx(() -> actions.revert(repository, root.resolve("a.txt")));
+        JavaFxTestSupport.onFx(() -> actions.revert(repository, List.of(root.resolve("a.txt"))));
 
         assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
         answers.interrupt();
@@ -379,7 +379,7 @@ public class GitBrowserActionsTest {
             said.countDown();
         });
 
-        JavaFxTestSupport.onFx(() -> actions.revert(repository, root.resolve("a.txt")));
+        JavaFxTestSupport.onFx(() -> actions.revert(repository, List.of(root.resolve("a.txt"))));
 
         assertTrue("nothing was said", said.await(10, TimeUnit.SECONDS));
         answers.interrupt();
@@ -439,7 +439,7 @@ public class GitBrowserActionsTest {
             ((javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK)).fire();
         });
 
-        JavaFxTestSupport.onFx(() -> actions.checkoutFiles(repository, root.resolve("a.txt")));
+        JavaFxTestSupport.onFx(() -> actions.checkoutFiles(repository, List.of(root.resolve("a.txt"))));
 
         assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
         answers.interrupt();
@@ -639,15 +639,15 @@ public class GitBrowserActionsTest {
         Files.writeString(root.resolve("a.txt"), "changed elsewhere\n", StandardCharsets.UTF_8);
 
         // From the tag: what it has and differs; not what was added since, which stays.
-        GitBrowserActions.Differing fromTag = GitBrowserActions.differing(root, root.resolve("src"), "v1");
+        GitBrowserActions.Differing fromTag = GitBrowserActions.differing(root, List.of(root.resolve("src")), "v1");
         assertEquals(null, fromTag.problem());
         assertEquals(List.of("src/b.txt Modified", "src/gone.txt Deleted"), fromTag.files().stream()
                 .map(file -> file.path() + " " + GitStatusPane.label(file.unstaged())).toList());
         // From the index: what is on disk otherwise than staged.
-        assertEquals(List.of("src/gone.txt"), GitBrowserActions.differing(root, root.resolve("src"), null).files().stream()
+        assertEquals(List.of("src/gone.txt"), GitBrowserActions.differing(root, List.of(root.resolve("src")), null).files().stream()
                 .map(org.netbeans.modules.nbfx.ide.vcs.model.VcsFileStatus::path).toList());
         // What names no commit has no files, and says why.
-        GitBrowserActions.Differing ofNone = GitBrowserActions.differing(root, root.resolve("src"), "no-such-branch");
+        GitBrowserActions.Differing ofNone = GitBrowserActions.differing(root, List.of(root.resolve("src")), "no-such-branch");
         assertTrue(ofNone.files().isEmpty());
         assertEquals("\"no-such-branch\" names no revision or branch.", ofNone.problem());
     }
@@ -657,11 +657,11 @@ public class GitBrowserActionsTest {
         aConflict();
         Files.writeString(root.resolve("src/c.txt"), "changed\n", StandardCharsets.UTF_8);
 
-        assertEquals(null, GitBrowserActions.differing(root, root.resolve("src"), "HEAD").problem());
+        assertEquals(null, GitBrowserActions.differing(root, List.of(root.resolve("src")), "HEAD").problem());
         assertEquals(List.of("src/b.txt null true", "src/c.txt MODIFIED false"),
-                GitBrowserActions.differing(root, root.resolve("src"), "HEAD").files().stream()
+                GitBrowserActions.differing(root, List.of(root.resolve("src")), "HEAD").files().stream()
                         .map(file -> file.path() + " " + file.unstaged() + " " + file.conflicted()).toList());
-        assertEquals(List.of("src/c.txt"), GitBrowserActions.differing(root, root.resolve("src"), null).files().stream()
+        assertEquals(List.of("src/c.txt"), GitBrowserActions.differing(root, List.of(root.resolve("src")), null).files().stream()
                 .map(org.netbeans.modules.nbfx.ide.vcs.model.VcsFileStatus::path).toList());
     }
 
@@ -696,6 +696,174 @@ public class GitBrowserActionsTest {
 
         assertEquals("first\n", Files.readString(root.resolve("src/c.txt")));
         assertEquals("only staged", GitClient.result(root, java.util.Map.of(), "show", ":src/d.txt").output().strip());
+    }
+
+    /** Three folders with a file each, committed, and each file changed; {@code src/c} is never selected. */
+    private void threeFolders() throws Exception {
+        for (String folder : List.of("src/a", "src/b", "src/c")) {
+            Files.createDirectories(root.resolve(folder));
+            Files.writeString(root.resolve(folder).resolve("file.txt"), "first\n", StandardCharsets.UTF_8);
+        }
+        GitRefsTest.git(root, "add", "-A");
+        GitRefsTest.git(root, "commit", "--quiet", "-m", "folders");
+        for (String folder : List.of("src/a", "src/b", "src/c")) {
+            Files.writeString(root.resolve(folder).resolve("file.txt"), "changed\n", StandardCharsets.UTF_8);
+        }
+    }
+
+    private List<java.nio.file.Path> twoOfThem() {
+        return List.of(root.resolve("src/a"), root.resolve("src/b"));
+    }
+
+    private List<String> changedPaths() throws Exception {
+        return GitClient.status(root).files().stream()
+                .map(org.netbeans.modules.nbfx.ide.vcs.model.VcsFileStatus::path).sorted().toList();
+    }
+
+    /** Runs {@code action}, answers its dialog with OK once its files are listed, and gives what it said and listed. */
+    private List<String> acceptedAsProposed(Consumer<javafx.scene.control.DialogPane> before, Runnable action) throws Exception {
+        List<String> told = new CopyOnWriteArrayList<>();
+        Thread answers = answer(pane -> {
+            before.accept(pane);
+            @SuppressWarnings("unchecked")
+            javafx.scene.control.TableView<GitBrowserActions.FileList.Row> files =
+                    (javafx.scene.control.TableView<GitBrowserActions.FileList.Row>) pane.lookup(".git-file-list");
+            Runnable check = () -> {
+                if (told.isEmpty() && !files.getItems().isEmpty()) {
+                    told.add(((javafx.scene.control.Label) pane.lookup(".git-commit-scope")).getText());
+                    files.getItems().forEach(row -> told.add(row.file().path()));
+                    ((javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK)).fire();
+                }
+            };
+            files.getItems().addListener((javafx.beans.InvalidationListener) items ->
+                    javafx.application.Platform.runLater(check));
+            javafx.application.Platform.runLater(check);
+        });
+        JavaFxTestSupport.onFx(action::run);
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        answers.interrupt();
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+        return told;
+    }
+
+    @Test
+    public void addOfSeveralFoldersStagesThemAndNotTheFolderThatHoldsThemAll() throws Exception {
+        threeFolders();
+        GitRepositoryInfo repository = GitRefs.read(root);
+
+        JavaFxTestSupport.onFx(() -> actions.add(repository, twoOfThem()));
+
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+        assertEquals(List.of("src/a/file.txt", "src/b/file.txt"), GitClient.status(root).files(
+                org.netbeans.modules.nbfx.ide.vcs.model.VcsCompareMode.HEAD_VS_INDEX).stream()
+                .map(org.netbeans.modules.nbfx.ide.vcs.model.VcsFileStatus::path).sorted().toList());
+    }
+
+    @Test
+    public void commitOfSeveralFoldersIsOfThemAndNotOfTheFolderThatHoldsThemAll() throws Exception {
+        threeFolders();
+        GitRefsTest.git(root, "add", "src/c/file.txt");
+        GitRepositoryInfo repository = GitRefs.read(root);
+
+        assertEquals(List.of("Commits every change in src/a, src/b: 2 files.", "src/a/file.txt", "src/b/file.txt"),
+                acceptedAsProposed(pane -> ((javafx.scene.control.TextArea) pane.lookup(".text-area")).setText("two of them"),
+                        () -> actions.commit(repository, twoOfThem())));
+
+        GitClient.Result last = GitClient.result(root, java.util.Map.of(), "log", "-1", "--format=%s", "--name-only");
+        assertEquals(List.of("two of them", "src/a/file.txt", "src/b/file.txt"),
+                last.output().lines().filter(line -> !line.isBlank()).toList());
+        assertEquals("staged, and left so", List.of("src/c/file.txt"), changedPaths());
+    }
+
+    @Test
+    public void revertOfSeveralFoldersIsOfThemAndNotOfTheFolderThatHoldsThemAll() throws Exception {
+        threeFolders();
+        Files.createDirectories(root.resolve("src/b/new"));
+        Files.writeString(root.resolve("src/b/new/file.txt"), "new\n", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("src/new.txt"), "new, and beside them\n", StandardCharsets.UTF_8);
+        GitRepositoryInfo repository = GitRefs.read(root);
+
+        assertEquals(List.of("Reverts the changes that are not committed in src/a, src/b: 3 files. They are lost.",
+                "src/a/file.txt", "src/b/file.txt", "src/b/new/file.txt"),
+                acceptedAsProposed(pane -> pane.lookupAll(".check-box").stream()
+                        .map(box -> (javafx.scene.control.CheckBox) box)
+                        .filter(box -> "Remove also new files and folders".equals(box.getText()))
+                        .forEach(box -> box.setSelected(true)),
+                        () -> actions.revert(repository, twoOfThem())));
+
+        assertEquals(List.of("src/c/file.txt", "src/new.txt"), changedPaths());
+        assertFalse("a new folder goes with its files", Files.exists(root.resolve("src/b/new")));
+        assertEquals("changed\n", Files.readString(root.resolve("src/c/file.txt")));
+    }
+
+    @Test
+    public void checkoutFilesOfSeveralFoldersIsOfThemAndNotOfTheFolderThatHoldsThemAll() throws Exception {
+        threeFolders();
+        GitRepositoryInfo repository = GitRefs.read(root);
+
+        List<String> told = acceptedAsProposed(pane -> { }, () -> actions.checkoutFiles(repository, twoOfThem()));
+
+        assertEquals(List.of("src/a/file.txt", "src/b/file.txt"), told.subList(1, told.size()));
+        assertEquals(List.of("src/c/file.txt"), changedPaths());
+    }
+
+    @Test
+    public void ignoreOfSeveralFoldersWritesEachOfThemAndUnignoreTakesEachOut() throws Exception {
+        for (String folder : List.of("out/a/in", "out/b", "out/c")) {
+            Files.createDirectories(root.resolve(folder));
+            Files.writeString(root.resolve(folder).resolve("made.txt"), "made\n", StandardCharsets.UTF_8);
+        }
+        GitRepositoryInfo repository = GitRefs.read(root);
+        // One that is in another of them is ignored with that one.
+        List<java.nio.file.Path> selected = List.of(root.resolve("out/a/in"), root.resolve("out/a"), root.resolve("out/b"));
+        assertEquals(new GitIgnore.State(true, false), GitIgnore.state(root, selected));
+
+        JavaFxTestSupport.onFx(() -> actions.ignore(repository, selected));
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+        assertEquals("/out/a/\n/out/b/\n", Files.readString(root.resolve(".gitignore")));
+        assertEquals(new GitIgnore.State(false, true), GitIgnore.state(root, selected));
+        // One that is ignored and one that is not: neither can be done with both.
+        assertEquals(new GitIgnore.State(false, false),
+                GitIgnore.state(root, List.of(root.resolve("out/a"), root.resolve("out/c"))));
+
+        done = new CountDownLatch(1);
+        GitBrowserActions again = new GitBrowserActions(done::countDown, (title, said) -> failures.add(title + ": " + said));
+        JavaFxTestSupport.onFx(() -> again.unignore(repository, selected));
+        assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+        assertEquals("", Files.readString(root.resolve(".gitignore")));
+    }
+
+    @Test
+    public void severalAreCalledByTheirPathsAndOneByItsName() throws Exception {
+        threeFolders();
+        Files.createDirectories(root.resolve("test/a"));
+        GitBrowserActions.Chosen one = GitBrowserActions.Chosen.of(root, List.of(root.resolve("src/a")));
+        assertEquals("a", one.name());
+        assertTrue("a folder", one.listed());
+        GitBrowserActions.Chosen file = GitBrowserActions.Chosen.of(root, List.of(root.resolve("src/a/file.txt")));
+        assertEquals("file.txt", file.name());
+        assertFalse(file.listed());
+        // Two of one name are told apart.
+        assertEquals("src/a, test/a", GitBrowserActions.Chosen.of(root,
+                List.of(root.resolve("src/a"), root.resolve("test/a"))).name());
+        assertEquals("src/a, src/b, src/c and 1 more", GitBrowserActions.Chosen.of(root, List.of(root.resolve("src/a"),
+                root.resolve("src/b"), root.resolve("src/c"), root.resolve("test/a"))).name());
+        // A file and the folder it is in: the folder. The tree itself: all of it.
+        assertEquals(List.of("src/a"), GitBrowserActions.Chosen.of(root,
+                List.of(root.resolve("src/a/file.txt"), root.resolve("src/a"))).named());
+        assertTrue(GitBrowserActions.Chosen.of(root, List.of(root.resolve("src/a"), root)).all());
+        // One that is elsewhere: nothing is done with the others either.
+        java.nio.file.Path elsewhere = temp.newFolder("elsewhere").toPath();
+        GitBrowserActions.Chosen outside = GitBrowserActions.Chosen.of(root, List.of(root.resolve("src/a"), elsewhere));
+        assertEquals(elsewhere, outside.outside());
+        assertTrue(outside.paths().isEmpty());
     }
 
     /** A folder with three files, committed. */
@@ -743,7 +911,7 @@ public class GitBrowserActionsTest {
                     javafx.application.Platform.runLater(check));
             javafx.application.Platform.runLater(check);
         });
-        JavaFxTestSupport.onFx(() -> actions.checkoutFiles(repository, root.resolve("src")));
+        JavaFxTestSupport.onFx(() -> actions.checkoutFiles(repository, List.of(root.resolve("src"))));
         assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
         answers.interrupt();
         JavaFxTestSupport.onFx(() -> { });
@@ -792,7 +960,7 @@ public class GitBrowserActionsTest {
             read.start();
         });
 
-        JavaFxTestSupport.onFx(() -> actions.checkoutFiles(repository, root.resolve("src")));
+        JavaFxTestSupport.onFx(() -> actions.checkoutFiles(repository, List.of(root.resolve("src"))));
 
         assertTrue("the browser was not told to read again", done.await(10, TimeUnit.SECONDS));
         answers.interrupt();

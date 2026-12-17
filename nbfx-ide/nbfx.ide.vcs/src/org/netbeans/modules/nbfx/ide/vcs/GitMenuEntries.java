@@ -139,6 +139,16 @@ final class GitMenuEntries {
     }
 
     /**
+     * Shown or not, those of the files and the folders the menu is of: the Diffs, and what
+     * changes them or what git has of them. Without any there is nothing for them to be of.
+     */
+    void setOfFilesVisible(boolean visible) {
+        for (MenuItem entry : List.of(diff, add, commit, checkoutFiles, revert, ignore)) {
+            entry.setVisible(visible);
+        }
+    }
+
+    /**
      * Tells the entries of the repository apart by what it has: without a branch checked out
      * there is none to start a branch or a tag from, nor to pull into or to push; without one it
      * tracks none to compare with, to pull from or to push to unasked; without a remote none to
