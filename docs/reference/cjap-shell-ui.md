@@ -139,7 +139,7 @@ Workspace / Settings / Diagnostics / Contributions
 | `api.actions` | T2-FX | commands/registry/references |
 | `api.nodes` | M | explorer model |
 | `api.editor` | T2-FX | editor document/service |
-| `api.theme` | T2-FX | theme metadata, typed tokens, manager/scope/policy contracts and the `@ThemeTokenRegistration` processor (`@ThemeRegistration` and product theme-policy wiring follow) |
+| `api.theme` | T2-FX | theme metadata, typed tokens, manager/scope/policy contracts and the `@ThemeTokenRegistration` processor (`@ThemeRegistration`, live matrix and `platform.design` follow) |
 | `api.workspace` | M | product workspace |
 | `api.settings` | M | settings |
 | `api.dialogs` | T2-FX | dialogs/notifications/About |
@@ -289,8 +289,23 @@ A product module registers a public no-argument `ThemePolicyProvider` service wi
 `@ServiceProvider(service = ThemePolicyProvider.class)`. `ThemePolicyProvider.resolve(id, lookup)`
 returns the one matching policy, empty when none matches, and fails on a null provider/policy or
 duplicate matches. Policy defaults are validated (atomic non-blank ids, non-null mode, copied
-distinct accent ids). Wiring the resolved policy into the shell/product-manager startup follows the
-remaining CJAP-3 theme integration.
+distinct accent ids).
+
+The standalone `ShellApplication` resolves the provider matching `Product.themePolicyId()` from its
+shell lookup before creating the main scene; a missing provider fails startup deterministically and
+releases the theme installation. Every product declaring `themePolicyId` must ship a matching
+`ThemePolicyProvider`; the neutral platform distribution has none. It passes the policy to
+`ThemeManager.configure(policy)`: `defaultTheme`, `mode` and the first shipped accent seed a fresh
+profile; explicit user selections are preserved when `userSelectable` is true; policy-seeded
+defaults are marked separately so later product default changes apply unless the user chose a
+value (legacy stored preferences count as user choices); a fixed policy (`userSelectable=false`)
+enforces its defaults, clears user-choice markers and rejects theme/mode/accent mutations; accent
+selection is limited to `shippedAccents` (empty exposes only `default`). A concrete
+`LIGHT`/`DARK` mode requires a `defaultTheme` with that color scheme; `SYSTEM` follows the OS and
+uses `defaultTheme` when its scheme matches the OS (otherwise the matching brand palette). Unknown
+themes/accents and mismatched pairs fail without mutating state. `dispose()` clears the active
+policy. Embedded shells keep host-owned theming and do not configure the application theme manager
+from product metadata.
 
 ### 5.5 Chrome profile policy
 
@@ -1901,6 +1916,8 @@ public interface ThemeManager {
     List<Theme> themes();
     List<String> accentSchemes();
     ThemeMode mode();              // configured SYSTEM/LIGHT/DARK selection
+    void configure(ThemePolicy policy);
+    Optional<ThemePolicy> policy();
     void setTheme(String id);
     void setMode(ThemeMode mode);
     void setAccentScheme(String id);
@@ -1918,7 +1935,12 @@ public interface ThemeManager {
 ```
 
 `ThemeManager` is published as a service by `platform.theme`; the implementation module exports no
-public package and the legacy `NbfxTheme` engine facade is internal. `install()` starts
+public package and the legacy `NbfxTheme` engine facade is internal. `configure(ThemePolicy)` applies
+a product policy's defaults and selection constraints (policy-seeded values do not become user
+choices; mismatched concrete defaultTheme/mode pairs are rejected; fixed policies force defaults and
+reject mutations), `policy()` reports the active policy and is cleared by `dispose()`, and the
+internal View > Theme menu disables selections (including the accent submenu) when the policy is not
+user-selectable while exposing only shipped accents. `install()` starts
 application-wide theme application (OS color-scheme following and windows shown later),
 `dispose()` releases application-wide listeners, window/dialog attachment listeners and tracked
 scenes, and `attach`/`attachIfInstalled` apply the active theme to scenes, windows or dialog panes.
@@ -1977,8 +1999,9 @@ applications using those modules without the standalone shell must install a man
 host scope; popups with separate scenes in embedded hosts are not covered by the root scope yet. The
 internal View > Theme menu uses the manager for mode, theme and accent selection.
 `NbfxTheme.apply(Scene)` no longer installs global listeners, and `platform.theme` 1.2 exports no
-package (consumers compile against `api.theme` 1.2 and keep `platform.theme` as runtime
-implementation). Remaining CJAP-3 work is `@ThemeRegistration`, product `themePolicyId` wiring, the
+package (consumers compile against `api.theme` 1.3 and keep `platform.theme` as runtime
+implementation). Product theme policies are wired into standalone startup before the main scene is
+shown; remaining CJAP-3 work is `@ThemeRegistration`, the
 main/detached/dialog/popup live matrix and `platform.design`.
 
 ### 14.4 Layers

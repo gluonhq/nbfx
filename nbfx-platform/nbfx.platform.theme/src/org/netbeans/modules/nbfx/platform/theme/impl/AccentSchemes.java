@@ -34,6 +34,7 @@ public final class AccentSchemes {
     public static final String DEFAULT = "default";
 
     private static final String PREFERENCE_KEY = "accentScheme";
+    private static final String USER_KEY = "accentScheme.userSelected";
     private static final List<String> SCHEMES = List.of(DEFAULT, "teal", "purple", "amber");
     private static final String PACKAGE = "org/netbeans/modules/nbfx/platform/theme/";
 
@@ -51,7 +52,30 @@ public final class AccentSchemes {
         return SCHEMES.contains(value) ? value : DEFAULT;
     }
 
-    /** Validates and stores {@code id} without applying it. */
+    /** Whether an accent scheme has been stored in preferences. */
+    static boolean hasSelection() {
+        return NbPreferences.forModule(NbfxTheme.class).get(PREFERENCE_KEY, null) != null;
+    }
+
+    /**
+     * Whether the user explicitly chose an accent scheme. A stored accent from before
+     * user-selection markers existed counts as a user choice.
+     */
+    static boolean hasUserSelection() {
+        var preferences = NbPreferences.forModule(NbfxTheme.class);
+        if (preferences.get(PREFERENCE_KEY, null) == null) {
+            return false;
+        }
+        String marker = preferences.get(USER_KEY, null);
+        return marker == null || Boolean.parseBoolean(marker);
+    }
+
+    /** Records whether the stored accent came from an explicit user choice. */
+    static void setUserSelected(boolean selected) {
+        NbPreferences.forModule(NbfxTheme.class).put(USER_KEY, Boolean.toString(selected));
+    }
+
+    /** Validates and stores {@code id} without applying it or changing the user-choice flag. */
     public static void setId(String id) {
         require(id);
         NbPreferences.forModule(NbfxTheme.class).put(PREFERENCE_KEY, id);
@@ -102,8 +126,9 @@ public final class AccentSchemes {
         return false;
     }
 
-    /** Clears the stored accent; used by tests. */
+    /** Clears the stored accent and its user-choice flag; used by tests. */
     public static void clear() {
         NbPreferences.forModule(NbfxTheme.class).remove(PREFERENCE_KEY);
+        NbPreferences.forModule(NbfxTheme.class).remove(USER_KEY);
     }
 }

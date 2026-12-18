@@ -221,7 +221,15 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             throw ex;
         }
         Lookup shellLookup = shellLookup();
-        product = ProductComposition.resolve(shellLookup).orElse(null);
+        try {
+            product = ProductComposition.resolve(shellLookup).orElse(null);
+            WindowThemePolicy.configure(themeManager, shellLookup, product);
+        } catch (RuntimeException | Error ex) {
+            unbindContentLifecycles();
+            themeManager.dispose();
+            themeManager = null;
+            throw ex;
+        }
         Lookup contextLookup = withProduct(shellLookup);
         WindowComposition composition = WindowCompositionResolver.resolve(shellLookup, product);
         WindowPaneContext paneContext = new WindowPaneContext(contextLookup, composition.panes(), this,

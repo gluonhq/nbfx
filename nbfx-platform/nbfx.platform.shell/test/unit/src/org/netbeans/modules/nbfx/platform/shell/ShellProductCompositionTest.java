@@ -46,6 +46,11 @@ import org.netbeans.api.nbfx.shell.ShellRegionHost;
 import org.netbeans.api.nbfx.shell.ShellRegionKind;
 import org.netbeans.api.nbfx.shell.ShellRegionSpec;
 import org.netbeans.api.nbfx.shell.WindowKind;
+import org.netbeans.api.nbfx.theme.Theme;
+import org.netbeans.api.nbfx.theme.ThemeManager;
+import org.netbeans.api.nbfx.theme.ThemeMode;
+import org.netbeans.api.nbfx.theme.ThemePolicy;
+import org.netbeans.api.nbfx.theme.ThemePolicyProvider;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import org.openide.modules.ModuleInfo;
 import org.openide.util.Lookup;
@@ -53,7 +58,10 @@ import org.openide.util.lookup.Lookups;
 import org.openide.util.lookup.ProxyLookup;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 /** Product metadata drives shell presentation and is published before frame creation. */
@@ -71,6 +79,8 @@ public class ShellProductCompositionTest {
     @Test
     public void productDrivesTitleStyleIconsAndContext() throws InterruptedException {
         JavaFxTestSupport.onFx(() -> {
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            assertNotNull("ThemeManager service", manager);
             Preferences prefs = Preferences.userRoot().node(
                     "org/netbeans/modules/nbfx/shell-product-composition-test/"
                     + System.nanoTime());
@@ -78,16 +88,21 @@ public class ShellProductCompositionTest {
                 Product product = product(
                         List.of(ResourceRef.of(MODULE, ICON)),
                         List.of(ResourceRef.of(MODULE, STYLESHEET)),
-                        List.of("product-test"));
+                        List.of("product-test"), "product:theme");
+                ThemePolicy fixed = new ThemePolicy("product:theme", "dark", ThemeMode.DARK,
+                        false, List.of("teal", "purple"));
                 ChromeProfilePolicy policy = new ChromeProfilePolicy("product:chrome",
                         Map.of(WindowKind.MAIN, "main"), "main");
                 ShellProvider provider = (context, profile) -> {
                     assertSame(product, context.product());
                     assertSame(product, context.lookup().lookup(Product.class));
+                    assertEquals("theme policy is applied before frame creation",
+                            "product:theme", manager.policy().orElseThrow().id());
                     return new Frame(context);
                 };
                 Application application = new Application(provider,
                         Lookups.fixed((ChromeProfilePolicyProvider) () -> policy,
+                                themePolicyProvider(fixed),
                                 (ProductProvider) () -> product, module()),
                         new org.netbeans.modules.nbfx.platform.docking.ViewStateStore(prefs));
                 application.start(new Stage());
@@ -100,6 +115,60 @@ public class ShellProductCompositionTest {
                 assertEquals(1, application.getStage().getIcons().size());
                 assertTrue(application.getStage().getIcons().getFirst().getUrl()
                         .endsWith(ICON));
+
+                assertEquals("product:theme", manager.policy().orElseThrow().id());
+                assertEquals(ThemeMode.DARK, manager.mode());
+                Theme active = manager.theme().getValue();
+                assertNotNull(active);
+                assertEquals("dark", active.id());
+                assertEquals("teal", active.accentScheme());
+                assertEquals(List.of("teal", "purple"), manager.accentSchemes());
+                assertThrows(IllegalStateException.class, () -> manager.setTheme("light"));
+                assertThrows(IllegalStateException.class, () -> manager.setMode(ThemeMode.LIGHT));
+                assertThrows(IllegalStateException.class, () -> manager.setAccentScheme("teal"));
+                assertThrows(IllegalArgumentException.class, () -> manager.setAccentScheme("amber"));
+                return null;
+            } finally {
+                // Restore an open neutral policy so later tests keep the full default palette.
+                manager.configure(new ThemePolicy("test:restore", "light", ThemeMode.LIGHT, false,
+                        List.of("default", "teal", "purple", "amber")));
+                manager.configure(openPolicy("test:open"));
+                try {
+                    prefs.removeNode();
+                } catch (BackingStoreException ex) {
+                    throw new AssertionError(ex);
+                }
+            }
+        });
+    }
+
+    @Test
+    public void missingProductThemePolicyProviderFailsDeterministically() {
+        Product product = product(List.of(), List.of(), List.of(), "product:missing");
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> WindowThemePolicy.productPolicy(Lookup.EMPTY, product));
+        assertTrue(failure.getMessage().contains("product:missing"));
+    }
+
+    @Test
+    public void missingThemePolicyProviderFailsStartupAndReleasesThemeInstallation()
+            throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            assertNotNull("ThemeManager service", manager);
+            Preferences prefs = Preferences.userRoot().node(
+                    "org/netbeans/modules/nbfx/shell-product-composition-test/"
+                            + System.nanoTime());
+            try {
+                Product product = product(List.of(), List.of(), List.of(), "product:missing");
+                Application application = new Application((context, profile) -> new Frame(context),
+                        Lookups.fixed((ProductProvider) () -> product),
+                        new org.netbeans.modules.nbfx.platform.docking.ViewStateStore(prefs));
+                IllegalStateException failure = assertThrows(IllegalStateException.class,
+                        () -> application.start(new Stage()));
+                assertTrue(failure.getMessage().contains("product:missing"));
+                assertFalse("failed startup releases the theme installation",
+                        manager.isInstalled());
                 return null;
             } finally {
                 try {
@@ -137,16 +206,30 @@ public class ShellProductCompositionTest {
 
     private static Product product(List<ResourceRef> icons, List<ResourceRef> stylesheets,
             List<String> rootClasses) {
+        return product(icons, stylesheets, rootClasses, "theme.default");
+    }
+
+    private static Product product(List<ResourceRef> icons, List<ResourceRef> stylesheets,
+            List<String> rootClasses, String themePolicyId) {
         return new Product(
                 new ProductIdentity("org.example.app", "Example App", "1.0", null, null, null, null),
                 new ProductIcons(icons, null, List.of()),
                 new ProductStyle(stylesheets, List.of(), rootClasses),
-                "theme.default", "default", "shell.default", "product:chrome",
+                themePolicyId, "default", "shell.default", "product:chrome",
                 List.of(), new AboutInfo("", List.of(), List.of(), null));
     }
 
     private static ModuleInfo module() {
         return new TestModuleInfo(MODULE, ShellProductCompositionTest.class.getClassLoader());
+    }
+
+    private static ThemePolicy openPolicy(String id) {
+        return new ThemePolicy(id, "light", ThemeMode.SYSTEM, true,
+                List.of("default", "teal", "purple", "amber"));
+    }
+
+    private static ThemePolicyProvider themePolicyProvider(ThemePolicy policy) {
+        return () -> policy;
     }
 
     private static final class Application extends ShellApplication {

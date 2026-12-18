@@ -89,6 +89,23 @@
             </description>
             <class package="org.netbeans.api.nbfx.theme" name="ThemeManager"/>
         </change>
+        <change id="theme.product-policy">
+            <api name="netbeansfx_theme"/>
+            <summary>Product theme policy configuration and introspection.</summary>
+            <version major="1" minor="3"/>
+            <date day="22" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ThemeManager.configure(ThemePolicy)</code> and <code>policy()</code>
+                for standalone product theme policies: defaults seed a fresh profile, explicit
+                user selections are preserved for selectable policies, fixed policies enforce
+                defaults and reject mutations, and shipped accents constrain selection. Concrete
+                modes require a matching default-theme color scheme; SYSTEM follows the OS
+                palette and uses the default theme only when its scheme matches.
+            </description>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemeManager"/>
+        </change>
     </changes>
     <htmlcontents>
         <head><title>Change History for the NetBeansFX Theme API</title></head>

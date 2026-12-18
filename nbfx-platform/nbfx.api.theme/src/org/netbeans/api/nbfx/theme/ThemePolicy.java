@@ -29,10 +29,13 @@ import java.util.Set;
  * {@link ThemePolicyProvider}.
  *
  * @param id stable policy id
- * @param defaultTheme default theme id
+ * @param defaultTheme default theme id; for concrete {@code LIGHT}/{@code DARK} modes its color
+ *        scheme must match the mode, while {@code SYSTEM} follows the OS and uses this theme when
+ *        its scheme matches the OS
  * @param mode default mode ({@code SYSTEM}, {@code LIGHT} or {@code DARK})
  * @param userSelectable whether the user may change theme/mode/accent
- * @param shippedAccents ordered accent scheme ids shipped with the product
+ * @param shippedAccents ordered accent scheme ids shipped with the product; an empty list
+ *        exposes only the {@code default} scheme
  * @since 1.0
  */
 public record ThemePolicy(

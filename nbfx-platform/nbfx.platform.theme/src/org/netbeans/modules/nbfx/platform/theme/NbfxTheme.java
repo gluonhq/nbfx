@@ -84,6 +84,8 @@ public final class NbfxTheme {
     private static final String TEMPLATE = "template";
     private static final String PREFERENCE_KEY = "theme";
     private static final String MODE_KEY = "themeMode";
+    private static final String USER_THEME_KEY = "theme.userSelected";
+    private static final String USER_MODE_KEY = "themeMode.userSelected";
     private static final String SIDECAR_SUFFIX = ".properties";
     /**
      * Scene property holding the URL of the theme stylesheet applied to the scene. It changes
@@ -322,12 +324,12 @@ public final class NbfxTheme {
         }
     }
 
-    /** Sets the mode and reapplies the theme to every known scene. */
+    /** Sets the user-chosen mode and reapplies the theme to every known scene. */
     public static void setMode(ThemeMode mode) {
         Objects.requireNonNull(mode);
         NbPreferences.forModule(NbfxTheme.class).put(MODE_KEY, mode.name());
-        applyToAll();
-        ThemeEvents.fire();
+        setUserSelectedMode(true);
+        reapply();
     }
 
     /** The theme id the user last chose, or the brand default. */
@@ -384,6 +386,10 @@ public final class NbfxTheme {
         ThemeMode mode = mode();
         if (mode == ThemeMode.SYSTEM) {
             ColorScheme scheme = Platform.getPreferences().getColorScheme();
+            String selected = selectedTheme();
+            if (colorScheme(selected) == scheme) {
+                return selected;
+            }
             return scheme == ColorScheme.DARK
                     ? BRAND.getProperty(DARK_THEME_KEY, "dark").trim()
                     : BRAND.getProperty(LIGHT_THEME_KEY, "light").trim();
@@ -521,12 +527,69 @@ public final class NbfxTheme {
                 .orElse(id);
     }
 
-    /** Selects a theme file and sets the mode from its declared scheme. */
+    /**
+     * Whether the user explicitly chose a theme, as opposed to a policy/default seed. A stored
+     * theme from before user-selection markers existed counts as a user choice.
+     */
+    public static boolean hasUserSelectedTheme() {
+        var preferences = NbPreferences.forModule(NbfxTheme.class);
+        if (preferences.get(PREFERENCE_KEY, null) == null) {
+            return false;
+        }
+        String marker = preferences.get(USER_THEME_KEY, null);
+        return marker == null || Boolean.parseBoolean(marker);
+    }
+
+    /**
+     * Whether the user explicitly chose a mode, as opposed to a policy/default seed. A stored
+     * mode from before user-selection markers existed counts as a user choice.
+     */
+    public static boolean hasUserSelectedMode() {
+        var preferences = NbPreferences.forModule(NbfxTheme.class);
+        if (preferences.get(MODE_KEY, null) == null) {
+            return false;
+        }
+        String marker = preferences.get(USER_MODE_KEY, null);
+        return marker == null || Boolean.parseBoolean(marker);
+    }
+
+    /** Records whether the stored theme/mode came from an explicit user choice. */
+    public static void setUserSelections(boolean theme, boolean mode) {
+        setUserSelection(USER_THEME_KEY, theme);
+        setUserSelection(USER_MODE_KEY, mode);
+    }
+
+    private static void setUserSelectedMode(boolean selected) {
+        setUserSelection(USER_MODE_KEY, selected);
+    }
+
+    private static void setUserSelection(String key, boolean selected) {
+        NbPreferences.forModule(NbfxTheme.class).put(key, Boolean.toString(selected));
+    }
+
+    /** Selects a user-chosen theme file and sets the mode from its declared scheme. */
     public static void setTheme(String id) {
         Objects.requireNonNull(id);
+        setUserSelections(true, true);
+        selectTheme(id, colorScheme(id) == ColorScheme.DARK ? ThemeMode.DARK : ThemeMode.LIGHT);
+    }
+
+    /**
+     * Stores a theme id and mode together and applies them to every known scene without marking
+     * them as user selections. The theme manager calls this for product policy defaults and for
+     * preserved user choices; plain {@link #setTheme(String)} / {@link #setMode(ThemeMode)}
+     * record explicit user selections.
+     */
+    public static void selectTheme(String id, ThemeMode mode) {
+        Objects.requireNonNull(id);
+        Objects.requireNonNull(mode);
         NbPreferences.forModule(NbfxTheme.class).put(PREFERENCE_KEY, id);
-        NbPreferences.forModule(NbfxTheme.class).put(MODE_KEY,
-                (colorScheme(id) == ColorScheme.DARK ? ThemeMode.DARK : ThemeMode.LIGHT).name());
+        NbPreferences.forModule(NbfxTheme.class).put(MODE_KEY, mode.name());
+        reapply();
+    }
+
+    /** Reapplies the stored theme/mode to known scenes and notifies theme listeners. */
+    public static void reapply() {
         applyToAll();
         ThemeEvents.fire();
     }
