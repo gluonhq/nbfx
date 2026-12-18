@@ -41,7 +41,7 @@ and focus/window commands. The remaining plan phases are:
 |---|---|---|
 | T0 Baseline and contracts | foundation landed | keep module/API governance and fixtures current as later slices land |
 | T1 Pure layout and metadata | runtime bridge landed (model, builder, XML, validation, normalization, node snapshots; neutral `default` and product `layoutId` layouts drive `WindowComposition` with legacy fallback) | target-only cleanup of transient `PaneRole` values, final persistence boundaries, and richer split-group/slot mapping after the docking migration |
-| T2 Product, shell regions and chrome | partial (product metadata, build-time `platform.product` descriptor loader/provider generator with shell runtime composition/`ShellBranding` hooks, regions, contributions, action references, provider/frame/context, profiles landed) | embedded mode, family/variant metadata, NBM cluster/kit selection; overlays and final API-surface cleanup remain |
+| T2 Product, shell regions and chrome | partial (product metadata, build-time `platform.product` descriptor loader/provider generator with family/variant NBM cluster/kit selection plans, shell runtime composition/`ShellBranding` hooks, regions, contributions, action references, provider/frame/context, profiles landed) | embedded mode; downstream cluster/kit build validation/template wiring (CJAP-7); overlays and final API-surface cleanup remain |
 | T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide; `api.docking` policy/request split and `platform.docking` rename landed) | public host/controller and presentation contracts, `NEW_WINDOW` semantics, remaining focus-within ordering |
 | T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router) | `ContentSource`/`SourceHandler`, `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, overlays/render-loop contract |
 | T5 Nodes and scoped actions | partial (property model/sheet landed; action resolve/context read and T5.3 lookup-scoped action resolution landed with `createScoped` provider APIs removed) | `NodeModel`/children/explorer context, `NodeView`, `NodeContextMenuBuilder`, scoped consumer migration, remove old context-menu contributor APIs |
@@ -57,25 +57,26 @@ The CJAP-1 runtime layout bridge, the `api.docking`/`platform.docking` module sh
 descriptor/composition boundary are landed: `LayoutRegistry` and `Product.layoutId` select the
 first-run layout ahead of the legacy `WindowLayoutRegistry` fallback, docking policy/request contracts
 live in `api.docking`, the workspace runtime module is `platform.docking`, and `platform.product`
-is build-time tooling that loads/validates `product.yaml` and generates the API-only `ProductProvider`;
-`platform.shell` owns the optional runtime product composition and publishes it for identity/style/icons
-and `ShellContext.product()`, with `ShellBranding` still supplying its behavioral hooks. The T5.3
-lookup-scoped action slice landed: `api.actions` 2.9 removes editor-document-specific `createScoped`
-provider methods; context-bound commands resolve through `Command.forContext(Lookup)`/`ActionRegistry.resolve(id, Lookup)`,
-with `SourceElement`/`IdeShellCommandResolver` building changing `ProxyLookup` contexts and shell close
+is build-time tooling that loads/validates `product.yaml`, generates the API-only `ProductProvider` and
+resolves optional family/variant NBM cluster/kit selection plans; `platform.shell` owns the optional
+runtime product composition and publishes it for identity/style/icons and `ShellContext.product()`, with
+`ShellBranding` still supplying its behavioral hooks. The T5.3 lookup-scoped action slice landed:
+`api.actions` 2.9 removes editor-document-specific `createScoped` provider methods; context-bound
+commands resolve through `Command.forContext(Lookup)`/`ActionRegistry.resolve(id, Lookup)`, with
+`SourceElement`/`IdeShellCommandResolver` building changing `ProxyLookup` contexts and shell close
 commands reading the lookup document. The resolved `LayoutSpec` is authoritative (including the neutral
 layout's explicit divider and capability inheritance); legacy `default` trees and overridden explorer
 weights are fallback-only. Area matching is rank-ordered, namespace- and kind-safe, declared pane
 positions are preserved for `defaultViewRole`, and extra groups/slots are empty startup placeholders
-dropped once startup completes. The remaining CJAP-1/CJAP-2 exit gap is embedded mode, family/variant
-metadata and NBM cluster/kit selection. CJAP-3 has started in parallel: `api.theme` owns the theme
-contracts and `platform.theme` implements `ThemeManager`, typed tokens, mode+accent and `ThemeScope`
-over the existing engine; the remaining CJAP-3 work migrates legacy `NbfxTheme` callers (which also
-makes editor components theme-neutral for embedded hosts), adds theme registration/`HostTheme` wiring
-and the `platform.design` kit. The PR #308 docking-policy review was resolved: pointer/keyboard edge
-drops now map `MAIN` through `DockRoles.layoutRole` like moves and redock (neutral `nbfx:editor` vs
-legacy `nbfx:main`), with layout-backed policy tests for edge drops, group moves, cross-area and
-redock, and documented area-less target/floating semantics.
+dropped once startup completes. The remaining CJAP-1/CJAP-2 exit gap is embedded mode (downstream
+cluster/kit build validation/template wiring remains CJAP-7). CJAP-3 has started in parallel: `api.theme`
+owns the theme contracts and `platform.theme` implements `ThemeManager`, typed tokens, mode+accent and
+`ThemeScope` over the existing engine; the remaining CJAP-3 work migrates legacy `NbfxTheme` callers
+(which also makes editor components theme-neutral for embedded hosts), adds theme registration/
+`HostTheme` wiring and the `platform.design` kit. The PR #308 docking-policy review was resolved:
+pointer/keyboard edge drops now map `MAIN` through `DockRoles.layoutRole` like moves and redock (neutral
+`nbfx:editor` vs legacy `nbfx:main`), with layout-backed policy tests for edge drops, group moves,
+cross-area and redock, and documented area-less target/floating semantics.
 
 ## 1. Architectural decisions
 
@@ -346,6 +347,17 @@ to an annotated sample descriptor, and documents the descriptor fields still res
 slices. Product metadata drives static identity/style/icons; `ShellBranding` still supplies live
 title, minimum size, empty-editor text and disposal hooks. The shell publishes `Product` in
 `ShellContext` before frame creation.
+
+Landed in the product-variants slice: descriptors may declare one `family` and a non-empty `variants`
+list. Each variant selects existing NBM clusters (`nb.cluster.*`) and optional kit module code names
+and may replace top-level product metadata in its `product` block (omitted fields inherit the base;
+present sections replace whole sections). `ProductDescriptorLoader.loadDescriptor` returns the immutable
+`ProductDescriptor`/`ProductFamily`/`ProductVariant` model; `ProductDescriptorTool` validates all
+variants, generates a provider for a selected variant with `--variant <id>`, and emits `plan` output
+with the effective product metadata plus property-escaped `clusters=`/`kits=` properties; selection
+errors name the descriptor path, variant resource ownership follows the overriding `id`, and
+section-clearing `null` semantics are documented. Runtime `Product` and the runtime API remain
+family/variant-free; no module/dependency/feature/pack graph fields are accepted.
 
 #### T2.2 — Declarative shell regions
 

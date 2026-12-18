@@ -745,6 +745,18 @@ split/minimize/maximize/drop behavior and tests are preserved.
   forward-carried reserved fields for their owning slices (CJAP-3/CJAP-6/CJAP-7).
 - The generated provider carries `@ServiceProvider` and the product module must declare its normal
   runtime lookup dependency; no priority, superseding or class-name selection is added.
+- Family and variant metadata are build-time only: `Product` and runtime lookup contain no variant
+  graph. A family declares one or more variants; each variant selects existing NBM clusters and
+  optional kit modules and may override top-level product metadata. Omitted fields inherit the base;
+  present fields/sections replace the base as a whole (no deep merge), and a variant without an
+  explicit display name uses its effective product name. The schema rejects module/dependency/
+  feature/pack keys so variants cannot become a parallel dependency graph or feature-pack manifest.
+  `ProductDescriptorTool plan` emits the selected cluster/kit sets for downstream builds with
+  property-escaped values, path-qualified selection errors and validated single/usage paths;
+  overriding a variant `id` scopes only overridden resources to the new owner while inherited
+  resources keep the base owner. Actual `nbfx.extra.clusters`/template wiring and kit closure
+  validation remain CJAP-7.
+
 ### 31. Review resolution: lookup-scoped actions
 
 - `api.actions` 2.9 removes the editor-document-specific `ActionRegistry.createScoped(String,
@@ -860,7 +872,6 @@ split/minimize/maximize/drop behavior and tests are preserved.
 - Descriptor fields without a current consumer (`aboutLogo`, `about`, `tokenResources`,
   `installerIcons`, `associations`) are documented as reserved/forward-carried with their owning
   slices, and the reference no longer claims About icons are applied today.
-
 
 ## Consequences
 
