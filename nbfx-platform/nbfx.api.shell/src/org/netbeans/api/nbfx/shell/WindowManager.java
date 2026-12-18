@@ -21,6 +21,10 @@ package org.netbeans.api.nbfx.shell;
 import java.util.List;
 import java.util.Optional;
 import org.netbeans.api.nbfx.content.ContentId;
+import org.netbeans.api.nbfx.docking.DockDecision;
+import org.netbeans.api.nbfx.docking.DockPolicy;
+import org.netbeans.api.nbfx.docking.DockRequest;
+import org.netbeans.api.nbfx.docking.DockResult;
 import org.netbeans.api.nbfx.layout.DockGroupId;
 
 /**

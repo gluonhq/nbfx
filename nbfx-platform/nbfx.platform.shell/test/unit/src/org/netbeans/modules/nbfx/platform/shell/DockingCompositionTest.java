@@ -35,7 +35,7 @@ import org.netbeans.api.nbfx.layout.LayoutNode;
 import org.netbeans.api.nbfx.layout.LayoutSpec;
 import org.netbeans.api.nbfx.layout.SplitOrientation;
 import org.netbeans.api.nbfx.layout.ViewAreaKind;
-import org.netbeans.modules.nbfx.platform.workspace.DockTrees;
+import org.netbeans.modules.nbfx.platform.docking.DockTrees;
 import org.netbeans.api.nbfx.layout.ViewAreaCapability;
 import org.netbeans.api.nbfx.views.DockLocation;
 import org.netbeans.api.nbfx.views.ViewArea;

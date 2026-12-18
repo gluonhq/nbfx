@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements.  See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership.  The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License.  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied.  See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<?xml-stylesheet type="text/xsl" href="../../nbbuild/javadoctools/apichanges.xsl"?>
+<!DOCTYPE apichanges PUBLIC "-//NetBeans//DTD API changes list 1.0//EN" "../../nbbuild/javadoctools/apichanges.dtd">
+<apichanges>
+    <apidefs>
+        <apidef name="netbeansfx_docking">NetBeansFX Docking API</apidef>
+    </apidefs>
+    <changes>
+        <change id="docking.extraction">
+            <api name="netbeansfx_docking"/>
+            <summary>Docking policy and request contracts extracted from the shell API.</summary>
+            <version major="1" minor="0"/>
+            <date day="18" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Creates the docking API module and moves <code>DockPolicySpec</code>,
+                <code>DockPolicy</code>, <code>DockRequest</code>, <code>DockDecision</code>,
+                <code>DockResult</code> and <code>DockModifier</code> out of
+                <code>org.netbeans.api.nbfx.shell</code>. Docking requests and policy specifications
+                identify target areas with <code>org.netbeans.api.nbfx.layout.PaneRole</code>, so the
+                module depends only on <code>api.layout</code> and <code>api.content</code>. Floating
+                groups have no logical area; the cross-area policy predicate leaves them to
+                <code>allowFloat</code> and structural validation.
+            </description>
+            <class package="org.netbeans.api.nbfx.docking" name="DockPolicySpec"/>
+            <class package="org.netbeans.api.nbfx.docking" name="DockPolicy"/>
+            <class package="org.netbeans.api.nbfx.docking" name="DockRequest"/>
+            <class package="org.netbeans.api.nbfx.docking" name="DockDecision"/>
+            <class package="org.netbeans.api.nbfx.docking" name="DockResult"/>
+            <class package="org.netbeans.api.nbfx.docking" name="DockModifier"/>
+        </change>
+    </changes>
+    <htmlcontents>
+        <head><title>Change History for the NetBeansFX Docking API</title></head>
+        <body>
+            <p class="overviewlink"><a href="overview-summary.html">Overview</a></p>
+            <h1>Introduction</h1>
+            <p>This document lists changes made to the <a href="@TOP@">NetBeansFX Docking API</a>.</p>
+            <hr/><standard-changelists module-code-name="org.netbeans.modules.nbfx.api.docking"/>
+            <hr/><p>@FOOTER@</p>
+        </body>
+    </htmlcontents>
+</apichanges>

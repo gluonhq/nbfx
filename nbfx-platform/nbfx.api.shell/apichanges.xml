@@ -558,6 +558,26 @@
             </description>
             <class package="org.netbeans.api.nbfx.shell" name="ShellChromeProfile"/>
         </change>
+        <change id="cjap.shell.docking-api-split">
+            <api name="netbeansfx_shell"/>
+            <summary>Docking policy and request contracts move to the Docking API.</summary>
+            <version major="1" minor="29"/>
+            <date day="18" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="no" deletion="yes" modification="yes" binary="incompatible" source="incompatible" semantic="incompatible"/>
+            <description>
+                Moves <code>DockPolicySpec</code>, <code>DockPolicy</code>, <code>DockRequest</code>,
+                <code>DockDecision</code>, <code>DockResult</code> and <code>DockModifier</code> from
+                <code>org.netbeans.api.nbfx.shell</code> to
+                <code>org.netbeans.api.nbfx.docking</code> (module
+                <code>api.docking</code> 1.0). <code>WindowManager</code> now takes and returns the
+                docking API types. Docking target areas use
+                <code>org.netbeans.api.nbfx.layout.PaneRole</code>; the runtime maps them to its
+                permanent pane roles. Floating groups have no logical area, so the declarative
+                cross-area predicate leaves them to <code>allowFloat</code> and structural validation.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

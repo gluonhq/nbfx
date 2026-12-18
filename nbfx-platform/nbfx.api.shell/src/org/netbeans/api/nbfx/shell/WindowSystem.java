@@ -24,7 +24,7 @@ package org.netbeans.api.nbfx.shell;
  * {@code GuiRunLevel}, while nbfx owns its lifecycle contract and drives it from the JavaFX
  * Application Thread.
  * <p>
- * The implementation lives in {@code nbfx.platform.workspace} and is looked up as this service.
+ * The implementation lives in {@code nbfx.platform.docking} and is looked up as this service.
  * The system merges the layer defaults derived from the view registrations with the persisted state
  * maintained by the shell, and talks to the live window only through {@link WindowSink}. All methods
  * run on the JavaFX Application Thread.
