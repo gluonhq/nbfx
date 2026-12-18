@@ -19,18 +19,19 @@
 package org.netbeans.modules.nbfx.platform.theme.impl;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.WeakHashMap;
 import javafx.application.ColorScheme;
 import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
+import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.control.DialogPane;
 import javafx.stage.Window;
 import org.netbeans.api.nbfx.theme.Theme;
 import org.netbeans.api.nbfx.theme.ThemeManager;
@@ -49,8 +50,8 @@ public final class DefaultThemeManager implements ThemeManager {
 
     private final ReadOnlyObjectWrapper<Theme> active = new ReadOnlyObjectWrapper<>(this, "theme");
     private final ReadOnlyObjectProperty<Theme> activeView = active.getReadOnlyProperty();
-    private final Set<Window> attachedWindows =
-            Collections.newSetFromMap(new WeakHashMap<>());
+    /** Windows attached through {@link #attach(Window)}, with their scene listener. */
+    private final Map<Window, ChangeListener<Scene>> attachedWindows = new WeakHashMap<>();
     private String lastKey;
 
     public DefaultThemeManager() {
@@ -100,6 +101,34 @@ public final class DefaultThemeManager implements ThemeManager {
     }
 
     @Override
+    public void install() {
+        requireFxThread();
+        NbfxTheme.install();
+    }
+
+    @Override
+    public void dispose() {
+        requireFxThread();
+        detachWindows();
+        NbfxTheme.dispose();
+    }
+
+    private void detachWindows() {
+        List<Window> windows = new ArrayList<>(attachedWindows.keySet());
+        for (Window window : windows) {
+            ChangeListener<Scene> listener = attachedWindows.remove(window);
+            if (window != null && listener != null) {
+                window.sceneProperty().removeListener(listener);
+            }
+        }
+    }
+
+    @Override
+    public boolean isInstalled() {
+        return NbfxTheme.isInstalled();
+    }
+
+    @Override
     public List<Theme> themes() {
         List<Theme> result = new ArrayList<>();
         for (String id : NbfxTheme.themes()) {
@@ -113,6 +142,11 @@ public final class DefaultThemeManager implements ThemeManager {
     @Override
     public List<String> accentSchemes() {
         return AccentSchemes.schemes();
+    }
+
+    @Override
+    public ThemeMode mode() {
+        return NbfxTheme.mode();
     }
 
     @Override
@@ -152,12 +186,14 @@ public final class DefaultThemeManager implements ThemeManager {
     public void attach(Window window) {
         requireFxThread();
         Objects.requireNonNull(window, "window");
-        if (attachedWindows.add(window)) {
-            window.sceneProperty().addListener((observable, oldScene, scene) -> {
+        if (!attachedWindows.containsKey(window)) {
+            ChangeListener<Scene> listener = (observable, oldScene, scene) -> {
                 if (scene != null) {
                     NbfxTheme.apply(scene);
                 }
-            });
+            };
+            attachedWindows.put(window, listener);
+            window.sceneProperty().addListener(listener);
         }
         if (window.getScene() != null) {
             NbfxTheme.apply(window.getScene());
@@ -169,6 +205,13 @@ public final class DefaultThemeManager implements ThemeManager {
         requireFxThread();
         Objects.requireNonNull(scene, "scene");
         NbfxTheme.apply(scene);
+    }
+
+    @Override
+    public void attach(DialogPane dialogPane) {
+        requireFxThread();
+        Objects.requireNonNull(dialogPane, "dialogPane");
+        NbfxTheme.apply(dialogPane);
     }
 
     @Override

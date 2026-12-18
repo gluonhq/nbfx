@@ -45,7 +45,7 @@ and focus/window commands. The remaining plan phases are:
 | T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide; `api.docking` policy/request split and `platform.docking` rename landed) | public host/controller and presentation contracts, `NEW_WINDOW` semantics, remaining focus-within ordering |
 | T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router, `ContentSource`/`SourceHandler` + `SourceRouter` + `ContentManager.open(ContentSource)`) | `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, editor/file-open source wiring, render-loop contract |
 | T5 Nodes and scoped actions | partial (property model/sheet, `api.nodes` 1.1 `NodeModel`/`ChildrenModel`/`ChildFactory`/`ExplorerContext` + simple headless implementations, `api.views` 1.14 `NodeView`/`NodeContextMenuBuilder`/`NodeViewFactory` and `platform.nodes` default tree/list/tree-table/table renderer landed; action resolve/context read and T5.3 lookup-scoped action resolution landed with `createScoped` provider APIs removed) | custom cells/badges/DnD/inline rename/grouping/filter/sort, layer-backed `NodeContextMenuBuilder`, scoped consumer migration, remove old context-menu contributor APIs |
-| T6 Theme, design, status and overlays | partial (`api.theme` module and contracts, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation and embedded `HostTheme` scopes landed; legacy theme engine retained behind the manager) | full legacy `NbfxTheme` call-site migration and removal of its public static surface, `@ThemeRegistration`, product theme-policy wiring, `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
+| T6 Theme, design, status and overlays | partial (`api.theme` module and contracts, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation, embedded `HostTheme` scopes and legacy theme call-site migration landed; `NbfxTheme` internal behind the manager) | `@ThemeRegistration`, product theme-policy wiring, main/detached/dialog/popup live matrix, `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
 | T7 Services, extensions and build | not started | workspace/settings/dialogs/diagnostics/extensions modules, NBM/product packaging and templates |
 | T8 Migration, conformance and freeze | not started | consumer migration and old-API deletion, reference product, four usage scenarios, a11y/perf/leak gates and API freeze |
 
@@ -79,9 +79,11 @@ weights are fallback-only. Area matching is rank-ordered, namespace- and kind-sa
 positions are preserved for `defaultViewRole`, and extra groups/slots are empty startup placeholders
 dropped once startup completes. Downstream cluster/kit build validation/template wiring remains CJAP-7.
 CJAP-3 has started in parallel: `api.theme` owns the theme contracts and `platform.theme` implements
-`ThemeManager`, typed tokens, mode+accent and `ThemeScope` over the existing engine; the remaining CJAP-3
-work migrates legacy `NbfxTheme` callers (which also makes editor components theme-neutral for embedded
-hosts), adds theme registration/`HostTheme` wiring and the `platform.design` kit. The PR #308
+`ThemeManager`, typed tokens, mode+accent and `ThemeScope` over the existing engine; embedded `HostTheme`
+scopes and legacy theme call-site migration landed (`platform.theme` 1.2 exports no package, `NbfxTheme`
+is internal, and editor/output/popup/dialog components are theme-neutral via `attachIfInstalled`);
+remaining CJAP-3 work is `@ThemeRegistration`, product theme-policy wiring, the live matrix and
+`platform.design`. The PR #308
 docking-policy review was resolved: pointer/keyboard edge drops now map `MAIN` through
 `DockRoles.layoutRole` like moves and redock (neutral `nbfx:editor` vs legacy `nbfx:main`), with
 layout-backed policy tests for edge drops, group moves, cross-area and redock, and documented area-less
@@ -442,9 +444,11 @@ select different chrome and restored windows retain their profile.
 - `ShellEmbedding.open()`/`open(Lookup)` compose the same product, layout, panes, frame/regions,
   profile, toolbar and content/window services as the standalone shell, mounted as a host-owned root
   without creating a stage or scene.
-- Theme neutrality: embedded panes/custom windows/dialogs never install or apply `NbfxTheme`; the
-  component stylesheet is inserted before the host theme and `stylesheets()` exposes component and
-  resolved product sheets for explicit host ordering.
+- Theme neutrality: embedded panes/custom windows/dialogs never install or apply the application
+  theme; the component stylesheet is inserted before the host theme and `stylesheets()` exposes
+  component and resolved product sheets for explicit host ordering. Editor, output and
+  popup/dialog components use `ThemeManager.attachIfInstalled` and `SCENE_THEME_PROPERTY` so they
+  stay neutral inside an embedded host.
 - No session/AppState persistence, `ShellWindowProvider` publication, global `@OnUiReady` dispatch,
   application-menu install or platform exit on embedded open/close; close is FX-thread-confined,
   idempotent and releases frame/regions/toolbars/windows/content/panes/runtime.
@@ -454,14 +458,15 @@ shows the content/window services in `ShellContext`, keeps its own scene/theme (
 handles custom windows theme-neutrally, and closes cleanly without closing the host stage.
 
 Landed: `ShellEmbedding`/`ShellEmbeddingProvider`, `EmbeddedShell`, theme-application policy threaded
-through the active docking runtime (panes/custom windows/dialogs), `ShellContentLifecycles` shared by
-full and embedded roots, and `ShellEmbeddingTest` covering host-theme neutrality, custom product/frame
-composition, custom windows, FX-thread checks, idempotent close and runtime cleanup. Review fixes
-enforce the single active runtime on open (and clear it on runtime dispose), complete embedded
-startup layout, dispose embedded windows including HIDE-policy custom windows, remove the component
-stylesheet from the host scene on close, omit the host MAIN stage from the embedded window manager,
-avoid double-closing failed frame/region setup, and document non-prompting close/`context()` null
-and no-product branding omission; tests cover reopened embedding, host stage isolation and cleanup.
+through the active docking runtime (panes/custom windows/dialogs), explicit `ThemeManager` host-theme
+scopes, `ShellContentLifecycles` shared by full and embedded roots, and `ShellEmbeddingTest` covering
+host-theme neutrality, custom product/frame composition, custom windows, FX-thread checks, idempotent
+close and runtime cleanup. Review fixes enforce the single active runtime on open (and clear it on
+runtime dispose), complete embedded startup layout, dispose embedded windows including HIDE-policy
+custom windows, remove the component stylesheet from the host scene on close, omit the host MAIN stage
+from the embedded window manager, avoid double-closing failed frame/region setup, and document
+non-prompting close/`context()` null and no-product branding omission; tests cover reopened embedding,
+host stage isolation and cleanup.
 
 ### Phase 3 — Docking runtime and windows
 
@@ -693,7 +698,7 @@ Acceptance: main/detached/dialog/popup/scoped content update live.
 
 Landed in the theme-foundation slice: new `api.theme` 1.0 module with `Theme`, `ThemeManager`,
 `ThemeTokens`, `ThemeScope`, `HostTheme`, `ThemePolicy`/`ThemePolicyProvider` and the moved
-`ThemeMode`/`ThemeToken*` contracts; `platform.theme` 1.1 implements `DefaultThemeManager`
+`ThemeMode`/`ThemeToken*` contracts; `platform.theme` implements `DefaultThemeManager`
 (observable active theme, theme/mode/accent selection, scene/window attachment, theme-neutral
 parent scopes with live updates, explicit host-theme scopes, common control styles and FX-thread
 enforcement) and typed CSS token snapshots over registered component defaults; built-in light/dark
@@ -706,12 +711,17 @@ switched manager-following scopes to a weak listener with close/try-with-resourc
 shell consumes a lookup-provided `HostTheme` through an explicit root scope without touching the host
 scene; custom theme resource references resolve through the owning module class loader (built-in theme
 resources through the theme module, user overlays through the documented pseudo-module), and explicit
-scopes validate/precompute stylesheets and tokens before mutating the root. The legacy `NbfxTheme` static
-class remains a temporary compatibility adapter over the same engine. Remaining: migrate all call sites
-and remove the public static surface, `@ThemeRegistration` discovery, product `themePolicyId` wiring,
-main/detached/dialog/popup live test matrix and `platform.design`.
-migrate all call sites and remove the public static surface, `@ThemeRegistration` discovery,
-product `themePolicyId` wiring, main/detached/dialog/popup live test matrix and `platform.design`.
+scopes validate/precompute stylesheets and tokens before mutating the root. The migration slice adds
+`ThemeManager` mode, `install`/`dispose`/`isInstalled`, `attach(DialogPane)`, `attachIfInstalled` and
+`SCENE_THEME_PROPERTY` (`api.theme` 1.2); shell windows/dialogs/custom windows/panes attach through the
+manager, editor/output/popup/dialog components use the neutral hooks, module dependencies expose only
+`api.theme` 1.2 contracts (with `platform.theme` 1.2 as runtime implementation and no exported package),
+and `NbfxTheme`/`ThemeTokenRegistry`/`ThemeMenuFactory` are internal. Review fixes made attachment
+idempotent, dispose releases window/dialog attachment listeners and tracked scenes, and startup cleans
+up failed manager lookup/install/prepare; components no longer self-install the theme (release notes and
+apichanges document the host/manager requirement and separate-scene popup limitation). Remaining:
+`@ThemeRegistration` discovery, product `themePolicyId` wiring, main/detached/dialog/popup live test
+matrix and `platform.design`.
 
 #### T6.2 — Default design system
 

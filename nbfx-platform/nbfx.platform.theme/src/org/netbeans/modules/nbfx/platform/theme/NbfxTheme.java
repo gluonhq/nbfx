@@ -48,6 +48,7 @@ import javafx.scene.Scene;
 import javafx.scene.control.DialogPane;
 import javafx.stage.Window;
 import javafx.util.Subscription;
+import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.api.nbfx.theme.ThemeMode;
 import org.netbeans.modules.nbfx.platform.theme.impl.AccentSchemes;
 import org.netbeans.modules.nbfx.platform.theme.impl.ThemeEvents;
@@ -63,6 +64,10 @@ import org.openide.util.NbPreferences;
  * {@link ColorScheme} so the native title bar matches the application theme. Component token
  * defaults are added before the theme, so a theme that predates a component still gets a working
  * fallback and a missing theme file cannot leave the scene without colors.
+ * <p>
+ * Internal engine facade: {@code platform.theme} exports no package. Application and component
+ * code use the {@link ThemeManager} service, {@link org.netbeans.api.nbfx.theme.ThemeScope} and
+ * {@link org.netbeans.api.nbfx.theme.HostTheme} contracts in {@code api.theme}.
  *
  * @since 1.0
  */
@@ -85,7 +90,7 @@ public final class NbfxTheme {
      * whenever the theme changes, so a component that caches resolved colors (the rich text
      * area's styled segments do) can listen to {@code scene.getProperties()} and rebuild.
      */
-    public static final String THEME_URL_KEY = "nbfx.theme.url";
+    public static final String THEME_URL_KEY = ThemeManager.SCENE_THEME_PROPERTY;
     private static final String THEMES_RESOURCE = "themes/";
 
     private static final Logger LOG = Logger.getLogger(NbfxTheme.class.getName());
@@ -108,6 +113,9 @@ public final class NbfxTheme {
                     "impl/controls.css").toExternalForm());
 
     private static final Map<Scene, Boolean> SCENES =
+            Collections.synchronizedMap(new WeakHashMap<>());
+    /** Dialog panes already listening for their future scene, with the listener to remove. */
+    private static final Map<DialogPane, ChangeListener<Scene>> DIALOG_PANES =
             Collections.synchronizedMap(new WeakHashMap<>());
     private static Subscription platformSubscription;
     /**
@@ -238,6 +246,11 @@ public final class NbfxTheme {
         }
     }
 
+    /** Whether application-wide theme listeners are currently installed. */
+    public static synchronized boolean isInstalled() {
+        return platformSubscription != null;
+    }
+
     /**
      * Disposes the listeners and forgets tracked scenes: also when a listener cannot be taken
      * back, which is then thrown once the rest is done.
@@ -247,6 +260,25 @@ public final class NbfxTheme {
             uninstall();
         } finally {
             SCENES.clear();
+            detachDialogPanes();
+        }
+    }
+
+    /** Stops listening to dialog panes attached through {@link #apply(DialogPane)}. */
+    private static void detachDialogPanes() {
+        List<DialogPane> panes = new ArrayList<>();
+        List<ChangeListener<Scene>> listeners = new ArrayList<>();
+        synchronized (DIALOG_PANES) {
+            for (Map.Entry<DialogPane, ChangeListener<Scene>> entry : DIALOG_PANES.entrySet()) {
+                if (entry.getKey() != null) {
+                    panes.add(entry.getKey());
+                    listeners.add(entry.getValue());
+                }
+            }
+            DIALOG_PANES.clear();
+        }
+        for (int i = 0; i < panes.size(); i++) {
+            panes.get(i).sceneProperty().removeListener(listeners.get(i));
         }
     }
 
@@ -525,11 +557,11 @@ public final class NbfxTheme {
      * Applies the common control styles, the component token defaults and then the current theme
      * to a scene. The common styles go first, the theme keeps its position relative to other
      * stylesheets, such as the brand sheets added after it, and a scene that is already up to date
-     * is not reparsed.
+     * is not reparsed. Application-wide window following is installed separately by
+     * {@link #install()}; applying a scene never installs it.
      */
     public static void apply(Scene scene) {
         Objects.requireNonNull(scene, "scene");
-        install();
         SCENES.put(scene, Boolean.TRUE);
         String theme = current();
         ColorScheme scheme = colorScheme(theme);
@@ -572,15 +604,26 @@ public final class NbfxTheme {
 
     /**
      * Applies the theme to a dialog's scene. The scene does not exist yet when an {@code Alert} is
-     * configured, so the theme is applied as soon as the dialog pane is attached.
+     * configured, so the theme is applied as soon as the dialog pane is attached. Calling this
+     * again for the same dialog pane re-applies the current theme without adding a second
+     * listener; {@link #dispose()} removes the listener.
      */
     public static void apply(DialogPane dialogPane) {
         Objects.requireNonNull(dialogPane, "dialogPane");
-        dialogPane.sceneProperty().addListener((observable, oldScene, newScene) -> {
-            if (newScene != null) {
-                apply(newScene);
+        ChangeListener<Scene> listener = null;
+        synchronized (DIALOG_PANES) {
+            if (!DIALOG_PANES.containsKey(dialogPane)) {
+                listener = (observable, oldScene, newScene) -> {
+                    if (newScene != null) {
+                        apply(newScene);
+                    }
+                };
+                DIALOG_PANES.put(dialogPane, listener);
             }
-        });
+        }
+        if (listener != null) {
+            dialogPane.sceneProperty().addListener(listener);
+        }
         Scene scene = dialogPane.getScene();
         if (scene != null) {
             apply(scene);

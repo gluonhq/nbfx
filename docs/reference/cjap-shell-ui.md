@@ -139,7 +139,7 @@ Workspace / Settings / Diagnostics / Contributions
 | `api.actions` | T2-FX | commands/registry/references |
 | `api.nodes` | M | explorer model |
 | `api.editor` | T2-FX | editor document/service |
-| `api.theme` | T2-FX | theme metadata, typed tokens, manager/scope/policy contracts and the `@ThemeTokenRegistration` processor (`@ThemeRegistration` and full legacy migration follow) |
+| `api.theme` | T2-FX | theme metadata, typed tokens, manager/scope/policy contracts and the `@ThemeTokenRegistration` processor (`@ThemeRegistration` and product theme-policy wiring follow) |
 | `api.workspace` | M | product workspace |
 | `api.settings` | M | settings |
 | `api.dialogs` | T2-FX | dialogs/notifications/About |
@@ -159,7 +159,7 @@ Workspace / Settings / Diagnostics / Contributions
 | `platform.views` | view registry/manager/routing |
 | `platform.design` | neutral design system |
 | `platform.nodes` | NodeView/property sheet |
-| `platform.theme` | theme engine and ThemeManager/ThemeScope implementation (legacy `NbfxTheme` adapter retained until migration) |
+| `platform.theme` | theme engine, `ThemeManager`/`ThemeScope` implementation, bundled themes and accent overlays; no exported package (`NbfxTheme` is internal) |
 | `platform.product` | build-time product descriptor loading, validation, provider generation and family/variant NBM cluster/kit selection plans (no runtime shell dependency; downstream cluster/kit build validation/template wiring and packaging follow) |
 | `platform.workspaces` | workspace implementation |
 | `platform.settings` | settings implementation |
@@ -1453,11 +1453,11 @@ stage, scene and theme.
 Embedded mode is deliberately stage-, session- and theme-neutral:
 
 - it creates no `Stage` or `Scene` and does not set a window title/icons;
-- it never installs or applies the NBFX theme (`NbfxTheme.install`/`apply`); panes and shell-owned
-  custom windows add only the shell component stylesheet, and shell dialogs skip theme application.
-  The embedded shell inserts its component stylesheet before an existing host theme so host rules
-  still win, and removes it on close only from scenes where it made that insertion: a sheet the
-  host added itself stays, and a scene from which the host detached the root before close is still
+- it never installs or applies the application theme (`ThemeManager.install`/`attach`); panes and
+  shell-owned custom windows add only the shell component stylesheet, and shell dialogs skip theme
+  application. The embedded shell inserts its component stylesheet before an existing host theme so
+  host rules still win, and removes it on close only from scenes where it made that insertion: a sheet
+  the host added itself stays, and a scene from which the host detached the root before close is still
   cleaned. Embedded startup completes the runtime startup layout so empty docked placeholders
   collapse;
 - when the supplied lookup publishes a `HostTheme`, the embedded root applies that theme through an
@@ -1488,9 +1488,10 @@ Embedded mode is deliberately stage-, session- and theme-neutral:
 As with the standalone shell, one active shell runtime (full or embedded) is supported per JVM
 (the docking/tab registries remain process-wide until the C8 migration); opening another while one
 is active throws `IllegalStateException`, and disposal clears the active slot so reopening works.
-Embedded `HostTheme` consumption is landed through explicit root scopes; legacy editor/completion
-components that still call `NbfxTheme` directly become theme-neutral in the remaining call-site
-migration, and the embedded shell paths themselves never take over a host theme.
+Embedded `HostTheme` consumption is landed through explicit root scopes; editor, output and
+popup/dialog components use `ThemeManager.attachIfInstalled` and listen to
+`ThemeManager.SCENE_THEME_PROPERTY`, so embedded shell content stays theme-neutral. Popups with their
+own scenes are not covered by the embedded root scope yet (live-matrix follow-up).
 
 ## 10. Actions and reusable registration
 
@@ -1895,28 +1896,45 @@ the annotation.
 
 ```java
 public interface ThemeManager {
+    String SCENE_THEME_PROPERTY = "nbfx.theme.url";
     ObservableValue<Theme> theme();
     List<Theme> themes();
     List<String> accentSchemes();
+    ThemeMode mode();              // configured SYSTEM/LIGHT/DARK selection
     void setTheme(String id);
     void setMode(ThemeMode mode);
     void setAccentScheme(String id);
+    void install();
+    void dispose();
+    boolean isInstalled();
     void attach(Window window);
     void attach(Scene scene);
+    void attach(DialogPane dialogPane);
+    default void attachIfInstalled(Scene scene);
+    default void attachIfInstalled(DialogPane dialogPane);
     ThemeScope createScope(Parent root);
     ThemeScope createScope(Parent root, Theme theme);
 }
 ```
 
-`ThemeManager` is published as a service by `platform.theme`. `createScope(Parent)` follows the
+`ThemeManager` is published as a service by `platform.theme`; the implementation module exports no
+public package and the legacy `NbfxTheme` engine facade is internal. `install()` starts
+application-wide theme application (OS color-scheme following and windows shown later),
+`dispose()` releases application-wide listeners, window/dialog attachment listeners and tracked
+scenes, and `attach`/`attachIfInstalled` apply the active theme to scenes, windows or dialog panes.
+`attach(Scene)` never installs application-wide following; repeated `attach(Window)`/`attach(DialogPane)`
+calls are idempotent, and `attachIfInstalled` is a no-op when the application theme is not
+installed, keeping optional popups and dialogs theme-neutral in embedded hosts.
+`SCENE_THEME_PROPERTY` carries the applied theme stylesheet URL on scenes for components that cache
+resolved CSS colors (`CodeEditor` and `ConsolePane` listen to it). `createScope(Parent)` follows the
 live active theme; `createScope(Parent, Theme)` creates an explicit host-owned scope that does not
-follow later manager changes. Its observable active `Theme` follows
-mode, theme and accent changes, including legacy `NbfxTheme` notifications and OS scheme changes
-when the mode is `SYSTEM`. UI-mutating calls require the JavaFX Application Thread; unknown themes
-and accents fail with an actionable `IllegalArgumentException`. Built-in themes are `light`, `dark`,
-`high-contrast` and `solarized-dark` (plus user overlays in the `nbfx-themes` folder); built-in
-accent schemes are `default` (keep the theme accent), `teal`, `purple` and `amber`, with light/dark
-overlays in `platform.theme`.
+follow later manager changes. Its observable active `Theme` follows mode, theme and accent changes,
+including legacy `NbfxTheme` notifications and OS scheme changes when the mode is `SYSTEM`.
+UI-mutating calls require the JavaFX Application Thread; unknown themes and accents fail with an
+actionable `IllegalArgumentException`. Built-in themes are `light`, `dark`, `high-contrast` and
+`solarized-dark` (plus user overlays in the `nbfx-themes` folder); built-in accent schemes are
+`default` (keep the theme accent), `teal`, `purple` and `amber`, with light/dark overlays in
+`platform.theme`.
 
 ### 14.3 ThemeScope and HostTheme
 
@@ -1949,8 +1967,19 @@ on the embedded root only, closing that scope with the embedding. Built-in theme
 through the owning theme module, user overlays through the documented `nbfx.themes` pseudo-module,
 and custom `Theme` resources through the owning module's class loader (no global/context-classloader
 fallback). Theme scopes precompute stylesheet URLs and tokens before mutating a root, so a malformed
-custom theme cannot leave a partially applied scope. Full migration from legacy static `NbfxTheme`
-calls remains the next CJAP-3 slice (`platform.design` follows).
+custom theme cannot leave a partially applied scope.
+
+Production call sites are migrated off the legacy static facade: `ShellApplication` is the sole
+`install`/`dispose` owner for standalone shells, shell windows/dialogs/custom windows/panes attach
+through `ThemeManager`, while editor/output/popup/dialog components are theme-neutral via
+`attachIfInstalled` and `SCENE_THEME_PROPERTY`. Components no longer self-install the theme:
+applications using those modules without the standalone shell must install a manager or provide a
+host scope; popups with separate scenes in embedded hosts are not covered by the root scope yet. The
+internal View > Theme menu uses the manager for mode, theme and accent selection.
+`NbfxTheme.apply(Scene)` no longer installs global listeners, and `platform.theme` 1.2 exports no
+package (consumers compile against `api.theme` 1.2 and keep `platform.theme` as runtime
+implementation). Remaining CJAP-3 work is `@ThemeRegistration`, product `themePolicyId` wiring, the
+main/detached/dialog/popup live matrix and `platform.design`.
 
 ### 14.4 Layers
 

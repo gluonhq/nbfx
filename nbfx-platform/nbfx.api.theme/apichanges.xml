@@ -72,6 +72,23 @@
             </description>
             <class package="org.netbeans.api.nbfx.theme" name="ThemeManager"/>
         </change>
+        <change id="theme.migration-lifecycle">
+            <api name="netbeansfx_theme"/>
+            <summary>Application theme lifecycle, scene signal and neutral attachment hooks.</summary>
+            <version major="1" minor="2"/>
+            <date day="22" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ThemeManager.SCENE_THEME_PROPERTY</code>, <code>mode()</code>,
+                <code>install()</code>, <code>dispose()</code>, <code>isInstalled()</code>,
+                <code>attach(DialogPane)</code> and <code>attachIfInstalled(Scene/DialogPane)</code>
+                for component call-site migration. Components no longer self-install the theme;
+                applications must install a <code>ThemeManager</code> or provide a host theme
+                scope, and embedded hosts keep optional components theme-neutral.
+            </description>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemeManager"/>
+        </change>
     </changes>
     <htmlcontents>
         <head><title>Change History for the NetBeansFX Theme API</title></head>

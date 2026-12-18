@@ -51,6 +51,16 @@ and bundles OpenJFX 27 for all four (GPLv2 with the Classpath Exception, see `TH
   `CommandsProvider.createScoped` were removed in favour of `ActionRegistry.resolve(id, Lookup)` /
   `Command.forContext(Lookup)`. Downstream modules implementing or overriding `createScoped` must
   recompile after removing those overrides and binding commands through their context lookup.
+- Upgrading over a build with `platform.theme` 1.1 or earlier: `platform.theme` 1.2 no longer exports
+  `org.netbeans.modules.nbfx.platform.theme` (binary and source incompatible for direct imports).
+  Use the `api.theme` contracts (`ThemeManager`, `ThemeScope`, `HostTheme`) and keep `platform.theme`
+  as the runtime implementation dependency for the theme service and bundled themes.
+- Theme call sites no longer install/apply the theme on their own: editor, output, popup and dialog
+  components attach only when application theming is installed (`ThemeManager.attachIfInstalled`)
+  and listen to `ThemeManager.SCENE_THEME_PROPERTY`. Applications that use those modules without
+  `ShellApplication` must install a `ThemeManager` (`install()`) or provide a host `ThemeScope`;
+  embedded hosts keep these components theme-neutral. Popups with their own scenes in an embedded
+  host are not covered by the root host scope yet and remain a live-matrix follow-up.
 
 ## Verify
 
