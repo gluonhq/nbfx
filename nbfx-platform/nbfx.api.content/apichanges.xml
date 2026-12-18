@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements.  See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership.  The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License.  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied.  See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<?xml-stylesheet type="text/xsl" href="../../nbbuild/javadoctools/apichanges.xsl"?>
+<!DOCTYPE apichanges PUBLIC "-//NetBeans//DTD API changes list 1.0//EN" "../../nbbuild/javadoctools/apichanges.dtd">
+<apichanges>
+    <apidefs>
+        <apidef name="netbeansfx_content">NetBeansFX Content API</apidef>
+    </apidefs>
+    <changes>
+        <change id="cjap.content.vocabulary">
+            <api name="netbeansfx_content"/>
+            <summary>Neutral content identity, kind and persisted-state vocabulary.</summary>
+            <version major="1" minor="0"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ContentId</code>, extensible <code>ContentKind</code> and
+                <code>ContentState</code>. The content factory, requirements, manager and sources
+                land in the following content slices; this change is the shared vocabulary they,
+                docking and drop handlers use.
+            </description>
+            <class package="org.netbeans.api.nbfx.content" name="ContentId"/>
+            <class package="org.netbeans.api.nbfx.content" name="ContentKind"/>
+            <class package="org.netbeans.api.nbfx.content" name="ContentState"/>
+        </change>
+        <change id="cjap.content.lifecycle">
+            <api name="netbeansfx_content"/>
+            <summary>Content lifecycle, factory and host requirements.</summary>
+            <version major="1" minor="1"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>Content</code>, <code>ContentFactory</code>,
+                <code>ContentRequirements</code> and <code>ContentCreationException</code>. Content
+                has a stable identity, node and lifecycle the manager drives; the factory recreates
+                content from its state and captures it back. The content manager and sources land in
+                the following content slices.
+            </description>
+            <class package="org.netbeans.api.nbfx.content" name="Content"/>
+            <class package="org.netbeans.api.nbfx.content" name="ContentCreationException"/>
+            <class package="org.netbeans.api.nbfx.content" name="ContentFactory"/>
+            <class package="org.netbeans.api.nbfx.content" name="ContentRequirements"/>
+        </change>
+        <change id="cjap.content.manager">
+            <api name="netbeansfx_content"/>
+            <summary>Content lifecycle and routing seam.</summary>
+            <version major="1" minor="2"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ContentManager</code>: open, close, find, the open snapshot and the
+                observable active content. The manager owns close/dispose; opening from a content
+                source is added with the sources slice. The platform implementation follows.
+            </description>
+            <class package="org.netbeans.api.nbfx.content" name="ContentManager"/>
+        </change>
+        <change id="cjap.content.transfer.vocabulary">
+            <api name="netbeansfx_content"/>
+            <summary>Neutral transfer kinds, modes and dock placements.</summary>
+            <version major="1" minor="3"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds extensible <code>TransferKind</code> (content, files, URIs, text, nodes and
+                product kinds), <code>TransferMode</code> (move, copy, link) and
+                <code>DockPlacement</code> (group, split, edge, float, new window). Docking policies
+                and drop handlers share this vocabulary; source/request/decision contracts follow.
+            </description>
+            <class package="org.netbeans.api.nbfx.content" name="TransferKind"/>
+            <class package="org.netbeans.api.nbfx.content" name="TransferMode"/>
+            <class package="org.netbeans.api.nbfx.content" name="DockPlacement"/>
+        </change>
+        <change id="cjap.content.transfer.contract">
+            <api name="netbeansfx_content"/>
+            <summary>Transfer source, drop target, request, decision and handler.</summary>
+            <version major="1" minor="4"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>TransferSource</code>, extensible <code>DropTargetKind</code>,
+                <code>DropTarget</code>, <code>DropRequest</code>, <code>DropDecision</code> and
+                <code>DropHandler</code>. A rejection always carries a reason key and may name the
+                placement it refused; an accepted decision's effect and placement are authoritative.
+                Routing and UI integration follow separately.
+            </description>
+            <class package="org.netbeans.api.nbfx.content" name="TransferSource"/>
+            <class package="org.netbeans.api.nbfx.content" name="DropTargetKind"/>
+            <class package="org.netbeans.api.nbfx.content" name="DropTarget"/>
+            <class package="org.netbeans.api.nbfx.content" name="DropRequest"/>
+            <class package="org.netbeans.api.nbfx.content" name="DropDecision"/>
+            <class package="org.netbeans.api.nbfx.content" name="DropHandler"/>
+        </change>
+        <change id="cjap.content.drop-registration">
+            <api name="netbeansfx_content"/>
+            <summary>Declarative drop handler registration.</summary>
+            <version major="1" minor="5"/>
+            <date day="25" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>DropRegistration</code> and <code>DropRegistrations</code>. The processor
+                writes drop handler instances to <code>NbFx/DropHandlers</code> with target and
+                source-kind metadata for discovery.
+            </description>
+            <class package="org.netbeans.api.nbfx.content" name="DropRegistration"/>
+            <class package="org.netbeans.api.nbfx.content" name="DropRegistrations"/>
+        </change>
+        <change id="cjap.content.activation">
+            <api name="netbeansfx_content"/>
+            <summary>Content selection and manager-only close.</summary>
+            <version major="1" minor="6"/>
+            <date day="11" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" deletion="yes" modification="yes" binary="incompatible" source="incompatible" semantic="incompatible"/>
+            <description>
+                Adds <code>ContentManager.activate</code> so a host can publish the selected content.
+                <code>Content</code> no longer extends <code>AutoCloseable</code>: close stays a
+                manager-driven operation, and a try-with-resources block can no longer bypass the
+                manager.
+            </description>
+            <class package="org.netbeans.api.nbfx.content" name="Content"/>
+            <class package="org.netbeans.api.nbfx.content" name="ContentManager"/>
+        </change>
+    </changes>
+    <htmlcontents>
+        <head>
+            <title>Change History for the NetBeansFX Content API</title>
+        </head>
+        <body>
+            <p class="overviewlink"><a href="overview-summary.html">Overview</a></p>
+            <h1>Introduction</h1>
+            <p>This document lists changes made to the <a href="@TOP@">NetBeansFX Content API</a>.</p>
+            <hr/><standard-changelists module-code-name="org.netbeans.modules.nbfx.api.content"/>
+            <hr/><p>@FOOTER@</p>
+        </body>
+    </htmlcontents>
+</apichanges>
