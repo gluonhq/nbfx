@@ -45,6 +45,11 @@ public class IdeShellIconProviderTest {
             IdeActionIds.FILE_CUT, IdeActionIds.FILE_COPY, IdeActionIds.FILE_PASTE, IdeActionIds.FILE_UNDO,
             IdeActionIds.FILE_REDO);
 
+    /** Those of the windows, which have none yet (#229): they are on no tool bar, and are not offered for one. */
+    private static final Set<String> NOT_YET = Set.of(ActionIds.MAXIMIZE_PANE, ActionIds.MINIMIZE_PANE,
+            ActionIds.RESTORE_MINIMIZED, ActionIds.CLOSE_WINDOW, ActionIds.HIDE_WINDOW, ActionIds.NEXT_WINDOW,
+            ActionIds.PREVIOUS_WINDOW, ActionIds.CLOSE_OTHER_WINDOWS);
+
     @BeforeClass
     public static void startFx() throws Exception {
         CountDownLatch latch = new CountDownLatch(1);
@@ -70,7 +75,9 @@ public class IdeShellIconProviderTest {
                 }
             }
         }
-        assertEquals(new TreeSet<>(NOT_HERE), without);
+        Set<String> expected = new TreeSet<>(NOT_HERE);
+        expected.addAll(NOT_YET);
+        assertEquals(expected, without);
     }
 
     @Test

@@ -224,7 +224,7 @@ public final class ShellToolBars {
     private ToolBar createBar(FileObject folder) {
         List<String> all = new ArrayList<>();
         boolean any = false;
-        for (ActionRef ref : ActionLayerReader.read(folder)) {
+        for (ActionRef ref : ActionLayerReader.readForProfile(folder, profile.id())) {
             if (ref.separatorBefore()) {
                 all.add(ToolBarItems.SEPARATOR);
             }

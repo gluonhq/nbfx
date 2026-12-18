@@ -69,6 +69,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.logging.Logger;
+import java.util.function.Consumer;
 import javafx.application.Platform;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.SimpleBooleanProperty;
@@ -156,8 +157,7 @@ public class JavaFXLaunchApp extends ShellApplication {
                         this::clearRecentProjects, this::projectIcon),
                 new OpenProjectsMenuFactory(projectRegistry, projectSwitcher, this::projectIcon),
                 new NavigatorPaneProvider(getSessionRestorer(),
-                        providers == null ? List.of() : providers, this::setNavigatorPane,
-                        windowManager())),
+                        providers == null ? List.of() : providers, this::setNavigatorPane)),
                 super.shellLookup());
     }
 
@@ -232,7 +232,7 @@ public class JavaFXLaunchApp extends ShellApplication {
     }
 
     @Override
-    protected void restoreSession() {
+    protected void restoreProductSession() {
         restoreSessionProjects();
     }
 
@@ -315,7 +315,7 @@ public class JavaFXLaunchApp extends ShellApplication {
      */
     @Override
     protected Tab viewTabFor(String viewId) {
-        return windowManager().findViewTab(viewId).orElseGet(() -> {
+        return NbfxTabPane.findViewTab(viewId).orElseGet(() -> {
             for (NavigatorView provider : providers) {
                 if (provider.getId().equals(viewId)) {
                     return createNavigatorTab(provider);
@@ -396,10 +396,10 @@ public class JavaFXLaunchApp extends ShellApplication {
         if (providerId == null) {
             return;
         }
-        for (WindowPaneHost pane : windowManager().panes()) {
-            for (Tab tab : pane.pane().getTabs()) {
-                if (providerId.equals(windowManager().viewId(tab))) {
-                    windowManager().select(tab);
+        for (TabPane pane : NbfxTabPane.tabPanes()) {
+            for (Tab tab : pane.getTabs()) {
+                if (providerId.equals(NbfxTabPane.viewId(tab))) {
+                    NbfxTabPane.selectTabAndMoveToFront(tab);
                     Node content = tab.getContent();
                     if (focusTree && content != null) {
                         Platform.runLater(content::requestFocus);
@@ -415,7 +415,7 @@ public class JavaFXLaunchApp extends ShellApplication {
     private void reopenNavigatorTab(String providerId) {
         Tab tab = viewTabFor(providerId);
         if (tab != null) {
-            windowManager().attach(navigatorPane, tab);
+            NbfxTabPane.attachTab(navigatorPane, tab);
             navigatorPane.getSelectionModel().select(tab);
         }
     }
@@ -651,7 +651,7 @@ public class JavaFXLaunchApp extends ShellApplication {
     }
 
     private TabPane homeOfView(Tab tab, ViewCatalog catalog) {
-        String id = windowManager().viewId(tab);
+        String id = NbfxTabPane.viewId(tab);
         if (id == null) {
             return navigatorPane;
         }
@@ -1064,8 +1064,8 @@ public class JavaFXLaunchApp extends ShellApplication {
             }
         }
         rootWatcher.unwatch(path);
-        // Closing a project of the session being restored means the user has taken over: the
-        // previous arrangement is no longer what they want back.
+        // Closing a project of the session being restored abandons the remaining project loads;
+        // the persisted windows are still restored without those projects.
         abortSessionRestore();
         // A project still loading stops loading now: nothing should keep building for a closed project.
         cancelProjectLoading(path);
@@ -1165,7 +1165,7 @@ public class JavaFXLaunchApp extends ShellApplication {
             return null;
         }
         Tab selected = navigatorPane == null ? null : navigatorPane.getSelectionModel().getSelectedItem();
-        String id = selected == null ? null : windowManager().viewId(selected);
+        String id = selected == null ? null : NbfxTabPane.viewId(selected);
         if (id != null) {
             for (NavigatorView provider : list) {
                 if (id.equals(provider.getId())) {
@@ -1203,10 +1203,10 @@ public class JavaFXLaunchApp extends ShellApplication {
      * {@link #sessionProjectSettled(String)} once the last has finished. Projects whose directory is
      * gone are pruned.
      */
-    private void restoreSessionProjects() {
+    void restoreSessionProjects() {
         List<String> projects = projectState.getOpenProjects();
         if (projects.isEmpty()) {
-            introduceDefaultViews();
+            restoreWindowSessionWithoutProjects();
             return;
         }
         sessionSelected = projectState.getSelectedProject();
@@ -1222,8 +1222,7 @@ public class JavaFXLaunchApp extends ShellApplication {
             }
         }
         if (dirs.isEmpty()) {
-                introduceDefaultViews();
-            persistSession();
+            restoreWindowSessionWithoutProjects();
             return;
         }
         restoringSession = true;
@@ -1240,16 +1239,33 @@ public class JavaFXLaunchApp extends ShellApplication {
     }
 
     /**
-     * Gives up on restoring the last session, keeping whatever is already on screen. Used when the
-     * user closes projects while it is still coming back.
+     * Gives up on restoring the last session's projects, keeping whatever is already on screen; the
+     * persisted windows are still restored without them. Used when the user closes projects while
+     * the session is still coming back.
      */
-    private void abortSessionRestore() {
-        if (restoringSession) {
+    void abortSessionRestore() {
+        boolean wasRestoring = restoringSession;
+        if (wasRestoring) {
             LOG.info("Session restore abandoned: a project was closed while it was still loading");
         }
         restoringSession = false;
         pendingSessionProjects.clear();
         sessionSelected = null;
+        if (wasRestoring) {
+            restoreWindowSessionWithoutProjects();
+        }
+    }
+
+    private void restoreWindowSessionWithoutProjects() {
+        restoreProductWindowSession(focused -> {
+            introduceDefaultViews();
+            persistSession();
+        });
+    }
+
+    /** Restores the persisted windows; overridable by tests to observe the IDE restore paths. */
+    protected void restoreProductWindowSession(Consumer<EditorDocument> done) {
+        restoreWindowSession(done);
     }
 
     /**
@@ -1263,7 +1279,7 @@ public class JavaFXLaunchApp extends ShellApplication {
         restoringSession = false;
         String selected = sessionSelected;
         sessionSelected = null;
-        getSessionRestorer().restoreSession(focused -> {
+        restoreProductWindowSession(focused -> {
             // The tab the session comes back focused on decides the project, exactly as moving to a
             // tab does while the app runs. The project that was selected at exit only applies when
             // the focus does not land on an editor of an open project (an empty or navigator pane).
@@ -1277,7 +1293,6 @@ public class JavaFXLaunchApp extends ShellApplication {
             }
             introduceDefaultViews();
             persistSession();
-            Docking.completeStartupLayout();
         });
     }
 

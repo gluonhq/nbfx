@@ -57,7 +57,7 @@ final class ToolBarCommands {
         Map<String, String> places = new LinkedHashMap<>();
         for (String surface : List.of("NbFx/Menus", "NbFx/Toolbars")) {
             for (ActionLayerReader.Submenu folder : ActionLayerReader.readSubmenus(FileUtil.getConfigFile(surface))) {
-                addFolder(folder.folder(), folder.displayName(), places);
+                addFolder(folder.folder(), folder.displayName(), context.profile().id(), places);
             }
         }
         Map<String, Command> commands = new HashMap<>();
@@ -98,12 +98,12 @@ final class ToolBarCommands {
         return List.copyOf(offered);
     }
 
-    private static void addFolder(FileObject folder, String name, Map<String, String> places) {
-        for (ActionRef ref : ActionLayerReader.read(folder)) {
+    private static void addFolder(FileObject folder, String name, String profile, Map<String, String> places) {
+        for (ActionRef ref : ActionLayerReader.readForProfile(folder, profile)) {
             places.putIfAbsent(ref.actionId(), name);
         }
         for (ActionLayerReader.Submenu submenu : ActionLayerReader.readSubmenus(folder)) {
-            addFolder(submenu.folder(), name, places);
+            addFolder(submenu.folder(), name, profile, places);
         }
     }
 }

@@ -47,7 +47,11 @@ final class DebugFileCommand extends ContextSensitiveCommand {
 
     @Override
     public void run() {
-        ActionContext context = context();
+        run(context());
+    }
+
+    @Override
+    protected void run(ActionContext context) {
         EditorDocument document = context == null ? null : context.lookup(EditorDocument.class);
         FileObject file = document == null ? null : document.getFileObject();
         if (file == null) {
