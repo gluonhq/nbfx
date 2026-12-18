@@ -21,9 +21,10 @@ package org.netbeans.modules.nbfx.platform.shell;
 import org.netbeans.api.nbfx.views.WindowLayoutRegistration;
 
 /**
- * The platform's first-run tree: the navigator left of the editor. The empty brackets mean the
- * initial divider comes from the explorer area's declared weight; products add panes to it by
- * declaring their own {@code default} layout in the layer, which overrides this one.
+ * The legacy platform first-run tree: the navigator left of the editor. The empty brackets mean
+ * the initial divider comes from the explorer area's declared weight. The neutral layout in
+ * {@link PlatformLayout} and product layouts selected through {@code Product.layoutId()} now drive
+ * first-run composition; this registration remains the compatibility fallback.
  */
 @WindowLayoutRegistration(id = "default", tree = "H[](P:NAVIGATOR,P:MAIN)")
 final class PlatformWindowLayout {

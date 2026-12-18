@@ -24,12 +24,15 @@ import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.Test;
+import org.netbeans.api.nbfx.layout.ViewAreaCapability;
 import org.netbeans.api.nbfx.views.DockLocation;
 import org.netbeans.api.nbfx.views.ViewArea;
 import org.netbeans.api.nbfx.views.PaneKind;
 import org.netbeans.spi.nbfx.shell.WindowPane;
 
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -45,7 +48,7 @@ public class DockingCompositionTest {
             NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
             NbfxTabPane custom = new NbfxTabPane(PaneRole.of("CUSTOM"));
             WindowPane declaration = new WindowPane("CUSTOM", "Custom", PaneKind.VIEW,
-                    "custom-area", true, 30);
+                    "custom-area", true, 30, Set.of(ViewAreaCapability.MAXIMIZABLE));
             WindowComposition composition = new WindowComposition(List.of(declaration), null);
             Map<String, NbfxTabPane> panes = new LinkedHashMap<>();
             panes.put(PaneRole.MAIN.name(), main);
@@ -58,6 +61,11 @@ public class DockingCompositionTest {
             assertSame(custom, Docking.paneOf(
                     new ViewArea("custom-area", "Custom", DockLocation.RIGHT, 0.2)));
             assertTrue(Docking.keepsWhenEmpty(custom));
+            assertTrue("composition capabilities drive pane operations",
+                    PaneCapabilities.declared(PaneRole.of("CUSTOM"))
+                            .contains(ViewAreaCapability.MAXIMIZABLE));
+            assertFalse(PaneCapabilities.declared(PaneRole.of("CUSTOM"))
+                    .contains(ViewAreaCapability.MINIMIZABLE));
             return null;
         });
     }

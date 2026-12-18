@@ -19,27 +19,82 @@
 package org.netbeans.modules.nbfx.platform.shell;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import org.netbeans.api.nbfx.layout.LayoutRegistry;
+import org.netbeans.api.nbfx.layout.LayoutSpec;
+import org.netbeans.api.nbfx.product.Product;
+import org.netbeans.api.nbfx.product.ProductProvider;
 import org.netbeans.api.nbfx.views.ViewArea;
-import org.netbeans.spi.nbfx.shell.WindowPane;
+import org.netbeans.api.nbfx.views.ViewAreaRegistry;
 import org.netbeans.modules.nbfx.platform.workspace.DockTree;
 import org.netbeans.modules.nbfx.platform.workspace.DockTrees;
-import org.netbeans.api.nbfx.views.ViewAreaRegistry;
 import org.netbeans.modules.nbfx.platform.workspace.WindowLayoutRegistry;
+import org.netbeans.spi.nbfx.shell.WindowPane;
+import org.openide.util.Lookup;
 
 /**
- * Resolves the first-run composition from the registered panes and the declared layout. The shell
- * is one per JVM today, so the resolver and the resulting docking area are process-wide.
+ * Resolves the first-run composition from the registered panes and the product layout. The product's
+ * {@link Product#layoutId()} selects a {@link LayoutSpec} from {@link LayoutRegistry}; without a
+ * product or when the selected layout is absent, the neutral platform layout is used. The legacy
+ * {@code NbFx/WindowLayouts} registry remains a compatibility fallback.
  *
  * @since 1.0
  */
 public final class WindowCompositionResolver {
+
+    private static final Logger LOG = Logger.getLogger(WindowCompositionResolver.class.getName());
+    private static final String NEUTRAL_LAYOUT_ID = "default";
 
     private WindowCompositionResolver() {
     }
 
     /** The current first-run composition. */
     public static WindowComposition resolve() {
+        return resolve(Lookup.getDefault());
+    }
+
+    static WindowComposition resolve(Lookup lookup) {
+        return resolve(lookup, LayoutRegistry::find);
+    }
+
+    static WindowComposition resolve(Lookup lookup, Function<String, Optional<LayoutSpec>> layouts) {
         List<WindowPane> panes = WindowPaneRegistry.discover();
+        Optional<LayoutSpec> selected = selectLayout(lookup, layouts);
+        if (selected.isPresent()) {
+            try {
+                return LayoutComposition.compose(selected.get(), panes);
+            } catch (RuntimeException ex) {
+                LOG.log(Level.WARNING, "Cannot apply layout " + selected.get().id()
+                        + "; falling back to the declared composition", ex);
+            }
+        }
+        return legacyComposition(panes);
+    }
+
+    static Optional<LayoutSpec> selectLayout(Lookup lookup,
+            Function<String, Optional<LayoutSpec>> layouts) {
+        List<ProductProvider> products = List.copyOf(lookup.lookupAll(ProductProvider.class));
+        if (products.size() > 1) {
+            throw new IllegalStateException("Exactly one ProductProvider is allowed; found "
+                    + products.size());
+        }
+        if (products.size() == 1) {
+            Product product = ProductProvider.resolve(lookup);
+            String productLayoutId = product.layoutId();
+            Optional<LayoutSpec> layout = layouts.apply(productLayoutId);
+            if (layout.isPresent()) {
+                return layout;
+            }
+            LOG.warning("Product layout '" + productLayoutId
+                    + "' is not registered; falling back to the neutral layout");
+        }
+        return layouts.apply(NEUTRAL_LAYOUT_ID);
+    }
+
+    private static WindowComposition legacyComposition(List<WindowPane> panes) {
         DockTree tree = WindowLayoutRegistry.defaultTree()
                 .map(layout -> DockTrees.resolveDividers(layout,
                         role -> areaWeight(role, panes)))

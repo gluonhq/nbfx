@@ -19,6 +19,7 @@
 package org.netbeans.modules.nbfx.platform.shell;
 
 import java.util.EnumSet;
+import java.util.Optional;
 import java.util.Set;
 import javafx.scene.control.TabPane;
 import org.netbeans.api.nbfx.layout.ViewAreaCapability;
@@ -65,13 +66,18 @@ final class PaneCapabilities {
         return of(role, NbfxTabPane.kindOf(pane), declared(role));
     }
 
-    /** The declared capabilities for {@code role}, or an empty set when none are declared. */
+    /** The declared capabilities for {@code role}, preferring the running composition. */
     static Set<ViewAreaCapability> declared(PaneRole role) {
-        return WindowPaneRegistry.discover().stream()
-                .filter(pane -> pane.role().equals(role))
-                .map(WindowPane::capabilities)
+        WindowComposition composition = Docking.composition();
+        Optional<WindowPane> registered = composition == null
+                ? Optional.empty()
+                : composition.pane(role.name());
+        if (registered.isEmpty()) {
+            registered = WindowPaneRegistry.find(role.name());
+        }
+        return registered.map(WindowPane::capabilities)
                 .filter(capabilities -> !capabilities.isEmpty())
-                .findFirst().orElse(Set.of());
+                .orElse(Set.of());
     }
 
     /** Resolves capabilities from a declared set, falling back to the role/kind defaults. */

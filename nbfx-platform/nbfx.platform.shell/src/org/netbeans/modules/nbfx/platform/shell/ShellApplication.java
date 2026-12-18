@@ -202,8 +202,8 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             unbindContentLifecycles();
             throw ex;
         }
-        WindowComposition composition = WindowCompositionResolver.resolve();
         Lookup shellLookup = shellLookup();
+        WindowComposition composition = WindowCompositionResolver.resolve(shellLookup);
         WindowPaneContext paneContext = new WindowPaneContext(shellLookup, composition.panes(), this,
                 this::createPaneHost);
         paneProviderList = providers(paneContext);

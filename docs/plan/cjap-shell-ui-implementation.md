@@ -30,7 +30,7 @@ theming and UI extension contracts. It is deliberately independent of downstream
 Acceptance uses four usage scenarios: live-data cockpit, architecture/knowledge workbench,
 document editor/vault and geospatial/EO workbench.
 
-## 0. Implementation status (2026-12-17)
+## 0. Implementation status (2026-12-18)
 
 The first CJAP shell/UI slices landed through #248–#252: product/layout/resource contracts,
 declarative shell regions/profiles/contributions, action references, DockRuntime and content/view/editor
@@ -40,7 +40,7 @@ and focus/window commands. The remaining plan phases are:
 | Phase | Status | Remaining work |
 |---|---|---|
 | T0 Baseline and contracts | foundation landed | keep module/API governance and fixtures current as later slices land |
-| T1 Pure layout and metadata | mostly landed (model, builder, XML, validation, normalization, node snapshots) | wire `LayoutRegistry`/product layout into the runtime (legacy `WindowLayoutRegistry` still drives production); target-only cleanup of transient `PaneRole` values and final persistence boundaries |
+| T1 Pure layout and metadata | runtime bridge landed (model, builder, XML, validation, normalization, node snapshots; neutral `default` and product `layoutId` layouts drive `WindowComposition` with legacy fallback) | target-only cleanup of transient `PaneRole` values, final persistence boundaries, and richer split-group/slot mapping after the docking migration |
 | T2 Product, shell regions and chrome | partial (product metadata, regions, contributions, action references, provider/frame/context, profiles landed) | `platform.product` and descriptor/build loading, embedded mode, family/variant metadata, NBM cluster/kit selection; overlays and final API-surface cleanup remain |
 | T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide) | `api.docking` split, `platform.docking` rename, presentation providers/hosts, `NEW_WINDOW` semantics, remaining focus-within ordering |
 | T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router) | `ContentSource`/`SourceHandler`, `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, overlays/render-loop contract |
@@ -53,8 +53,9 @@ Follow-ups inside already-landed slices are tracked in the reference/ADR: final 
 session read-side wiring, persisted undo history, richer `DropRouter` node/Escape semantics, and legacy
 `ShellApplication`/compatibility adapters until the C8 migration.
 
-The remaining CJAP-1/CJAP-2 exit gaps are the next work before CJAP-3: wire the product layout registry into
-the runtime, settle the `api.docking`/`platform.docking` module shape, and complete product composition
+The CJAP-1 runtime layout bridge is landed: `LayoutRegistry` and `Product.layoutId` select the first-run
+layout ahead of the legacy `WindowLayoutRegistry` fallback. The remaining CJAP-1/CJAP-2 exit gaps are the next
+work before CJAP-3: settle the `api.docking`/`platform.docking` module shape and complete product composition
 (`platform.product`, variants, embedded mode, NBM selection). CJAP-3 (`api.theme`/design) follows once those
 product and runtime boundaries are complete.
 
@@ -259,7 +260,8 @@ Acceptance: zero-content layout with multiple groups/areas validates.
 #### T1.3 — Builder, annotations and XML
 
 - `LayoutBuilder` canonical API.
-- `@LayoutRegistration` carries a complete self-contained layout XML document.
+- `@LayoutRegistration` carries a complete self-contained layout XML document; the neutral `default`
+  layout and product layouts feed `WindowComposition` through the `platform.shell` bridge.
 - `@ViewAreaRegistration` and `@DockGroupRegistration` declare neutral standalone area/group
   metadata, with group presentation/policy inheritance from the resolved area.
 - Layer XML reader/writer with path diagnostics and includes.
