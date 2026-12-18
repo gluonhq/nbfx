@@ -134,7 +134,7 @@ modules define composition and installation.
 No nbfx UI/API imports `DataObject`, `DataNode` or `openide.loaders`. The platform retains the bridge
 for NetBeans core/NBM compatibility. A loader-free distribution is a separate project.
 
-### 11. Review resolution: acyclic module graph
+### 20. Review resolution: acyclic module graph
 
 The target dependency direction is:
 
@@ -161,7 +161,7 @@ api.plugins (T1)        → api.layer, api.resources
 `api.shell`. `ThemePolicy` lives in `api.theme`; `Product` carries policy ids as neutral strings.
 `api.plugins` is T1, not a mixed tier.
 
-### 12. Review resolution: layout schema
+### 21. Review resolution: layout schema
 
 - `PaneRole` is only a stable logical-area identity. `DOCKED`, `DETACHED` and `SLIDE` are not area
   identities; they are runtime group/window states and are removed from `PaneRole`.
@@ -178,7 +178,7 @@ api.plugins (T1)        → api.layer, api.resources
 - Typed ids use one namespaced string form (`namespace:name`) with built-in short forms. Plain
   layout ids such as `product.default` are stable strings, not typed ids.
 
-### 13. Review resolution: persistence ownership
+### 22. Review resolution: persistence ownership
 
 - `WindowState` is one window: layout/groups/content order/active content/geometry/profile.
 - `SessionState` is all windows plus the active window.
@@ -198,7 +198,7 @@ api.plugins (T1)        → api.layer, api.resources
   and `DropHandler`. Routing, registration and drag/drop UI integration follow; an accepted decision
   is authoritative and every rejection carries a reason key.
 
-### 14. Review resolution: runtime ownership and public handles
+### 23. Review resolution: runtime ownership and public handles
 
 - One `ShellRuntime` per product application instance owns one `DockRuntime`, `WindowSystem`,
   `ContentManager`, `ViewManager`, `ThemeManager` and focus controller.
@@ -599,7 +599,7 @@ api.plugins (T1)        → api.layer, api.resources
   warning. `PaneCapabilities` prefers the running composition's pane declarations and defaults cover
   a neutral layout without duplicated capabilities.
 
-### 15. Review resolution: custom-shell composition contract
+### 24. Review resolution: custom-shell composition contract
 
 A custom shell is not just an arbitrary root. `ShellFrame` exposes:
 
@@ -616,7 +616,7 @@ A shell presenting dockable content must mount the `DOCK` region or provide an e
 `DockHost` adapter. `ShellRuntime` supplies region/focus lifecycle now and overlay lifecycle when
 C6-2 lands, so custom shells do not reimplement default-shell behavior.
 
-### 16. Review resolution: multiwindow and focus state machines
+### 25. Review resolution: multiwindow and focus state machines
 
 - Floating detaches a group/content without changing content ownership. An empty source group is
   removed or retained by `ViewArea`/product policy.
@@ -629,7 +629,7 @@ C6-2 lands, so custom shells do not reimplement default-shell behavior.
   close/overlay dismissal.
 - Transient interactive UI supplies a temporary Lookup override; menus use a context snapshot.
 
-### 17. Review resolution: overlays and drag/drop
+### 26. Review resolution: overlays and drag/drop
 
 - `ShellRegionKind.OVERLAY`, `PresentationId.OVERLAY` and `OverlayHost` are distinct: window overlay
   slot, dockable overlay presentation, and anchored HUD layers.
@@ -655,7 +655,7 @@ C6-2 lands, so custom shells do not reimplement default-shell behavior.
 - Empty `DockPolicySpec` sets are unrestricted; a restricted dimension lists its accepted values.
 - Group lifetime is `PERSISTENT`, `TRANSIENT` or `PINNED`; transient empty groups are normalized away.
 
-### 18. Review resolution: compatibility and sequencing
+### 27. Review resolution: compatibility and sequencing
 
 This ADR deliberately supersedes #104's public-API compatibility recommendation: nbfx-owned APIs
 may break, and old public APIs are deleted after consumer migration. Persisted session formats are
@@ -667,7 +667,7 @@ domain PR that deletes the old API, not before the replacement exists.
 The existing `DockArea` interaction implementation is adapted as the first runtime host; its
 split/minimize/maximize/drop behavior and tests are preserved.
 
-### 19. Review resolution: chrome-profile composition
+### 28. Review resolution: chrome-profile composition
 
 - `NbFx/ShellProfiles` contains immutable metadata only; it does not instantiate profile classes.
 - `ShellProfileSpec` carries a stable id, optional `WindowKind`/decoration, a region allow-list and
@@ -693,7 +693,7 @@ split/minimize/maximize/drop behavior and tests are preserved.
   a valid persisted MAIN profile before frame creation; complete per-window/multi-window restoration
   remains C3-3.
 
-### 20. Review resolution: docking policy area mapping
+### 29. Review resolution: docking policy area mapping
 
 - PR #308 review: policy evaluation saw two different target area ids for the same editor pane
   because pointer/keyboard area-edge drops sent literal layout `PaneRole.MAIN` (`nbfx:main`) while
@@ -724,6 +724,26 @@ split/minimize/maximize/drop behavior and tests are preserved.
   `org-netbeans-modules-nbfx-platform-workspace.jar` beside the renamed jar; do a clean build or remove
   the stale jar when upgrading an existing cluster.
 
+### 30. Review resolution: product descriptor and composition
+
+- `product.yaml` is the single metadata source for runtime identity, title/icon/style, About,
+  associations and packaging metadata. `product.yaml` does not describe modules, clusters or kits.
+- The descriptor parser is strict and versioned (`schema: 1`); a typo must fail with source and key
+  path rather than silently falling back. Unknown sections are rejected so schema extensions are
+  explicit.
+- Product modules keep API/SPI-only compile dependencies through generated providers; the internal
+  loader and runtime composition live in `platform.product` and its friend package is limited to
+  `platform.shell`.
+- Runtime product resolution is zero-or-one for the neutral/product-native split; duplicate or null
+  providers fail before shell creation. The resolved metadata is published as `Product` in the
+  shell lookup and `ShellContext.product()` before any frame provider runs.
+- Product metadata owns title, window icons, stylesheets and root style classes when present.
+  Missing resources warn and skip; they do not prevent the shell from starting. `ShellBranding`
+  remains the legacy fallback only when no product is registered, avoiding conflicting identity
+  sources. Token resources, About/diagnostics, associations and secondary-window product defaults
+  wait for their owning slices (CJAP-3/CJAP-6/CJAP-7).
+- The generated provider carries `@ServiceProvider` and the product module must declare its normal
+  runtime lookup dependency; no priority, superseding or class-name selection is added.
 ## Consequences
 
 - Public API breaks are accepted and coordinated by domain.
