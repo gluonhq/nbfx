@@ -20,7 +20,7 @@ package org.netbeans.modules.nbfx.platform.shell;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 
 import javafx.geometry.Point2D;
 import javafx.geometry.Rectangle2D;
@@ -42,12 +42,12 @@ import javafx.stage.Window;
 public final class TabDragOverlays {
 
     private static final List<Stage> overlays = new ArrayList<>();
-    private static BiConsumer<Tab, Point2D> dropHandler;
+    private static BiPredicate<Tab, Point2D> dropHandler;
 
     private TabDragOverlays() {}
 
     /** Sets the callback fired when a tab is dropped on the overlay */
-    static void setDropHandler(BiConsumer<Tab, Point2D> overlayDropHandler) {
+    static void setDropHandler(BiPredicate<Tab, Point2D> overlayDropHandler) {
         dropHandler = overlayDropHandler;
     }
 
@@ -77,6 +77,11 @@ public final class TabDragOverlays {
         overlays.stream().filter(Window::isShowing).forEach(Window::hide);
     }
 
+    /** Whether dropping {@code tab} at screen {@code (x, y)} is accepted by the configured handler. */
+    static boolean completeDrop(Tab tab, double screenX, double screenY) {
+        return dropHandler != null && dropHandler.test(tab, new Point2D(screenX, screenY));
+    }
+
     private static Stage createOverlay() {
         Pane root = new Pane();
         root.setStyle("-fx-background-color: #00000001;");
@@ -91,10 +96,7 @@ public final class TabDragOverlays {
         root.setOnDragDropped(e -> {
             Dragboard db = e.getDragboard();
             NbfxTabPane.draggedTab(db).ifPresentOrElse(tab -> {
-                e.setDropCompleted(true);
-                if (dropHandler != null) {
-                    dropHandler.accept(tab, new Point2D(e.getScreenX(), e.getScreenY()));
-                }
+                e.setDropCompleted(completeDrop(tab, e.getScreenX(), e.getScreenY()));
             }, () -> e.setDropCompleted(false));
             e.consume();
         });
