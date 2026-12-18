@@ -44,6 +44,16 @@ final class GitRevert {
         INDEX
     }
 
+    /** What Reset does with the changes since the commit it goes back to. */
+    enum Reset {
+        /** Kept, and staged. */
+        SOFT,
+        /** Kept on disk, and not staged. */
+        MIXED,
+        /** Lost, also those that were never committed. */
+        HARD
+    }
+
     private GitRevert() {
     }
 
@@ -135,6 +145,14 @@ final class GitRevert {
             return new GitClient.Result(1, NbBundle.getMessage(GitRevert.class, "Git.checkout.invalid", revision));
         }
         return GitClient.withPaths(root, paths, "checkout", revision.strip());
+    }
+
+    /** Takes the branch checked out to {@code revision}, with what is changed since then as {@code kind} tells. */
+    static GitClient.Result reset(Path root, String revision, Reset kind) {
+        if (!valid(revision)) {
+            return new GitClient.Result(1, NbBundle.getMessage(GitRevert.class, "Git.checkout.invalid", revision));
+        }
+        return git(root, "reset", "--quiet", "--" + kind.name().toLowerCase(java.util.Locale.ROOT), revision.strip(), "--");
     }
 
     /** How many paths a command is given on its line at once, where it reads them from nowhere else. */

@@ -24,8 +24,11 @@ import java.nio.charset.Charset;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 import javafx.scene.Node;
@@ -49,8 +52,9 @@ import org.openide.util.NbBundle;
  * file or in the files of a folder. The revision is on the left, as the commit it named when the
  * diff was opened; the file on disk is on the right, to edit there, as in {@link GitDiff}.
  * <p>
- * The files are those git keeps, in the commit or now: one that is new and not added yet is in
- * neither, and is not listed. A file that was moved is one gone and one new. The diff is not
+ * The files are those git keeps, in the commit or now, and those that are new and not added yet,
+ * but for what is ignored. A file that was moved is one file, compared with what it was where it
+ * was: once git keeps it where it is, as it tells one that is not added by its name. The diff is not
  * opened again with the next session: what its revision names may be another commit by then.
  *
  * @since 1.2
@@ -66,7 +70,69 @@ final class GitRevisionDiff {
     record Change(String path, VcsChangeKind kind) {
     }
 
+    /**
+     * A file a diff shows.
+     *
+     * @param from where the revision has it: {@code path}, or where it was moved from
+     */
+    record Listed(String path, String from, VcsChangeKind kind) {
+    }
+
     private GitRevisionDiff() {
+    }
+
+    /**
+     * What the diff of the folder or the file at {@code scope} - empty for the root - lists
+     * between the commit {@code id} and the working tree, by path: what {@link #changes} tells,
+     * a file that was moved as one, and those git does not keep yet. One moved out of the folder
+     * is of it too, as in {@link GitDiff#changedWithin}.
+     *
+     * @throws IOException with what git said, when it failed
+     * @throws CancellationException when {@code cancelled} answered {@code true}
+     */
+    static List<Listed> listed(Path root, String id, String scope, BooleanSupplier cancelled) throws IOException {
+        // Of the whole tree: told of the folder alone, git has a file moved into it as a new one.
+        String[] fields = said(root, cancelled, "diff", "--name-status", "-z", "--find-renames", id, "--");
+        Map<String, Listed> files = new TreeMap<>();
+        Set<String> movedFrom = new HashSet<>();
+        for (int i = 0; i + 1 < fields.length; i += 2) {
+            // The two paths of one that was moved: where it was, and where it is.
+            String letter = fields[i];
+            boolean moved = letter.startsWith("R");
+            String from = fields[i + 1];
+            String path = moved ? fields[++i + 1] : from;
+            if (within(path, scope) || moved && within(from, scope)) {
+                files.put(path, new Listed(path, from, moved ? VcsChangeKind.RENAMED : kind(letter)));
+            }
+            if (moved) {
+                movedFrom.add(from);
+            }
+        }
+        for (String path : scope.isEmpty() ? said(root, cancelled, "ls-files", "--others", "--exclude-standard", "-z")
+                : said(root, cancelled, "ls-files", "--others", "--exclude-standard", "-z", "--", scope)) {
+            // Not a repository in this one, which is told as a folder.
+            if (!path.isEmpty() && !path.endsWith("/")) {
+                // In the revision, and taken out of the index since: there still, and not gone.
+                boolean kept = files.containsKey(path) || movedFrom.contains(path);
+                files.put(path, new Listed(path, path, kept ? VcsChangeKind.MODIFIED : VcsChangeKind.UNTRACKED));
+            }
+        }
+        return List.copyOf(files.values());
+    }
+
+    private static boolean within(String path, String scope) {
+        return scope.isEmpty() || path.equals(scope) || path.startsWith(scope + "/");
+    }
+
+    /** What git says, a field for each NUL. */
+    private static String[] said(Path root, BooleanSupplier cancelled, String... args) throws IOException {
+        List<String> literal = new ArrayList<>(List.of("--literal-pathspecs"));
+        literal.addAll(List.of(args));
+        GitClient.Result said = git(root, cancelled, literal.toArray(String[]::new));
+        if (said.exitCode() != 0) {
+            throw new IOException(said.output().strip());
+        }
+        return said.output().split("\0");
     }
 
     /**
@@ -164,15 +230,21 @@ final class GitRevisionDiff {
      */
     static DiffPair pair(Path root, String path, String revision, String id, boolean added,
             BooleanSupplier cancelled) {
+        return pair(root, path, path, revision, id, added, cancelled);
+    }
+
+    /** As the other, of a file that the commit has at {@code committed}. */
+    private static DiffPair pair(Path root, String path, String committed, String revision, String id, boolean added,
+            BooleanSupplier cancelled) {
         if (cancelled.getAsBoolean()) {
             throw new CancellationException();
         }
         String name = path.substring(path.lastIndexOf('/') + 1);
         Charset working = GitDiff.workingCharset(root.resolve(path));
-        GitContent from = added ? new GitContent.Missing() : GitContentReader.revision(root, id, path,
-                GitClient.storedCharset(root, path, working, id, cancelled), GitDiff.MOST_BYTES, cancelled);
+        GitContent from = added ? new GitContent.Missing() : GitContentReader.revision(root, id, committed,
+                GitClient.storedCharset(root, committed, working, id, cancelled), GitDiff.MOST_BYTES, cancelled);
         GitContent to = GitContentReader.workingTree(root.resolve(path), working, GitDiff.MOST_BYTES, cancelled);
-        DiffSource left = GitDiff.source(revision, name, from).withPath(path);
+        DiffSource left = GitDiff.source(revision, name, from).withPath(committed);
         DiffSource right = GitDiff.workingTree(NbBundle.getMessage(GitRevisionDiff.class, "Git.diff.workingTree"),
                 root, name, path, to);
         return new DiffPair(left, right, GitDiff.modeNote(root, from, to, true, cancelled));
@@ -217,21 +289,24 @@ final class GitRevisionDiff {
 
         @Override
         public List<DiffEntry> entries(DiffMode chosen, BooleanSupplier cancelled) throws IOException {
-            List<Change> changes = changes(root, id, scope, cancelled);
+            List<Listed> files = GitRevisionDiff.listed(root, id, scope, cancelled);
             if (single) {
                 // The file asked for, changed or not: the same on both sides then.
-                Change change = changes.stream().filter(changed -> changed.path().equals(scope)).findFirst()
-                        .orElse(null);
-                return List.of(entry(scope, change == null ? null : change.kind()));
+                // One that was moved from there is gone from there.
+                return List.of(entry(files.stream().filter(file -> file.path().equals(scope)).findFirst()
+                        .orElse(new Listed(scope, scope, files.isEmpty() ? null : VcsChangeKind.DELETED))));
             }
-            return changes.stream().map(change -> entry(change.path(), change.kind())).toList();
+            return files.stream().map(this::entry).toList();
         }
 
-        private DiffEntry entry(String path, VcsChangeKind kind) {
+        private DiffEntry entry(Listed file) {
+            String path = file.path();
+            VcsChangeKind kind = file.kind();
             String name = path.substring(path.lastIndexOf('/') + 1);
             return new DiffEntry(name, path, kind == null ? "" : GitStatusPane.label(kind), GitDiff.entryKind(kind),
                     () -> fileIcon(path),
-                    cancelled -> pair(root, path, revision, id, kind == VcsChangeKind.ADDED, cancelled));
+                    cancelled -> pair(root, path, file.from(), revision, id,
+                            kind == VcsChangeKind.ADDED || kind == VcsChangeKind.UNTRACKED, cancelled));
         }
 
         /** The icon of the file on disk; none for one that is gone. */

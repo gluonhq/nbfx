@@ -19,12 +19,9 @@
 package org.netbeans.modules.nbfx.ide.vcs;
 
 import org.openide.util.Lookup;
-import javafx.stage.Modality;
-import javafx.scene.control.ButtonBar.ButtonData;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.beans.property.ReadOnlyStringProperty;
 import java.util.stream.Collectors;
-import java.util.Objects;
 import java.util.ArrayList;
 import org.netbeans.api.nbfx.dialogs.ErrorReporter;
 import org.netbeans.api.nbfx.actions.ActionContext;
@@ -42,14 +39,7 @@ import java.util.prefs.Preferences;
 import javafx.application.Platform;
 import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
-import javafx.scene.control.ButtonType;
-import javafx.scene.control.Dialog;
-import javafx.scene.control.DialogPane;
-import javafx.scene.control.Label;
-import javafx.scene.control.TextArea;
 import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.Priority;
-import javafx.scene.layout.VBox;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 import org.openide.util.LookupListener;
@@ -114,8 +104,8 @@ final class GitStatusView extends BorderPane {
     private final AtomicLong reads = new AtomicLong();
     /** The folder the rows are of, which is what Commit commits; {@code null} without rows read. */
     private Path shown;
-    /** How many files a commit of {@link #shown} takes. */
-    private int shownChanges;
+    /** The working tree {@link #shown} is in. */
+    private Path shownRoot;
     /** The last read asked for; the reader takes it when it runs. */
     private volatile Request request;
     /** Reads the status; asked again before it ran, it runs once, for the last request. */
@@ -368,7 +358,7 @@ final class GitStatusView extends BorderPane {
                     return;
                 }
                 shown = dir;
-                shownChanges = changes;
+                shownRoot = root;
                 title.set(NbBundle.getMessage(GitStatusView.class, "Git.title.repository",
                         asked.target().name(), repositoryName, branchName));
                 pane.setBranch(message("Git.branch") + ": " + branchName);
@@ -498,61 +488,21 @@ final class GitStatusView extends BorderPane {
                 .collect(Collectors.joining(",")));
     }
 
+    /** Commits with the dialog of the Git menus: of the repository, or of the folder of it that is shown. */
     private void commitDialog() {
         // What is committed is what the rows show, whatever is selected by now.
         Path dir = shown;
+        Path root = shownRoot;
         if (dir == null) {
             return;
         }
-        Dialog<ButtonType> dialog = new Dialog<>();
-        dialog.setTitle(message("Git.commit.title"));
-        dialog.setResizable(true);
-        if (getScene() != null && getScene().getWindow() != null) {
-            dialog.initOwner(getScene().getWindow());
-            dialog.initModality(Modality.WINDOW_MODAL);
-        }
-        DialogPane dialogPane = dialog.getDialogPane();
-        dialogPane.getStylesheets().add(
-                Objects.requireNonNull(GitStatusView.class.getResource("vcs.css")).toExternalForm());
-        dialogPane.getStyleClass().add("git-commit");
-        ButtonType commitType = new ButtonType(message("Git.commit.all"), ButtonData.OK_DONE);
-        dialogPane.getButtonTypes().addAll(commitType, ButtonType.CANCEL);
-        TextArea messageArea = new TextArea();
-        messageArea.setPromptText(message("Git.commit.message"));
-        messageArea.setPrefRowCount(5);
-        messageArea.setWrapText(true);
-        VBox.setVgrow(messageArea, Priority.ALWAYS);
-        // What the commit takes: every change of the folder, whatever rows are selected or compared.
-        Label scope = new Label(NbBundle.getMessage(GitStatusView.class, "Git.commit.scope", shownChanges,
-                dir.getFileName() == null ? dir.toString() : dir.getFileName().toString()));
-        scope.setWrapText(true);
-        scope.getStyleClass().add("git-commit-scope");
-        VBox content = new VBox(scope, messageArea);
-        content.setSpacing(8);
-        dialogPane.setContent(content);
-        // Nothing to commit without a message.
-        dialogPane.lookupButton(commitType).disableProperty().bind(
-                messageArea.textProperty().map(String::isBlank));
-        dialog.setOnShown(event -> messageArea.requestFocus());
-        dialog.showAndWait().ifPresent(result -> {
-            if (result == commitType && !messageArea.getText().isBlank()) {
-                commit(dir, messageArea.getText().trim());
-            }
-        });
-    }
-
-    private void commit(Path dir, String message) {
-        RP.post(() -> {
-            // The changes of the folder: the table shows no others. Read again, they may hold a conflict by now.
-            GitClient.Result commit = GitClient.commitAll(dir, message);
-            if (commit.exitCode() != 0) {
-                Platform.runLater(() -> ErrorReporter.report(message("Git.title"),
-                        message("Git.error"), commit.output(), null));
-            }
-            // The trees mark the changed files from the cache: the commit left none, or fewer.
-            GitStatusCache.getDefault().refresh(dir);
-            Platform.runLater(this::reload);
-        });
+        GitRepositoryReads.getDefault().read(root,
+                read -> new GitBrowserActions(() -> {
+                    // The trees mark the changed files from the cache: the commit left none, or fewer.
+                    GitStatusCache.getDefault().refresh(dir);
+                    reload();
+                }).commitFolder(read, dir),
+                failure -> ErrorReporter.report(message("Git.title"), message("Git.error"), failure.getMessage(), failure));
     }
 
     private static String message(String key) {

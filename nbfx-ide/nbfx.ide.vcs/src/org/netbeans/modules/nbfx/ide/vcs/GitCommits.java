@@ -151,22 +151,23 @@ final class GitCommits {
      * its own, and git would write the commits it merged in its place: that is refused, and said.
      */
     static GitClient.Result patch(Path root, Commit commit) {
-        return patch(root, commit, () -> false);
+        return GitClient.result(patch(root, commit, () -> false));
     }
 
     /**
      * As {@link #patch(Path, Commit)}, unless {@code cancelled} says meanwhile that the patch is
      * no longer wanted: git is then ended, or not started. Nothing is changed by it, so that it
-     * can be.
+     * can be. As bytes: the files it changes are in whatever encoding they are in.
      *
      * @throws java.util.concurrent.CancellationException when cancelled
      */
-    static GitClient.Result patch(Path root, Commit commit, BooleanSupplier cancelled) {
+    static GitClient.Output patch(Path root, Commit commit, BooleanSupplier cancelled) {
         if (commit.isMerge()) {
-            return new GitClient.Result(1, NbBundle.getMessage(GitCommits.class, "Git.commit.export.merge"));
+            return new GitClient.Output(1, new byte[0],
+                    NbBundle.getMessage(GitCommits.class, "Git.commit.export.merge"));
         }
-        // In UTF-8, as it is read and written: whatever the repository writes its log in.
-        return GitClient.result(root, ENVIRONMENT, cancelled, "-c", "i18n.logOutputEncoding=UTF-8", "format-patch",
+        // Its message in UTF-8, whatever the repository writes its log in.
+        return GitClient.run(root, ENVIRONMENT, cancelled, "-c", "i18n.logOutputEncoding=UTF-8", "format-patch",
                 "-1", "--stdout", commit.id());
     }
 

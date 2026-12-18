@@ -322,12 +322,13 @@ public class GitToolBarTest {
         try {
             GitMenuEntries entries = menu.entries();
             List<javafx.scene.control.MenuItem> ofFiles = List.of(entries.diff, entries.add, entries.commit,
-                    entries.checkoutFiles, entries.revert, entries.ignore);
+                    entries.checkoutFiles, entries.revert, entries.recoverFiles, entries.ignore, entries.exportChanges);
             assertTrue(ofFiles.stream().allMatch(javafx.scene.control.MenuItem::isVisible));
 
             JavaFxTestSupport.onFx(() -> entries.setOfFilesVisible(false));
             assertTrue(ofFiles.stream().noneMatch(javafx.scene.control.MenuItem::isVisible));
-            assertTrue("of the repository", entries.checkoutRevision.isVisible() && entries.branches.isVisible());
+            assertTrue("of the repository", entries.checkoutRevision.isVisible() && entries.branches.isVisible()
+                    && entries.reset.isVisible() && entries.applyPatch.isVisible());
 
             select(FileUtil.createMemoryFileSystem().getRoot().createData("Generated.java"));
             JavaFxTestSupport.onFx(menu::refresh);

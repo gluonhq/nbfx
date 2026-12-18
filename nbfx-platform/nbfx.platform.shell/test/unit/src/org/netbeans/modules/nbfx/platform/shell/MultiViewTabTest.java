@@ -250,6 +250,111 @@ public class MultiViewTabTest {
         }
     }
 
+    /** Commands for a document, that keep what they were run on. */
+    public static final class ScopedCommands implements org.netbeans.api.nbfx.actions.ActionRegistry {
+
+        static final List<String> RAN = new ArrayList<>();
+        static final javafx.beans.property.BooleanProperty ON = new javafx.beans.property.SimpleBooleanProperty();
+        static int disposed;
+
+        @Override
+        public void register(org.netbeans.api.nbfx.actions.Command command) {
+        }
+
+        @Override
+        public java.util.Optional<org.netbeans.api.nbfx.actions.Command> find(String id) {
+            return java.util.Optional.empty();
+        }
+
+        @Override
+        public java.util.Collection<org.netbeans.api.nbfx.actions.Command> getCommands() {
+            return List.of();
+        }
+
+        @Override
+        public java.util.Optional<org.netbeans.api.nbfx.actions.Command> createScoped(String id,
+                ObservableValue<EditorDocument> document) {
+            boolean comments = id.equals(org.netbeans.api.nbfx.actions.ActionIds.COMMENT_LINES);
+            boolean toggles = id.equals(org.netbeans.api.nbfx.actions.ActionIds.TOGGLE_SEARCH_HIGHLIGHT);
+            return java.util.Optional.of(new org.netbeans.api.nbfx.actions.AbstractCommand(id, id, null) {
+                {
+                    bindDisabled(document.map(of -> comments && !of.canComment()).orElse(true));
+                }
+
+                @Override
+                public ObservableValue<Boolean> selectedProperty() {
+                    return toggles ? ON : null;
+                }
+
+                @Override
+                public void run() {
+                    RAN.add(id + " " + document.getValue().getTitle());
+                    if (toggles) {
+                        ON.set(!ON.get());
+                    }
+                }
+
+                @Override
+                public void dispose() {
+                    disposed++;
+                }
+            });
+        }
+    }
+
+    @Test
+    public void theButtonsOfTheSourceDoWhatTheCommandsDoOnTheEditorWithTheKeyboard() throws Exception {
+        org.netbeans.junit.MockServices.setServices(ScopedCommands.class);
+        ScopedCommands.RAN.clear();
+        ScopedCommands.disposed = 0;
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                ScopedCommands.ON.set(true);
+                Document document = new Document(file("A.txt"));
+                Document half = new Document(file("B.txt"));
+                SourceElement source = new SourceElement(org.openide.util.lookup.Lookups.fixed(document));
+                EditorDocument[] keyboard = new EditorDocument[1];
+                source.actOn(() -> keyboard[0]);
+                List<javafx.scene.control.ButtonBase> buttons = ((javafx.scene.control.ToolBar) source.getToolBar())
+                        .getItems().stream().filter(javafx.scene.control.ButtonBase.class::isInstance)
+                        .map(javafx.scene.control.ButtonBase.class::cast).toList();
+                buttons.get(2).fire();
+                keyboard[0] = half;
+                buttons.get(4).fire();
+                assertEquals(List.of("findNext A.txt", "shiftLineLeft B.txt"), ScopedCommands.RAN);
+                assertEquals("not by the button itself", List.of(), document.did);
+                assertEquals(List.of(), half.did);
+
+                // The toggle says what its command says, pressed or turned off elsewhere.
+                javafx.scene.control.ToggleButton highlight = (javafx.scene.control.ToggleButton) buttons.get(3);
+                assertTrue(highlight.isSelected());
+                highlight.fire();
+                assertFalse(ScopedCommands.ON.get());
+                assertFalse(highlight.isSelected());
+                ScopedCommands.ON.set(true);
+                assertTrue(highlight.isSelected());
+
+                // A language that came since has its comment: asked again as the bar is shown.
+                keyboard[0] = null;
+                source.getToolBar();
+                assertTrue(buttons.get(6).isDisabled());
+                document.comments = true;
+                source.getToolBar();
+                assertFalse(buttons.get(6).isDisabled());
+
+                // Closed, nothing of the bar follows the document any more.
+                source.componentClosed();
+                assertEquals(8, ScopedCommands.disposed);
+                ScopedCommands.ON.set(false);
+                assertTrue("not told any more", highlight.isSelected());
+                source.componentClosed();
+                assertEquals("once", 8, ScopedCommands.disposed);
+            });
+        } finally {
+            org.netbeans.junit.MockServices.setServices();
+        }
+    }
+
     @Test
     public void theButtonsOfTheSourceTellTheKeysTheUserSet() throws Exception {
         org.netbeans.junit.MockServices.setServices(OneCommand.class, UserKeys.class);

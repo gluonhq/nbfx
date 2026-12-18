@@ -1,0 +1,313 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+package org.netbeans.modules.nbfx.ide.vcs;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import javafx.application.Platform;
+import javafx.beans.property.ReadOnlyObjectProperty;
+import javafx.beans.property.ReadOnlyObjectWrapper;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.DialogPane;
+import javafx.stage.Window;
+import org.junit.After;
+import org.junit.Assume;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import org.netbeans.api.nbfx.editor.EditorContext;
+import org.netbeans.api.nbfx.editor.EditorDocument;
+import org.netbeans.junit.MockServices;
+import org.netbeans.modules.nbfx.platform.editor.EditorServiceImpl;
+import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
+import org.openide.filesystems.FileUtil;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * An action of git that changes the files, with one of them open in an editor of the editor
+ * module and changed there: it is saved first when the user says so, and nothing is done otherwise.
+ */
+public class GitUnsavedTest {
+
+    @Rule
+    public final TemporaryFolder temp = new TemporaryFolder();
+
+    private final List<String> failures = new CopyOnWriteArrayList<>();
+    private final List<String> asked = new CopyOnWriteArrayList<>();
+    private Path root;
+    private EditorDocument editor;
+    private CountDownLatch done;
+    private GitBrowserActions actions;
+
+    /** The documents that are open. */
+    public static final class Context implements EditorContext {
+
+        static final ObservableList<EditorDocument> OPEN = FXCollections.observableArrayList();
+        private final ReadOnlyObjectWrapper<EditorDocument> active = new ReadOnlyObjectWrapper<>();
+
+        @Override
+        public ObservableList<EditorDocument> getDocuments() {
+            return OPEN;
+        }
+
+        @Override
+        public ReadOnlyObjectProperty<EditorDocument> activeDocumentProperty() {
+            return active.getReadOnlyProperty();
+        }
+
+        @Override
+        public EditorDocument getActiveDocument() {
+            return active.get();
+        }
+
+        @Override
+        public void setActiveDocument(EditorDocument document) {
+            active.set(document);
+        }
+
+        @Override
+        public void register(EditorDocument document) {
+            OPEN.add(document);
+        }
+
+        @Override
+        public void unregister(EditorDocument document) {
+            OPEN.remove(document);
+        }
+    }
+
+    @Before
+    public void aFileTypedIn() throws Exception {
+        Assume.assumeTrue("git is not installed", GitRefsTest.gitAvailable());
+        MockServices.setServices(Context.class);
+        root = temp.newFolder("repository").toPath().toRealPath();
+        GitRefsTest.git(root, "init", "--quiet", "--initial-branch=main");
+        GitRefsTest.git(root, "config", "user.name", "nbfx test");
+        GitRefsTest.git(root, "config", "user.email", "test@example.invalid");
+        GitRefsTest.git(root, "config", "commit.gpgsign", "false");
+        GitRefsTest.git(root, "config", "core.autocrlf", "false");
+        write("a.txt", "first\n");
+        write("b.txt", "first\n");
+        GitRefsTest.git(root, "add", "-A");
+        GitRefsTest.git(root, "commit", "--quiet", "-m", "initial");
+        write("a.txt", "second\n");
+        write("b.txt", "second\n");
+        editor = JavaFxTestSupport.onFx(() -> {
+            EditorDocument made = new EditorServiceImpl().createDocument(
+                    FileUtil.toFileObject(root.resolve("a.txt").toFile()));
+            Context.OPEN.setAll(made);
+            assertTrue(made.replaceRange(0, 0, "typed "));
+            assertTrue(made.isModified());
+            return made;
+        });
+        done = new CountDownLatch(1);
+        actions = new GitBrowserActions(done::countDown, (title, said) -> failures.add(title + ": " + said));
+    }
+
+    @After
+    public void closed() throws Exception {
+        if (editor != null) {
+            JavaFxTestSupport.onFx(() -> editor.dispose());
+        }
+        JavaFxTestSupport.onFx(Context.OPEN::clear);
+        JavaFxTestSupport.hideWindows();
+        MockServices.setServices();
+    }
+
+    @Test
+    public void whatIsTypedIsSavedBeforeTheFilesChangeAndTheEditorTakesWhatGitWrote() throws Exception {
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> before = new CopyOnWriteArrayList<>();
+        JavaFxTestSupport.onFx(() -> {
+            answer("Save");
+            actions.run("Git.branch.merge.title", repository, true, () -> {
+                // As a checkout would write it.
+                before.add(read("a.txt"));
+                write("a.txt", "written by git\n");
+                return new GitClient.Result(0, "");
+            });
+        });
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        assertEquals(List.of("Not saved: a.txt. Save before git changes the files?"), asked);
+        assertEquals("git has what was typed", List.of("typed second\n"), before);
+        until(() -> "written by git\n".equals(text()));
+        JavaFxTestSupport.onFx(() -> {
+            assertTrue("not locked", editor.editableProperty().get());
+            assertFalse(editor.isModified());
+        });
+        assertEquals(List.of(), failures);
+    }
+
+    @Test
+    public void nothingIsDoneWhenItIsNotToBeSaved() throws Exception {
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> ran = new CopyOnWriteArrayList<>();
+        JavaFxTestSupport.onFx(() -> {
+            answer(ButtonType.CANCEL.getText());
+            actions.run("Git.branch.merge.title", repository, true, () -> {
+                ran.add("ran");
+                return new GitClient.Result(0, "");
+            });
+        });
+        assertEquals(1, asked.size());
+        assertFalse(done.await(300, TimeUnit.MILLISECONDS));
+        assertEquals(List.of(), ran);
+        assertEquals("second\n", read("a.txt"));
+        JavaFxTestSupport.onFx(() -> assertTrue(editor.isModified()));
+    }
+
+    @Test
+    public void anotherFileAndAnActionThatChangesNoneAreNotAskedAbout() throws Exception {
+        GitRepositoryInfo repository = GitRefs.read(root);
+        // What is in an editor is told by where it is.
+        assertEquals(java.util.Map.of(), GitUnsaved.among(root, List.of(root.resolve("b.txt"))));
+        assertEquals(1, GitUnsaved.among(root, List.of(root.resolve("a.txt"))).size());
+        // Also where a link leads to the repository.
+        Path link = Files.createSymbolicLink(temp.getRoot().toPath().resolve("link"), root);
+        assertEquals(1, GitUnsaved.among(link, List.of(link)).size());
+        JavaFxTestSupport.onFx(() -> actions.ignore(repository, List.of(root.resolve("new.txt"))));
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        assertEquals("/new.txt", read(".gitignore").strip());
+        JavaFxTestSupport.onFx(() -> {
+            actions.run("Git.add", repository, false, () -> new GitClient.Result(0, ""));
+            assertTrue("as it was", editor.isModified());
+        });
+        assertEquals(List.of(), asked);
+    }
+
+    @Test
+    public void whatCannotBeSavedIsSaidAndNothingIsDone() throws Exception {
+        GitRepositoryInfo repository = GitRefs.read(root);
+        // In no tab that is known: there is nothing to save it with.
+        JavaFxTestSupport.onFx(Context.OPEN::clear);
+        List<String> ran = new CopyOnWriteArrayList<>();
+        JavaFxTestSupport.onFx(() -> {
+            answer("Save");
+            actions.run("Git.branch.merge.title", repository, true, () -> {
+                ran.add("ran");
+                return new GitClient.Result(0, "");
+            });
+        });
+        assertEquals(List.of("Merge Revision: a.txt could not be saved: nothing was done."), failures);
+        assertFalse(done.await(300, TimeUnit.MILLISECONDS));
+        assertEquals(List.of(), ran);
+    }
+
+    @Test
+    public void theActionsOfTheHistoryAskTooAndLeaveTheRepositoryFreeWhenNotAgreedTo() throws Exception {
+        CountDownLatch changed = new CountDownLatch(1);
+        GitCommitActions history = new GitCommitActions(root, changed::countDown, () -> { },
+                (title, said) -> failures.add(title + ": " + said));
+        JavaFxTestSupport.onFx(() -> {
+            answer(ButtonType.CANCEL.getText());
+            assertFalse(history.run("Git.commit.revert.title", true, () -> new GitClient.Result(0, "")));
+            answer("Save");
+            assertTrue("free again", history.run("Git.commit.revert.title", true, () -> new GitClient.Result(0, "")));
+        });
+        assertTrue(changed.await(10, TimeUnit.SECONDS));
+        assertEquals(2, asked.size());
+        assertEquals("typed second\n", read("a.txt"));
+        assertEquals(List.of(), failures);
+    }
+
+    @Test
+    public void whatIsTypedIsStashedWithTheRest() throws Exception {
+        GitRepositoryInfo repository = GitRefs.read(root);
+        JavaFxTestSupport.onFx(() -> {
+            answer(ButtonType.OK.getText());
+            answer("Save");
+            actions.stash(repository);
+        });
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        assertEquals("first\n", read("a.txt"));
+        assertEquals("typed second\n", GitRefsTest.git(root, "show", "stash@{0}:a.txt"));
+        until(() -> "first\n".equals(text()));
+        assertEquals(List.of(), failures);
+    }
+
+    private String text() {
+        return org.openide.util.Lookup.getDefault().lookup(org.netbeans.api.nbfx.editor.OpenSources.class)
+                .textOf(editor.getFileObject());
+    }
+
+    /** Answers the dialog that is shown next with the button called {@code button}. */
+    private void answer(String button) {
+        answer(button, System.nanoTime() + TimeUnit.SECONDS.toNanos(5));
+    }
+
+    private void answer(String button, long until) {
+        Platform.runLater(() -> {
+            for (Window window : List.copyOf(Window.getWindows())) {
+                if (window.isShowing() && window.getScene() != null
+                        && window.getScene().getRoot() instanceof DialogPane dialog) {
+                    ButtonType type = dialog.getButtonTypes().stream()
+                            .filter(candidate -> candidate.getText().equals(button)).findFirst().orElse(null);
+                    if (type != null) {
+                        asked.add(String.valueOf(dialog.getContentText()));
+                        ((Button) dialog.lookupButton(type)).fire();
+                        return;
+                    }
+                }
+            }
+            // Not shown yet.
+            if (System.nanoTime() < until) {
+                answer(button, until);
+            }
+        });
+    }
+
+    private void write(String path, String text) {
+        try {
+            Files.writeString(root.resolve(path), text, StandardCharsets.UTF_8);
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+    }
+
+    private String read(String path) {
+        try {
+            return Files.readString(root.resolve(path), StandardCharsets.UTF_8);
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+    }
+
+    private static void until(BooleanSupplier condition) throws Exception {
+        for (int i = 0; i < 200; i++) {
+            if (JavaFxTestSupport.onFx(condition::getAsBoolean)) {
+                return;
+            }
+            Thread.sleep(50);
+        }
+        throw new AssertionError("timed out");
+    }
+}

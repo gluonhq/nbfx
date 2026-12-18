@@ -128,6 +128,33 @@ public class GitStatusViewTest {
     }
 
     @Test
+    public void commitAsksWithTheDialogOfTheGitMenusAndShowsWhatIsLeft() throws Exception {
+        write(first, "x.txt", "new\n");
+        GitStatusView view = view();
+        JavaFxTestSupport.onFx(() -> view.show(first, null));
+        await(() -> rows(view).equals(List.of("x.txt")));
+        JavaFxTestSupport.onFx(() -> commit(view).fire());
+        javafx.scene.control.DialogPane[] dialog = new javafx.scene.control.DialogPane[1];
+        await(() -> {
+            for (javafx.stage.Window window : List.copyOf(javafx.stage.Window.getWindows())) {
+                if (window.getScene() != null
+                        && window.getScene().getRoot() instanceof javafx.scene.control.DialogPane pane) {
+                    dialog[0] = pane;
+                }
+            }
+            return dialog[0] != null;
+        });
+        JavaFxTestSupport.onFx(() -> {
+            assertTrue("Amend last commit", dialog[0].lookupAll(".check-box").stream()
+                    .anyMatch(box -> "Amend last commit".equals(((javafx.scene.control.CheckBox) box).getText())));
+            ((javafx.scene.control.TextArea) dialog[0].lookup(".text-area")).setText("from the window");
+            ((javafx.scene.control.Button) dialog[0].lookupButton(javafx.scene.control.ButtonType.OK)).fire();
+        });
+        await(() -> rows(view).isEmpty());
+        assertEquals("from the window", GitRefsTest.git(first, "log", "-1", "--format=%s").strip());
+    }
+
+    @Test
     public void showsTheProjectOfTheLastSessionOnceItIsOpenAgainWhicheverProjectOpensFirst() throws Exception {
         MockServices.setServices(OpenProjectsStub.class);
         OpenProjectsStub.reset();

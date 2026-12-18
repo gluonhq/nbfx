@@ -237,6 +237,15 @@ final class GitClient {
      * @return the result of the command that failed, or of the commit
      */
     static Result commitAll(Path dir, String message) {
+        return commitAll(dir, GitCommitDraft.of(message));
+    }
+
+    /** As {@link #commitAll(Path, String)}, with more told of the commit than its message. */
+    static Result commitAll(Path dir, GitCommitDraft draft) {
+        Result refused = draft.refused(dir);
+        if (refused != null) {
+            return refused;
+        }
         try {
             if (status(dir).hasConflicts()) {
                 return new Result(1, NbBundle.getMessage(GitClient.class, "Git.commit.conflicts"));
@@ -249,10 +258,10 @@ final class GitClient {
             return add;
         }
         // A merge is concluded by its commit, even one that changes nothing here.
-        if (!isMerging(dir) && result(dir, "diff", "--cached", "--quiet", "--", ".").exitCode() == 0) {
+        if (draft.amended() == null && !isMerging(dir) && result(dir, "diff", "--cached", "--quiet", "--", ".").exitCode() == 0) {
             return new Result(0, "");
         }
-        return commit(dir, message);
+        return commit(dir, draft);
     }
 
     /**
@@ -337,12 +346,21 @@ final class GitClient {
      * @return the result of the command that failed, or of the commit
      */
     static Result commitOf(Path root, Path path, String message) {
+        return commitOf(root, path, GitCommitDraft.of(message));
+    }
+
+    /** As {@link #commitOf(Path, Path, String)}, with more told of the commit than its message. */
+    static Result commitOf(Path root, Path path, GitCommitDraft draft) {
+        Result refused = draft.refused(root);
+        if (refused != null) {
+            return refused;
+        }
         String named = named(root, path);
         if (named == null) {
             return new Result(1, NbBundle.getMessage(GitClient.class, "Git.selection.outside", path));
         }
         if (".".equals(named)) {
-            return commitAll(root, message);
+            return commitAll(root, draft);
         }
         try {
             if (status(root).files().stream().anyMatch(file -> file.conflicted() && within(named, file.path()))) {
@@ -358,10 +376,13 @@ final class GitClient {
         if (add.exitCode() != 0) {
             return add;
         }
-        if (result(root, "--literal-pathspecs", "diff", "--cached", "--quiet", "--", named).exitCode() == 0) {
+        if (draft.amended() == null && result(root, "--literal-pathspecs", "diff", "--cached", "--quiet", "--", named)
+                .exitCode() == 0) {
             return new Result(0, "");
         }
-        return result(root, "--literal-pathspecs", "commit", "-m", message, "--", named);
+        List<String> command = new ArrayList<>(List.of("--literal-pathspecs"));
+        command.addAll(List.of(draft.command("--", named)));
+        return result(root, draft.environment(), command.toArray(String[]::new));
     }
 
     /**
@@ -370,6 +391,22 @@ final class GitClient {
      * that was moved. The other changes of the folder stay as they are, staged or not.
      */
     static Result commitOf(Path root, List<String> paths, String message) {
+        return commitOf(root, paths, GitCommitDraft.of(message));
+    }
+
+    /**
+     * As {@link #commitOf(Path, List, String)}, with more told of the commit than its message. One
+     * that is amended may be given no file: only what is told of it changes then, and what is
+     * staged stays staged.
+     */
+    static Result commitOf(Path root, List<String> paths, GitCommitDraft draft) {
+        Result refused = draft.refused(root);
+        if (refused != null) {
+            return refused;
+        }
+        if (paths.isEmpty()) {
+            return result(root, draft.environment(), draft.command("--only"));
+        }
         try {
             if (status(root).files().stream().anyMatch(file -> file.conflicted() && paths.contains(file.path()))) {
                 return new Result(1, NbBundle.getMessage(GitClient.class, "Git.commit.conflicts"));
@@ -380,6 +417,12 @@ final class GitClient {
         if (isMerging(root)) {
             return new Result(1, NbBundle.getMessage(GitClient.class, "Git.commit.merging"));
         }
+        Result add = stage(root, Map.of("LC_ALL", "C"), paths);
+        return add.exitCode() != 0 ? add : withPaths(root, draft.environment(), paths, draft.command());
+    }
+
+    /** Stages the files at {@code paths} as they are on disk, in the index {@code environment} tells. */
+    static Result stage(Path root, Map<String, String> environment, List<String> paths) {
         // What is neither on disk nor in the index has nothing left to stage - where a file was
         // before it was moved with git, say - and git would call staging it a failure.
         List<String> gone = paths.stream()
@@ -387,7 +430,7 @@ final class GitClient {
                 .toList();
         List<String> staged = paths;
         if (!gone.isEmpty()) {
-            Result index = result(root, "ls-files", "-z");
+            Result index = result(root, environment, "ls-files", "-z");
             if (index.exitCode() != 0) {
                 return index;
             }
@@ -395,8 +438,7 @@ final class GitClient {
             java.util.Set<String> kept = new java.util.HashSet<>(List.of(index.output().split("\0")));
             staged = paths.stream().filter(path -> !gone.contains(path) || kept.contains(path)).toList();
         }
-        Result add = staged.isEmpty() ? new Result(0, "") : withPaths(root, staged, "add", "-A");
-        return add.exitCode() != 0 ? add : withPaths(root, paths, "commit", "-m", message);
+        return staged.isEmpty() ? new Result(0, "") : withPaths(root, environment, staged, "add", "-A");
     }
 
     /**
@@ -407,6 +449,11 @@ final class GitClient {
      * older than 2.26.
      */
     static Result withPaths(Path root, List<String> paths, String... args) {
+        return withPaths(root, Map.of(), paths, args);
+    }
+
+    /** As the other, with {@code environment} added to that of the command. */
+    static Result withPaths(Path root, Map<String, String> environment, List<String> paths, String... args) {
         java.nio.file.Path list = null;
         try {
             list = java.nio.file.Files.createTempFile("nbfx-git-paths", ".txt");
@@ -416,7 +463,9 @@ final class GitClient {
             command.addAll(List.of(args));
             command.add("--pathspec-from-file=" + list);
             command.add("--pathspec-file-nul");
-            return result(root, Map.of("LC_ALL", "C"), command.toArray(String[]::new));
+            Map<String, String> all = new java.util.HashMap<>(Map.of("LC_ALL", "C"));
+            all.putAll(environment);
+            return result(root, all, command.toArray(String[]::new));
         } catch (IOException ex) {
             return new Result(1, ex.getMessage() == null ? ex.toString() : ex.getMessage());
         } finally {
@@ -442,8 +491,12 @@ final class GitClient {
      * a merge as a whole or not at all, and refuses the commit of a part of it.
      */
     static Result commit(Path dir, String message) {
-        return isRoot(dir) || isMerging(dir) ? result(dir, "commit", "-m", message)
-                : result(dir, "commit", "-m", message, "--", ".");
+        return commit(dir, GitCommitDraft.of(message));
+    }
+
+    private static Result commit(Path dir, GitCommitDraft draft) {
+        return result(dir, draft.environment(),
+                isRoot(dir) || isMerging(dir) ? draft.command() : draft.command("--", "."));
     }
 
     /** Whether a merge was started in the repository of {@code dir} and is not yet committed. */
@@ -478,7 +531,7 @@ final class GitClient {
         return result(run(dir, environment, cancelled, args));
     }
 
-    private static Result result(Output output) {
+    static Result result(Output output) {
         // Read as is: the status records end with a NUL and their paths may hold any other character.
         return new Result(output.exitCode(), output.exitCode() == 0 || output.error().isBlank()
                 ? new String(output.output(), StandardCharsets.UTF_8) : output.error());

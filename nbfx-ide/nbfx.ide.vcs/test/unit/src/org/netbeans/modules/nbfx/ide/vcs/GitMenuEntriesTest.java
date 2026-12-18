@@ -123,14 +123,17 @@ public class GitMenuEntriesTest {
         GitMenuEntries entries = JavaFxTestSupport.onFx(() -> GitMenuContributor.entries(file));
 
         // Without what is not done yet, which comes back where NetBeans has it.
-        assertEquals(java.util.Arrays.asList("Show Changes", "Diff", "Add", "Commit...", "Checkout", "Revert Modifications...", "Show History",
-                "Ignore", null,
+        assertEquals(java.util.Arrays.asList("Show Changes", "Diff", "Add", "Commit...", "Checkout", "Revert/Recover", "Show History",
+                "Ignore", "Patches", null,
                 "Branch/Tag", "Remote", null, "Repository", null, "Shelve Changes"),
                 entries.all().stream().map(item -> item instanceof SeparatorMenuItem ? null : item.getText()).toList());
         for (MenuItem command : entries.all().subList(0, 7)) {
             assertNotNull(command.getText() + " has an icon", command.getGraphic());
         }
         assertEquals(List.of("Diff To HEAD", "Diff To Tracked", "Diff To..."), texts(entries.diff));
+        assertEquals(List.of("Revert Modifications...", "Checkout Files...", "Revert Commit...", "Reset..."),
+                texts(entries.recover));
+        assertEquals(List.of("Export Commit...", "Export Uncommitted Changes...", "Apply Patch..."), texts(entries.patches));
         assertEquals(List.of("Create Branch...", "Switch To Branch...", "Create Tag..."), texts(entries.branches));
         // Those that ask from where or to where first, each before the one that does not.
         assertEquals(List.of("Fetch...", "Fetch from All Remotes", "Pull...", "Pull from Upstream", "Push...",

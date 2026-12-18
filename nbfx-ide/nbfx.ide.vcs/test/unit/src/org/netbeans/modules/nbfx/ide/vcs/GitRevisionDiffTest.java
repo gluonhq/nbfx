@@ -101,6 +101,59 @@ public class GitRevisionDiffTest {
     }
 
     @Test
+    public void theDiffOfAFolderHasItsNewFilesToo() throws Exception {
+        write(".git/info/exclude", "*.log\n");
+        write("Z.txt", "new\n");
+        write("src/ignored.log", "ignored\n");
+        GitRefsTest.git(root, "rm", "--quiet", "--cached", "src/same.txt");
+        assertEquals(List.of("src/added.txt Added", "src/b.txt Modified", "src/gone.txt Deleted", "src/new.txt Untracked",
+                "src/same.txt Modified"), shown("src"));
+        assertEquals(List.of("Z.txt Untracked", "a.txt Modified"), shown("").subList(0, 2));
+
+        DiffPair pair = entry("src", "src/new.txt").loader().load(() -> false);
+        assertTrue(pair.left().isMissing());
+        assertEquals("git does not keep it yet\n", pair.right().text());
+    }
+
+    @Test
+    public void aFileThatWasMovedIsComparedWithWhatItWasWhereItWas() throws Exception {
+        write("src/same.txt", "as it was\nand more\nand more\nand more of it\n");
+        GitRefsTest.git(root, "add", "src/same.txt");
+        GitRefsTest.git(root, "commit", "--quiet", "-m", "longer");
+        v1 = GitRefsTest.git(root, "rev-parse", "HEAD").strip();
+        Files.createDirectories(root.resolve("lib"));
+        GitRefsTest.git(root, "mv", "src/same.txt", "lib/moved.txt");
+        write("lib/moved.txt", "as it was\nand more\nand more\nand more of it\nedited\n");
+
+        assertEquals(List.of("lib/moved.txt Renamed"), shown("lib"));
+        // Of the folder it was in too, where it is not gone.
+        assertEquals(List.of("lib/moved.txt Renamed", "src/b.txt Modified", "src/gone.txt Deleted",
+                "src/new.txt Untracked"), shown("src"));
+        DiffPair pair = entry("lib", "lib/moved.txt").loader().load(() -> false);
+        assertEquals("as it was\nand more\nand more\nand more of it\n", pair.left().text());
+        assertTrue(pair.right().text().endsWith("edited\n"));
+        // And of the file alone.
+        assertEquals("Renamed", new GitRevisionDiff.Provider(root, "lib/moved.txt", true, "v1", v1)
+                .entries(null, () -> false).get(0).status());
+        // Where it was it is gone; and there again, as a file git does not keep, it is compared.
+        assertEquals("Deleted", new GitRevisionDiff.Provider(root, "src/same.txt", true, "v1", v1)
+                .entries(null, () -> false).get(0).status());
+        write("src/same.txt", "back\n");
+        assertTrue(shown("src").contains("src/same.txt Modified"));
+        assertTrue(entry("src", "src/same.txt").loader().load(() -> false).left().text().startsWith("as it was\n"));
+    }
+
+    private List<String> shown(String folder) throws Exception {
+        return new GitRevisionDiff.Provider(root, folder, false, "v1", v1).entries(null, () -> false).stream()
+                .map(entry -> entry.location() + " " + entry.status()).toList();
+    }
+
+    private DiffEntry entry(String folder, String path) throws Exception {
+        return new GitRevisionDiff.Provider(root, folder, false, "v1", v1).entries(null, () -> false).stream()
+                .filter(entry -> entry.location().equals(path)).findFirst().orElseThrow();
+    }
+
+    @Test
     public void aFileIsComparedAsTheRevisionHasItWithWhatIsOnDisk() throws Exception {
         DiffPair changed = GitRevisionDiff.pair(root, "src/b.txt", "v1", v1, false, () -> false);
         assertEquals("v1", changed.left().title());

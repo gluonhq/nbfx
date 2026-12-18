@@ -54,12 +54,25 @@ final class GitMenuEntries {
     final Menu checkout;
     final MenuItem checkoutRevision;
     final MenuItem checkoutFiles;
+    /**
+     * Revert Modifications and Checkout Files, of what the menu is of - the latter in Checkout
+     * too - and Revert Commit and Reset, of the repository.
+     */
+    final Menu recover;
     final MenuItem revert;
+    final MenuItem recoverFiles;
+    final MenuItem revertCommit;
+    final MenuItem reset;
     final MenuItem showHistory;
     /** Ignore and Unignore, told apart by what git does with the file as the menu opens. */
     final Menu ignore;
     final MenuItem ignoreIt;
     final MenuItem unignoreIt;
+    /** Export Commit and Apply Patch, of the repository, and Export Uncommitted Changes, of what the menu is of. */
+    final Menu patches;
+    final MenuItem exportCommit;
+    final MenuItem exportChanges;
+    final MenuItem applyPatch;
     /** What is of the repository. */
     final Menu branches;
     final Menu remote;
@@ -99,7 +112,12 @@ final class GitMenuEntries {
         this.checkoutFiles = item("Git.checkout.files", null, actions::checkoutFiles);
         this.checkout = new Menu(message("Git.checkout.menu"), icon.apply(GitIcons.CHECKOUT), checkoutRevision,
                 checkoutFiles);
-        this.revert = item("Git.revert", icon.apply(GitIcons.REVERT), actions::revert);
+        this.revert = item("Git.revert", null, actions::revert);
+        this.recoverFiles = item("Git.checkout.files", null, actions::checkoutFiles);
+        this.revertCommit = item("Git.commit.revert", null, actions::revertCommit);
+        this.reset = item("Git.reset", null, actions::reset);
+        this.recover = new Menu(message("Git.recover.menu"), icon.apply(GitIcons.REVERT), revert, recoverFiles,
+                revertCommit, reset);
         // TODO(#275): Show Annotations, next - a toggle: who changed each line and in which
         // commit, beside the line numbers of the Source. Icon: GitIcons.ANNOTATE.
         this.showHistory = item("Git.history.menu", icon.apply(GitIcons.SHOW_HISTORY), actions::showHistory);
@@ -108,6 +126,10 @@ final class GitMenuEntries {
         this.ignoreIt = item("Git.ignore", null, actions::ignore);
         this.unignoreIt = item("Git.unignore", null, actions::unignore);
         this.ignore = new Menu(message("Git.ignore.menu"), null, ignoreIt, unignoreIt);
+        this.exportCommit = item("Git.commit.export", null, actions::exportCommit);
+        this.exportChanges = item("Git.patch.export", null, actions::exportChanges);
+        this.applyPatch = item("Git.patch.apply", null, actions::applyPatch);
+        this.patches = new Menu(message("Git.patches.menu"), null, exportCommit, exportChanges, applyPatch);
         this.createBranch = item("Git.branch.create", null, actions::createBranch);
         this.createTag = item("Git.branch.tag", null, actions::createTag);
         this.switchBranch = item("Git.branch.switch", null, actions::switchBranch);
@@ -124,7 +146,8 @@ final class GitMenuEntries {
                 item("Git.config.open", null, actions::openConfiguration));
         this.shelve = new Menu(message("Git.menu.shelve"), null,
                 item("Git.stash.save", null, actions::stash));
-        this.all = List.of(this.showChanges, diff, add, commit, checkout, revert, this.showHistory, ignore, new SeparatorMenuItem(), branches, remote, new SeparatorMenuItem(), repository,
+        this.all = List.of(this.showChanges, diff, add, commit, checkout, recover, this.showHistory, ignore, patches,
+                new SeparatorMenuItem(), branches, remote, new SeparatorMenuItem(), repository,
                 new SeparatorMenuItem(), shelve);
     }
 
@@ -143,7 +166,7 @@ final class GitMenuEntries {
      * changes them or what git has of them. Without any there is nothing for them to be of.
      */
     void setOfFilesVisible(boolean visible) {
-        for (MenuItem entry : List.of(diff, add, commit, checkoutFiles, revert, ignore)) {
+        for (MenuItem entry : List.of(diff, add, commit, checkoutFiles, revert, recoverFiles, ignore, exportChanges)) {
             entry.setVisible(visible);
         }
     }
