@@ -16,7 +16,7 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-package org.netbeans.modules.nbfx.platform.theme.processors;
+package org.netbeans.modules.nbfx.api.theme.processors;
 
 import java.util.Set;
 import javax.annotation.processing.Processor;

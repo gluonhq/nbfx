@@ -16,29 +16,6 @@
  * specific language governing permissions and limitations
  * under the License.
  */
+
+/** Theme metadata, typed tokens, scopes, policies and manager contracts. */
 package org.netbeans.api.nbfx.theme;
-
-import java.util.List;
-
-/**
- * Contributes CSS token defaults. The stylesheets define the actual values on {@code .root};
- * descriptors are optional metadata for validation and tooling. A provider is usually just a tiny
- * service class returning the CSS resources of its module.
- *
- * @since 1.0
- */
-public interface ThemeTokenProvider {
-
-    /** CSS resources, relative to this provider class, that define token defaults. */
-    List<String> stylesheets();
-
-    /** Optional token descriptors. */
-    default List<ThemeToken> descriptors() {
-        return List.of();
-    }
-
-    /** Ordering among providers; lower values load first. */
-    default int order() {
-        return 0;
-    }
-}
