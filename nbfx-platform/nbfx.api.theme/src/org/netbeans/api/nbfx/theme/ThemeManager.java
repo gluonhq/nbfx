@@ -73,8 +73,21 @@ public interface ThemeManager {
      */
     void attach(Scene scene);
 
-    /** Creates a theme scope on {@code root}; the scope never changes the host scene.
+    /**
+     * Creates a theme scope on {@code root} using the manager's active theme; the scope follows
+     * later manager theme/accent changes and never changes the host scene.
+     *
      * @since 1.0
      */
     ThemeScope createScope(Parent root);
+
+    /**
+     * Creates a theme scope on {@code root} using the explicit {@code theme} instead of the
+     * manager's active theme. The scope does not follow later manager changes; it changes only via
+     * {@link ThemeScope#setTheme(Theme)} and never changes the host scene. This is the host-owned
+     * theming hook used by embedded content.
+     *
+     * @since 1.1
+     */
+    ThemeScope createScope(Parent root, Theme theme);
 }

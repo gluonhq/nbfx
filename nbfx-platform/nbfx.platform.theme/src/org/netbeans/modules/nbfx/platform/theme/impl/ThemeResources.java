@@ -27,6 +27,8 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.netbeans.api.nbfx.resources.ResourceRef;
 import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
+import org.openide.modules.ModuleInfo;
+import org.openide.util.Lookup;
 
 /** Resolves theme resource references and keeps the module-resource convention in one place. */
 public final class ThemeResources {
@@ -54,7 +56,12 @@ public final class ThemeResources {
 
     /** Resolves a theme resource reference to a URL, or {@code null} when it is missing. */
     public static URL resolve(ResourceRef ref) {
+        return resolve(ref, Lookup.getDefault());
+    }
+
+    static URL resolve(ResourceRef ref, Lookup lookup) {
         Objects.requireNonNull(ref, "ref");
+        Objects.requireNonNull(lookup, "lookup");
         if (USER_THEMES.equals(ref.module())) {
             Path folder = NbfxTheme.folder();
             Path file = folder == null ? null : folder.resolve(ref.path());
@@ -68,7 +75,22 @@ public final class ThemeResources {
             }
             return null;
         }
-        return NbfxTheme.class.getResource("/" + ref.path());
+        if (MODULE.equals(ref.module())) {
+            return NbfxTheme.class.getResource("/" + ref.path());
+        }
+        ModuleInfo module = lookup.lookupAll(ModuleInfo.class).stream()
+                .filter(candidate -> ref.module().equals(candidate.getCodeNameBase()))
+                .findFirst().orElse(null);
+        if (module == null || !module.isEnabled()) {
+            return null;
+        }
+        ClassLoader loader;
+        try {
+            loader = module.getClassLoader();
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+        return loader == null ? null : loader.getResource(ref.path());
     }
 
     /**

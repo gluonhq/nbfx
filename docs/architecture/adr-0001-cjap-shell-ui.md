@@ -1001,6 +1001,32 @@ split/minimize/maximize/drop behavior and tests are preserved.
   fallback, and FX-thread enforcement. Custom cells, badges, DnD, inline rename,
   grouping/filter/sort and the layer-backed context-menu migration remain T5 follow-up.
 
+### 38. Review resolution: embedded host theme scopes
+
+- Manager-active scopes and explicit host scopes are distinct contract modes: `createScope(root)`
+  follows the manager's observable active theme; `createScope(root, theme)` is an independent
+  host-owned scope that changes only via `ThemeScope.setTheme` and never listens to global theme
+  changes. Both enforce FX-thread mutation, add common controls + component token defaults +
+  theme/accent only on their `Parent`, preserve host stylesheets/classes and close idempotently.
+- `EmbeddedShell` consumes `HostTheme` from the supplied lookup by applying an explicit scope to the
+  embedded root; it never looks up a host theme from the host scene, never writes host scene
+  stylesheets or properties, and closes the scope on `close()`/rollback. A null host theme or a
+  missing `ThemeManager` service fails construction before an active runtime is left behind.
+- Custom `Theme` implementations may declare `ResourceRef`s owned by other modules; built-in theme
+  resources use the owning theme class loader, user overlays use the documented `nbfx.themes`
+  pseudo-module, and other references resolve through the owning module's `ModuleInfo` class loader
+  (no system/context class loader fallback). Missing module/resources are logged and skipped by the
+  scope rather than throwing at apply time. Theme scopes precompute stylesheet URLs and tokens
+  before mutating the root, so a bad theme cannot leave a partially applied scope.
+- UX review: hosts publishing `HostTheme` get correctly themed stock controls and tokens inside the
+  embedded root while keeping their own scene theme untouched; absent `HostTheme` remains neutral
+  and lets the host style the scene or returned stylesheets itself. The host theme is a snapshot;
+  live host-theme changes are a follow-up to the `HostTheme` contract (observable host theme).
+  Embedded custom/floating windows, shell dialogs and popups have their own scenes and are not
+  covered by the root scope yet; the reference documents that limit and applying host theme scopes
+  per window/popup is a follow-up in the theme live-matrix slice. `api.theme` is 1.1 with
+  `createScope(Parent, Theme)` documented as `@since 1.1` in `apichanges.xml`; dependents requiring
+  the explicit scope declare the 1.1 floor.
 
 ## Consequences
 

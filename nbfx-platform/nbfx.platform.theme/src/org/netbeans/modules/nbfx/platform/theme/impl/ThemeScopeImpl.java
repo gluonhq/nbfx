@@ -49,6 +49,7 @@ final class ThemeScopeImpl implements ThemeScope {
     private final Parent root;
     private final Set<String> ownedSheets = new LinkedHashSet<>();
     private final boolean addedScopeClass;
+    /** The manager's active theme to follow, or {@code null} for an explicit host scope. */
     private final ObservableValue<Theme> activeTheme;
     private Theme theme;
     private ThemeTokens tokens;
@@ -57,11 +58,11 @@ final class ThemeScopeImpl implements ThemeScope {
     private final InvalidationListener themeListener;
     private final InvalidationListener weakThemeListener;
 
-    ThemeScopeImpl(DefaultThemeManager manager, Parent root, Theme initial) {
+    ThemeScopeImpl(Parent root, Theme initial, ObservableValue<Theme> following) {
         this.root = Objects.requireNonNull(root, "root");
-        this.activeTheme = Objects.requireNonNull(manager, "manager").theme();
+        this.activeTheme = following;
         this.themeListener = observable -> {
-            if (!closed) {
+            if (!closed && activeTheme != null) {
                 Theme active = activeTheme.getValue();
                 if (active != null) {
                     apply(active);
@@ -76,10 +77,14 @@ final class ThemeScopeImpl implements ThemeScope {
         }
         try {
             apply(initial);
-            activeTheme.addListener(weakThemeListener);
+            if (activeTheme != null) {
+                activeTheme.addListener(weakThemeListener);
+            }
         } catch (RuntimeException | Error ex) {
             try {
-                activeTheme.removeListener(weakThemeListener);
+                if (activeTheme != null) {
+                    activeTheme.removeListener(weakThemeListener);
+                }
                 removeOwned();
             } catch (RuntimeException | Error cleanup) {
                 if (cleanup != ex) {
@@ -91,10 +96,13 @@ final class ThemeScopeImpl implements ThemeScope {
     }
 
     private void apply(Theme next) {
+        List<ResourceRef> stylesheets = Objects.requireNonNull(next.stylesheets(),
+                "theme.stylesheets");
+        ThemeTokens nextTokens = Objects.requireNonNull(next.tokens(), "theme.tokens");
         List<String> common = ThemeResources.commonStylesheets();
         List<String> desired = new ArrayList<>(common);
         desired.addAll(ThemeTokenRegistry.stylesheets());
-        for (ResourceRef ref : next.stylesheets()) {
+        for (ResourceRef ref : stylesheets) {
             URL url = ThemeResources.resolve(ref);
             if (url == null) {
                 LOG.warning("Theme resource not found: " + ref);
@@ -128,7 +136,7 @@ final class ThemeScopeImpl implements ThemeScope {
         }
         root.getStylesheets().setAll(current);
         theme = next;
-        tokens = next.tokens();
+        tokens = nextTokens;
     }
 
     @Override
@@ -157,7 +165,9 @@ final class ThemeScopeImpl implements ThemeScope {
         }
         requireFxThread();
         closed = true;
-        activeTheme.removeListener(weakThemeListener);
+        if (activeTheme != null) {
+            activeTheme.removeListener(weakThemeListener);
+        }
         removeOwned();
     }
 
