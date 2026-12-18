@@ -41,7 +41,7 @@ and focus/window commands. The remaining plan phases are:
 |---|---|---|
 | T0 Baseline and contracts | foundation landed | keep module/API governance and fixtures current as later slices land |
 | T1 Pure layout and metadata | runtime bridge landed (model, builder, XML, validation, normalization, node snapshots; neutral `default` and product `layoutId` layouts drive `WindowComposition` with legacy fallback) | target-only cleanup of transient `PaneRole` values, final persistence boundaries, and richer split-group/slot mapping after the docking migration |
-| T2 Product, shell regions and chrome | partial (product metadata, build-time `platform.product` descriptor loader/provider generator with family/variant NBM cluster/kit selection plans, shell runtime composition/`ShellBranding` hooks, regions, contributions, action references, provider/frame/context, profiles landed) | embedded mode; downstream cluster/kit build validation/template wiring (CJAP-7); overlays and final API-surface cleanup remain |
+| T2 Product, shell regions and chrome | partial (product metadata, build-time `platform.product` descriptor loader/provider generator with family/variant NBM cluster/kit selection plans, shell runtime composition/`ShellBranding` hooks, embedded shell mode via `ShellEmbedding`, regions, contributions, action references, provider/frame/context, profiles landed) | downstream cluster/kit build validation/template wiring (CJAP-7); overlays and final API-surface cleanup remain |
 | T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide; `api.docking` policy/request split and `platform.docking` rename landed) | public host/controller and presentation contracts, `NEW_WINDOW` semantics, remaining focus-within ordering |
 | T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router) | `ContentSource`/`SourceHandler`, `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, overlays/render-loop contract |
 | T5 Nodes and scoped actions | partial (property model/sheet landed; action resolve/context read and T5.3 lookup-scoped action resolution landed with `createScoped` provider APIs removed) | `NodeModel`/children/explorer context, `NodeView`, `NodeContextMenuBuilder`, scoped consumer migration, remove old context-menu contributor APIs |
@@ -60,23 +60,24 @@ live in `api.docking`, the workspace runtime module is `platform.docking`, and `
 is build-time tooling that loads/validates `product.yaml`, generates the API-only `ProductProvider` and
 resolves optional family/variant NBM cluster/kit selection plans; `platform.shell` owns the optional
 runtime product composition and publishes it for identity/style/icons and `ShellContext.product()`, with
-`ShellBranding` still supplying its behavioral hooks. The T5.3 lookup-scoped action slice landed:
-`api.actions` 2.9 removes editor-document-specific `createScoped` provider methods; context-bound
-commands resolve through `Command.forContext(Lookup)`/`ActionRegistry.resolve(id, Lookup)`, with
-`SourceElement`/`IdeShellCommandResolver` building changing `ProxyLookup` contexts and shell close
+`ShellBranding` still supplying its behavioral hooks. Embedded mode is landed through `ShellEmbedding`:
+a host mounts the composed shell root in its own scene without owning a stage, theme or session. The T5.3
+lookup-scoped action slice landed: `api.actions` 2.9 removes editor-document-specific `createScoped`
+provider methods; context-bound commands resolve through `Command.forContext(Lookup)`/`ActionRegistry.resolve(id, Lookup)`,
+with `SourceElement`/`IdeShellCommandResolver` building changing `ProxyLookup` contexts and shell close
 commands reading the lookup document. The resolved `LayoutSpec` is authoritative (including the neutral
 layout's explicit divider and capability inheritance); legacy `default` trees and overridden explorer
 weights are fallback-only. Area matching is rank-ordered, namespace- and kind-safe, declared pane
 positions are preserved for `defaultViewRole`, and extra groups/slots are empty startup placeholders
-dropped once startup completes. The remaining CJAP-1/CJAP-2 exit gap is embedded mode (downstream
-cluster/kit build validation/template wiring remains CJAP-7). CJAP-3 has started in parallel: `api.theme`
-owns the theme contracts and `platform.theme` implements `ThemeManager`, typed tokens, mode+accent and
-`ThemeScope` over the existing engine; the remaining CJAP-3 work migrates legacy `NbfxTheme` callers
-(which also makes editor components theme-neutral for embedded hosts), adds theme registration/
-`HostTheme` wiring and the `platform.design` kit. The PR #308 docking-policy review was resolved:
-pointer/keyboard edge drops now map `MAIN` through `DockRoles.layoutRole` like moves and redock (neutral
-`nbfx:editor` vs legacy `nbfx:main`), with layout-backed policy tests for edge drops, group moves,
-cross-area and redock, and documented area-less target/floating semantics.
+dropped once startup completes. Downstream cluster/kit build validation/template wiring remains CJAP-7.
+CJAP-3 has started in parallel: `api.theme` owns the theme contracts and `platform.theme` implements
+`ThemeManager`, typed tokens, mode+accent and `ThemeScope` over the existing engine; the remaining CJAP-3
+work migrates legacy `NbfxTheme` callers (which also makes editor components theme-neutral for embedded
+hosts), adds theme registration/`HostTheme` wiring and the `platform.design` kit. The PR #308
+docking-policy review was resolved: pointer/keyboard edge drops now map `MAIN` through
+`DockRoles.layoutRole` like moves and redock (neutral `nbfx:editor` vs legacy `nbfx:main`), with
+layout-backed policy tests for edge drops, group moves, cross-area and redock, and documented area-less
+target/floating semantics.
 
 ## 1. Architectural decisions
 
@@ -427,6 +428,33 @@ reader/menu/toolbar tests prove profile filtering and null/blank all-profile sem
 broadening other context dimensions. Full task acceptance remains: MAIN/FLOATING/CUSTOM windows
 select different chrome and restored windows retain their profile.
 
+#### T2.7 — Embedded mode
+
+- `ShellEmbedding` and `ShellEmbeddingProvider` in `api.shell` (1.31).
+- `ShellEmbedding.open()`/`open(Lookup)` compose the same product, layout, panes, frame/regions,
+  profile, toolbar and content/window services as the standalone shell, mounted as a host-owned root
+  without creating a stage or scene.
+- Theme neutrality: embedded panes/custom windows/dialogs never install or apply `NbfxTheme`; the
+  component stylesheet is inserted before the host theme and `stylesheets()` exposes component and
+  resolved product sheets for explicit host ordering.
+- No session/AppState persistence, `ShellWindowProvider` publication, global `@OnUiReady` dispatch,
+  application-menu install or platform exit on embedded open/close; close is FX-thread-confined,
+  idempotent and releases frame/regions/toolbars/windows/content/panes/runtime.
+
+Acceptance: a host JavaFX scene embeds the neutral default shell or a product `ShellProvider` frame,
+shows the content/window services in `ShellContext`, keeps its own scene/theme (no NBFX theme applied),
+handles custom windows theme-neutrally, and closes cleanly without closing the host stage.
+
+Landed: `ShellEmbedding`/`ShellEmbeddingProvider`, `EmbeddedShell`, theme-application policy threaded
+through the active docking runtime (panes/custom windows/dialogs), `ShellContentLifecycles` shared by
+full and embedded roots, and `ShellEmbeddingTest` covering host-theme neutrality, custom product/frame
+composition, custom windows, FX-thread checks, idempotent close and runtime cleanup. Review fixes
+enforce the single active runtime on open (and clear it on runtime dispose), complete embedded
+startup layout, dispose embedded windows including HIDE-policy custom windows, remove the component
+stylesheet from the host scene on close, omit the host MAIN stage from the embedded window manager,
+avoid double-closing failed frame/region setup, and document non-prompting close/`context()` null
+and no-product branding omission; tests cover reopened embedding, host stage isolation and cleanup.
+
 ### Phase 3 — Docking runtime and windows
 
 #### T3.1 — `DockRuntime` and `WindowSystem`
@@ -756,6 +784,7 @@ Acceptance: CJAP API set frozen for release.
 | C2-4 | action registration/reference reuse | C2-3 |
 | C2-5 | `ShellProvider`/`ShellFrame`/region host | C2-2, C2-4 |
 | C2-6 | window chrome profiles | C2-5 |
+| C2-7 | embedded shell mode | C2-5 |
 | C3-1 | `DockRuntime` + tabbed/single hosts | C1-2 |
 | C3-2 | `WindowManager` transfer/split/float | C3-1 |
 | C3-3 | multi-window + profiles + persistence | C2-6, C3-2 |
