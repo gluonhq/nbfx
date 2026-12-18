@@ -284,6 +284,47 @@ public class ShellToolBarsTest {
     }
 
     @Test
+    public void aButtonTellsTheKeysTheUserSet() throws InterruptedException {
+        org.netbeans.junit.MockServices.setServices(MultiViewTabTest.UserKeys.class);
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                FileObject folder = createFolder(FileUtil.getConfigRoot(), "NbFx/Toolbars/keysbar");
+                javafx.scene.input.KeyCombination own = javafx.scene.input.KeyCombination.valueOf("F3");
+                javafx.scene.input.KeyCombination set = javafx.scene.input.KeyCombination.valueOf("F8");
+                org.netbeans.api.nbfx.actions.KeyMap keys =
+                        Lookup.getDefault().lookup(org.netbeans.api.nbfx.actions.KeyMap.class);
+                try {
+                    createRef(folder, "action.ref", "test.keys");
+                    ShellToolBars bars = new ShellToolBars(new ShellContext(Lookups.fixed((ShellCommandResolver) id ->
+                            "test.keys".equals(id) ? new RunnableCommand(id, "Test", own, () -> { }) : null)));
+                    Button button = (Button) bars.container().getToolBars().stream()
+                            .filter(bar -> "keysbar".equals(bar.getId())).findFirst().orElseThrow().getItems().get(1);
+                    assertEquals(SourceElement.withKeys("Test", own), button.getTooltip().getText());
+                    // Set while the bar is there, and then taken away: told as the mouse comes.
+                    keys.setAccelerator("test.keys", set);
+                    enter(button);
+                    assertEquals(SourceElement.withKeys("Test", set), button.getTooltip().getText());
+                    keys.setAccelerator("test.keys", null);
+                    enter(button);
+                    assertEquals("Test", button.getTooltip().getText());
+                } finally {
+                    keys.reset("test.keys");
+                    deleteTree(folder);
+                }
+                return null;
+            });
+        } finally {
+            org.netbeans.junit.MockServices.setServices();
+        }
+    }
+
+    private static void enter(Node node) {
+        javafx.event.Event.fireEvent(node, new javafx.scene.input.MouseEvent(javafx.scene.input.MouseEvent.MOUSE_ENTERED,
+                1, 1, 1, 1, javafx.scene.input.MouseButton.NONE, 0, false, false, false, false, false, false, false,
+                true, false, false, null));
+    }
+
+    @Test
     public void aCommandThatTogglesIsAButtonShownAsPressedWhileItIsOn() throws InterruptedException {
         JavaFxTestSupport.onFx(() -> {
             FileObject root = FileUtil.getConfigRoot();

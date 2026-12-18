@@ -85,14 +85,15 @@ import org.openide.util.NbBundle;
  * {@code @SuppressWarnings}, {@code @Deprecated}, {@code @SafeVarargs}, and those that say
  * whether it can be {@code null} - {@code @Nullable}, {@code @NonNull} and their like, of the
  * {@linkplain #NULLNESS_PACKAGES packages} that are known to have them;</li>
- * <li>a member looked up by its name with {@code Class.getDeclaredField}, {@code getField},
- * {@code getDeclaredMethod}, {@code getMethod}, {@code getDeclaredConstructor} or
- * {@code getConstructor}, as one looked up with {@code MethodHandles.Lookup} is in NetBeans: in
- * the class named, or in any when it is not named as {@code X.class};</li>
+ * <li>a member looked up by its name with {@code Class.getDeclaredField},
+ * {@code getDeclaredMethod} or {@code getDeclaredConstructor}, as one looked up with
+ * {@code MethodHandles.Lookup} is in NetBeans: in the class named, or in any when it is not
+ * named as {@code X.class};</li>
  * <li>the fields, the methods or the constructors of a class that is asked for all of them, with
- * {@code Class.getDeclaredFields}, {@code getFields}, {@code getDeclaredMethods},
- * {@code getMethods}, {@code getDeclaredConstructors} or {@code getConstructors}: each is
- * looked up, as if by its name, in the class named or in any;</li>
+ * {@code Class.getDeclaredFields}, {@code getDeclaredMethods} or
+ * {@code getDeclaredConstructors}: each is looked up, as if by its name, in the class named or
+ * in any. Neither by its name nor with the others is one looked up by {@code getField},
+ * {@code getFields} and their like, which give the public ones alone;</li>
  * <li>the parameters of a private method or constructor that is referred to
  * ({@code this::onClick}, {@code Item::new}): it is given where a function is asked for, and has
  * the parameters of that function whether it uses them or not - they cannot be taken out of it.
@@ -727,18 +728,19 @@ final class JavaUnusedAnalyzer {
             Set<Element> all = null;
             boolean named = false;
             switch (method) {
-                case "getDeclaredFields", "getFields" -> all = allFieldsOf;
-                case "getDeclaredMethods", "getMethods" -> all = allMethodsOf;
-                case "getDeclaredConstructors", "getConstructors" -> lookedUp = lookedUpMethods;
-                case "getDeclaredField", "getField" -> {
+                // Those without "Declared" give the public ones, and none that is told of here.
+                case "getDeclaredFields" -> all = allFieldsOf;
+                case "getDeclaredMethods" -> all = allMethodsOf;
+                case "getDeclaredConstructors" -> lookedUp = lookedUpMethods;
+                case "getDeclaredField" -> {
                     lookedUp = lookedUpFields;
                     named = true;
                 }
-                case "getDeclaredMethod", "getMethod" -> {
+                case "getDeclaredMethod" -> {
                     lookedUp = lookedUpMethods;
                     named = true;
                 }
-                case "getDeclaredConstructor", "getConstructor" -> lookedUp = lookedUpMethods;
+                case "getDeclaredConstructor" -> lookedUp = lookedUpMethods;
                 default -> {
                     return;
                 }

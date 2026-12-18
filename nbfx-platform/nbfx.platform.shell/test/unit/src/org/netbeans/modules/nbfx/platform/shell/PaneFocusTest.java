@@ -133,6 +133,50 @@ public class PaneFocusTest {
     }
 
     @Test
+    public void aPaneDoesNotTakeTheKeyboardBackFromWhatGotItMeanwhile() throws Exception {
+        Window window = JavaFxTestSupport.onFx(Window::new);
+        try {
+            // Views that take the keyboard themselves: a pane passes it on to them in a later turn.
+            JavaFxTestSupport.onFx(() -> {
+                window.first.getTabs().get(0).setContent(window.firstList);
+                window.second.getTabs().get(0).setContent(window.secondList);
+                window.stage.getScene().getRoot().applyCss();
+                window.stage.getScene().getRoot().layout();
+            });
+            for (Node other : List.of(window.secondList, window.field)) {
+                JavaFxTestSupport.onFx(() -> {
+                    window.first.requestFocus();
+                    other.requestFocus();
+                });
+                settle();
+                JavaFxTestSupport.onFx(() -> assertSame(other, window.stage.getScene().getFocusOwner()));
+            }
+            // With nobody else asking, it is passed on.
+            JavaFxTestSupport.onFx(window.first::requestFocus);
+            settle();
+            JavaFxTestSupport.onFx(() -> assertSame(window.firstList, window.stage.getScene().getFocusOwner()));
+
+            // And of two views asked for, the last one has it.
+            JavaFxTestSupport.onFx(() -> {
+                window.field.requestFocus();
+                NbfxTabPane.focusDocument(window.first.getTabs().get(0));
+                NbfxTabPane.focusDocument(window.second.getTabs().get(0));
+            });
+            settle();
+            JavaFxTestSupport.onFx(() -> assertSame(window.secondList, window.stage.getScene().getFocusOwner()));
+        } finally {
+            JavaFxTestSupport.onFx(window::close);
+        }
+    }
+
+    /** Lets what was left for later turns of the JavaFX thread run. */
+    private static void settle() throws InterruptedException {
+        for (int i = 0; i < 4; i++) {
+            JavaFxTestSupport.onFx(() -> { });
+        }
+    }
+
+    @Test
     public void aViewAskedForWhileItsWindowIsNotFocusedKeepsTheKeyboardWhenTheWindowIsFocusedAgain() throws Exception {
         Window window = JavaFxTestSupport.onFx(Window::new);
         List<TabPane> told = new ArrayList<>();
