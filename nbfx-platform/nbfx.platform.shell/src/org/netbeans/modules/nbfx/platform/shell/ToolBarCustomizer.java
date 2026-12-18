@@ -19,8 +19,10 @@
 package org.netbeans.modules.nbfx.platform.shell;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.Locale;
 import java.util.Map;
@@ -43,10 +45,13 @@ import javafx.scene.control.TreeCell;
 import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeView;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
+import javafx.stage.Window;
+import javafx.stage.Stage;
 import javafx.util.StringConverter;
 import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.shell.ShellContext;
@@ -93,6 +98,10 @@ final class ToolBarCustomizer extends HBox {
     private final Map<String, List<String>> edited = new LinkedHashMap<>();
     private final Map<String, Command> known = new LinkedHashMap<>();
     private List<ToolBarCommands.Category> offered = List.of();
+    /** The categories the user opened, which are open again when the commands are shown anew. */
+    private final Set<String> opened = new HashSet<>();
+    /** Shown in place of the commands when the search finds none. */
+    final Label notFound = new Label(message("ToolBarCustomizer.notFound"));
 
     ToolBarCustomizer(ShellContext context, ToolBarEdit edit) {
         this.context = context;
@@ -137,7 +146,9 @@ final class ToolBarCustomizer extends HBox {
         Label hint = new Label(message("ToolBarCustomizer.hint"));
         hint.setWrapText(true);
         hint.setMinHeight(USE_PREF_SIZE);
-        VBox left = new VBox(commandsLabel, search, commands, hint);
+        StackPane found = new StackPane(commands, notFound);
+        notFound.setVisible(false);
+        VBox left = new VBox(commandsLabel, search, found, hint);
         VBox middle = new VBox(add, remove, separator, up, down, reset, resetAll);
         HBox ownRow = new HBox(create, rename, delete);
         ownRow.getStyleClass().add("toolbar-customizer-row");
@@ -151,7 +162,7 @@ final class ToolBarCustomizer extends HBox {
         for (VBox column : List.of(left, middle, right)) {
             column.getStyleClass().add("toolbar-customizer-column");
         }
-        VBox.setVgrow(commands, Priority.ALWAYS);
+        VBox.setVgrow(found, Priority.ALWAYS);
         VBox.setVgrow(items, Priority.ALWAYS);
         HBox.setHgrow(left, Priority.ALWAYS);
         HBox.setHgrow(right, Priority.ALWAYS);
@@ -179,8 +190,12 @@ final class ToolBarCustomizer extends HBox {
         ShellDialogSupport.install(dialog, message("ToolBarCustomizer.title"));
         dialog.getDialogPane().getStyleClass().add("toolbar-customizer-dialog");
         dialog.initModality(Modality.NONE);
-        if (edit.container().getScene() != null) {
-            dialog.initOwner(edit.container().getScene().getWindow());
+        // Before the window it is asked for in, which may be a detached one; it is closed with it.
+        Window own = edit.container().getScene() == null ? null : edit.container().getScene().getWindow();
+        Window owner = Window.getWindows().stream().filter(window -> window instanceof Stage && window.isFocused())
+                .findFirst().orElse(own);
+        if (owner != null) {
+            dialog.initOwner(owner);
         }
         dialog.setResizable(true);
         dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
@@ -272,10 +287,20 @@ final class ToolBarCustomizer extends HBox {
         dialog.setContentText(message("ToolBarCustomizer.name"));
         dialog.getDialogPane().lookupButton(ButtonType.OK).disableProperty().bind(dialog.getEditor().textProperty()
                 .map(text -> !canBeNamed(text, name)));
+        Label why = new Label();
+        why.textProperty().bind(dialog.getEditor().textProperty().map(text -> refusal(text, name)).orElse(""));
+        if (dialog.getDialogPane().getContent() instanceof GridPane grid) {
+            grid.add(why, 1, 1);
+        }
         return dialog.showAndWait().map(String::strip).orElse(null);
     }
 
     /** Whether a bar that has the name {@code name} can have {@code text} for one: no other has it. */
+    /** Why a bar named {@code name} cannot be named {@code text}, when that is not plain; {@code null} otherwise. */
+    String refusal(String text, String name) {
+        return !text.isBlank() && !canBeNamed(text, name) ? message("ToolBarCustomizer.nameTaken") : null;
+    }
+
     boolean canBeNamed(String text, String name) {
         String wanted = text.strip();
         return !wanted.isEmpty() && model.bars().stream().map(ToolBarItems.Bar::name)
@@ -362,13 +387,23 @@ final class ToolBarCustomizer extends HBox {
                     item.getChildren().add(new TreeItem<>(new Entry(command.getText(), command)));
                 }
             }
-            item.setExpanded(!text.isEmpty());
+            item.setExpanded(!text.isEmpty() || opened.contains(category.name()));
+            if (text.isEmpty()) {
+                item.expandedProperty().subscribe(open -> {
+                    if (open) {
+                        opened.add(category.name());
+                    } else {
+                        opened.remove(category.name());
+                    }
+                });
+            }
             if (!item.getChildren().isEmpty()) {
                 shown.add(item);
             }
         }
         commands.getSelectionModel().clearSelection();
         commands.getRoot().getChildren().setAll(shown);
+        notFound.setVisible(shown.isEmpty());
         updateButtons();
     }
 

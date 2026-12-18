@@ -267,6 +267,10 @@ No `File`/`Edit`/`View`/`Window` switch.
   nothing on them is taken as put there on a registered bar; with none left, the dialog has no bar chosen;
 - the entries of the menus of the bars are bound to them, and let go of (`ToolBarMenu.release`) when the menu is hidden
   or filled again; an icon that is not an image is made smaller as a whole; Delete of a bar with something on it asks;
+- in the dialog every command with an icon is offered, also one with the name of another; a category the user opened
+  stays open, and a search that finds none says so; it is before the window that has the focus when it is asked for;
+  while it is open the bars have the style class `toolbar-customizing`, and a bar that is being moved is put down
+  when it closes;
 - the Git commands of the menus are enabled on a bar as their entries are: Pull From and Push To with a remote and a
   branch checked out, Ignore and Unignore by what git says of the selection (`GitSelection`), read when it changes;
 - the menus have icons of 16 pixels drawn at that size (`-16.png`), as the system menu bar of macOS does not scale them.

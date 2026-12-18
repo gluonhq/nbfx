@@ -209,6 +209,11 @@ public final class ToolBarContainer extends Pane {
     /** While they are customized nobody is told how the bars are arranged: it may be taken back. */
     void setCustomizing(boolean on) {
         customizing.set(on);
+        // Seen on the bars: their buttons are moved, and the cursor says so.
+        getStyleClass().remove("toolbar-customizing");
+        if (on) {
+            getStyleClass().add("toolbar-customizing");
+        }
         if (!on) {
             arrangementChanged();
             visibilityChanged();

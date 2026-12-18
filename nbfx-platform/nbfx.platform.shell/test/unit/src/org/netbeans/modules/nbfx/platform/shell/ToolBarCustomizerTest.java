@@ -179,12 +179,34 @@ public class ToolBarCustomizerTest {
             assertEquals("of the menu, also of a menu in it", List.of("Copy", "Deep"), shown.get("TestMenu"));
             assertEquals("of the bar, when in no menu", List.of("Cut", "Paste"), shown.get("onebar"));
             assertEquals("as it says", List.of("Stash"), shown.get("Git"));
-            assertEquals("the rest, but for the second Cut", List.of("Small", "Toggle", "Zoom"), shown.get("Other"));
+            assertEquals("the rest, also one with the name of another", List.of("Cut", "Small", "Toggle", "Zoom"),
+                    shown.get("Other"));
+            assertFalse("closed at first", customizer.commands.getRoot().getChildren().getFirst().isExpanded());
+            assertFalse(customizer.notFound.isVisible());
             assertEquals("the last", "Other", List.copyOf(shown.keySet()).getLast());
 
             customizer.search.setText(" CO");
             assertEquals(Map.of("TestMenu", List.of("Copy")), shown(customizer));
             assertTrue(customizer.commands.getRoot().getChildren().getFirst().isExpanded());
+            customizer.search.setText("no such");
+            assertEquals(Map.of(), shown(customizer));
+            assertTrue(customizer.notFound.isVisible());
+
+            // One the user opened is open when the commands are shown again, and the others are not.
+            customizer.search.setText("");
+            assertFalse(customizer.notFound.isVisible());
+            List<TreeItem<ToolBarCustomizer.Entry>> categories = customizer.commands.getRoot().getChildren();
+            assertFalse(categories.getFirst().isExpanded());
+            categories.getLast().setExpanded(true);
+            customizer.search.setText("co");
+            customizer.search.setText("");
+            categories = customizer.commands.getRoot().getChildren();
+            assertTrue(categories.getLast().isExpanded());
+            assertFalse(categories.getFirst().isExpanded());
+            categories.getLast().setExpanded(false);
+            customizer.search.setText("co");
+            customizer.search.setText("");
+            assertFalse(customizer.commands.getRoot().getChildren().getLast().isExpanded());
             return null;
         });
     }
@@ -516,7 +538,7 @@ public class ToolBarCustomizerTest {
             ToolBarCustomizer customizer = new ToolBarCustomizer(context(product),
                     new ToolBarEdit(bars.container()));
             assertEquals(List.of("onebar"), customizer.bars.getItems().stream().map(ToolBarItems.Bar::id).toList());
-            assertEquals(List.of("Small", "Toggle"), shown(customizer).get("Other"));
+            assertEquals(List.of("Cut", "Small", "Toggle"), shown(customizer).get("Other"));
             assertEquals("of the bar that stays as it is", List.of("Run"), shown(customizer).get("twobar"));
             assertTrue(menu(bars).contains("Customize..."));
             customizer.close(false);
@@ -825,6 +847,12 @@ public class ToolBarCustomizerTest {
             assertTrue(drop(edit, at(bars, "onebar", 0, 3)));
             assertEquals(List.of("Cut", "Copy"), texts(bar(bars, "onebar")));
 
+            // One that is on a bar is put on another too: once on each.
+            edit.drag("t.cut", null);
+            assertTrue(drop(edit, at(bars, "twobar", 0, 3)));
+            assertEquals(List.of("Paste", "Cut"), texts(bar(bars, "twobar")));
+            assertEquals(List.of("Cut", "Copy"), texts(bar(bars, "onebar")));
+
             // From the dialog: one that is there is moved, and is there once.
             edit.drag("t.zoom", null);
             assertTrue(drop(edit, at(bars, "onebar", 1, -3)));
@@ -917,6 +945,9 @@ public class ToolBarCustomizerTest {
             assertTrue("its own", customizer.canBeNamed("Mine Too", "Mine Too"));
             assertTrue("in other capitals", customizer.canBeNamed("MINE TOO", "Mine Too"));
             assertFalse("of another, in other capitals", customizer.canBeNamed("MINE TOO", "Other"));
+            assertEquals("A toolbar has this name.", customizer.refusal("mine too", ""));
+            assertEquals("plain enough", null, customizer.refusal(" ", ""));
+            assertEquals(null, customizer.refusal("Another", ""));
             customizer.resetAll.fire();
             assertEquals("as it was", List.of("Zoom"), texts(bar(bars, id)));
             customizer.close(true);
@@ -975,11 +1006,18 @@ public class ToolBarCustomizerTest {
                 assertEquals(1, dialogs.size());
                 assertEquals(javafx.stage.Modality.NONE, dialogs.getFirst().getModality());
                 assertTrue(bars.container().customizingProperty().get());
+                assertTrue(bars.container().getStyleClass().contains("toolbar-customizing"));
                 bars.container().items().set("onebar", List.of("t.zoom"));
+                // Also while a bar is being moved, and what was arranged meanwhile.
+                String arrangement = bars.container().getArrangement();
+                assertTrue(bars.container().applyArrangement("twobar;onebar"));
+                bars.container().beginDrag(bar(bars, "onebar"));
                 // As with the button of the window.
                 javafx.event.Event.fireEvent(dialogs.getFirst(), new javafx.stage.WindowEvent(dialogs.getFirst(),
                         javafx.stage.WindowEvent.WINDOW_CLOSE_REQUEST));
                 assertFalse(bars.container().customizingProperty().get());
+                assertFalse(bars.container().getStyleClass().contains("toolbar-customizing"));
+                assertEquals(arrangement, bars.container().getArrangement());
                 assertEquals(List.of("Cut", "Copy", "|", "Paste"), texts(bar(bars, "onebar")));
 
                 bars.container().customize();

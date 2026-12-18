@@ -116,6 +116,8 @@ final class ToolBarEdit {
     /** Keeps the bars as they are now, or has them as they were. */
     void close(boolean keep) {
         endDrag();
+        // A bar that is being moved is put down: the bars are not arranged while one is.
+        container.endDrag();
         container.getChildren().remove(line);
         container.removeEventFilter(MouseEvent.MOUSE_PRESSED, pressed);
         container.removeEventFilter(MouseEvent.DRAG_DETECTED, detected);
@@ -257,7 +259,7 @@ final class ToolBarEdit {
         return from != null;
     }
 
-    /** Puts what is dragged where it was last {@link #over}. A command is on a bar once. */
+    /** Puts what is dragged where it was last {@link #over}. A command is once on each bar, and can be on several. */
     boolean drop() {
         if (item == null || to == null && from == null) {
             return false;
