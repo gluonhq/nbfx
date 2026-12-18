@@ -107,6 +107,14 @@ final class IdeShellIconProvider implements ShellIconProvider {
         ICONS.put(ActionIds.CLOSE_ALL_DOCUMENTS, "icons/close_all_documents.png");
         ICONS.put(ActionIds.CLOSE_OTHER_DOCUMENTS, "icons/close_other_documents.png");
         ICONS.put(ActionIds.RESET_WINDOWS, "icons/reset_windows.png");
+        ICONS.put(ActionIds.MAXIMIZE_PANE, "icons/maximize_pane.png");
+        ICONS.put(ActionIds.MINIMIZE_PANE, "icons/minimize_pane.png");
+        ICONS.put(ActionIds.RESTORE_MINIMIZED, "icons/restore_minimized.png");
+        ICONS.put(ActionIds.CLOSE_WINDOW, "icons/close_window.png");
+        ICONS.put(ActionIds.HIDE_WINDOW, "icons/hide_window.png");
+        ICONS.put(ActionIds.NEXT_WINDOW, "icons/next_window.png");
+        ICONS.put(ActionIds.PREVIOUS_WINDOW, "icons/previous_window.png");
+        ICONS.put(ActionIds.CLOSE_OTHER_WINDOWS, "icons/close_other_windows.png");
         ICONS.put(ActionIds.SELECT_OPTIONS, "icons/options.png");
         ICONS.put(ActionIds.SELECT_PROPERTIES, "icons/properties.png");
         ICONS.put(ActionIds.SHOW_PROGRESS, "icons/progress.png");
