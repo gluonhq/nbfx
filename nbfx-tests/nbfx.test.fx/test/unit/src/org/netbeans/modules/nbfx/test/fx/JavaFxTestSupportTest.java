@@ -39,6 +39,16 @@ public class JavaFxTestSupportTest {
     }
 
     @Test
+    public void flushWaitsForAlreadyQueuedFxTasks() throws Exception {
+        AtomicBoolean ran = new AtomicBoolean();
+        JavaFxTestSupport.onFx(() -> Platform.runLater(() -> ran.set(true)));
+
+        JavaFxTestSupport.flush();
+
+        assertTrue(ran.get());
+    }
+
+    @Test
     public void hideWindowsHidesAShowingStage() throws Exception {
         Stage stage = JavaFxTestSupport.onFx(() -> {
             Stage shown = new Stage();

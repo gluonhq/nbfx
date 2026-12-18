@@ -89,6 +89,21 @@ public final class JavaFxTestSupport {
     }
 
     /**
+     * Waits until every task already queued on the JavaFX thread has finished. Call it from an
+     * {@link org.junit.After} method or before changing process-wide test state such as the default
+     * lookup, so deferred tasks from one test cannot run concurrently with the next. Does nothing
+     * when no test has started the toolkit yet.
+     *
+     * @throws InterruptedException when the test thread is interrupted
+     */
+    public static void flush() throws InterruptedException {
+        if (!FX_STARTED.get()) {
+            return;
+        }
+        onFx(() -> { });
+    }
+
+    /**
      * Hides every window that is still showing. Call it after a test that leaves a stage open: a
      * window that is showing when the test JVM exits may still be repainted while the toolkit
      * shuts down, and the renderer then rejects the job with a logged exception. Does nothing when
@@ -107,7 +122,9 @@ public final class JavaFxTestSupport {
         if (FX_STARTED.compareAndSet(false, true)) {
             CountDownLatch latch = new CountDownLatch(1);
             Platform.startup(latch::countDown);
-            latch.await();
+            if (!latch.await(30, TimeUnit.SECONDS)) {
+                throw new AssertionError("timed out starting the JavaFX toolkit");
+            }
             // Tests show and hide stages: hiding the last one must not shut the toolkit down, or
             // whatever a later test posts to the FX thread is dropped and the test times out.
             Platform.setImplicitExit(false);

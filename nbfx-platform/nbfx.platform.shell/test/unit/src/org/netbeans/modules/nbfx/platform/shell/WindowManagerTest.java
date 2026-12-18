@@ -29,6 +29,7 @@ import javafx.scene.control.TabPane;
 import javafx.scene.layout.Pane;
 import javafx.stage.Stage;
 import javafx.stage.WindowEvent;
+import org.junit.After;
 import org.junit.Test;
 import java.util.List;
 import java.util.Optional;
@@ -1314,14 +1315,19 @@ public class WindowManagerTest {
         });
     }
 
+    @After
+    public void flushPendingFxTasks() throws InterruptedException {
+        JavaFxTestSupport.flush();
+    }
+
     @Test
     public void restrictedPolicyRedocksOnCloseToTabHome() throws InterruptedException {
         AtomicReference<Tab> homeTab = new AtomicReference<>();
         AtomicReference<TabPane> homePane = new AtomicReference<>();
         TabHomeResolver resolver = candidate -> candidate == homeTab.get() ? homePane.get() : null;
-        MockLookup.setInstances(new DefaultWindowEnvironment(Lookups.fixed(resolver)));
-        try {
-            JavaFxTestSupport.onFx(() -> {
+        JavaFxTestSupport.onFx(() -> {
+            MockLookup.setInstances(new DefaultWindowEnvironment(Lookups.fixed(resolver)));
+            try {
                 NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
                 NbfxTabPane navigator = new NbfxTabPane(PaneRole.NAVIGATOR);
                 DefaultContentManager contentManager = new DefaultContentManager();
@@ -1367,10 +1373,10 @@ public class WindowManagerTest {
                     disposeDocking();
                 }
                 return null;
-            });
-        } finally {
-            MockLookup.setInstances();
-        }
+            } finally {
+                MockLookup.setInstances();
+            }
+        });
     }
 
     @Test
@@ -1428,9 +1434,9 @@ public class WindowManagerTest {
         AtomicReference<Set<Tab>> homeTabs = new AtomicReference<>(Set.of());
         AtomicReference<TabPane> homePane = new AtomicReference<>();
         TabHomeResolver resolver = candidate -> homeTabs.get().contains(candidate) ? homePane.get() : null;
-        MockLookup.setInstances(new DefaultWindowEnvironment(Lookups.fixed(resolver)));
-        try {
-            JavaFxTestSupport.onFx(() -> {
+        JavaFxTestSupport.onFx(() -> {
+            MockLookup.setInstances(new DefaultWindowEnvironment(Lookups.fixed(resolver)));
+            try {
                 NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
                 NbfxTabPane navigator = new NbfxTabPane(PaneRole.NAVIGATOR);
                 DefaultContentManager contentManager = new DefaultContentManager();
@@ -1479,10 +1485,10 @@ public class WindowManagerTest {
                     disposeDocking();
                 }
                 return null;
-            });
-        } finally {
-            MockLookup.setInstances();
-        }
+            } finally {
+                MockLookup.setInstances();
+            }
+        });
     }
 
     @Test
