@@ -1289,8 +1289,10 @@ Acceptance: §10.5.1 and §10.5.10. W2b signs the CJAP API set after `refactor/c
 
 Landed so far through #252: the shell/UI foundation slices covering the product/layout/content/shell
 contracts, declarative shell regions/profiles/contributions/action references, DockRuntime and content/view/editor
-adapters, transfer/drop routing, multi-window lifecycle/persistence and focus/window commands. The next planned
-slice is `refactor/cjap-theme-design` (CJAP-3).
+adapters, transfer/drop routing, multi-window lifecycle/persistence and focus/window commands. Before CJAP-3,
+close the remaining CJAP-1/CJAP-2 exit gaps: runtime layout-registry/product-layout wiring, the
+`api.docking`/`platform.docking` module shape, and product composition (`platform.product`, variants, embedded
+mode, NBM selection). Then proceed with `refactor/cjap-theme-design` (CJAP-3).
 
 **W3a — AppShell chrome (landed).** The `feature/shell` branches are on `main`:
 

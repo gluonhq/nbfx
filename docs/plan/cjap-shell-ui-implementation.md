@@ -40,8 +40,8 @@ and focus/window commands. The remaining plan phases are:
 | Phase | Status | Remaining work |
 |---|---|---|
 | T0 Baseline and contracts | foundation landed | keep module/API governance and fixtures current as later slices land |
-| T1 Pure layout and metadata | landed (model, builder, XML, validation, normalization, node snapshots) | target-only cleanup of transient `PaneRole` values and final persistence boundaries |
-| T2 Product, shell regions and chrome | landed (product metadata, regions, contributions, action references, provider/frame/context, profiles) | overlays and any final API-surface cleanup remain |
+| T1 Pure layout and metadata | mostly landed (model, builder, XML, validation, normalization, node snapshots) | wire `LayoutRegistry`/product layout into the runtime (legacy `WindowLayoutRegistry` still drives production); target-only cleanup of transient `PaneRole` values and final persistence boundaries |
+| T2 Product, shell regions and chrome | partial (product metadata, regions, contributions, action references, provider/frame/context, profiles landed) | `platform.product` and descriptor/build loading, embedded mode, family/variant metadata, NBM cluster/kit selection; overlays and final API-surface cleanup remain |
 | T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide) | `api.docking` split, `platform.docking` rename, presentation providers/hosts, `NEW_WINDOW` semantics, remaining focus-within ordering |
 | T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router) | `ContentSource`/`SourceHandler`, `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, overlays/render-loop contract |
 | T5 Nodes and scoped actions | not started (only property model/landed property sheet; action resolve/context read exists) | `NodeModel`/children/explorer context, `NodeView`, `NodeContextMenuBuilder`, remove old context-menu contributor APIs |
@@ -52,6 +52,11 @@ and focus/window commands. The remaining plan phases are:
 Follow-ups inside already-landed slices are tracked in the reference/ADR: final `WindowSystem.snapshot()`
 session read-side wiring, persisted undo history, richer `DropRouter` node/Escape semantics, and legacy
 `ShellApplication`/compatibility adapters until the C8 migration.
+
+The remaining CJAP-1/CJAP-2 exit gaps are the next work before CJAP-3: wire the product layout registry into
+the runtime, settle the `api.docking`/`platform.docking` module shape, and complete product composition
+(`platform.product`, variants, embedded mode, NBM selection). CJAP-3 (`api.theme`/design) follows once those
+product and runtime boundaries are complete.
 
 ## 1. Architectural decisions
 
