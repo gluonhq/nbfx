@@ -33,8 +33,6 @@ import org.netbeans.api.nbfx.shell.ShellIconProvider;
 import org.netbeans.modules.nbfx.ide.actions.IdeActionIds;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /** The icons of the commands of the IDE: one with none can be on no tool bar. */
@@ -44,11 +42,6 @@ public class IdeShellIconProviderTest {
     private static final Set<String> NOT_HERE = Set.of(IdeActionIds.SELECT_GIT,
             IdeActionIds.FILE_CUT, IdeActionIds.FILE_COPY, IdeActionIds.FILE_PASTE, IdeActionIds.FILE_UNDO,
             IdeActionIds.FILE_REDO);
-
-    /** Those of the windows, which have none yet (#229): they are on no tool bar, and are not offered for one. */
-    private static final Set<String> NOT_YET = Set.of(ActionIds.MAXIMIZE_PANE, ActionIds.MINIMIZE_PANE,
-            ActionIds.RESTORE_MINIMIZED, ActionIds.CLOSE_WINDOW, ActionIds.HIDE_WINDOW, ActionIds.NEXT_WINDOW,
-            ActionIds.PREVIOUS_WINDOW, ActionIds.CLOSE_OTHER_WINDOWS);
 
     @BeforeClass
     public static void startFx() throws Exception {
@@ -75,16 +68,22 @@ public class IdeShellIconProviderTest {
                 }
             }
         }
-        Set<String> expected = new TreeSet<>(NOT_HERE);
-        expected.addAll(NOT_YET);
-        assertEquals(expected, without);
+        assertEquals(new TreeSet<>(NOT_HERE), without);
     }
 
     @Test
-    public void thoseForTheToolBarsOnlyAreNotInTheMenus() {
-        for (String id : List.of(ActionIds.FIND_NEXT, IdeActionIds.DEBUG_STEP_OVER, IdeActionIds.CLOSE_PROJECT)) {
-            assertNull(id, IdeShellIconProvider.INSTANCE.icon(id, ShellIconProvider.MENU_SIZE));
+    public void inTheMenusAnIconIsTheSmallDrawing() throws Exception {
+        for (Class<?> ids : List.of(ActionIds.class, IdeActionIds.class)) {
+            for (java.lang.reflect.Field field : ids.getFields()) {
+                String id = (String) field.get(null);
+                Node icon = IdeShellIconProvider.INSTANCE.icon(id, ShellIconProvider.MENU_SIZE);
+                if (icon == null) {
+                    assertTrue(id, NOT_HERE.contains(id));
+                } else {
+                    // The system menu bar of macOS does not scale it.
+                    assertEquals(id, 16, ((ImageView) icon).getImage().getWidth(), 0);
+                }
+            }
         }
-        assertNotNull(IdeShellIconProvider.INSTANCE.icon(ActionIds.SAVE, ShellIconProvider.MENU_SIZE));
     }
 }

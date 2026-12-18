@@ -67,8 +67,9 @@ final class IdeShellIconProvider implements ShellIconProvider {
         ICONS.put(IdeActionIds.TEST, "test.png");
         ICONS.put(IdeActionIds.RUN, "run.png");
         ICONS.put(IdeActionIds.DEBUG_FILE, "debug.png");
-        // For the tool bars only, each drawn as an SVG and made an image of 64 pixels out of it
-        // ("rsvg-convert -w 64 -h 64"): see #229 for the rest.
+        // Each drawn as an SVG, with two images made from it: one of 64 pixels for the tool bars
+        // ("rsvg-convert -w 64 -h 64"), and one of 16 ("-16.png") for the menus, as the system
+        // menu bar of macOS does not scale them. See #229 for the rest.
         ICONS.put(IdeActionIds.NEW_FILE, "icons/new_file.png");
         ICONS.put(IdeActionIds.CLOSE_PROJECT, "icons/close_project.png");
         ICONS.put(IdeActionIds.CLOSE_ALL_PROJECTS, "icons/close_all_projects.png");
@@ -106,6 +107,14 @@ final class IdeShellIconProvider implements ShellIconProvider {
         ICONS.put(ActionIds.CLOSE_ALL_DOCUMENTS, "icons/close_all_documents.png");
         ICONS.put(ActionIds.CLOSE_OTHER_DOCUMENTS, "icons/close_other_documents.png");
         ICONS.put(ActionIds.RESET_WINDOWS, "icons/reset_windows.png");
+        ICONS.put(ActionIds.MAXIMIZE_PANE, "icons/maximize_pane.png");
+        ICONS.put(ActionIds.MINIMIZE_PANE, "icons/minimize_pane.png");
+        ICONS.put(ActionIds.RESTORE_MINIMIZED, "icons/restore_minimized.png");
+        ICONS.put(ActionIds.CLOSE_WINDOW, "icons/close_window.png");
+        ICONS.put(ActionIds.HIDE_WINDOW, "icons/hide_window.png");
+        ICONS.put(ActionIds.NEXT_WINDOW, "icons/next_window.png");
+        ICONS.put(ActionIds.PREVIOUS_WINDOW, "icons/previous_window.png");
+        ICONS.put(ActionIds.CLOSE_OTHER_WINDOWS, "icons/close_other_windows.png");
         ICONS.put(ActionIds.SELECT_OPTIONS, "icons/options.png");
         ICONS.put(ActionIds.SELECT_PROPERTIES, "icons/properties.png");
         ICONS.put(ActionIds.SHOW_PROGRESS, "icons/progress.png");
@@ -127,7 +136,7 @@ final class IdeShellIconProvider implements ShellIconProvider {
     @Override
     public Node icon(String commandId, double size) {
         String resource = ICONS.get(commandId);
-        if (resource == null || resource.startsWith("icons/") && size <= ShellIconProvider.MENU_SIZE) {
+        if (resource == null) {
             return null;
         }
         String name = size <= ShellIconProvider.MENU_SIZE

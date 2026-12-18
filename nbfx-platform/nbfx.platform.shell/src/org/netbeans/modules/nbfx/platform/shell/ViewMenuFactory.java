@@ -49,12 +49,27 @@ public final class ViewMenuFactory implements DynamicMenu.Factory {
 
         private final ObservableList<MenuItem> items = FXCollections.observableArrayList();
 
+        private final ToolBarContainer toolBars;
+        private final Menu toolbars = new Menu(message("Menu.view.toolbars"));
+        private final Runnable barsListener = this::fill;
+
         ViewMenu(Lookup context) {
-            ToolBarContainer toolBars = context.lookup(ToolBarContainer.class);
+            toolBars = context.lookup(ToolBarContainer.class);
             if (toolBars != null && !toolBars.getToolBars().isEmpty()) {
-                Menu toolbars = new Menu(message("Menu.view.toolbars"));
-                toolbars.getItems().setAll(ToolBarMenu.items(toolBars));
+                fill();
+                toolBars.addBarsListener(barsListener);
                 items.add(toolbars);
+            }
+        }
+
+        private void fill() {
+            toolbars.getItems().setAll(ToolBarMenu.items(toolBars));
+        }
+
+        @Override
+        public void dispose() {
+            if (toolBars != null) {
+                toolBars.removeBarsListener(barsListener);
             }
         }
 

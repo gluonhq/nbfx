@@ -58,7 +58,10 @@ public interface ShellChromeProfile {
     /** Whether the tool bar {@code toolBarId} is part of this chrome. */
     boolean includeToolBar(String toolBarId);
 
-    /** Whether the tool bar item {@code itemId} is part of this chrome. */
+    /**
+     * Whether the tool bar item {@code itemId} is part of this chrome. It is asked too for the
+     * bars the user makes, whose ids start with {@code user.}, before a command is offered for one.
+     */
     default boolean includeToolBarItem(String toolBarId, String itemId) {
         return true;
     }

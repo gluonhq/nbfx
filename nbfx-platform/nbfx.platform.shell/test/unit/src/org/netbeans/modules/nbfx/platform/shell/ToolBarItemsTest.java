@@ -39,13 +39,13 @@ public class ToolBarItemsTest {
     private ToolBarItems start(String... registered) {
         ToolBarItems items = new ToolBarItems(List.of(new ToolBarItems.Bar("git", "Git", List.of(registered)),
                 new ToolBarItems.Bar("edit", "Edit", List.of("undo", "redo"))), (bar, id) -> !gone.contains(id));
-        items.keep(Map.copyOf(kept), (bar, text) -> {
+        items.keep(Map.of(), Map.copyOf(kept), (bar, text) -> {
             if (text == null) {
                 kept.remove(bar);
             } else {
                 kept.put(bar, text);
             }
-        });
+        }, own -> { });
         return items;
     }
 

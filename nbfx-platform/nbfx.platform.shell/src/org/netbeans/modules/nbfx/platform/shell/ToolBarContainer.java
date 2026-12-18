@@ -19,8 +19,11 @@
 package org.netbeans.modules.nbfx.platform.shell;
 
 import javafx.beans.property.BooleanProperty;
+import javafx.beans.property.ReadOnlyBooleanProperty;
+import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.scene.control.ContextMenu;
+import javafx.scene.control.Dialog;
 import javafx.scene.control.MenuItem;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -68,7 +71,7 @@ public final class ToolBarContainer extends Pane {
 
     private final List<ToolBar> toolBars = new ArrayList<>();
     /** The toolbars in their original order, used to restore the default arrangement on reset. */
-    private final List<ToolBar> defaultOrder;
+    private final List<ToolBar> defaultOrder = new ArrayList<>();
     private List<List<ToolBar>> rows = new ArrayList<>();
     private List<List<ToolBar>> dragOthers;
     private final Region dropOutline = new Region();
@@ -80,6 +83,10 @@ public final class ToolBarContainer extends Pane {
     /** The bars of the main window, when these follow them: its menu is of those. */
     private ToolBarContainer main;
     private ContextMenu menu;
+    private final List<Runnable> barsListeners = new ArrayList<>();
+    private final ReadOnlyBooleanWrapper customizing = new ReadOnlyBooleanWrapper(this, "customizing");
+    /** The dialog the bars are customized with, while it is open. */
+    private Dialog<?> customizer;
 
     private boolean dragging;
     private ToolBar dragged;
@@ -99,7 +106,7 @@ public final class ToolBarContainer extends Pane {
             installVisibilityTracking(toolBar);
         }
         rows.add(firstRow);
-        defaultOrder = List.copyOf(this.toolBars);
+        defaultOrder.addAll(this.toolBars);
 
         dropOutline.getStyleClass().add(OUTLINE_STYLE_CLASS);
         dropOutline.setManaged(false);
@@ -157,9 +164,99 @@ public final class ToolBarContainer extends Pane {
         return items != null && !items.bars().isEmpty();
     }
 
-    /** Has the user choose what is on the bars. */
+    /** Has the user choose what is on the bars: with one dialog, which stays open beside them. */
     void customize() {
-        ToolBarCustomizer.show(context, items);
+        if (customizer != null) {
+            customizer.getDialogPane().getScene().getWindow().requestFocus();
+            return;
+        }
+        customizer = ToolBarCustomizer.show(context, new ToolBarEdit(this), () -> customizer = null);
+    }
+
+    /** Whether the user is choosing what is on the bars: their buttons are then moved, and not pressed. */
+    ReadOnlyBooleanProperty customizingProperty() {
+        return customizing.getReadOnlyProperty();
+    }
+
+    /** While they are customized nobody is told how the bars are arranged: it may be taken back. */
+    void setCustomizing(boolean on) {
+        customizing.set(on);
+        if (!on) {
+            arrangementChanged();
+            visibilityChanged();
+        }
+    }
+
+    private void arrangementChanged() {
+        if (onArrangementChanged != null && !customizing.get()) {
+            onArrangementChanged.run();
+        }
+    }
+
+    private void visibilityChanged() {
+        if (onVisibilityChanged != null && !customizing.get()) {
+            onVisibilityChanged.run();
+        }
+    }
+
+    // --- bars that come and go -----------------------------------------------
+
+    /** Adds a bar, after the last one. */
+    void add(ToolBar bar) {
+        getChildren().add(getChildren().indexOf(dropOutline), bar);
+        toolBars.add(bar);
+        defaultOrder.add(bar);
+        rows.getLast().add(bar);
+        installDragSource(bar);
+        installVisibilityTracking(bar);
+        arrangementChanged();
+    }
+
+    void remove(ToolBar bar) {
+        getChildren().remove(bar);
+        toolBars.remove(bar);
+        defaultOrder.remove(bar);
+        rows.forEach(row -> row.remove(bar));
+        if (rows.size() > 1) {
+            rows.removeIf(List::isEmpty);
+        }
+        if (rows.isEmpty()) {
+            rows.add(new ArrayList<>());
+        }
+        requestLayout();
+        arrangementChanged();
+    }
+
+    /** Has {@code listener} told when there are other bars, or with other names. */
+    void addBarsListener(Runnable listener) {
+        barsListeners.add(listener);
+    }
+
+    void removeBarsListener(Runnable listener) {
+        barsListeners.remove(listener);
+    }
+
+    void barsChanged() {
+        List.copyOf(barsListeners).forEach(Runnable::run);
+    }
+
+    /**
+     * The bar at the given container-local point, or the last of the line it is in for one after
+     * the end of that; {@code null} with none.
+     */
+    ToolBar barAt(double x, double y) {
+        ToolBar last = null;
+        for (ToolBar bar : toolBars) {
+            if (isShown(bar) && y >= bar.getLayoutY() && y < bar.getLayoutY() + bar.getHeight()) {
+                if (x >= bar.getLayoutX() && x < bar.getLayoutX() + bar.getWidth()) {
+                    return bar;
+                }
+                if (x >= bar.getLayoutX() && (last == null || bar.getLayoutX() > last.getLayoutX())) {
+                    last = bar;
+                }
+            }
+        }
+        return last;
     }
 
     // --- arrangement persistence ---------------------------------------------
@@ -193,9 +290,7 @@ public final class ToolBarContainer extends Pane {
             bar.setVisible(true);
         }
         requestLayout();
-        if (onArrangementChanged != null) {
-            onArrangementChanged.run();
-        }
+        arrangementChanged();
     }
 
     /** Comma-separated ids of the currently hidden toolbars, in original order (empty if none are hidden). */
@@ -244,9 +339,7 @@ public final class ToolBarContainer extends Pane {
         toolBar.visibleProperty().addListener((obs, was, now) -> {
             toolBar.setManaged(isShown(toolBar));
             requestLayout();
-            if (onVisibilityChanged != null) {
-                onVisibilityChanged.run();
-            }
+            visibilityChanged();
         });
     }
 
@@ -401,9 +494,7 @@ public final class ToolBarContainer extends Pane {
             return false;
         }
         rows = rowsWithDragged();
-        if (onArrangementChanged != null) {
-            onArrangementChanged.run();
-        }
+        arrangementChanged();
         return true;
     }
 

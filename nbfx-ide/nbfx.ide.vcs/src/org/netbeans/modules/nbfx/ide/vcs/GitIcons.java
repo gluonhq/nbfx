@@ -57,17 +57,37 @@ final class GitIcons {
     static final String REVERT = "get_clean";
     static final String ANNOTATE = "annotate";
     static final String RESOLVE_CONFLICTS = "conflict_resolve";
-    /** The icons of the tool bar only: Create Branch and Switch To Branch have those of the browser. */
+    /** Create Branch and Switch To Branch have the icons of the browser. */
     static final String FETCH = "fetch";
     static final String PULL = "pull";
     static final String PUSH = "push";
     static final String CREATE_BRANCH = "branch";
     static final String SWITCH_BRANCH = "active_branch";
+    static final String CHECKOUT_FILES = "checkout_files";
+    static final String DIFF_TO_TRACKED = "diff_to_tracked";
+    static final String DIFF_TO = "diff_to";
+    static final String REVERT_COMMIT = "revert_commit";
+    static final String RESET = "reset";
+    static final String IGNORE = "ignore";
+    static final String UNIGNORE = "unignore";
+    static final String EXPORT_COMMIT = "export_commit";
+    static final String EXPORT_CHANGES = "export_changes";
+    static final String APPLY_PATCH = "apply_patch";
+    static final String CREATE_TAG = "create_tag";
+    static final String FETCH_FROM = "fetch_from";
+    static final String PULL_FROM = "pull_from";
+    static final String PUSH_TO = "push_to";
+    static final String BROWSER = "browser";
+    static final String CONFIGURATION = "configuration";
+    static final String STASH = "stash";
     /** The size of an icon on a tool bar, as the shell has it. */
     static final double TOOL_BAR_SIZE = 24;
     /** The icons of the commands of a menu: each has a small drawing for the menu bar. */
     static final List<String> COMMANDS = List.of(SHOW_CHANGES, SHOW_HISTORY, DIFF, ADD, COMMIT, CHECKOUT, REVERT,
-            ANNOTATE, RESOLVE_CONFLICTS);
+            ANNOTATE, RESOLVE_CONFLICTS, FETCH, PULL, PUSH, CREATE_BRANCH, SWITCH_BRANCH,
+            CHECKOUT_FILES, DIFF_TO_TRACKED, DIFF_TO, REVERT_COMMIT, RESET, IGNORE,
+            UNIGNORE, EXPORT_COMMIT, EXPORT_CHANGES, APPLY_PATCH, CREATE_TAG, FETCH_FROM,
+            PULL_FROM, PUSH_TO, BROWSER, CONFIGURATION, STASH);
     /** The resource path of {@link #SHOW_CHANGES}, for the tab of the Git status window. */
     static final String VIEW_RESOURCE = "org/netbeans/modules/nbfx/ide/vcs/icons/show_changes.png";
 

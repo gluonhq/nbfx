@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements.  See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership.  The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License.  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied.  See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<!-- The window before this one: drawn for NetBeansFX, in the style and with parts of the icons of NetBeans -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" version="1.1" viewBox="0 0 24 24">
+<g opacity=".45" transform="translate(7 1) scale(0.8)">
+<g transform="translate(0 0)">
+<rect x=".5" y=".5" width="19" height="17" fill="#fff" stroke="#6d6d6d"/>
+<rect x="0" y="0" width="20" height="5" fill="#4ca9f5"/>
+<rect x="14" y="2" width="1" height="1" fill="#fff"/>
+<rect x="16" y="2" width="2" height="1" fill="#fff"/>
+</g>
+</g>
+<g transform="translate(1 6) scale(0.8)">
+<g transform="translate(0 0)">
+<rect x=".5" y=".5" width="19" height="17" fill="#fff" stroke="#6d6d6d"/>
+<rect x="0" y="0" width="20" height="5" fill="#4ca9f5"/>
+<rect x="14" y="2" width="1" height="1" fill="#fff"/>
+<rect x="16" y="2" width="2" height="1" fill="#fff"/>
+</g>
+</g>
+<g transform="translate(10.5 11.5)">
+<path d="M12.5 3.5H7.5V.5H5.5L.5 6L5.5 11.5H7.5V8.5H12.5Z" fill="#cee1fb" stroke="#4c80c7" stroke-linejoin="miter"/>
+</g>
+</svg>
