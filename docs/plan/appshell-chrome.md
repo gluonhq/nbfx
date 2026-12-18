@@ -256,10 +256,11 @@ No `File`/`Edit`/`View`/`Window` switch.
   command is listed, when not under its menu or its tool bar.
 - a command with no icon, of its own or from the `ShellIconProvider`, is on no tool bar and is not offered;
 - the context menu of the tool bars is View ▸ Toolbars (`ToolBarMenu`), also in a detached window, where it is of
-  the bars of the main one; Small Toolbar Icons has the icons at 16 pixels in every window, and is kept.
+  the bars of the main one; Reset Toolbar Layout has the bars where they were and all shown, and what is on them is
+  reset in the dialog; Small Toolbar Icons has the icons at 16 pixels in every window, and is kept.
 - Customize... stays open beside the window, and the bars change as it is used: OK keeps that, and closing it any other
   way has all as it was (`ToolBarItems.hold` and `release`). Meanwhile (`ToolBarEdit`) the buttons are dragged and not
-  pressed: to another place or bar, off the bars when dropped elsewhere in the window or on the dialog, and commands
+  pressed: to another place or bar, off the bars when dropped beside them, elsewhere in the window or on the dialog, and commands
   from the dialog onto them;
 - the user can have bars of their own, with a name (`user.1`, `user.2`...): they are in every window, and
   `includeToolBarItem` is asked for them too, of the profile of each window: nothing is registered for them, so

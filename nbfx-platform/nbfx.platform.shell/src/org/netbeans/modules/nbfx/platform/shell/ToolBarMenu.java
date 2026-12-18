@@ -50,6 +50,7 @@ final class ToolBarMenu {
             items.add(check(message("Menu.view.smallToolbarIcons"), toolBars.smallIconsProperty()));
             items.add(new SeparatorMenuItem());
         }
+        // Where the bars are and which are shown: what is on them is reset in the dialog.
         MenuItem reset = new MenuItem(message("Menu.view.resetToolbars"));
         reset.setOnAction(event -> toolBars.resetArrangement());
         items.add(reset);

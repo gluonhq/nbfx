@@ -219,8 +219,12 @@ final class ToolBarEdit {
             return overNothing();
         }
         ToolBar bar = container.barAt(x, y);
-        if (bar == null || !model.canHave(bar.getId(), item)) {
-            // Not off its bar either: it is likely to be on the way to another.
+        if (bar == null) {
+            // Beside the bars is not on one, as the rest of the window.
+            return overNothing();
+        }
+        if (!model.canHave(bar.getId(), item)) {
+            // Not off its bar either: it was meant for this one, which cannot have it.
             to = null;
             line.setVisible(false);
             return false;

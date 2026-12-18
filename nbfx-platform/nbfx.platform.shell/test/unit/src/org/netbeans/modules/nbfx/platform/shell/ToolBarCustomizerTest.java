@@ -394,7 +394,7 @@ public class ToolBarCustomizerTest {
             List<MenuItem> items = other.container().createMenu().getItems();
             List<String> expected = new ArrayList<>(bars.container().getToolBars().stream()
                     .map(ToolBar::getAccessibleText).toList());
-            expected.addAll(java.util.Arrays.asList(null, "Small Toolbar Icons", null, "Reset Toolbars", "Customize..."));
+            expected.addAll(java.util.Arrays.asList(null, "Small Toolbar Icons", null, "Reset Toolbar Layout", "Customize..."));
             assertEquals(expected, items.stream().map(MenuItem::getText).toList());
             assertEquals(expected, menu(bars));
 
@@ -816,6 +816,14 @@ public class ToolBarCustomizerTest {
             pick(bars, edit, "twobar", 0);
             assertTrue(edit.over(10, 5000) && edit.drop());
             assertEquals(List.of("Paste"), texts(bar(bars, "twobar")));
+            // And beside the bars, where there is none: below them.
+            pick(bars, edit, "onebar", 1);
+            assertTrue(bars.container().contains(10, 85));
+            assertTrue(edit.over(10, 85) && edit.drop());
+            assertEquals(List.of("Cut"), texts(bar(bars, "onebar")));
+            edit.drag("t.copy", null);
+            assertTrue(drop(edit, at(bars, "onebar", 0, 3)));
+            assertEquals(List.of("Cut", "Copy"), texts(bar(bars, "onebar")));
 
             // From the dialog: one that is there is moved, and is there once.
             edit.drag("t.zoom", null);
@@ -825,6 +833,7 @@ public class ToolBarCustomizerTest {
             assertEquals(List.of("Zoom", "Copy", "Cut"), texts(bar(bars, "onebar")));
             edit.drag("t.zoom", null);
             assertFalse("from no bar, it is off none", edit.over(10, 5000));
+            assertFalse("nor beside the bars", edit.over(10, 85));
             assertFalse(edit.drop());
             assertFalse("nothing is dragged", new ToolBarEdit(inWindow().container()).drop());
 
