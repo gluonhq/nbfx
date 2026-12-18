@@ -49,6 +49,25 @@ final class GitCommand extends AbstractCommand {
     static final String FETCH = "gitFetch";
     static final String PULL = "gitPull";
     static final String PUSH = "gitPush";
+    /** Those that are not on the bar until the user puts them there. */
+    static final String CHECKOUT_REVISION = "gitCheckoutRevision";
+    static final String CHECKOUT_FILES = "gitCheckoutFiles";
+    static final String DIFF_TO_TRACKED = "gitDiffToTracked";
+    static final String DIFF_TO = "gitDiffTo";
+    static final String REVERT_COMMIT = "gitRevertCommit";
+    static final String RESET = "gitReset";
+    static final String IGNORE = "gitIgnore";
+    static final String UNIGNORE = "gitUnignore";
+    static final String EXPORT_COMMIT = "gitExportCommit";
+    static final String EXPORT_CHANGES = "gitExportChanges";
+    static final String APPLY_PATCH = "gitApplyPatch";
+    static final String CREATE_TAG = "gitCreateTag";
+    static final String FETCH_FROM = "gitFetchFrom";
+    static final String PULL_FROM = "gitPullFrom";
+    static final String PUSH_TO = "gitPushTo";
+    static final String BROWSER = "gitBrowser";
+    static final String CONFIGURATION = "gitConfiguration";
+    static final String STASH = "gitStash";
 
     private final String icon;
     private final Runnable action;
@@ -62,6 +81,11 @@ final class GitCommand extends AbstractCommand {
         this.icon = icon;
         this.action = Objects.requireNonNull(action);
         bindDisabled(disabled);
+    }
+
+    @Override
+    public String getCategory() {
+        return NbBundle.getMessage(GitCommand.class, "Git.menu");
     }
 
     @Override

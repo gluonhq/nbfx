@@ -195,11 +195,36 @@ public class GitHistoryPaneTest {
                 way.leftOutMenu().getItems().get(0).fire();
                 assertEquals(List.of(hidden.get(0)), opened);
                 assertFalse("not read as a link followed", way.dots().isVisited());
+
+                // A click hides the menu and does nothing else, wherever on the way it is.
+                opened.clear();
+                way.leftOutMenu().hide();
+                leftClick(way.dots());
+                assertTrue(way.leftOutMenu().isShowing());
+                leftClick(way.dots());
+                assertFalse(way.leftOutMenu().isShowing());
+                Hyperlink link = way.links().stream().filter(Node::isVisible).findFirst().orElseThrow();
+                Event.fireEvent(link, new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED,
+                        1, 1, 50, 50, false, null));
+                assertTrue(way.leftOutMenu().isShowing());
+                leftClick(link);
+                assertFalse(way.leftOutMenu().isShowing());
+                assertEquals(List.of(), opened);
+                leftClick(link);
+                assertEquals(1, opened.size());
             } finally {
                 way.leftOutMenu().hide();
                 stage.hide();
             }
         });
+    }
+
+    private static void leftClick(Node node) {
+        for (javafx.event.EventType<MouseEvent> type : List.of(MouseEvent.MOUSE_ENTERED, MouseEvent.MOUSE_PRESSED,
+                MouseEvent.MOUSE_RELEASED)) {
+            Event.fireEvent(node, new MouseEvent(type, 1, 1, 1, 1, MouseButton.PRIMARY, 1, false, false, false, false,
+                    type == MouseEvent.MOUSE_PRESSED, false, false, true, false, true, null));
+        }
     }
 
     @Test

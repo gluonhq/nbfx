@@ -62,7 +62,8 @@ public interface Command {
      * A new icon node for the menu items and buttons built from this command, or {@code null} for
      * a command shown by its text alone. A new node is built on each call, as a scene graph node has
      * a single parent. The application shell's own commands get their icons from the shell instead,
-     * so this is for the commands other modules contribute (e.g. a view's Window-menu entry).
+     * so this is for the commands other modules contribute (e.g. a view's Window-menu entry). A
+     * command with no icon, of its own or from the shell, is not shown on the tool bars.
      *
      * @return a new icon node, or {@code null}
      */
@@ -98,6 +99,18 @@ public interface Command {
      * @since 1.2
      */
     default ObservableValue<Boolean> selectedProperty() {
+        return null;
+    }
+
+    /**
+     * The name of the group this command is listed in where the user chooses among all of them,
+     * as to customize the tool bars: the same for those that belong together. {@code null}, the
+     * default, for one that is listed under the menu it is in, or else under its tool bar.
+     *
+     * @return the display name of the group, or {@code null}
+     * @since 2.8
+     */
+    default String getCategory() {
         return null;
     }
 

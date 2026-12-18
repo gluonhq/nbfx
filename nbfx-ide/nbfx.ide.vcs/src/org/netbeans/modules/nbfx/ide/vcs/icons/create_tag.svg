@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements.  See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership.  The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License.  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied.  See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<!-- A new tag: drawn for NetBeansFX, in the style and with parts of the icons of NetBeans -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" version="1.1" viewBox="0 0 24 24">
+<svg x="0" y="0" width="20" height="20" viewBox="0 0 16 16">  <defs>
+    <linearGradient id="p14tagEdge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4D78BD"/>
+<stop offset="1" stop-color="#203E9F"/>
+    </linearGradient>
+    <linearGradient id="p14tagFace" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6DA5E2"/>
+<stop offset="1" stop-color="#2E6EC2"/>
+    </linearGradient>
+    <g id="p14tag">
+      <path fill-rule="evenodd" fill="url(#p14tagEdge)" d="M9 0 H16 V7 L7 16 H4 L0 12 V9 Z M12 2 V4 H14 V2 Z"/>
+      <path fill-rule="evenodd" fill="url(#p14tagFace)" d="M9.4 1 H15 V6.6 L6.6 15 H4.4 L1 11.6 V9.4 Z M11 1 V5 H15 V1 Z"/>
+      <path fill-rule="evenodd" fill="#5077BB" d="M11 1 H15 V5 H11 Z M12 2 V4 H14 V2 Z"/>
+      <path d="M10 1.5 L1.5 10" fill="none" stroke="#B4D1F0" stroke-width="1"/>
+    </g>
+  </defs>
+  <use xlink:href="#p14tag"/>
+</svg>
+<g transform="translate(13 13)">
+<path d="M3.5 .5H6.5V3.5H9.5V6.5H6.5V9.5H3.5V6.5H.5V3.5H3.5Z" fill="#b2fc84" stroke="#4f9a2e" stroke-linejoin="miter"/>
+</g>
+</svg>

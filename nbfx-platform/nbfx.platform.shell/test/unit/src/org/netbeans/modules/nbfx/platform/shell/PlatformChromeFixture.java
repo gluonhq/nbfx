@@ -68,7 +68,12 @@ public final class PlatformChromeFixture implements CommandsProvider, DynamicMen
     @Override
     public Collection<Command> createCommands() {
         return List.of(new RunnableCommand(ACTION, "Conformance", null, () -> {
-        }));
+        }) {
+            @Override
+            public Node getIcon() {
+                return new javafx.scene.shape.Rectangle(16, 16);
+            }
+        });
     }
 
     @Override

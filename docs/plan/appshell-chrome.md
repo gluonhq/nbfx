@@ -248,7 +248,15 @@ No `File`/`Edit`/`View`/`Window` switch.
 - labels from `@ToolbarRegistration.displayName`;
 - a bar with no resolvable commands is omitted, so its drag handle cannot make it look populated;
 - generic drag handle;
-- `AppState.initToolbars` persists arrangement/visibility.
+- `AppState.initToolbars` persists arrangement/visibility, and what the user changed of what is on each bar;
+- View ▸ Toolbars ▸ Customize...: `ToolBarCustomizer` edits `ToolBarItems`, which keeps of each bar the user
+  changed the commands it has and those registered for it then, so that one registered later is shown;
+  detached windows follow the bars of the main one;
+- `ShellChromeProfile.customizableToolBar` keeps a bar as it is registered, and `Command.getCategory` says where a
+  command is listed, when not under its menu or its tool bar.
+- a command with no icon, of its own or from the `ShellIconProvider`, is on no tool bar and is not offered;
+- the context menu of the tool bars is View ▸ Toolbars (`ToolBarMenu`), also in a detached window, where it is of
+  the bars of the main one; Small Toolbar Icons has the icons at 16 pixels in every window, and is kept.
 
 ### 5.5 Icons and labels
 

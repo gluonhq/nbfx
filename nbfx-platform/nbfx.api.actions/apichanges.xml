@@ -187,6 +187,21 @@
             </description>
             <class package="org.netbeans.api.nbfx.actions" name="ActionIds"/>
         </change>
+        <change id="command.category">
+            <api name="netbeansfx_actions"/>
+            <summary>A command can say under which name it is listed.</summary>
+            <version major="2" minor="8"/>
+            <date day="17" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>Command.getCategory()</code>: the name of the group a command is listed
+                in where the user chooses among all of them, as to customize the tool bars. It is
+                <code>null</code> by default: the command is listed under its menu, or else under
+                its tool bar.
+            </description>
+            <class package="org.netbeans.api.nbfx.actions" name="Command"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

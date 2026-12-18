@@ -60,12 +60,13 @@ public final class DetachedBars {
         Lookup base = withProfile(services, detached);
         ShellContext shellContext = new ShellContext(base);
 
-        ShellToolBars toolBars = new ShellToolBars(shellContext);
+        ShellToolBars toolBars = new ShellToolBars(shellContext,
+                mainToolBars == null ? null : mainToolBars.toolBars());
         ToolBarContainer menuBars = mainToolBars == null ? toolBars.container() : mainToolBars.toolBars();
         ShellContext menuContext = new ShellContext(new ProxyLookup(
                 Lookups.fixed(menuBars), base));
         ShellMenuBar menu = new ShellMenuBar(menuContext);
-        return new DetachedChrome(menu, toolBars.container(), mainToolBars);
+        return new DetachedChrome(menu, toolBars, mainToolBars);
     }
 
     private static Lookup withProfile(Lookup delegate, ShellChromeProfile profile) {
@@ -123,12 +124,14 @@ public final class DetachedBars {
     private static final class DetachedChrome extends VBox implements DisposableChrome {
 
         private final ShellMenuBar menu;
+        private final ShellToolBars bars;
         private final ToolBarContainer toolBars;
 
-        DetachedChrome(ShellMenuBar menu, ToolBarContainer toolBars, ToolBarHost mainToolBars) {
-            super(menu.menuBar(), toolBars);
+        DetachedChrome(ShellMenuBar menu, ShellToolBars bars, ToolBarHost mainToolBars) {
+            super(menu.menuBar(), bars.container());
             this.menu = menu;
-            this.toolBars = toolBars;
+            this.bars = bars;
+            this.toolBars = bars.container();
             mirrorVisibility(mainToolBars);
         }
 
@@ -153,6 +156,7 @@ public final class DetachedBars {
             for (ToolBar bar : toolBars.getToolBars()) {
                 bar.visibleProperty().unbind();
             }
+            bars.dispose();
             menu.dispose();
         }
     }

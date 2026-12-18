@@ -89,7 +89,7 @@ public class GitToolBarTest {
     @Test
     public void theBarHasTheCommandsOfNetBeansInItsOrderEachWithAnIconOfItsSize() throws Exception {
         List<Command> commands = JavaFxTestSupport.onFx(
-                () -> List.copyOf(new GitCommandsProvider().createCommands()));
+                () -> List.copyOf(new GitCommandsProvider().createCommands())).subList(0, 12);
 
         // Without what is not done yet: a button that is disabled has no tooltip to say why.
         assertEquals(List.of("selectGit", GitCommand.SHOW_HISTORY, GitCommand.REVERT, GitCommand.COMMIT, GitCommand.ADD,
@@ -104,6 +104,40 @@ public class GitToolBarTest {
             assertEquals(command.getId(), GitIcons.TOOL_BAR_SIZE, icon.getFitWidth(), 0);
             // Drawn from the large image: not the small one of the menu bar, made larger.
             assertEquals(command.getId(), 64, icon.getImage().getWidth(), 0);
+        }
+    }
+
+    @Test
+    public void whatIsInTheMenusOnlyIsACommandTooForTheBarsTheUserPutsItOn() throws Exception {
+        List<Command> commands = JavaFxTestSupport.onFx(
+                () -> List.copyOf(new GitCommandsProvider().createCommands()));
+        List<javafx.scene.control.MenuItem> entries = new java.util.ArrayList<>();
+        JavaFxTestSupport.onFx(() -> addLeaves(new GitMenuEntries(false, GitActions.ofTheSelectedProject()).all(),
+                entries));
+
+        assertEquals(entries.stream().map(javafx.scene.control.MenuItem::getText).sorted().distinct().toList(),
+                commands.stream().map(Command::getText).sorted().distinct().toList());
+        assertEquals("each is one", commands.size(), commands.stream().map(Command::getId).distinct().count());
+        for (Command command : commands.subList(1, commands.size())) {
+            assertEquals(command.getId(), "Git", command.getCategory());
+        }
+        // Each with an icon of its own: one with none would be on no bar.
+        java.util.Set<javafx.scene.image.Image> icons = new java.util.HashSet<>();
+        for (Command command : commands.subList(1, commands.size())) {
+            ImageView icon = JavaFxTestSupport.onFx(() -> (ImageView) command.getIcon());
+            assertEquals(command.getId(), 64, icon.getImage().getWidth(), 0);
+            assertTrue(command.getId(), icons.add(icon.getImage()));
+        }
+    }
+
+    private static void addLeaves(List<javafx.scene.control.MenuItem> entries,
+            List<javafx.scene.control.MenuItem> leaves) {
+        for (javafx.scene.control.MenuItem entry : entries) {
+            if (entry instanceof javafx.scene.control.Menu menu) {
+                addLeaves(menu.getItems(), leaves);
+            } else if (!(entry instanceof javafx.scene.control.SeparatorMenuItem)) {
+                leaves.add(entry);
+            }
         }
     }
 
@@ -129,7 +163,7 @@ public class GitToolBarTest {
         // comes after it in the layer - another tool bar, a menu.
         List<String> references = referencesOf(layer, "NbFx", "Toolbars", "git");
         assertEquals("every command of the bar is referred to, and no command that is not there",
-                commands.stream().skip(1).map(command -> command.getId() + ".ref").sorted().toList(),
+                commands.subList(1, 12).stream().map(command -> command.getId() + ".ref").sorted().toList(),
                 references.stream().sorted().toList());
     }
 

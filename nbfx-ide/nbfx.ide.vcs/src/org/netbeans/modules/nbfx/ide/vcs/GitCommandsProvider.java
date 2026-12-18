@@ -27,7 +27,8 @@ import org.openide.util.lookup.ServiceProvider;
 
 /**
  * Contributes the Show Changes command, for the key bindings and whatever runs a command by its id,
- * and the commands of the Git tool bar ({@link GitCommand}, {@link GitToolbarRegistrations});
+ * the commands of the Git tool bar ({@link GitCommand}, {@link GitToolbarRegistrations}), and those
+ * that are in the menus only, which the user can put on a tool bar;
  * the Team menu has its own entries ({@link GitTeamMenuFactory}), which come and go with the repository.
  *
  * @since 1.0
@@ -67,6 +68,44 @@ public final class GitCommandsProvider implements CommandsProvider {
                 new GitCommand(GitCommand.PULL, "Git.remote.pull.upstream", GitIcons.PULL, actions::pull,
                         selection.notTrackingProperty()),
                 new GitCommand(GitCommand.PUSH, "Git.remote.push.upstream", GitIcons.PUSH, actions::push,
-                        selection.notTrackingProperty()));
+                        selection.notTrackingProperty()),
+                // The rest of the menus, for the bars the user puts them on. What each needs and
+                // is not looked at here - whether a file is ignored - it says when it is run.
+                new GitCommand(GitCommand.CHECKOUT_REVISION, "Git.branch.checkout", GitIcons.CHECKOUT,
+                        actions::checkoutRevision, unversioned),
+                new GitCommand(GitCommand.CHECKOUT_FILES, "Git.checkout.files", "checkout_files", actions::checkoutFiles,
+                        selection.nothingToDiffProperty()),
+                new GitCommand(GitCommand.DIFF_TO_TRACKED, "Git.diff.toTracked", "diff_to_tracked",
+                        actions::diffToTracked, selection.notTrackingProperty()),
+                new GitCommand(GitCommand.DIFF_TO, "Git.diff.to", "diff_to", actions::diffTo,
+                        selection.nothingToDiffProperty()),
+                new GitCommand(GitCommand.REVERT_COMMIT, "Git.commit.revert", "revert_commit", actions::revertCommit,
+                        unversioned),
+                new GitCommand(GitCommand.RESET, "Git.reset", "reset", actions::reset,
+                        unversioned),
+                new GitCommand(GitCommand.IGNORE, "Git.ignore", "ignore", actions::ignore,
+                        selection.nothingToDiffProperty()),
+                new GitCommand(GitCommand.UNIGNORE, "Git.unignore", "unignore", actions::unignore,
+                        selection.nothingToDiffProperty()),
+                new GitCommand(GitCommand.EXPORT_COMMIT, "Git.commit.export", "export_commit", actions::exportCommit,
+                        unversioned),
+                new GitCommand(GitCommand.EXPORT_CHANGES, "Git.patch.export", "export_changes", actions::exportChanges,
+                        selection.nothingToDiffProperty()),
+                new GitCommand(GitCommand.APPLY_PATCH, "Git.patch.apply", "apply_patch", actions::applyPatch,
+                        unversioned),
+                new GitCommand(GitCommand.CREATE_TAG, "Git.branch.tag", "create_tag", actions::createTag,
+                        selection.noBranchProperty()),
+                new GitCommand(GitCommand.FETCH_FROM, "Git.remote.fetch.from", "fetch_from", actions::fetchFrom,
+                        selection.noRemoteProperty()),
+                new GitCommand(GitCommand.PULL_FROM, "Git.remote.pull", "pull_from", actions::pullFrom,
+                        selection.noRemoteProperty()),
+                new GitCommand(GitCommand.PUSH_TO, "Git.remote.push", "push_to", actions::pushTo,
+                        selection.noRemoteProperty()),
+                new GitCommand(GitCommand.BROWSER, "Git.browser.menu", "browser", actions::showBrowser,
+                        unversioned),
+                new GitCommand(GitCommand.CONFIGURATION, "Git.config.open", "configuration", actions::openConfiguration,
+                        unversioned),
+                new GitCommand(GitCommand.STASH, "Git.stash.save", "stash", actions::stash,
+                        unversioned));
     }
 }

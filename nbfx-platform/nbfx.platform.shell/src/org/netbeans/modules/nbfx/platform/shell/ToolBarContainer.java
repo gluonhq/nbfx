@@ -18,6 +18,10 @@
  */
 package org.netbeans.modules.nbfx.platform.shell;
 
+import javafx.beans.property.BooleanProperty;
+import javafx.beans.property.SimpleBooleanProperty;
+import javafx.scene.control.ContextMenu;
+import javafx.scene.control.MenuItem;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -25,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import javafx.collections.ListChangeListener;
 import javafx.geometry.Orientation;
 import javafx.scene.Node;
 import javafx.scene.control.ToolBar;
@@ -35,6 +40,7 @@ import javafx.scene.input.Dragboard;
 import javafx.scene.input.TransferMode;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Region;
+import org.netbeans.api.nbfx.shell.ShellContext;
 
 /**
  * Hosts the application tool bars in an explicit list of rows and lets the user reorder them by
@@ -68,6 +74,12 @@ public final class ToolBarContainer extends Pane {
     private final Region dropOutline = new Region();
     private Runnable onArrangementChanged;
     private Runnable onVisibilityChanged;
+    private ToolBarItems items;
+    private ShellContext context;
+    private final BooleanProperty smallIcons = new SimpleBooleanProperty(this, "smallIcons");
+    /** The bars of the main window, when these follow them: its menu is of those. */
+    private ToolBarContainer main;
+    private ContextMenu menu;
 
     private boolean dragging;
     private ToolBar dragged;
@@ -95,9 +107,59 @@ public final class ToolBarContainer extends Pane {
         dropOutline.setVisible(false);
         getChildren().add(dropOutline);
 
+        setOnContextMenuRequested(event -> {
+            if (menu != null) {
+                menu.hide();
+            }
+            menu = createMenu();
+            // Of the window, and not of this node: a click on the bars would not hide it then.
+            menu.show(getScene().getWindow(), event.getScreenX(), event.getScreenY());
+            event.consume();
+        });
         addEventFilter(DragEvent.DRAG_OVER, this::onDragOver);
         addEventFilter(DragEvent.DRAG_DROPPED, this::onDragDropped);
         addEventHandler(DragEvent.DRAG_EXITED, this::onDragExited);
+    }
+
+    // --- what is on the bars -------------------------------------------------
+
+    /** Says what the bars are filled from, and where their commands are from. */
+    void setItems(ShellContext context, ToolBarItems items) {
+        this.context = context;
+        this.items = items;
+    }
+
+    /** What the bars are filled from, or {@code null} when they have what they were made with. */
+    ToolBarItems items() {
+        return items;
+    }
+
+    /** Has the menu of these bars be that of {@code main}, which they follow. */
+    void setMain(ToolBarContainer main) {
+        this.main = main;
+    }
+
+    /** The menu of the bars, where the mouse asks for it. */
+    ContextMenu createMenu() {
+        ContextMenu bars = new ContextMenu(ToolBarMenu.items(main == null ? this : main).toArray(MenuItem[]::new));
+        // The click that hides it is not one on the button under it too.
+        bars.setConsumeAutoHidingEvents(true);
+        return bars;
+    }
+
+    /** Whether the icons of the bars are of the size of a menu. */
+    BooleanProperty smallIconsProperty() {
+        return smallIcons;
+    }
+
+    /** Whether the user can choose what is on any of the bars. */
+    boolean isCustomizable() {
+        return items != null && !items.bars().isEmpty();
+    }
+
+    /** Has the user choose what is on the bars. */
+    void customize() {
+        ToolBarCustomizer.show(context, items);
     }
 
     // --- arrangement persistence ---------------------------------------------
@@ -174,9 +236,13 @@ public final class ToolBarContainer extends Pane {
     }
 
     private void installVisibilityTracking(ToolBar toolBar) {
-        toolBar.setManaged(toolBar.isVisible());
+        toolBar.setManaged(isShown(toolBar));
+        toolBar.getItems().addListener((ListChangeListener<Node>) change -> {
+            toolBar.setManaged(isShown(toolBar));
+            requestLayout();
+        });
         toolBar.visibleProperty().addListener((obs, was, now) -> {
-            toolBar.setManaged(now);
+            toolBar.setManaged(isShown(toolBar));
             requestLayout();
             if (onVisibilityChanged != null) {
                 onVisibilityChanged.run();
@@ -410,7 +476,7 @@ public final class ToolBarContainer extends Pane {
         double cx = left;
         for (int j = 0; j < line.size(); j++) {
             ToolBar bar = line.get(j);
-            if (bar.isVisible()) {
+            if (isShown(bar)) {
                 double w = barWidth(bar);
                 if (x < cx + w / 2) {
                     return j;
@@ -461,7 +527,7 @@ public final class ToolBarContainer extends Pane {
             double x = 0;
             for (int j = 0; j < row.size(); j++) {
                 ToolBar bar = row.get(j);
-                if (!bar.isVisible()) {
+                if (!isShown(bar)) {
                     continue;
                 }
                 double w = barWidth(bar);
@@ -490,11 +556,13 @@ public final class ToolBarContainer extends Pane {
             double rowHeight = rowHeight(line.bars);
             double x = left;
             for (ToolBar bar : line.bars) {
-                if (bar.isVisible()) {
+                if (isShown(bar)) {
                     // No narrower than its menu, also in a window that is.
                     double w = Math.min(barWidth(bar), Math.max(bar.minWidth(-1), right - x));
                     bar.resizeRelocate(x, y, w, rowHeight);
                     x += w + HGAP;
+                } else {
+                    bar.resize(0, 0);
                 }
             }
             y += rowHeight + VGAP;
@@ -531,7 +599,7 @@ public final class ToolBarContainer extends Pane {
         for (List<ToolBar> row : rows) {
             double width = 0;
             for (ToolBar bar : row) {
-                if (bar.isVisible()) {
+                if (isShown(bar)) {
                     width += (width > 0 ? HGAP : 0) + barWidth(bar);
                 }
             }
@@ -571,14 +639,19 @@ public final class ToolBarContainer extends Pane {
         return height;
     }
 
+    /** Whether {@code bar} takes a place: the user wants to see it, and there is something on it. */
+    private static boolean isShown(ToolBar bar) {
+        return bar.isVisible() && !bar.getItems().isEmpty();
+    }
+
     /** Effective width of a toolbar for layout: zero when hidden, so hidden bars take no space. */
     private static double barWidth(ToolBar bar) {
-        return bar.isVisible() ? bar.prefWidth(-1) : 0;
+        return isShown(bar) ? bar.prefWidth(-1) : 0;
     }
 
     /** Effective height of a toolbar for layout: zero when hidden, so hidden bars take no space. */
     private static double barHeight(ToolBar bar) {
-        return bar.isVisible() ? bar.prefHeight(-1) : 0;
+        return isShown(bar) ? bar.prefHeight(-1) : 0;
     }
 
     private static List<List<ToolBar>> copyRows(List<List<ToolBar>> source) {

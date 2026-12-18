@@ -545,6 +545,19 @@
             </description>
             <class package="org.netbeans.api.nbfx.shell" name="DockWindow"/>
         </change>
+        <change id="chrome.profile.customizable">
+            <api name="netbeansfx_shell"/>
+            <summary>A product can keep a tool bar as it is registered.</summary>
+            <version major="1" minor="28"/>
+            <date day="17" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ShellChromeProfile.customizableToolBar(String)</code>: whether the user
+                can choose what is on a tool bar. It is <code>true</code> by default.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellChromeProfile"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>
