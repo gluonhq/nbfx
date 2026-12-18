@@ -22,7 +22,6 @@ import org.netbeans.api.nbfx.editor.EditorSettings;
 
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.IntegerProperty;
-import javafx.beans.property.SimpleIntegerProperty;
 import javafx.beans.property.SimpleBooleanProperty;
 
 import org.openide.util.lookup.ServiceProvider;
@@ -36,13 +35,8 @@ public class EditorSettingsImpl implements EditorSettings {
 
     private final BooleanProperty showLineNumbers = new SimpleBooleanProperty(this, "showLineNumbers", true);
     private final BooleanProperty showBreadcrumbs = new SimpleBooleanProperty(this, "showBreadcrumbs", true);
-    /** Kept within what it can be: set out of it, it is the nearest of the least and the most. */
-    private final IntegerProperty indentation = new SimpleIntegerProperty(this, "indentation", DEFAULT_INDENTATION) {
-        @Override
-        public void set(int spaces) {
-            super.set(Math.max(MIN_INDENTATION, Math.min(MAX_INDENTATION, spaces)));
-        }
-    };
+    /** The one of the default, which keeps it within what it can be: the same one on every call. */
+    private final IntegerProperty indentation = EditorSettings.super.indentation();
 
     @Override
     public BooleanProperty showLineNumbers() {
