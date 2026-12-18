@@ -42,6 +42,11 @@ public interface ShellChromeProfile {
         public boolean includeToolBar(String toolBarId) {
             return true;
         }
+
+        @Override
+        public String id() {
+            return "all";
+        }
     };
 
     /** Whether the menu folder {@code menuId} is part of this chrome. */
@@ -71,7 +76,7 @@ public interface ShellChromeProfile {
      * customized has what is registered. The commands that {@link #includeToolBarItem} leaves out
      * of a bar are not offered for it.
      *
-     * @since 1.1
+     * @since 1.28
      */
     default boolean customizableToolBar(String toolBarId) {
         return true;
@@ -79,6 +84,27 @@ public interface ShellChromeProfile {
 
     /** Whether the menu bar uses the platform menu bar. */
     default boolean useSystemMenuBar() {
+        return true;
+    }
+
+    /**
+     * The stable profile id used by declarative region and action filtering. Legacy predicate profiles
+     * default to {@code main}; custom profiles should override this with their stable id.
+     *
+     * @return the stable profile id
+     */
+    default String id() {
+        return "main";
+    }
+
+    /**
+     * Whether a declarative shell region is included by this profile.
+     *
+     * @param regionId the declared region id
+     * @return whether the region is included
+     * @since 1.4
+     */
+    default boolean includeRegion(ShellRegionId regionId) {
         return true;
     }
 
