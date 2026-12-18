@@ -152,6 +152,13 @@ public class GitUnsavedTest {
             actions.run("Git.branch.merge.title", repository, true, () -> {
                 // As a checkout would write it.
                 before.add(read("a.txt"));
+                try {
+                    // As long as git takes to start: a file written twice in one millisecond is
+                    // not told as changed.
+                    Thread.sleep(20);
+                } catch (InterruptedException ex) {
+                    throw new IllegalStateException(ex);
+                }
                 write("a.txt", "written by git\n");
                 return new GitClient.Result(0, "");
             });

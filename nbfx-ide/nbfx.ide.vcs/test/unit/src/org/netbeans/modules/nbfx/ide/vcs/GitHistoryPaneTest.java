@@ -2419,6 +2419,8 @@ public class GitHistoryPaneTest {
         GitHistoryPane pane = show(List.of("src"));
         try {
             await(() -> pane.rows().size() == 3);
+            // A share kept before, for one that is written to be told from none.
+            preferences.putDouble("history.diff.share", 0.3);
             JavaFxTestSupport.onFx(() -> {
                 GitHistorySettings.attach(pane, preferences);
                 pane.diffModeButton().fire();
@@ -2442,6 +2444,7 @@ public class GitHistoryPaneTest {
             JavaFxTestSupport.onFx(() -> { });
             assertTrue(preferences.getBoolean("history.diff", false));
             assertFalse(preferences.getBoolean("history.diff.beside", false));
+            assertTrue("there is a share to keep", kept[0] > 0 && kept[0] < 0.7);
             assertEquals(kept[0], preferences.getDouble("history.diff.share", -1), 0.0001);
         } finally {
             JavaFxTestSupport.onFx(pane::dispose);

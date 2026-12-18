@@ -371,62 +371,202 @@ public class ShellToolBarsTest {
     }
 
     @Test
-    public void aBarWithNoRoomInItsRowIsNotShownNorReachedUntilThereIsSome() throws InterruptedException {
+    public void aBarWithNoRoomInItsRowIsInALineBelowUntilThereIsSome() throws InterruptedException {
         JavaFxTestSupport.onFx(() -> {
             ToolBar first = bar("first", 4);
             ToolBar second = bar("second", 4);
             ToolBar third = bar("third", 1);
             ToolBar below = bar("below", 1);
-            ToolBarContainer container = new ToolBarContainer(first, second, third, below);
+            ToolBarContainer container = container(first, second, third, below);
             assertTrue(container.applyArrangement("first,second,third;below"));
             List<String> told = new ArrayList<>();
             container.setOnVisibilityChanged(() -> told.add("visibility"));
             container.setOnArrangementChanged(() -> told.add("arrangement"));
-            javafx.scene.layout.Pane room = new javafx.scene.layout.Pane(container);
-            javafx.scene.Scene scene = new javafx.scene.Scene(room, 1200, 200);
-            scene.getStylesheets().add(ShellToolBars.class.getResource("styles.css").toExternalForm());
-            container.setManaged(false);
             List<ToolBar> bars = List.of(first, second, third, below);
 
             lay(container, 1200);
-            assertEquals(List.of(true, true, true, true), bars.stream().map(ShellToolBarsTest::inSight).toList());
+            assertEquals(List.of(0, 0, 0, 1), lines(bars));
             double end = second.getLayoutX();
+            double two = container.prefHeight(1200);
 
-            // The second starts past the end of the row, at its end, and with room for less than
-            // the menu at its end: not there, and with it the third. The other row has its own.
+            // The second would start past the end of the row, at its end, or with room for less
+            // than the menu at its end: in a line below, with the third. The other row is below that.
             for (double width : new double[] {end - 5, end, end + 3}) {
                 lay(container, width);
-                assertEquals("at " + width, List.of(true, false, false, true),
-                        bars.stream().map(ShellToolBarsTest::inSight).toList());
-                for (Node item : second.getItems()) {
-                    assertTrue("out of the way of the keyboard", item.isDisabled());
-                }
+                assertEquals("at " + width, List.of(0, 1, width - second.prefWidth(-1) >= third.minWidth(-1) ? 1 : 2,
+                        width - second.prefWidth(-1) >= third.minWidth(-1) ? 2 : 3), lines(bars));
+                assertTrue("and as high as they need", container.prefHeight(width) > two);
                 for (ToolBar bar : bars) {
+                    assertTrue(bar.getId(), bar.isVisible() && bar.getClip() == null && !bar.isDisabled());
                     assertTrue("nothing past the window", bar.getLayoutX() + bar.getWidth() <= width + 0.5);
+                    assertTrue("with its menu at least", bar.getWidth() >= bar.minWidth(-1));
                 }
             }
-            // Room for its menu: it is there again, and what does not fit is in that.
+            // In a window narrower than a menu, the menu is whole.
+            double menu = first.minWidth(-1);
+            assertTrue(menu > 4);
+            lay(container, menu - 4);
+            assertEquals(menu, first.getWidth(), 0.5);
+            // Room for its menu: in its row again, with what does not fit in that, and the third below.
             lay(container, end + second.minWidth(-1) + 1);
-            assertEquals(List.of(true, true, false, true), bars.stream().map(ShellToolBarsTest::inSight).toList());
+            assertEquals(List.of(0, 0, 1, 2), lines(bars));
             assertTrue(second.lookup(".tool-bar-overflow-button").isVisible());
 
-            // What the user chose to see is as it was, and nothing is kept of it.
-            assertTrue(bars.stream().allMatch(Node::isVisible));
+            // The rows are as the user arranged them.
+            assertEquals("first,second,third;below", container.getArrangement());
             assertEquals("", container.getHiddenToolBarIds());
             assertEquals(List.of(), told);
-
-            // One the user hides while it has no room is hidden when there is some.
-            lay(container, end);
-            second.setVisible(false);
             lay(container, 1200);
-            assertFalse(second.isVisible());
-            assertTrue("in the place of the second", inSight(third) && third.getLayoutX() <= end + 0.5);
-            second.setVisible(true);
-            lay(container, 1200);
-            assertEquals(List.of(true, true, true, true), bars.stream().map(ShellToolBarsTest::inSight).toList());
-            assertFalse(second.getItems().get(0).isDisabled());
+            assertEquals(List.of(0, 0, 0, 1), lines(bars));
+            assertEquals(two, container.prefHeight(1200), 0.01);
             return null;
         });
+    }
+
+    @Test
+    public void whatHoldsTheBarsGivesThemTheHeightOfTheirLines() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            ToolBar first = bar("first", 4);
+            ToolBar second = bar("second", 4);
+            ToolBarContainer container = new ToolBarContainer(first, second);
+            javafx.scene.layout.Region center = new javafx.scene.layout.Region();
+            // As a window has them: below the menu bar, over the rest.
+            javafx.scene.layout.BorderPane window = new javafx.scene.layout.BorderPane(center);
+            window.setTop(new javafx.scene.layout.VBox(new javafx.scene.control.MenuBar(), container));
+            new javafx.scene.Scene(window, 1200, 400);
+            window.resize(1200, 400);
+            window.applyCss();
+            window.layout();
+            double one = container.getHeight();
+            window.resize(second.getLayoutX(), 400);
+            window.layout();
+            assertTrue(second.getLayoutY() > 0);
+            assertTrue(container.getHeight() > one);
+            assertEquals("not over the rest", container.localToScene(0, container.getHeight()).getY(),
+                    center.localToScene(0, 0).getY(), 0.5);
+            assertTrue(second.getLayoutY() + second.getHeight() <= container.getHeight() + 0.5);
+            window.resize(1200, 400);
+            window.layout();
+            assertEquals(one, container.getHeight(), 0.01);
+            return null;
+        });
+    }
+
+    @Test
+    public void aBarThatIsHiddenLeavesNoGapNorDoesARowOfThem() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            ToolBar first = bar("first", 2);
+            ToolBar second = bar("second", 2);
+            ToolBar third = bar("third", 2);
+            ToolBar last = bar("last", 2);
+            ToolBarContainer container = container(first, second, third, last);
+            assertTrue(container.applyArrangement("first,second,third;last"));
+            lay(container, 1200);
+            double place = second.getLayoutX();
+            double both = container.prefHeight(1200);
+            second.setVisible(false);
+            lay(container, 1200);
+            assertEquals("in its place", place, third.getLayoutX(), 0.01);
+            // With no room for the third, the hidden one is not counted either.
+            lay(container, place);
+            assertEquals(List.of(0, 1, 2), lines(List.of(first, third, last)));
+
+            second.setVisible(true);
+            first.setVisible(false);
+            second.setVisible(false);
+            third.setVisible(false);
+            lay(container, 1200);
+            assertEquals("at the top", first.getParent().getLayoutBounds().getMinY(), last.getLayoutY(), 0.01);
+            assertEquals(last.prefHeight(-1), container.prefHeight(1200), 0.01);
+            assertTrue(container.prefHeight(1200) < both);
+            return null;
+        });
+    }
+
+    @Test
+    public void whileABarIsDraggedTheOthersStayInTheWindowAndADropIsWhatWasSeen() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            ToolBar first = bar("first", 4);
+            ToolBar second = bar("second", 4);
+            ToolBar third = bar("third", 4);
+            ToolBarContainer container = container(first, second, third);
+            List<ToolBar> bars = List.of(first, second, third);
+            lay(container, 1200);
+            double height = first.getHeight();
+            // Over the place of a new row, the height is at once that of two.
+            container.beginDrag(third);
+            lay(container, 1200);
+            container.dragTo(1, height + 1);
+            assertEquals(2 * height + 2, container.prefHeight(1200), 0.01);
+            container.endDrag();
+            double width = second.getLayoutX() + 3;
+            lay(container, width);
+            assertEquals(List.of(0, 1, 2), lines(bars));
+
+            // The one with no room in its row is dragged over the first: before it.
+            container.beginDrag(third);
+            lay(container, width);
+            container.dragTo(1, height / 2);
+            lay(container, width);
+            assertEquals(List.of(1, 2, 0), lines(bars));
+            for (ToolBar bar : bars) {
+                assertTrue(bar.getId() + " in the window", bar.getLayoutX() + bar.getWidth() <= width + 0.5);
+            }
+            List<javafx.geometry.Bounds> seen = bars.stream().map(Node::getBoundsInParent).toList();
+            assertTrue(container.drop());
+            container.endDrag();
+            lay(container, width);
+            assertEquals("third,first,second", container.getArrangement());
+            assertEquals(seen, bars.stream().map(Node::getBoundsInParent).toList());
+
+            // In the second line of a row: before the bar that is there, and after those above.
+            container.beginDrag(third);
+            lay(container, width);
+            container.dragTo(1, height + 2 + height / 2);
+            assertTrue(container.drop());
+            container.endDrag();
+            assertEquals("first,third,second", container.getArrangement());
+            assertTrue(container.applyArrangement("third,first,second"));
+            lay(container, width);
+
+            // Where a row goes on in the next line no row is started: it would part them.
+            container.beginDrag(third);
+            lay(container, width);
+            container.dragTo(width - 1, height - 1);
+            assertTrue(container.drop());
+            container.endDrag();
+            assertEquals("first,third,second", container.getArrangement());
+            // Below the last line, a row of its own.
+            lay(container, width);
+            container.beginDrag(third);
+            lay(container, width);
+            container.dragTo(1, 2 * height + 1);
+            lay(container, width);
+            assertTrue(container.drop());
+            container.endDrag();
+            assertEquals("first,second;third", container.getArrangement());
+            // Let go of elsewhere, nothing changes.
+            container.beginDrag(first);
+            assertFalse(container.drop());
+            container.endDrag();
+            assertEquals("first,second;third", container.getArrangement());
+            assertTrue(first.isVisible());
+            return null;
+        });
+    }
+
+    private static ToolBarContainer container(ToolBar... bars) {
+        ToolBarContainer container = new ToolBarContainer(bars);
+        javafx.scene.Scene scene = new javafx.scene.Scene(new javafx.scene.layout.Pane(container), 1200, 200);
+        scene.getStylesheets().add(ShellToolBars.class.getResource("styles.css").toExternalForm());
+        container.setManaged(false);
+        return container;
+    }
+
+    /** The line each of {@code bars} is in, from the top. */
+    private static List<Integer> lines(List<ToolBar> bars) {
+        List<Double> tops = bars.stream().map(Node::getLayoutY).distinct().sorted().toList();
+        return bars.stream().map(bar -> tops.indexOf(bar.getLayoutY())).toList();
     }
 
     private static ToolBar bar(String id, int buttons) {
@@ -443,11 +583,6 @@ public class ShellToolBarsTest {
         container.getParent().applyCss();
         container.layout();
         container.layout();
-    }
-
-    /** Whether the bar is drawn and takes the mouse and the keyboard. */
-    private static boolean inSight(ToolBar bar) {
-        return bar.isVisible() && bar.getClip() == null && !bar.isDisabled() && bar.getWidth() > 0;
     }
 
     private static boolean within(Node node, Node ancestor) {
