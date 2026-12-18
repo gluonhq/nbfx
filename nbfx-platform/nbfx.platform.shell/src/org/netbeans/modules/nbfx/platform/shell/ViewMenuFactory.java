@@ -55,21 +55,28 @@ public final class ViewMenuFactory implements DynamicMenu.Factory {
 
         ViewMenu(Lookup context) {
             toolBars = context.lookup(ToolBarContainer.class);
-            if (toolBars != null && !toolBars.getToolBars().isEmpty()) {
+            if (toolBars != null) {
                 fill();
                 toolBars.addBarsListener(barsListener);
-                items.add(toolbars);
             }
         }
 
         private void fill() {
+            ToolBarMenu.release(toolbars.getItems());
             toolbars.getItems().setAll(ToolBarMenu.items(toolBars));
+            // There while there is a bar: also one of the user's that comes later.
+            if (toolBars.getToolBars().isEmpty()) {
+                items.remove(toolbars);
+            } else if (!items.contains(toolbars)) {
+                items.add(toolbars);
+            }
         }
 
         @Override
         public void dispose() {
             if (toolBars != null) {
                 toolBars.removeBarsListener(barsListener);
+                ToolBarMenu.release(toolbars.getItems());
             }
         }
 

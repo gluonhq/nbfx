@@ -180,6 +180,51 @@ public class DetachedBarsTest extends NbTestCase {
         });
     }
 
+    public void testSelectedProfileSaysWhichToolBarsCanBeCustomized() throws Exception {
+        startFx();
+        boolean[] any = {true};
+        ShellChromeProfile selected = new ShellChromeProfile() {
+            @Override
+            public boolean includeMenu(String menuId) {
+                return true;
+            }
+
+            @Override
+            public boolean includeMenuItem(String menuId, String itemId) {
+                return true;
+            }
+
+            @Override
+            public boolean includeToolBar(String toolBarId) {
+                return true;
+            }
+
+            @Override
+            public boolean includeToolBarItem(String toolBarId, String itemId) {
+                return true;
+            }
+
+            @Override
+            public boolean customizableToolBar(String toolBarId) {
+                return any[0];
+            }
+        };
+        ScenarioSupport.onFx(() -> {
+            // With no main window to follow, the bars are of this window, and asked of its profile.
+            for (boolean customizable : new boolean[] {true, false}) {
+                any[0] = customizable;
+                DetachedBarsContext context = new DetachedBarsContext(
+                        new ProxyLookup(Lookups.fixed(new RecordingRegistry(), selected), Lookup.getDefault()),
+                        new SimpleObjectProperty<EditorDocument>(), new ArrayList<>());
+                VBox box = (VBox) DetachedBars.create(context, null);
+                Menu toolbars = (Menu) menu((MenuBar) box.getChildren().get(0), "View").getItems().stream()
+                        .filter(item -> "Toolbars".equals(item.getText())).findFirst().orElseThrow();
+                assertEquals(customizable, hasText(toolbars, "Customize..."));
+            }
+            return null;
+        });
+    }
+
     public void testSelectedProfileFiltersStaticActionReferences() throws Exception {
         startFx();
         ScenarioSupport.onFx(() -> {

@@ -58,6 +58,7 @@ final class ToolBarEdit {
     private final ToolBarContainer container;
     private final ToolBarItems model;
     private final String arrangement;
+    private final List<String> order;
     private final String hidden;
     /** Where a drop puts what is dragged. */
     private final Region line = new Region();
@@ -83,6 +84,7 @@ final class ToolBarEdit {
         this.container = container;
         this.model = container.items();
         this.arrangement = container.getArrangement();
+        this.order = container.defaultOrder();
         this.hidden = container.getHiddenToolBarIds();
         this.scene = container.getScene();
         model.hold();
@@ -125,6 +127,8 @@ final class ToolBarEdit {
         }
         if (!keep) {
             model.release(false);
+            // A bar that was done away with is back as the last: put where it was to reset to.
+            container.setDefaultOrder(order);
             container.applyArrangement(arrangement);
             container.applyHiddenToolBarIds(hidden);
         }
@@ -145,12 +149,22 @@ final class ToolBarEdit {
 
     /** Of the bars and not of a button: one that is disabled has no events, and is dragged too. */
     private void onDragDetected(MouseEvent event) {
-        Place place = itemAt(event.getX(), event.getY());
-        if (event.getButton() == MouseButton.PRIMARY && place != null) {
+        Place place = dragged(event);
+        if (place != null) {
             Node node = shownItems(bar(place.bar())).get(place.index());
             start(container, node, model.items(place.bar()).get(place.index()), place);
             event.consume();
         }
+    }
+
+    /**
+     * What {@code event}, which tells of a drag, is a drag of; {@code null} when of nothing. By
+     * whether the primary button is down: which button the event is of is not told on every
+     * platform, as a drag is told from a move of the mouse.
+     */
+    Place dragged(MouseEvent event) {
+        return event.isPrimaryButtonDown() || event.getButton() == MouseButton.PRIMARY
+                ? itemAt(event.getX(), event.getY()) : null;
     }
 
     /** Starts dragging a command of the dialog, from {@code source}. */

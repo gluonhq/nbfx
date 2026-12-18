@@ -82,6 +82,11 @@ final class DetachedChromeProfile implements ShellChromeProfile {
     }
 
     @Override
+    public boolean customizableToolBar(String toolBarId) {
+        return selected.customizableToolBar(toolBarId);
+    }
+
+    @Override
     public boolean movableToolBars() {
         return false;
     }

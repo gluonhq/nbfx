@@ -44,6 +44,7 @@ import org.junit.Test;
 import org.netbeans.api.nbfx.actions.ActionRegistry;
 import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.actions.RunnableCommand;
+import org.netbeans.api.nbfx.views.DynamicMenu;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.shell.ShellChromeProfile;
 import org.netbeans.api.nbfx.shell.ShellContext;
@@ -518,6 +519,7 @@ public class ToolBarCustomizerTest {
             assertEquals(List.of("Small", "Toggle"), shown(customizer).get("Other"));
             assertEquals("of the bar that stays as it is", List.of("Run"), shown(customizer).get("twobar"));
             assertTrue(menu(bars).contains("Customize..."));
+            customizer.close(false);
             any[0] = false;
             assertFalse(menu(new ShellToolBars(context(product))).contains("Customize..."));
             return null;
@@ -533,6 +535,228 @@ public class ToolBarCustomizerTest {
     }
 
     /** The bars in a window, laid out. */
+    /** A profile with the bars, those that can be customized and the commands that the three tell. */
+    private static ShellChromeProfile profile(java.util.function.Predicate<String> bars,
+            java.util.function.Predicate<String> customizable, java.util.function.Predicate<String> commands) {
+        return new ShellChromeProfile() {
+            @Override
+            public boolean includeMenu(String menuId) {
+                return true;
+            }
+
+            @Override
+            public boolean includeMenuItem(String menuId, String itemId) {
+                return true;
+            }
+
+            @Override
+            public boolean includeToolBar(String toolBarId) {
+                return bars.test(toolBarId);
+            }
+
+            @Override
+            public boolean includeToolBarItem(String toolBarId, String itemId) {
+                return commands.test(itemId);
+            }
+
+            @Override
+            public boolean customizableToolBar(String toolBarId) {
+                return customizable.test(toolBarId);
+            }
+        };
+    }
+
+    private static javafx.scene.input.MouseEvent dragDetected(javafx.geometry.Point2D at,
+            javafx.scene.input.MouseButton button, boolean primaryDown) {
+        return new javafx.scene.input.MouseEvent(javafx.scene.input.MouseEvent.DRAG_DETECTED, at.getX(), at.getY(),
+                0, 0, button, 1, false, false, false, false, primaryDown, false, false, false, false, false, null);
+    }
+
+    @Test
+    public void aDragIsOfTheButtonUnderTheMouseWhileThePrimaryButtonIsDownWhateverTheEventIsToldOf()
+            throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ShellToolBars bars = inWindow();
+            ToolBarEdit edit = new ToolBarEdit(bars.container());
+            javafx.geometry.Point2D at = at(bars, "onebar", 1, 0);
+            ToolBarEdit.Place second = new ToolBarEdit.Place("onebar", 1);
+            assertEquals("as told from a move of the mouse", second,
+                    edit.dragged(dragDetected(at, javafx.scene.input.MouseButton.NONE, true)));
+            assertEquals(second, edit.dragged(dragDetected(at, javafx.scene.input.MouseButton.PRIMARY, false)));
+            assertEquals("with another button", null,
+                    edit.dragged(dragDetected(at, javafx.scene.input.MouseButton.SECONDARY, false)));
+            assertEquals("of no button", null, edit.dragged(dragDetected(new javafx.geometry.Point2D(at.getX(), -40),
+                    javafx.scene.input.MouseButton.NONE, true)));
+            edit.close(false);
+            return null;
+        });
+    }
+
+    @Test
+    public void aBarOfTheUsersOwnHasInAnotherWindowOnlyWhatThatWindowHas() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ShellToolBars main = new ShellToolBars(context());
+            String own = main.container().items().create("Mine");
+            main.container().items().set(own, List.of("t.zoom", "t.copy"));
+            main.container().items().set("onebar", List.of("t.zoom", "t.copy"));
+            ShellToolBars other = new ShellToolBars(context(profile(bar -> true, bar -> true, "t.copy"::equals)),
+                    main.container());
+            assertEquals("nothing is registered for it: all on it is asked for", List.of("Copy"),
+                    texts(bar(other, own)));
+            assertEquals("of a registered one, what the user put there", List.of("Zoom", "Copy"),
+                    texts(bar(other, "onebar")));
+            other.dispose();
+            return null;
+        });
+    }
+
+    @Test
+    public void withNoBarLeftTheDialogHasNoneChosenAndAnotherCanBeMade() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ShellChromeProfile none = profile(bar -> false, bar -> false, id -> true);
+            ShellToolBars bars = new ShellToolBars(context(none));
+            DynamicMenu view = new ViewMenuFactory().create(Lookups.fixed(bars.container()));
+            assertEquals("no bars, no menu of them", List.of(), view.items());
+            String id = bars.container().items().create("Mine");
+            assertEquals("one that comes later is in it", "Mine",
+                    ((Menu) view.items().getFirst()).getItems().getFirst().getText());
+
+            ToolBarCustomizer customizer = new ToolBarCustomizer(context(none), new ToolBarEdit(bars.container()));
+            assertEquals(id, customizer.bars.getValue().id());
+            customizer.delete.fire();
+            assertEquals(null, customizer.bars.getValue());
+            assertEquals(List.of(), customizer.items.getItems());
+            assertEquals(List.of(), view.items());
+            for (javafx.scene.control.Button button : List.of(customizer.add, customizer.separator, customizer.reset,
+                    customizer.rename, customizer.delete)) {
+                assertTrue(button.getText(), button.isDisabled());
+            }
+            assertFalse(customizer.create.isDisabled());
+            customizer.nameAsker = name -> "Again";
+            customizer.create.fire();
+            assertEquals("Again", customizer.bars.getValue().name());
+            customizer.close(false);
+            view.dispose();
+            return null;
+        });
+    }
+
+    @Test
+    public void aMenuOfTheBarsThatIsHiddenOrFilledAgainIsToldNoMore() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ShellToolBars bars = new ShellToolBars(context());
+            ToolBar first = bars.container().getToolBars().getFirst();
+            DynamicMenu dynamic = new ViewMenuFactory().create(Lookups.fixed(bars.container()));
+            Menu view = (Menu) dynamic.items().getFirst();
+            CheckMenuItem before = (CheckMenuItem) view.getItems().getFirst();
+            bars.container().items().create("Mine");
+            CheckMenuItem after = (CheckMenuItem) view.getItems().getFirst();
+            assertFalse("filled again", before == after);
+            before.setSelected(false);
+            assertTrue("the one of before is let go of", first.isVisible());
+            after.setSelected(false);
+            assertFalse(first.isVisible());
+            dynamic.dispose();
+            after.setSelected(true);
+            assertFalse("disposed of", first.isVisible());
+
+            javafx.scene.control.ContextMenu menu = bars.container().createMenu();
+            CheckMenuItem shown = (CheckMenuItem) menu.getItems().getFirst();
+            shown.setSelected(true);
+            assertTrue(first.isVisible());
+            menu.getOnHidden().handle(null);
+            shown.setSelected(false);
+            assertTrue("hidden", first.isVisible());
+            return null;
+        });
+    }
+
+    @Test
+    public void takenBackABarThatWasDoneAwayWithIsWhereItWasAlsoWhenTheBarsAreReset() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ShellToolBars bars = inWindow();
+            String first = bars.container().items().create("First");
+            bars.container().items().create("Second");
+            List<String> order = bars.container().defaultOrder();
+            ToolBarCustomizer customizer = customizer(bars);
+            customizer.bars.setValue(customizer.bars.getItems().stream().filter(bar -> first.equals(bar.id()))
+                    .findFirst().orElseThrow());
+            customizer.delete.fire();
+            assertFalse(bars.container().defaultOrder().contains(first));
+            customizer.close(false);
+            assertEquals(order, bars.container().defaultOrder());
+            bars.container().resetArrangement();
+            assertEquals(String.join(",", order), bars.container().getArrangement());
+            return null;
+        });
+    }
+
+    @Test
+    public void ifTheDialogCannotBeOpenedTheBarsAreNotLeftAsCustomized() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ShellToolBars bars = inWindow();
+            bars.container().opener = edit -> {
+                throw new IllegalStateException("no dialog");
+            };
+            try {
+                bars.container().customize();
+                org.junit.Assert.fail();
+            } catch (IllegalStateException expected) {
+                assertEquals("no dialog", expected.getMessage());
+            }
+            assertFalse(bars.container().customizingProperty().get());
+            bars.container().items().set("onebar", List.of("t.zoom"));
+            assertEquals("and what is changed from then on is kept", 1, keys("toolbars.items"));
+            return null;
+        });
+    }
+
+    @Test
+    public void anEmptyBarTakesNoPlaceAlsoAloneInItsRow() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ShellToolBars bars = inWindow();
+            ToolBarContainer container = bars.container();
+            assertTrue(container.applyArrangement("twobar;" + container.getToolBars().stream().map(ToolBar::getId)
+                    .filter(id -> !"twobar".equals(id)).collect(java.util.stream.Collectors.joining(","))));
+            lay(container);
+            ToolBar two = bar(bars, "twobar");
+            assertTrue(two.getWidth() > 0);
+            container.items().set("twobar", List.of());
+            lay(container);
+            assertEquals(0, two.getWidth(), 0);
+            assertEquals(0, two.getHeight(), 0);
+            return null;
+        });
+    }
+
+    @Test
+    public void anIconThatIsADrawingIsMadeSmallAsAWholeAndACategoryWithNoNameIsNone() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            Command drawn = new Plain("t.drawn", "Drawn") {
+                @Override
+                public Node getIcon() {
+                    return new javafx.scene.shape.Rectangle(24, 24);
+                }
+
+                @Override
+                public String getCategory() {
+                    return " ";
+                }
+            };
+            assertEquals(24, ShellToolBars.icon(context(), drawn, 24).getLayoutBounds().getWidth(), 0.01);
+            Node small = ShellToolBars.icon(context(), drawn, 16);
+            assertEquals(16, small.getLayoutBounds().getWidth(), 0.01);
+            assertEquals(16, small.getLayoutBounds().getHeight(), 0.01);
+
+            registry.register(drawn);
+            ToolBarCustomizer customizer = customizer(new ShellToolBars(context()));
+            assertTrue(shown(customizer).get("Other").contains("Drawn"));
+            assertFalse(shown(customizer).containsKey(" "));
+            customizer.close(false);
+            return null;
+        });
+    }
+
     private ShellToolBars inWindow() {
         ShellToolBars bars = new ShellToolBars(context());
         new AppState(preferences).initToolbars(bars.container());
@@ -682,6 +906,8 @@ public class ToolBarCustomizerTest {
             assertFalse(customizer.canBeNamed(" ", ""));
             assertFalse("another has it", customizer.canBeNamed(" mine too", ""));
             assertTrue("its own", customizer.canBeNamed("Mine Too", "Mine Too"));
+            assertTrue("in other capitals", customizer.canBeNamed("MINE TOO", "Mine Too"));
+            assertFalse("of another, in other capitals", customizer.canBeNamed("MINE TOO", "Other"));
             customizer.resetAll.fire();
             assertEquals("as it was", List.of("Zoom"), texts(bar(bars, id)));
             customizer.close(true);
@@ -704,6 +930,10 @@ public class ToolBarCustomizerTest {
             bar(next, id).setVisible(false);
             customizer = customizer(next);
             customizer.bars.setValue(customizer.bars.getItems().getLast());
+            customizer.deleteAsker = bar -> false;
+            customizer.delete.fire();
+            assertEquals("with something on it, not unless it is agreed to", List.of("Zoom"), texts(bar(next, id)));
+            customizer.deleteAsker = bar -> true;
             customizer.delete.fire();
             assertTrue(next.container().getToolBars().stream().noneMatch(bar -> id.equals(bar.getId())));
             customizer.close(false);
@@ -771,6 +1001,7 @@ public class ToolBarCustomizerTest {
         ToolBarCustomizer customizer = new ToolBarCustomizer(context(), new ToolBarEdit(bars.container()));
         customizer.bars.getSelectionModel().select(customizer.bars.getItems().stream()
                 .filter(bar -> "onebar".equals(bar.id())).findFirst().orElseThrow());
+        customizer.deleteAsker = bar -> true;
         return customizer;
     }
 

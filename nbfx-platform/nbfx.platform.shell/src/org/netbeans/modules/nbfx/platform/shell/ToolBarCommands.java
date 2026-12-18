@@ -78,7 +78,8 @@ final class ToolBarCommands {
                     || ShellToolBars.icon(context, command, ShellIconProvider.TOOLBAR_SIZE) == null) {
                 continue;
             }
-            String category = command.getCategory() != null ? command.getCategory() : places.get(id);
+            String category = command.getCategory() != null && !command.getCategory().isBlank() ? command.getCategory()
+                    : places.get(id);
             if (category == null) {
                 others.add(command);
             } else {

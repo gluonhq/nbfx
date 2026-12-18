@@ -523,6 +523,52 @@ public class GitToolBarTest {
     }
 
     @Test
+    public void onABarPullFromPushToIgnoreAndUnignoreAreEnabledAsTheirEntriesOfTheMenus() throws Exception {
+        Path repository = repository("repo");
+        File inside = Files.writeString(repository.resolve("App.java"), "class App {}").toFile();
+        File other = Files.writeString(repository.resolve("Other.java"), "class Other {}").toFile();
+        // A remote, and on no branch.
+        INFOS.put(repository, info(repository, null, null, true));
+        List<java.util.function.Consumer<GitIgnore.State>> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
+        GitSelection selection = JavaFxTestSupport.onFx(() -> new GitSelection(
+                new GitRepositoryReads(INFOS::get), asked::add));
+        selections.add(selection);
+        List<Command> commands = JavaFxTestSupport.onFx(
+                () -> GitCommandsProvider.commands(GitActions.ofTheSelectedProject(), selection));
+        Command fetchFrom = find(commands, GitCommand.FETCH_FROM);
+        Command pullFrom = find(commands, GitCommand.PULL_FROM);
+        Command pushTo = find(commands, GitCommand.PUSH_TO);
+        Command ignore = find(commands, GitCommand.IGNORE);
+        Command unignore = find(commands, GitCommand.UNIGNORE);
+
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(repository));
+        select(FileUtil.toFileObject(inside));
+        await("read: of a branch", () -> pullFrom.isDisabled() && pushTo.isDisabled() && !asked.isEmpty());
+        assertFalse("of a remote", fetchFrom.isDisabled());
+        assertTrue("not known yet", ignore.isDisabled() && unignore.isDisabled());
+        JavaFxTestSupport.onFx(() -> asked.getLast().accept(new GitIgnore.State(true, false)));
+        assertFalse(ignore.isDisabled());
+        assertTrue(unignore.isDisabled());
+
+        INFOS.put(repository, info(repository, "main", null, true));
+        selection.reread();
+        await("a branch", () -> !pullFrom.isDisabled() && !pushTo.isDisabled());
+        assertFalse("of the same file, as it was until it is read again", ignore.isDisabled());
+
+        // Of another file nothing is known, and what is told late of the one before is not of it.
+        java.util.function.Consumer<GitIgnore.State> late = asked.getLast();
+        int reads = asked.size();
+        select(FileUtil.toFileObject(other));
+        await("asked again", () -> asked.size() > reads);
+        assertTrue(ignore.isDisabled() && unignore.isDisabled());
+        JavaFxTestSupport.onFx(() -> late.accept(new GitIgnore.State(true, true)));
+        assertTrue(ignore.isDisabled() && unignore.isDisabled());
+        JavaFxTestSupport.onFx(() -> asked.getLast().accept(new GitIgnore.State(false, true)));
+        assertTrue(ignore.isDisabled());
+        assertFalse(unignore.isDisabled());
+    }
+
+    @Test
     public void inARepositoryThatCannotBeReadTheCommandsAreAsInAnyAndSayWhatIsMissingWhenChosen() throws Exception {
         // A .git entry and nothing in it: nothing is read of it.
         Path repository = repository("repo");

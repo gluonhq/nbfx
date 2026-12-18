@@ -262,7 +262,12 @@ No `File`/`Edit`/`View`/`Window` switch.
   pressed: to another place or bar, off the bars when dropped elsewhere in the window or on the dialog, and commands
   from the dialog onto them;
 - the user can have bars of their own, with a name (`user.1`, `user.2`...): they are in every window, and
-  `includeToolBarItem` is asked for them too;
+  `includeToolBarItem` is asked for them too, of the profile of each window: nothing is registered for them, so
+  nothing on them is taken as put there on a registered bar; with none left, the dialog has no bar chosen;
+- the entries of the menus of the bars are bound to them, and let go of (`ToolBarMenu.release`) when the menu is hidden
+  or filled again; an icon that is not an image is made smaller as a whole; Delete of a bar with something on it asks;
+- the Git commands of the menus are enabled on a bar as their entries are: Pull From and Push To with a remote and a
+  branch checked out, Ignore and Unignore by what git says of the selection (`GitSelection`), read when it changes;
 - the menus have icons of 16 pixels drawn at that size (`-16.png`), as the system menu bar of macOS does not scale them.
 
 ### 5.5 Icons and labels

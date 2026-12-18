@@ -21,6 +21,7 @@ package org.netbeans.modules.nbfx.ide.vcs;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -68,7 +69,14 @@ final class GitSelection {
     private final ReadOnlyBooleanWrapper noBranch = new ReadOnlyBooleanWrapper(true);
     private final ReadOnlyBooleanWrapper notTracking = new ReadOnlyBooleanWrapper(true);
     private final ReadOnlyBooleanWrapper noRemote = new ReadOnlyBooleanWrapper(true);
+    private final ReadOnlyBooleanWrapper notIgnorable = new ReadOnlyBooleanWrapper(true);
+    private final ReadOnlyBooleanWrapper notUnignorable = new ReadOnlyBooleanWrapper(true);
     private final GitRepositoryReads reads;
+    /** Reads whether what is selected can be ignored or unignored, and tells it on the FX thread. */
+    private final Consumer<Consumer<GitIgnore.State>> ignoreReader;
+    /** What {@link #notIgnorable} was last asked of, and how many times it was asked; FX thread. */
+    private List<FileObject> ignoreOf = List.of();
+    private int ignoreReads;
     /** Held: a result that is not is collected, and its listener with it. */
     private final List<Lookup.Result<?>> results = new ArrayList<>();
     private final LookupListener listener = event -> refresh();
@@ -87,7 +95,13 @@ final class GitSelection {
 
     /** One of its own, for tests, with what reads a repository: the commands have {@link #getDefault()}. */
     GitSelection(GitRepositoryReads reads) {
+        this(reads, then -> GitActions.ofTheSelectedProject().readIgnore(then));
+    }
+
+    /** As the other, with what reads whether the selection can be ignored. */
+    GitSelection(GitRepositoryReads reads, Consumer<Consumer<GitIgnore.State>> ignoreReader) {
         this.reads = reads;
+        this.ignoreReader = ignoreReader;
     }
 
     static GitSelection getDefault() {
@@ -124,6 +138,18 @@ final class GitSelection {
         return noRemote.getReadOnlyProperty();
     }
 
+    /** True until what is selected is known to be neither kept nor ignored by git: nothing for Ignore. */
+    ReadOnlyBooleanProperty notIgnorableProperty() {
+        listen();
+        return notIgnorable.getReadOnlyProperty();
+    }
+
+    /** True until what is selected is known to be ignored: nothing for Unignore. */
+    ReadOnlyBooleanProperty notUnignorableProperty() {
+        listen();
+        return notUnignorable.getReadOnlyProperty();
+    }
+
     /** Looks at the selection again, and reads its repository if it is another one; from any thread. */
     void refresh() {
         look(false);
@@ -156,6 +182,7 @@ final class GitSelection {
         unversioned.set(now == null);
         nothingToDiff.set(!GitActions.hasTargets());
         tell(reads.last(now));
+        lookAtIgnore();
         if (now != null && (other || again)) {
             reads.read(now, read -> {
                 // Not of what was selected when it was asked for, if that is no longer selected.
@@ -167,6 +194,28 @@ final class GitSelection {
                 // What it had when it was last read is not known to hold any more.
                 if (!disposed && now.equals(tree)) {
                     tell(null);
+                }
+            });
+        }
+    }
+
+    /**
+     * As the entries of the menus, which read it when they are shown: here each time the selection
+     * is looked at, and of another selection nothing is known until it is read.
+     */
+    private void lookAtIgnore() {
+        List<FileObject> now = GitActions.targets();
+        if (!now.equals(ignoreOf)) {
+            ignoreOf = now;
+            notIgnorable.set(true);
+            notUnignorable.set(true);
+        }
+        int mine = ++ignoreReads;
+        if (!now.isEmpty()) {
+            ignoreReader.accept(state -> {
+                if (!disposed && mine == ignoreReads) {
+                    notIgnorable.set(!state.ignorable());
+                    notUnignorable.set(!state.unignorable());
                 }
             });
         }

@@ -38,9 +38,14 @@ public final class GitCommandsProvider implements CommandsProvider {
 
     @Override
     public Collection<Command> createCommands() {
-        GitActions actions = GitActions.ofTheSelectedProject();
-        GitSelection selection = GitSelection.getDefault();
+        return commands(GitActions.ofTheSelectedProject(), GitSelection.getDefault());
+    }
+
+    /** Those that do {@code actions}, each enabled by what {@code selection} tells. */
+    static List<Command> commands(GitActions actions, GitSelection selection) {
         ObservableValue<Boolean> unversioned = selection.unversionedProperty();
+        // As in the menus: of a branch that is checked out, from or to a remote.
+        ObservableValue<Boolean> noBranchOrRemote = selection.noRemoteProperty().or(selection.noBranchProperty());
         return List.of(new SelectGitCommand(),
                 // TODO(#275): Show Annotations before Show History, as NetBeans has it, once it
                 // is done: not on the bar until then.
@@ -69,8 +74,7 @@ public final class GitCommandsProvider implements CommandsProvider {
                         selection.notTrackingProperty()),
                 new GitCommand(GitCommand.PUSH, "Git.remote.push.upstream", GitIcons.PUSH, actions::push,
                         selection.notTrackingProperty()),
-                // The rest of the menus, for the bars the user puts them on. What each needs and
-                // is not looked at here - whether a file is ignored - it says when it is run.
+                // The rest of the menus, for the bars the user puts them on.
                 new GitCommand(GitCommand.CHECKOUT_REVISION, "Git.branch.checkout", GitIcons.CHECKOUT,
                         actions::checkoutRevision, unversioned),
                 new GitCommand(GitCommand.CHECKOUT_FILES, "Git.checkout.files", GitIcons.CHECKOUT_FILES,
@@ -84,9 +88,9 @@ public final class GitCommandsProvider implements CommandsProvider {
                 new GitCommand(GitCommand.RESET, "Git.reset", GitIcons.RESET, actions::reset,
                         unversioned),
                 new GitCommand(GitCommand.IGNORE, "Git.ignore", GitIcons.IGNORE, actions::ignore,
-                        selection.nothingToDiffProperty()),
+                        selection.notIgnorableProperty()),
                 new GitCommand(GitCommand.UNIGNORE, "Git.unignore", GitIcons.UNIGNORE, actions::unignore,
-                        selection.nothingToDiffProperty()),
+                        selection.notUnignorableProperty()),
                 new GitCommand(GitCommand.EXPORT_COMMIT, "Git.commit.export", GitIcons.EXPORT_COMMIT,
                         actions::exportCommit, unversioned),
                 new GitCommand(GitCommand.EXPORT_CHANGES, "Git.patch.export", GitIcons.EXPORT_CHANGES,
@@ -98,9 +102,9 @@ public final class GitCommandsProvider implements CommandsProvider {
                 new GitCommand(GitCommand.FETCH_FROM, "Git.remote.fetch.from", GitIcons.FETCH_FROM, actions::fetchFrom,
                         selection.noRemoteProperty()),
                 new GitCommand(GitCommand.PULL_FROM, "Git.remote.pull", GitIcons.PULL_FROM, actions::pullFrom,
-                        selection.noRemoteProperty()),
+                        noBranchOrRemote),
                 new GitCommand(GitCommand.PUSH_TO, "Git.remote.push", GitIcons.PUSH_TO, actions::pushTo,
-                        selection.noRemoteProperty()),
+                        noBranchOrRemote),
                 new GitCommand(GitCommand.BROWSER, "Git.browser.menu", GitIcons.BROWSER, actions::showBrowser,
                         unversioned),
                 new GitCommand(GitCommand.CONFIGURATION, "Git.config.open", GitIcons.CONFIGURATION,

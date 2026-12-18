@@ -126,6 +126,20 @@ public class ToolBarItemsTest {
     }
 
     @Test
+    public void putBackAsItIsRegisteredNothingIsKeptAlsoWithOneRegisteredThatIsNotThere() {
+        gone.add("annotate");
+        ToolBarItems items = start("diff", "|", "annotate", "|", "push");
+        assertEquals(List.of("diff", "|", "push"), items.items("git"));
+        items.set("git", List.of("push", "|", "diff"));
+        assertEquals(Set.of("git"), kept.keySet());
+        items.set("git", List.of("diff", "|", "push"));
+        assertEquals("as it is registered, of what is there", Set.of(), kept.keySet());
+        gone.clear();
+        assertEquals(List.of("diff", "|", "annotate", "|", "push"),
+                start("diff", "|", "annotate", "|", "push").items("git"));
+    }
+
+    @Test
     public void separatorsThatPartNothingAreNotShown() {
         assertEquals(List.of("a", "|", "b"), ToolBarItems.parted(List.of("|", "a", "|", "|", "b", "|")));
         assertEquals(List.of(), ToolBarItems.parted(List.of("|")));

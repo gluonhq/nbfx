@@ -21,6 +21,7 @@ package org.netbeans.modules.nbfx.platform.shell;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -31,6 +32,7 @@ import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
@@ -79,6 +81,8 @@ final class ToolBarCustomizer extends HBox {
     final Button delete = button("ToolBarCustomizer.delete", () -> delete(bars.getValue()));
     /** Asks for the name of a bar, with the one it has; replaced by tests. */
     UnaryOperator<String> nameAsker = this::askName;
+    /** Asks whether a bar with something on it is done away with; another in tests. */
+    Predicate<ToolBarItems.Bar> deleteAsker = this::askDelete;
 
     private final ShellContext context;
     private final ToolBarEdit edit;
@@ -97,6 +101,7 @@ final class ToolBarCustomizer extends HBox {
         getStyleClass().add("toolbar-customizer");
         search.setPromptText(message("ToolBarCustomizer.search"));
         search.setAccessibleText(message("ToolBarCustomizer.search"));
+        items.setAccessibleText(message("ToolBarCustomizer.items"));
         commands.setShowRoot(false);
         commands.setRoot(new TreeItem<>());
         commands.setCellFactory(view -> new CommandCell());
@@ -205,11 +210,14 @@ final class ToolBarCustomizer extends HBox {
         edited.keySet().retainAll(all.stream().map(ToolBarItems.Bar::id).toList());
         bars.getItems().setAll(all);
         bars.setValue(all.stream().filter(bar -> chosen != null && bar.id().equals(chosen.id())).findFirst()
-                .orElse(all.getFirst()));
+                .orElse(all.isEmpty() ? null : all.getFirst()));
+        if (all.isEmpty()) {
+            showItems();
+        }
     }
 
     private void showItems() {
-        items.getItems().setAll(edited.get(bars.getValue().id()));
+        items.getItems().setAll(bars.getValue() == null ? List.of() : edited.get(bars.getValue().id()));
         items.getSelectionModel().clearSelection();
         updateButtons();
     }
@@ -218,7 +226,7 @@ final class ToolBarCustomizer extends HBox {
     private void itemsChanged(String bar) {
         if (edited.containsKey(bar) && !ToolBarItems.parted(edited.get(bar)).equals(model.items(bar))) {
             edited.put(bar, new ArrayList<>(model.items(bar)));
-            if (bar.equals(bars.getValue().id())) {
+            if (bars.getValue() != null && bar.equals(bars.getValue().id())) {
                 showItems();
             }
         }
@@ -241,10 +249,20 @@ final class ToolBarCustomizer extends HBox {
     }
 
     private void delete(ToolBarItems.Bar bar) {
-        model.delete(bar.id());
+        if (model.items(bar.id()).isEmpty() || deleteAsker.test(bar)) {
+            model.delete(bar.id());
+        }
     }
 
     /** Asks for the name of a bar; {@code null} if it is given up. */
+    private boolean askDelete(ToolBarItems.Bar bar) {
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION, java.text.MessageFormat.format(message("ToolBarCustomizer.deleteAsk"), bar.name()),
+                ButtonType.OK, ButtonType.CANCEL);
+        ShellDialogSupport.install(alert, message("ToolBarCustomizer.deleteTitle"));
+        alert.setHeaderText(null);
+        return alert.showAndWait().filter(ButtonType.OK::equals).isPresent();
+    }
+
     private String askName(String name) {
         TextInputDialog dialog = new TextInputDialog(name);
         ShellDialogSupport.install(dialog, message(name.isEmpty() ? "ToolBarCustomizer.newTitle"
@@ -320,13 +338,15 @@ final class ToolBarCustomizer extends HBox {
     private void updateButtons() {
         TreeItem<Entry> chosen = commands.getSelectionModel().getSelectedItem();
         Command command = chosen == null || chosen.getValue() == null ? null : chosen.getValue().command();
-        add.setDisable(command == null || items.getItems().contains(command.getId()));
+        boolean none = bars.getValue() == null;
+        add.setDisable(none || command == null || items.getItems().contains(command.getId()));
+        separator.setDisable(none);
         int at = items.getSelectionModel().getSelectedIndex();
         remove.setDisable(at < 0);
         up.setDisable(at <= 0);
         down.setDisable(at < 0 || at >= items.getItems().size() - 1);
         boolean own = bars.getValue() != null && ToolBarItems.isOwn(bars.getValue().id());
-        reset.setDisable(own);
+        reset.setDisable(own || none);
         rename.setDisable(!own);
         delete.setDisable(!own);
     }
