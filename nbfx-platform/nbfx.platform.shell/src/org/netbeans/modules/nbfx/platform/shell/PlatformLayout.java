@@ -23,17 +23,17 @@ import org.netbeans.api.nbfx.layout.LayoutRegistration;
 /**
  * The neutral first-run layout: the navigator pane beside the editor pane. The area roles use the
  * names the platform's declared panes host, so the runtime matches them to the permanent panes.
+ * Capabilities are intentionally omitted: matched declared panes keep their capabilities and
+ * otherwise {@code PaneCapabilities} supplies the neutral defaults from one source.
  */
 @LayoutRegistration(id = "default", xml = """
         <layout id="default" version="1">
           <areas>
             <area id="nbfx:explorer" kind="side" displayName="Navigator" location="start"
                   weight="0.3" presentation="tabbed"
-                  capabilities="MINIMIZABLE MAXIMIZABLE DETACHABLE CLOSABLE MOVABLE REORDERABLE ACCEPTS_DROPS"
                   emptyPolicy="hide" order="0"/>
             <area id="nbfx:editor" kind="main" displayName="Editor" location="center"
                   weight="1.0" presentation="tabbed"
-                  capabilities="MAXIMIZABLE SPLITTABLE DETACHABLE CLOSABLE MOVABLE REORDERABLE ACCEPTS_DROPS"
                   emptyPolicy="keep" order="1"/>
           </areas>
           <groups>

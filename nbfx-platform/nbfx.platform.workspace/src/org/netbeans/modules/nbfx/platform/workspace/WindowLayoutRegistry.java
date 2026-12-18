@@ -25,9 +25,10 @@ import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 
 /**
- * Reads the first-run window layout declared in {@code NbFx/WindowLayouts}. User layouts still win
- * through the session restorer; this registry supplies the default composition before any persisted
- * state exists.
+ * Reads legacy window layout trees declared in {@code NbFx/WindowLayouts}. This registry is a
+ * compatibility fallback for first-run composition only: the neutral or product
+ * {@link org.netbeans.api.nbfx.layout.LayoutSpec} layout is resolved first, and these trees are
+ * read when no layout resolves or composes. User layouts still win through the session restorer.
  *
  * @since 1.0
  */

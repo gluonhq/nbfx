@@ -20,6 +20,7 @@ package org.netbeans.modules.nbfx.platform.shell;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -44,16 +45,22 @@ import org.netbeans.spi.nbfx.shell.WindowPane;
 /**
  * Translates a content-free {@link LayoutSpec} into the runtime's pane/DockTree composition.
  * <p>
- * An area maps to a declared {@link WindowPane} when the pane id or hosted legacy area matches the
- * area id, or by the built-in area-kind fallback (main to {@code editor}, side to {@code explorer},
- * bottom to {@code output}). Areas without a declared pane get a synthesized permanent pane with a
- * deterministic legacy role id derived from the full namespaced area id. Declared panes that no
- * area covers are retained after the layout panes so legacy product panes keep working.
+ * An area maps to a declared {@link WindowPane} by an explicit full area or namespace-safe pane id
+ * match, a legacy hosted-area alias match, or the built-in area-kind fallback (main to
+ * {@code editor}, side to {@code explorer}, bottom to {@code output}). Matching is one-to-one and
+ * rank-ordered across all areas so a stronger match on a later area is never taken by an earlier
+ * weaker one; editor areas only match editor panes and other areas never claim the editor pane.
+ * Areas without a declared pane get a synthesized permanent pane with a deterministic legacy role
+ * id derived from the full namespaced area id, positioned by the area's layout order. Matched panes
+ * preserve their declared position; all panes are ordered by position after composition.
  * <p>
  * The legacy runtime has one permanent pane per area and can only represent additional groups or
- * slots as docked placeholders, and only the {@code MAIN} pane may be an editor pane.
+ * slots as docked startup placeholders, which are dropped when still empty once the initial
+ * layout completes, and only the {@code MAIN} pane may be an editor pane.
  */
 final class LayoutComposition {
+
+    private static final int NO_MATCH = Integer.MAX_VALUE;
 
     private LayoutComposition() {
     }
@@ -89,6 +96,7 @@ final class LayoutComposition {
                 panes.add(pane);
             }
         }
+        panes.sort(Comparator.comparingInt(WindowPane::position));
         DockTree tree = toTree(layout, layout.root(), areaPanes, new LinkedHashSet<>());
         return new WindowComposition(panes, tree);
     }
@@ -96,86 +104,140 @@ final class LayoutComposition {
     private static Map<PaneRole, WindowPane> matchAreas(LayoutSpec layout,
             List<WindowPane> declared) {
         Map<PaneRole, WindowPane> matches = new LinkedHashMap<>();
+        Set<PaneRole> matchedAreas = new LinkedHashSet<>();
         Set<WindowPane> claimed = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (ViewArea area : layout.areas().values()) {
-            WindowPane best = null;
-            int bestRank = Integer.MAX_VALUE;
-            for (WindowPane pane : declared) {
+        List<ViewArea> areas = List.copyOf(layout.areas().values());
+
+        List<Candidate> explicit = new ArrayList<>();
+        for (int areaIndex = 0; areaIndex < areas.size(); areaIndex++) {
+            ViewArea area = areas.get(areaIndex);
+            for (int paneIndex = 0; paneIndex < declared.size(); paneIndex++) {
+                WindowPane pane = declared.get(paneIndex);
+                int rank = matchRank(area, layout, pane);
+                if (rank != NO_MATCH) {
+                    explicit.add(new Candidate(area, pane, rank, areaIndex, paneIndex));
+                }
+            }
+        }
+        explicit.sort(candidateOrder());
+        for (Candidate candidate : explicit) {
+            PaneRole areaId = candidate.area().id();
+            if (matchedAreas.contains(areaId) || claimed.contains(candidate.pane())) {
+                continue;
+            }
+            matches.put(areaId, candidate.pane());
+            matchedAreas.add(areaId);
+            claimed.add(candidate.pane());
+        }
+
+        List<Candidate> fallback = new ArrayList<>();
+        for (int areaIndex = 0; areaIndex < areas.size(); areaIndex++) {
+            ViewArea area = areas.get(areaIndex);
+            if (matchedAreas.contains(area.id())) {
+                continue;
+            }
+            for (int paneIndex = 0; paneIndex < declared.size(); paneIndex++) {
+                WindowPane pane = declared.get(paneIndex);
                 if (claimed.contains(pane)) {
                     continue;
                 }
-                int rank = matchRank(area, pane);
-                if (rank < bestRank) {
-                    best = pane;
-                    bestRank = rank;
+                int rank = fallbackRank(area, layout, pane);
+                if (rank != NO_MATCH) {
+                    fallback.add(new Candidate(area, pane, rank, areaIndex, paneIndex));
                 }
             }
-            if (best != null) {
-                matches.put(area.id(), best);
-                claimed.add(best);
-            }
         }
-        for (ViewArea area : layout.areas().values()) {
-            if (matches.containsKey(area.id())) {
+        fallback.sort(candidateOrder());
+        for (Candidate candidate : fallback) {
+            PaneRole areaId = candidate.area().id();
+            if (matchedAreas.contains(areaId) || claimed.contains(candidate.pane())) {
                 continue;
             }
-            WindowPane fallback = fallbackPane(area, declared, claimed);
-            if (fallback != null) {
-                matches.put(area.id(), fallback);
-                claimed.add(fallback);
-            }
+            matches.put(areaId, candidate.pane());
+            matchedAreas.add(areaId);
+            claimed.add(candidate.pane());
         }
         return matches;
     }
 
-    private static int matchRank(ViewArea area, WindowPane pane) {
-        String name = area.id().name();
-        String value = area.id().value();
-        if (pane.id().equalsIgnoreCase(name)) {
-            return 0;
-        }
-        if (pane.area().equalsIgnoreCase(name)) {
-            return 1;
-        }
-        if (pane.area().equalsIgnoreCase(value)) {
-            return 2;
-        }
-        return Integer.MAX_VALUE;
+    private static Comparator<Candidate> candidateOrder() {
+        return Comparator.comparingInt(Candidate::rank)
+                .thenComparingInt(candidate -> candidate.pane().position())
+                .thenComparing(candidate -> candidate.pane().id(),
+                        String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(candidate -> candidate.pane().id())
+                .thenComparingInt(candidate -> candidate.area().order())
+                .thenComparing(candidate -> candidate.area().id().value())
+                .thenComparingInt(Candidate::areaIndex)
+                .thenComparingInt(Candidate::paneIndex);
     }
 
-    private static WindowPane fallbackPane(ViewArea area, List<WindowPane> declared,
-            Set<WindowPane> claimed) {
-        String fallbackArea = null;
+    /**
+     * Rank of an explicit area-to-pane match, or {@link #NO_MATCH}. Pane ids are matched against
+     * the canonical full area identity (or the built-in {@code nbfx} short name), never by an
+     * arbitrary product area's local name; hosted legacy areas may also match the full canonical
+     * id or their legacy unnamespaced name. Incompatible pane kinds never match.
+     */
+    private static int matchRank(ViewArea area, LayoutSpec layout, WindowPane pane) {
+        if (!kindCompatible(area, layout, pane)) {
+            return NO_MATCH;
+        }
+        String areaId = area.id().value();
+        String name = area.id().name();
+        if (pane.area().equalsIgnoreCase(areaId)) {
+            return 0;
+        }
+        if (pane.id().equalsIgnoreCase(synthesizedBase(area.id()))
+                || ("nbfx".equalsIgnoreCase(area.id().namespace())
+                        && pane.id().equalsIgnoreCase(name))) {
+            return 1;
+        }
+        if (pane.area().equalsIgnoreCase(name)) {
+            return 2;
+        }
+        return NO_MATCH;
+    }
+
+    private static int fallbackRank(ViewArea area, LayoutSpec layout, WindowPane pane) {
+        if (!kindCompatible(area, layout, pane)) {
+            return NO_MATCH;
+        }
         if (ViewAreaKind.MAIN.equals(area.kind())) {
-            fallbackArea = "editor";
-        } else if (ViewAreaKind.SIDE.equals(area.kind())) {
-            fallbackArea = "explorer";
-        } else if (ViewAreaKind.BOTTOM.equals(area.kind())) {
-            fallbackArea = "output";
-        }
-        if (fallbackArea != null) {
-            for (WindowPane pane : declared) {
-                if (!claimed.contains(pane) && pane.area().equalsIgnoreCase(fallbackArea)) {
-                    return pane;
-                }
+            if (pane.area().equalsIgnoreCase("editor")) {
+                return 0;
             }
-        }
-        if (ViewAreaKind.MAIN.equals(area.kind())) {
-            for (WindowPane pane : declared) {
-                if (!claimed.contains(pane) && pane.role().isMain()) {
-                    return pane;
-                }
+            if (pane.role().isMain()) {
+                return 1;
             }
+            return NO_MATCH;
         }
-        return null;
+        if (ViewAreaKind.SIDE.equals(area.kind())
+                && pane.area().equalsIgnoreCase("explorer")) {
+            return 0;
+        }
+        if (ViewAreaKind.BOTTOM.equals(area.kind())
+                && pane.area().equalsIgnoreCase("output")) {
+            return 0;
+        }
+        return NO_MATCH;
+    }
+
+    private static boolean kindCompatible(ViewArea area, LayoutSpec layout, WindowPane pane) {
+        boolean editor = requiresEditor(area, layout);
+        return editor
+                ? pane.kind() == org.netbeans.api.nbfx.views.PaneKind.EDITOR
+                : pane.kind() == org.netbeans.api.nbfx.views.PaneKind.VIEW;
+    }
+
+    private static boolean requiresEditor(ViewArea area, LayoutSpec layout) {
+        return ViewAreaKind.MAIN.equals(area.kind()) || hasEditorGroup(area, layout);
     }
 
     private static WindowPane composePane(ViewArea area, LayoutSpec layout,
             WindowPane declared, String id) {
         org.netbeans.api.nbfx.shell.PaneRole role =
                 org.netbeans.api.nbfx.shell.PaneRole.of(id);
-        boolean editor = role.isMain() || ViewAreaKind.MAIN.equals(area.kind())
-                || hasEditorGroup(area, layout);
+        boolean editor = requiresEditor(area, layout) || role.isMain();
         if (editor && !role.isMain()) {
             throw new IllegalArgumentException("Layout area " + area.id()
                     + " requires an editor pane, but " + id + " is not MAIN");
@@ -183,11 +245,12 @@ final class LayoutComposition {
         Set<org.netbeans.api.nbfx.layout.ViewAreaCapability> capabilities =
                 area.capabilities().isEmpty() && declared != null
                         ? declared.capabilities() : area.capabilities();
+        int position = declared != null ? declared.position() : area.order();
         return new WindowPane(id, area.displayName(),
                 editor ? org.netbeans.api.nbfx.views.PaneKind.EDITOR
                         : org.netbeans.api.nbfx.views.PaneKind.VIEW,
                 declared != null ? declared.area() : area.id().value(),
-                area.emptyPolicy() == EmptyAreaPolicy.KEEP, area.order(), capabilities);
+                area.emptyPolicy() == EmptyAreaPolicy.KEEP, position, capabilities);
     }
 
     private static boolean hasEditorGroup(ViewArea area, LayoutSpec layout) {
@@ -201,10 +264,7 @@ final class LayoutComposition {
 
     private static String uniquePaneId(ViewArea area, Set<String> reservedIds,
             Map<PaneRole, String> areaPanes) {
-        String base = area.id().value().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9_]", "_");
-        if (base.isBlank()) {
-            base = "PANE";
-        }
+        String base = synthesizedBase(area.id());
         Set<String> used = new LinkedHashSet<>(reservedIds);
         for (String id : areaPanes.values()) {
             used.add(id.toLowerCase(Locale.ROOT));
@@ -215,6 +275,11 @@ final class LayoutComposition {
             candidate = base + "_" + suffix++;
         }
         return candidate;
+    }
+
+    private static String synthesizedBase(PaneRole role) {
+        String base = role.value().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9_]", "_");
+        return base.isBlank() ? "PANE" : base;
     }
 
     private static DockTree toTree(LayoutSpec layout, LayoutNode node,
@@ -242,5 +307,9 @@ final class LayoutComposition {
             return DockTree.DOCKED;
         }
         throw new IllegalArgumentException("Unsupported layout node " + node);
+    }
+
+    private record Candidate(ViewArea area, WindowPane pane, int rank, int areaIndex,
+            int paneIndex) {
     }
 }

@@ -39,7 +39,9 @@ import org.openide.util.Lookup;
  * Resolves the first-run composition from the registered panes and the product layout. The product's
  * {@link Product#layoutId()} selects a {@link LayoutSpec} from {@link LayoutRegistry}; without a
  * product or when the selected layout is absent, the neutral platform layout is used. The legacy
- * {@code NbFx/WindowLayouts} registry remains a compatibility fallback.
+ * {@code NbFx/WindowLayouts} registry is read only as a compatibility fallback when no layout
+ * resolves or the selected layout cannot compose; a product-specific legacy {@code default}
+ * registration is not consulted while the neutral layout resolves.
  *
  * @since 1.0
  */

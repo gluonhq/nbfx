@@ -633,33 +633,44 @@ log warning. Area, group and layout catalogs are independent and are not implici
 
 `platform.shell` registers the neutral layout `default` with `@LayoutRegistration`: areas
 `nbfx:explorer` (side, weight 0.3) and `nbfx:editor` (main, weight 1.0), persistent groups, and a
-horizontal split with explicit divider 0.3. `WindowCompositionResolver` is the runtime selection
-point:
+horizontal split with explicit divider 0.3. Its areas intentionally omit capabilities so matched
+declared panes keep theirs and otherwise `PaneCapabilities` supplies the neutral defaults from one
+source. `WindowCompositionResolver` is the runtime selection point:
 
 - when a `ProductProvider` is present, `Product.layoutId()` selects the layout from `LayoutRegistry`;
   zero product providers use `default`, and more than one product provider fails startup;
 - a missing product layout logs a warning and falls back to the neutral `default` layout;
-- when no layout can be resolved or a selected layout cannot be composed, the legacy
-  `NbFx/WindowLayouts` tree and legacy area-weight divider fallback remain the compatibility path;
+- the new `LayoutSpec` path is authoritative. A legacy `NbFx/WindowLayouts` tree (including a
+  product-defined legacy `default`) and legacy area-weight divider are read only when no layout
+  resolves or the selected layout cannot compose; they do not override the resolved neutral or
+  product layout. The neutral layout's explicit 0.3 divider is authoritative over an overridden
+  `nbfx:explorer` area weight; a product needing another split supplies its own layout id and
+  `LayoutSpec`;
 - public `resolve()` uses the global lookup; `ShellApplication` passes its shell lookup so product
   providers registered there are visible before composition.
 
 `LayoutComposition` adapts a `LayoutSpec` to the legacy runtime composition:
 
-- every layout area becomes a permanent `WindowPane`; explicit matching prefers a declared pane id or
-  hosted legacy area matching the area name/canonical id, then built-in area kinds fall back to
-  `MAIN`/`editor`, `NAVIGATOR`/`explorer` and the `output` area;
+- every layout area becomes a permanent `WindowPane`. Explicit matching is one-to-one and
+  rank-ordered across all areas (a stronger match on a later area is never lost to an earlier weaker
+  match): canonical hosted area id, then namespace-safe pane id (encoded full area id, or a short
+  name only in the built-in `nbfx` namespace), then legacy hosted-area alias, then built-in kind
+  fallbacks `MAIN`/`editor`, `SIDE`/`explorer` and `BOTTOM`/`output`. Incompatible pane kinds never
+  match: editor areas only match editor panes and non-editor areas never claim `MAIN`; a product
+  local name such as `product:main` does not claim the built-in editor pane;
 - an unmatched area synthesizes a view pane with a deterministic `\w+` legacy role derived from the
-  full area id (upper-cased, non-word characters as `_`, numeric suffix on collision); matched panes
-  keep their declared hosted legacy area, while layout display name, empty policy, order and
-  capabilities apply (empty area capabilities inherit declared pane capabilities);
-- declared panes that no area covers are retained after the layout panes, preserving legacy custom
-  panes; only `MAIN` may be an editor pane, so another main area or an editor group outside `MAIN`
-  rejects the layout and triggers the legacy fallback;
+  full area id (upper-cased, non-word characters as `_`, numeric suffix on collision), positioned by
+  the area's layout order. Matched panes keep their declared hosted legacy area and declared
+  position; layout display name, empty policy and capabilities apply (empty area capabilities
+  inherit declared pane capabilities). Declared panes that no area covers are retained and sorted
+  with the others by declared position, preserving legacy custom panes and `defaultViewRole`
+  ordering. Only `MAIN` may be an editor pane, so another main area or an editor group outside
+  `MAIN` rejects the layout and triggers the legacy fallback;
 - the first group of an area maps to its permanent leaf; additional groups in the same area and
-  runtime slots map to `DOCKED` placeholders, and explicit split dividers are used verbatim. The legacy
-  runtime still has one permanent pane per area, so richer split-group and slot-side geometry awaits
-  the docking runtime migration;
+  runtime slots map to `DOCKED` startup placeholders, and explicit split dividers are used verbatim.
+  Placeholders are scaffolding only: empty leaves are dropped when `completeStartupLayout()` runs,
+  while populated docked leaves survive. The legacy runtime still has one permanent pane per area,
+  so richer split-group and slot-side geometry awaits the docking runtime migration;
 - `PaneCapabilities` prefers the running composition's declared capabilities over a fresh registry
   read.
 

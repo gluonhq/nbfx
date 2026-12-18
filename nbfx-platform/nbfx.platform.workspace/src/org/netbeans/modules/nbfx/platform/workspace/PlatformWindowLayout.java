@@ -21,7 +21,9 @@ package org.netbeans.modules.nbfx.platform.workspace;
 import org.netbeans.api.nbfx.views.WindowLayoutRegistration;
 
 /**
- * The platform's first-run dock layout: the navigator and editor panes side by side.
+ * The platform's legacy fallback dock layout: the navigator and editor panes side by side. The
+ * neutral {@link org.netbeans.api.nbfx.layout.LayoutSpec} and product layouts drive first-run
+ * composition; this legacy {@code default} is read only when no layout resolves or composes.
  */
 @WindowLayoutRegistration(id = "default", tree = "H[](P:NAVIGATOR,P:MAIN)")
 final class PlatformWindowLayout {

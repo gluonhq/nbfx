@@ -54,8 +54,12 @@ session read-side wiring, persisted undo history, richer `DropRouter` node/Escap
 `ShellApplication`/compatibility adapters until the C8 migration.
 
 The CJAP-1 runtime layout bridge is landed: `LayoutRegistry` and `Product.layoutId` select the first-run
-layout ahead of the legacy `WindowLayoutRegistry` fallback. The remaining CJAP-1/CJAP-2 exit gaps are the next
-work before CJAP-3: settle the `api.docking`/`platform.docking` module shape and complete product composition
+layout ahead of the legacy `WindowLayoutRegistry` fallback. The resolved `LayoutSpec` is authoritative
+(including the neutral layout's explicit divider and capability inheritance); legacy `default` trees and
+overridden explorer weights are fallback-only. Area matching is rank-ordered, namespace- and kind-safe,
+declared pane positions are preserved for `defaultViewRole`, and extra groups/slots are empty startup
+placeholders dropped once startup completes. The remaining CJAP-1/CJAP-2 exit gaps are the next work
+before CJAP-3: settle the `api.docking`/`platform.docking` module shape and complete product composition
 (`platform.product`, variants, embedded mode, NBM selection). CJAP-3 (`api.theme`/design) follows once those
 product and runtime boundaries are complete.
 

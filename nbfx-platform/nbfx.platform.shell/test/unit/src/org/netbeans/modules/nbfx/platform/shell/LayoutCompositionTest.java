@@ -64,7 +64,10 @@ public class LayoutCompositionTest {
         assertFalse(navigator.keepWhenEmpty());
         assertEquals("explorer", navigator.area());
         assertEquals(org.netbeans.api.nbfx.views.PaneKind.VIEW, navigator.kind());
-        assertTrue(navigator.capabilities().contains(ViewAreaCapability.MINIMIZABLE));
+        assertTrue("neutral layout does not duplicate capabilities",
+                navigator.capabilities().isEmpty());
+        assertTrue(PaneCapabilities.of(navigator.role(), navigator.kind(),
+                navigator.capabilities()).contains(ViewAreaCapability.MINIMIZABLE));
         WindowPane editor = composition.pane("MAIN").orElseThrow();
         assertEquals("Editor", editor.displayName());
         assertTrue(editor.keepWhenEmpty());
@@ -156,7 +159,7 @@ public class LayoutCompositionTest {
         assertEquals("right-sidebar", pane.area());
         assertEquals("Layout Sidebar", pane.displayName());
         assertFalse(pane.keepWhenEmpty());
-        assertEquals(3, pane.position());
+        assertEquals("matched panes keep their declared position", 30, pane.position());
         assertEquals(Set.of(ViewAreaCapability.MAXIMIZABLE), pane.capabilities());
         assertEquals("P:RIGHT_SIDEBAR", DockTrees.format(composition.tree()));
     }
@@ -241,6 +244,82 @@ public class LayoutCompositionTest {
         composition.panes().forEach(pane -> org.netbeans.api.nbfx.shell.PaneRole.of(pane.id()));
         assertEquals(List.of("product:side.left", "product:side-left"),
                 composition.panes().stream().map(WindowPane::area).toList());
+    }
+
+    @Test
+    public void productLocalNameDoesNotClaimTheEditorPane() {
+        LayoutSpec layout = LayoutBuilder.builder("product.example", 1)
+                .area(area("product:main", ViewAreaKind.SIDE, EmptyAreaPolicy.HIDE, 0))
+                .group(group("product:main.main", "product:main", PaneKind.VIEW))
+                .root(LayoutNode.group("product:main.main"))
+                .build();
+
+        WindowComposition composition = LayoutComposition.compose(layout, List.of(
+                new WindowPane("MAIN", "Editor",
+                        org.netbeans.api.nbfx.views.PaneKind.EDITOR, "editor", true, 20)));
+
+        WindowPane synthesized = composition.paneForArea("product:main").orElseThrow();
+        assertEquals("PRODUCT_MAIN", synthesized.id());
+        assertEquals(org.netbeans.api.nbfx.views.PaneKind.VIEW, synthesized.kind());
+        assertEquals("P:PRODUCT_MAIN", DockTrees.format(composition.tree()));
+        assertTrue("the editor pane remains available",
+                composition.pane("MAIN").isPresent());
+    }
+
+    @Test
+    public void laterExactHostedAreaMatchWinsOverEarlierPaneIdMatch() {
+        LayoutSpec layout = LayoutBuilder.builder("product.example", 1)
+                .area(area("product:sidebar", ViewAreaKind.SIDE, EmptyAreaPolicy.HIDE, 0))
+                .area(area("product:other", ViewAreaKind.SIDE, EmptyAreaPolicy.HIDE, 1))
+                .group(group("product:sidebar.main", "product:sidebar", PaneKind.VIEW))
+                .group(group("product:other.main", "product:other", PaneKind.VIEW))
+                .split(org.netbeans.api.nbfx.layout.SplitOrientation.HORIZONTAL,
+                        List.of(0.5),
+                        LayoutNode.group("product:sidebar.main"),
+                        LayoutNode.group("product:other.main"))
+                .build();
+
+        WindowComposition composition = LayoutComposition.compose(layout, List.of(
+                new WindowPane("PRODUCT_SIDEBAR", "Side",
+                        org.netbeans.api.nbfx.views.PaneKind.VIEW, "product:other", false, 10)));
+
+        assertEquals("product:other", composition.pane("PRODUCT_SIDEBAR").orElseThrow().area());
+        assertTrue(composition.paneForArea("product:sidebar").isPresent());
+        assertFalse("product:sidebar", composition.paneForArea("product:sidebar")
+                .orElseThrow().id().equals("PRODUCT_SIDEBAR"));
+        assertEquals("H[0.5000](P:PRODUCT_SIDEBAR_2,P:PRODUCT_SIDEBAR)",
+                DockTrees.format(composition.tree()));
+    }
+
+    @Test
+    public void uncoveredViewPaneKeepsDeclaredPositionForDefaultViewRole() {
+        LayoutSpec layout = LayoutBuilder.builder("product.example", 1)
+                .area(area("nbfx:explorer", ViewAreaKind.SIDE, EmptyAreaPolicy.HIDE, 0))
+                .area(area("nbfx:editor", ViewAreaKind.MAIN, EmptyAreaPolicy.KEEP, 1))
+                .group(group("nbfx:explorer.main", "nbfx:explorer", PaneKind.VIEW))
+                .group(group("nbfx:editor.main", "nbfx:editor", PaneKind.EDITOR))
+                .split(org.netbeans.api.nbfx.layout.SplitOrientation.HORIZONTAL,
+                        List.of(0.3),
+                        LayoutNode.group("nbfx:explorer.main"),
+                        LayoutNode.group("nbfx:editor.main"))
+                .build();
+        WindowPane productView = new WindowPane("PRODUCT_VIEW", "Product View",
+                org.netbeans.api.nbfx.views.PaneKind.VIEW, "product:view", false, 5);
+
+        WindowComposition composition = LayoutComposition.compose(layout, List.of(
+                new WindowPane("NAVIGATOR", "Navigator",
+                        org.netbeans.api.nbfx.views.PaneKind.VIEW, "explorer", false, 10),
+                new WindowPane("MAIN", "Editor",
+                        org.netbeans.api.nbfx.views.PaneKind.EDITOR, "editor", true, 20),
+                productView));
+
+        assertEquals(org.netbeans.api.nbfx.shell.PaneRole.of("PRODUCT_VIEW"),
+                composition.defaultViewRole());
+        assertEquals(5, composition.pane("PRODUCT_VIEW").orElseThrow().position());
+        assertEquals(10, composition.pane("NAVIGATOR").orElseThrow().position());
+        assertEquals(20, composition.pane("MAIN").orElseThrow().position());
+        assertEquals(List.of("PRODUCT_VIEW", "NAVIGATOR", "MAIN"),
+                composition.panes().stream().map(WindowPane::id).toList());
     }
 
     @Test
