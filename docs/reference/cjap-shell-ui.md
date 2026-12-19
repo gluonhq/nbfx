@@ -950,9 +950,9 @@ suppresses their selection activation during construction. These windows remain 
 `WindowManager` and recover through content/Open Views activation or `DockWindow.show()`. Manager-less
 restore creates a raw hidden stage without a `DockWindow`; content/tab/Open Views activation remains
 its recovery path. If the persisted focus index names a hidden stage, focus falls back to MAIN, and
-`restoreSession` reports MAIN's actual selected document only after focus resolves. Detached region
-mounting, custom-window chrome/visibility, public `WindowOptions`/`WindowState` visibility and the
-versioned all-window session schema remain follow-up work.
+`restoreSession` reports MAIN's actual selected document after the layout is applied. The later
+C3-3/C3-4 slices below add custom-window chrome/visibility, public `WindowOptions`/`WindowState`
+visibility and the versioned all-window session schema.
 
 C3-3g optionally appends a whole-group redock anchor to the marked detached options field. Its near/far
 leaf indices refer to the persisted, pruned dock tree, not live pane identities. Capture uses the
@@ -963,8 +963,8 @@ no anchor. The live handle also retains the tree shape and identity-ordered leav
 moves invalidate the anchor. `WindowClosePolicy.REDOCK` reattaches the same pane/group at its original
 side and share, without showing a hidden stage, confirming dirty content, or publishing content-close
 lifecycles. If no anchor is usable, content returns to its normal home or MAIN. Explicit
-`WindowManager.redock` continues to honor its requested target and policy. Anchors into minimized panes,
-persisted undo history and automatic custom-window restoration remain follow-up work.
+`WindowManager.redock` continues to honor its requested target and policy. Automatic custom-window
+restoration is added by C3-3j; anchors into minimized panes and persisted undo history remain follow-up work.
 
 C3-3h appends `GROUP_ID\rnamespace:name` after detached window options. Capture writes the physical
 `DockGroupId`; legacy or malformed identities allocate a fresh id. Startup and full restore reserve all
@@ -973,8 +973,8 @@ usable occurrence wins. Duplicate saved ids and collisions with live permanent p
 without losing tabs, options, anchors or visibility. Ids remain reserved for the process lifetime, even
 while undo retains an unregistered pane. Manager-backed and manager-less restore use the same resolved
 id, and floating `DockWindow.id()` derives `namespace:window.name` from it. Docked/minimized identities,
-permanent-role float identity, global custom/window-id arbitration and the versioned all-window schema
-remain follow-up work.
+permanent-role float identity and global custom/window-id arbitration remain follow-up work; the versioned
+all-window schema is added by C3-4 below.
 
 C3-3i stores custom-window visibility and remembered bounds in live-window descriptors keyed by the
 stable `WindowId`, separate from legacy bounds. Capture includes only live handles; explicit close
@@ -1006,7 +1006,7 @@ resolve groups or areas. Malformed or oversized layout is ignored while the rest
 remains restorable; a failed encode keeps the last good layout, and an unusable remembered layout is
 dropped instead of written unreachable. Payload and layout are best-effort and may be independently
 stale or absent when handed to the provider. The shell passes the layout through unchanged and does
-not interpret it. The versioned all-window schema remains follow-up work.
+not interpret it. The versioned all-window schema is added by C3-4 below.
 
 ## 9. Shell frame and declarative chrome
 
