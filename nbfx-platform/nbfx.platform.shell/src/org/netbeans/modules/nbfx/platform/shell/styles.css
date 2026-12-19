@@ -122,6 +122,9 @@
     -fx-background-color: -nbfx-drop-indicator;
     -fx-pref-width: 2;
 }
+.toolbar-customizing .tool-bar {
+    -fx-cursor: open-hand;
+}
 .toolbar-empty {
     -fx-min-width: 30;
     -fx-min-height: 30;

@@ -58,6 +58,7 @@ final class ToolBarEdit {
     private final ToolBarContainer container;
     private final ToolBarItems model;
     private final String arrangement;
+    private final List<String> order;
     private final String hidden;
     /** Where a drop puts what is dragged. */
     private final Region line = new Region();
@@ -83,6 +84,7 @@ final class ToolBarEdit {
         this.container = container;
         this.model = container.items();
         this.arrangement = container.getArrangement();
+        this.order = container.defaultOrder();
         this.hidden = container.getHiddenToolBarIds();
         this.scene = container.getScene();
         model.hold();
@@ -114,6 +116,8 @@ final class ToolBarEdit {
     /** Keeps the bars as they are now, or has them as they were. */
     void close(boolean keep) {
         endDrag();
+        // A bar that is being moved is put down: the bars are not arranged while one is.
+        container.endDrag();
         container.getChildren().remove(line);
         container.removeEventFilter(MouseEvent.MOUSE_PRESSED, pressed);
         container.removeEventFilter(MouseEvent.DRAG_DETECTED, detected);
@@ -125,6 +129,8 @@ final class ToolBarEdit {
         }
         if (!keep) {
             model.release(false);
+            // A bar that was done away with is back as the last: put where it was to reset to.
+            container.setDefaultOrder(order);
             container.applyArrangement(arrangement);
             container.applyHiddenToolBarIds(hidden);
         }
@@ -145,12 +151,22 @@ final class ToolBarEdit {
 
     /** Of the bars and not of a button: one that is disabled has no events, and is dragged too. */
     private void onDragDetected(MouseEvent event) {
-        Place place = itemAt(event.getX(), event.getY());
-        if (event.getButton() == MouseButton.PRIMARY && place != null) {
+        Place place = dragged(event);
+        if (place != null) {
             Node node = shownItems(bar(place.bar())).get(place.index());
             start(container, node, model.items(place.bar()).get(place.index()), place);
             event.consume();
         }
+    }
+
+    /**
+     * What {@code event}, which tells of a drag, is a drag of; {@code null} when of nothing. By
+     * whether the primary button is down: which button the event is of is not told on every
+     * platform, as a drag is told from a move of the mouse.
+     */
+    Place dragged(MouseEvent event) {
+        return event.isPrimaryButtonDown() || event.getButton() == MouseButton.PRIMARY
+                ? itemAt(event.getX(), event.getY()) : null;
     }
 
     /** Starts dragging a command of the dialog, from {@code source}. */
@@ -205,8 +221,14 @@ final class ToolBarEdit {
             return overNothing();
         }
         ToolBar bar = container.barAt(x, y);
-        if (bar == null || !model.canHave(bar.getId(), item)) {
-            // Not off its bar either: it is likely to be on the way to another.
+        if (bar == null) {
+            // Beside the bars is not on one, as the rest of the window: above them, below them and
+            // before the first. After the end of a row, and between two bars of it, is the end of
+            // the bar before ({@code barAt}): where a button is put to be its last.
+            return overNothing();
+        }
+        if (!model.canHave(bar.getId(), item)) {
+            // Not off its bar either: it was meant for this one, which cannot have it.
             to = null;
             line.setVisible(false);
             return false;
@@ -239,7 +261,7 @@ final class ToolBarEdit {
         return from != null;
     }
 
-    /** Puts what is dragged where it was last {@link #over}. A command is on a bar once. */
+    /** Puts what is dragged where it was last {@link #over}. A command is once on each bar, and can be on several. */
     boolean drop() {
         if (item == null || to == null && from == null) {
             return false;

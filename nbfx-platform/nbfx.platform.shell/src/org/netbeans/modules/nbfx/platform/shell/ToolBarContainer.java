@@ -23,6 +23,7 @@ import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.scene.control.ContextMenu;
+import javafx.scene.Scene;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.MenuItem;
 import java.util.ArrayList;
@@ -89,6 +90,9 @@ public final class ToolBarContainer extends Pane {
     private Dialog<?> customizer;
 
     private boolean dragging;
+    /** Opens the dialog of {@link #customize()}; another in tests. */
+    java.util.function.Function<ToolBarEdit, Dialog<?>> opener =
+            edit -> ToolBarCustomizer.show(context, edit, () -> customizer = null);
     private ToolBar dragged;
     private Target dragTarget;
     private double dragPinnedHeight;
@@ -151,6 +155,7 @@ public final class ToolBarContainer extends Pane {
         ContextMenu bars = new ContextMenu(ToolBarMenu.items(main == null ? this : main).toArray(MenuItem[]::new));
         // The click that hides it is not one on the button under it too.
         bars.setConsumeAutoHidingEvents(true);
+        bars.setOnHidden(event -> ToolBarMenu.release(bars.getItems()));
         return bars;
     }
 
@@ -167,10 +172,33 @@ public final class ToolBarContainer extends Pane {
     /** Has the user choose what is on the bars: with one dialog, which stays open beside them. */
     void customize() {
         if (customizer != null) {
-            customizer.getDialogPane().getScene().getWindow().requestFocus();
+            Scene shown = customizer.getDialogPane().getScene();
+            if (shown != null && shown.getWindow() != null) {
+                shown.getWindow().requestFocus();
+            }
             return;
         }
-        customizer = ToolBarCustomizer.show(context, new ToolBarEdit(this), () -> customizer = null);
+        ToolBarEdit edit = new ToolBarEdit(this);
+        try {
+            customizer = opener.apply(edit);
+        } catch (RuntimeException | Error failure) {
+            // Not left as being customized, with buttons that do nothing.
+            edit.close(false);
+            throw failure;
+        }
+    }
+
+    /** The ids of the bars in the order {@link #resetArrangement} has them. */
+    List<String> defaultOrder() {
+        return defaultOrder.stream().map(ToolBar::getId).toList();
+    }
+
+    /** Has {@link #resetArrangement} have the bars in the order of {@code ids}, and any other after them. */
+    void setDefaultOrder(List<String> ids) {
+        defaultOrder.sort(java.util.Comparator.comparingInt(bar -> {
+            int at = ids.indexOf(bar.getId());
+            return at < 0 ? Integer.MAX_VALUE : at;
+        }));
     }
 
     /** Whether the user is choosing what is on the bars: their buttons are then moved, and not pressed. */
@@ -181,6 +209,11 @@ public final class ToolBarContainer extends Pane {
     /** While they are customized nobody is told how the bars are arranged: it may be taken back. */
     void setCustomizing(boolean on) {
         customizing.set(on);
+        // Seen on the bars: their buttons are moved, and the cursor says so.
+        getStyleClass().remove("toolbar-customizing");
+        if (on) {
+            getStyleClass().add("toolbar-customizing");
+        }
         if (!on) {
             arrangementChanged();
             visibilityChanged();
@@ -640,6 +673,8 @@ public final class ToolBarContainer extends Pane {
 
     /** Lays the bars out in their {@link #lines}, each as wide as it likes while its line has the room. */
     private void layoutRows(List<List<ToolBar>> model) {
+        // Also one in a row with nothing to show, which is in no line.
+        toolBars.stream().filter(bar -> !isShown(bar)).forEach(bar -> bar.resize(0, 0));
         double left = getInsets().getLeft();
         double right = getWidth() - getInsets().getRight();
         double y = getInsets().getTop();

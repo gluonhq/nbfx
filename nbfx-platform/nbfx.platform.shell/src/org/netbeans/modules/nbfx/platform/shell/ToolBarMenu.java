@@ -20,6 +20,7 @@ package org.netbeans.modules.nbfx.platform.shell;
 
 import java.util.ArrayList;
 import java.util.List;
+import javafx.beans.property.Property;
 import javafx.scene.control.CheckMenuItem;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.SeparatorMenuItem;
@@ -34,23 +35,22 @@ import org.openide.util.NbBundle;
  */
 final class ToolBarMenu {
 
+    private static final Object BOUND = new Object();
+
     private ToolBarMenu() {
     }
 
     static List<MenuItem> items(ToolBarContainer toolBars) {
         List<MenuItem> items = new ArrayList<>();
         for (ToolBar bar : toolBars.getToolBars()) {
-            CheckMenuItem item = new CheckMenuItem(name(bar));
-            item.selectedProperty().bindBidirectional(bar.visibleProperty());
-            items.add(item);
+            items.add(check(name(bar), bar.visibleProperty()));
         }
         items.add(new SeparatorMenuItem());
         if (toolBars.items() != null) {
-            CheckMenuItem small = new CheckMenuItem(message("Menu.view.smallToolbarIcons"));
-            small.selectedProperty().bindBidirectional(toolBars.smallIconsProperty());
-            items.add(small);
+            items.add(check(message("Menu.view.smallToolbarIcons"), toolBars.smallIconsProperty()));
             items.add(new SeparatorMenuItem());
         }
+        // Where the bars are and which are shown: what is on them is reset in the dialog.
         MenuItem reset = new MenuItem(message("Menu.view.resetToolbars"));
         reset.setOnAction(event -> toolBars.resetArrangement());
         items.add(reset);
@@ -60,6 +60,26 @@ final class ToolBarMenu {
             items.add(customize);
         }
         return items;
+    }
+
+    private static CheckMenuItem check(String text, Property<Boolean> of) {
+        CheckMenuItem item = new CheckMenuItem(text);
+        item.selectedProperty().bindBidirectional(of);
+        item.getProperties().put(BOUND, of);
+        return item;
+    }
+
+    /**
+     * Lets go of what {@code items}, made by {@link #items}, tell of: for a menu that is hidden or
+     * filled again, which the bars would go on telling otherwise.
+     */
+    @SuppressWarnings("unchecked")
+    static void release(List<? extends MenuItem> items) {
+        for (MenuItem item : items) {
+            if (item instanceof CheckMenuItem check && item.getProperties().remove(BOUND) instanceof Property<?> of) {
+                check.selectedProperty().unbindBidirectional((Property<Boolean>) of);
+            }
+        }
     }
 
     private static String name(ToolBar bar) {

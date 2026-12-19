@@ -523,6 +523,35 @@ public class GitToolBarTest {
     }
 
     @Test
+    public void onABarPullFromAndPushToNeedABranchAndIgnoreAndUnignoreSomethingSelected() throws Exception {
+        Path repository = repository("repo");
+        File inside = Files.writeString(repository.resolve("App.java"), "class App {}").toFile();
+        File other = Files.writeString(repository.resolve("Other.java"), "class Other {}").toFile();
+        // A remote, and on no branch.
+        INFOS.put(repository, info(repository, null, null, true));
+        GitSelection selection = selection();
+        List<Command> commands = JavaFxTestSupport.onFx(
+                () -> GitCommandsProvider.commands(GitActions.ofTheSelectedProject(), selection));
+        Command fetchFrom = find(commands, GitCommand.FETCH_FROM);
+        Command pullFrom = find(commands, GitCommand.PULL_FROM);
+        Command pushTo = find(commands, GitCommand.PUSH_TO);
+        Command ignore = find(commands, GitCommand.IGNORE);
+        Command unignore = find(commands, GitCommand.UNIGNORE);
+
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue("nothing is selected", ignore.isDisabled() && unignore.isDisabled());
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(repository));
+        select(FileUtil.toFileObject(inside));
+        await("read: of a branch", () -> !fetchFrom.isDisabled() && pullFrom.isDisabled() && pushTo.isDisabled());
+        assertFalse("as their entries, until git is asked: and it is not, for a button",
+                ignore.isDisabled() || unignore.isDisabled());
+
+        INFOS.put(repository, info(repository, "main", null, true));
+        selection.reread();
+        await("a branch", () -> !pullFrom.isDisabled() && !pushTo.isDisabled());
+    }
+
+    @Test
     public void inARepositoryThatCannotBeReadTheCommandsAreAsInAnyAndSayWhatIsMissingWhenChosen() throws Exception {
         // A .git entry and nothing in it: nothing is read of it.
         Path repository = repository("repo");
