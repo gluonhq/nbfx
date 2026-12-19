@@ -25,9 +25,15 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Declares a first-run window/dock layout. The tree uses the persisted {@code DockTree} text form,
+ * Declares a legacy window/dock layout tree. The tree uses the persisted {@code DockTree} text form,
  * for example {@code H[0.3000](P:NAVIGATOR,P:MAIN)}. The processor writes
  * {@code NbFx/WindowLayouts/<id>} with the tree text.
+ * <p>
+ * New compositions select a {@link org.netbeans.api.nbfx.layout.LayoutSpec} through
+ * {@code Product.layoutId()} or use the neutral layout; the legacy {@code NbFx/WindowLayouts}
+ * registry is consulted only as a compatibility fallback when no layout resolves or composes.
+ * Declaring a legacy {@code default} therefore does not replace the neutral layout while it
+ * resolves; products needing a custom first-run layout supply a registered layout and layout id.
  *
  * @since 1.0
  */
@@ -36,7 +42,7 @@ import java.lang.annotation.Target;
 @Repeatable(WindowLayoutRegistrations.class)
 public @interface WindowLayoutRegistration {
 
-    /** Stable layout id; {@code default} is used for the first run. */
+    /** Stable legacy fallback layout id; the platform fallback uses {@code default}. */
     String id() default "default";
 
     /** The dock tree in the persisted text form. */
