@@ -74,7 +74,9 @@ public final class GitCommandsProvider implements CommandsProvider {
                         selection.notTrackingProperty()),
                 new GitCommand(GitCommand.PUSH, "Git.remote.push.upstream", GitIcons.PUSH, actions::push,
                         selection.notTrackingProperty()),
-                // The rest of the menus, for the bars the user puts them on.
+                // The rest of the menus, for the bars the user puts them on. Ignore and Unignore
+                // are there while something is selected, as their entries are until git is asked:
+                // no git is run for a button nobody presses, and each says so when it has nothing to do.
                 new GitCommand(GitCommand.CHECKOUT_REVISION, "Git.branch.checkout", GitIcons.CHECKOUT,
                         actions::checkoutRevision, unversioned),
                 new GitCommand(GitCommand.CHECKOUT_FILES, "Git.checkout.files", GitIcons.CHECKOUT_FILES,
@@ -88,9 +90,9 @@ public final class GitCommandsProvider implements CommandsProvider {
                 new GitCommand(GitCommand.RESET, "Git.reset", GitIcons.RESET, actions::reset,
                         unversioned),
                 new GitCommand(GitCommand.IGNORE, "Git.ignore", GitIcons.IGNORE, actions::ignore,
-                        selection.notIgnorableProperty()),
+                        selection.nothingToDiffProperty()),
                 new GitCommand(GitCommand.UNIGNORE, "Git.unignore", GitIcons.UNIGNORE, actions::unignore,
-                        selection.notUnignorableProperty()),
+                        selection.nothingToDiffProperty()),
                 new GitCommand(GitCommand.EXPORT_COMMIT, "Git.commit.export", GitIcons.EXPORT_COMMIT,
                         actions::exportCommit, unversioned),
                 new GitCommand(GitCommand.EXPORT_CHANGES, "Git.patch.export", GitIcons.EXPORT_CHANGES,

@@ -260,7 +260,7 @@ No `File`/`Edit`/`View`/`Window` switch.
   reset in the dialog; Small Toolbar Icons has the icons at 16 pixels in every window, and is kept.
 - Customize... stays open beside the window, and the bars change as it is used: OK keeps that, and closing it any other
   way has all as it was (`ToolBarItems.hold` and `release`). Meanwhile (`ToolBarEdit`) the buttons are dragged and not
-  pressed: to another place or bar, off the bars when dropped beside them, elsewhere in the window or on the dialog, and commands
+  pressed: to another place or bar, off the bars when dropped above, below or before them, elsewhere in the window or on the dialog, and the last of a bar when dropped after it, and commands
   from the dialog onto them;
 - the user can have bars of their own, with a name (`user.1`, `user.2`...): they are in every window, and
   `includeToolBarItem` is asked for them too, of the profile of each window: nothing is registered for them, so
@@ -268,11 +268,13 @@ No `File`/`Edit`/`View`/`Window` switch.
 - the entries of the menus of the bars are bound to them, and let go of (`ToolBarMenu.release`) when the menu is hidden
   or filled again; an icon that is not an image is made smaller as a whole; Delete of a bar with something on it asks;
 - in the dialog every command with an icon is offered, also one with the name of another; a category the user opened
-  stays open, and a search that finds none says so; it is before the window that has the focus when it is asked for;
+  stays open, and a search that finds none says so; it is of the main window, whose bars it changes, also when asked for
+  in a detached one, which follows them and is not customized itself;
   while it is open the bars have the style class `toolbar-customizing`, and a bar that is being moved is put down
   when it closes;
 - the Git commands of the menus are enabled on a bar as their entries are: Pull From and Push To with a remote and a
-  branch checked out, Ignore and Unignore by what git says of the selection (`GitSelection`), read when it changes;
+  branch checked out; Ignore and Unignore while something is selected, as their entries are until git is asked,
+  which it is not for a button: each says so when it has nothing to do;
 - the menus have icons of 16 pixels drawn at that size (`-16.png`), as the system menu bar of macOS does not scale them.
 
 ### 5.5 Icons and labels

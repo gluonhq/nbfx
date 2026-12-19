@@ -222,7 +222,9 @@ final class ToolBarEdit {
         }
         ToolBar bar = container.barAt(x, y);
         if (bar == null) {
-            // Beside the bars is not on one, as the rest of the window.
+            // Beside the bars is not on one, as the rest of the window: above them, below them and
+            // before the first. After the end of a row, and between two bars of it, is the end of
+            // the bar before ({@code barAt}): where a button is put to be its last.
             return overNothing();
         }
         if (!model.canHave(bar.getId(), item)) {

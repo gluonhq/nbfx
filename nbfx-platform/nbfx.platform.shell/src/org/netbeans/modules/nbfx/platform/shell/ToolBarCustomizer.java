@@ -41,6 +41,7 @@ import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextInputDialog;
+import javafx.scene.control.Tooltip;
 import javafx.scene.control.TreeCell;
 import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeView;
@@ -50,7 +51,6 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
-import javafx.stage.Window;
 import javafx.stage.Stage;
 import javafx.util.StringConverter;
 import org.netbeans.api.nbfx.actions.Command;
@@ -185,35 +185,59 @@ final class ToolBarCustomizer extends HBox {
 
     /** Opens it beside the window of the bars, which can be used meanwhile, and runs {@code closed} at its end. */
     static Dialog<?> show(ShellContext context, ToolBarEdit edit, Runnable closed) {
+        return show(context, edit, closed, Dialog::show);
+    }
+
+    /** As the other, shown by {@code shower}: if that or anything before it fails, nothing is left listening. */
+    static Dialog<?> show(ShellContext context, ToolBarEdit edit, Runnable closed, Consumer<Dialog<?>> shower) {
         ToolBarCustomizer customizer = new ToolBarCustomizer(context, edit);
+        try {
+            return show(customizer, edit, closed, shower);
+        } catch (RuntimeException | Error failure) {
+            customizer.forget();
+            throw failure;
+        }
+    }
+
+    private static Dialog<?> show(ToolBarCustomizer customizer, ToolBarEdit edit, Runnable closed,
+            Consumer<Dialog<?>> shower) {
         Dialog<ButtonType> dialog = new Dialog<>();
         ShellDialogSupport.install(dialog, message("ToolBarCustomizer.title"));
         dialog.getDialogPane().getStyleClass().add("toolbar-customizer-dialog");
         dialog.initModality(Modality.NONE);
-        // Before the window it is asked for in, which may be a detached one; it is closed with it.
-        Window own = edit.container().getScene() == null ? null : edit.container().getScene().getWindow();
-        Window owner = Window.getWindows().stream().filter(window -> window instanceof Stage && window.isFocused())
-                .findFirst().orElse(own);
-        if (owner != null) {
-            dialog.initOwner(owner);
+        // Of the window whose bars it changes, also when asked for in a detached one, which
+        // follows them: the buttons are dragged there, and it is closed with that window.
+        if (edit.container().getScene() != null) {
+            dialog.initOwner(edit.container().getScene().getWindow());
         }
         dialog.setResizable(true);
         dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
         dialog.getDialogPane().setContent(customizer);
-        dialog.setOnShown(event -> customizer.search.requestFocus());
+        dialog.setOnShown(event -> {
+            customizer.search.requestFocus();
+            // Before the window it was asked for in, when that is not its own.
+            if (dialog.getDialogPane().getScene().getWindow() instanceof Stage stage) {
+                stage.toFront();
+            }
+        });
         edit.takeOff(dialog.getDialogPane());
         dialog.setOnHidden(event -> {
             customizer.close(dialog.getResult() == ButtonType.OK);
             closed.run();
         });
-        dialog.show();
+        shower.accept(dialog);
         return dialog;
     }
 
     /** Keeps the bars as they are, or has them as they were. */
-    void close(boolean keep) {
+    /** Listens to the bars no more. */
+    private void forget() {
         model.removeListener(itemsListener);
         model.removeBarsListener(barsListener);
+    }
+
+    void close(boolean keep) {
+        forget();
         edit.close(keep);
     }
 
@@ -372,11 +396,18 @@ final class ToolBarCustomizer extends HBox {
         down.setDisable(at < 0 || at >= items.getItems().size() - 1);
         boolean own = bars.getValue() != null && ToolBarItems.isOwn(bars.getValue().id());
         reset.setDisable(own || none);
+        resetAll.setDisable(model.bars().stream().allMatch(bar -> ToolBarItems.isOwn(bar.id())));
         rename.setDisable(!own);
         delete.setDisable(!own);
     }
 
     /** Those of the categories, or those with what is searched for in their names. */
+    /** What tells {@code entry} from another command with its name: its id; {@code null} when none has it. */
+    String told(Entry entry) {
+        return entry.command() != null && offered.stream().flatMap(category -> category.commands().stream())
+                .filter(command -> command.getText().equals(entry.text())).count() > 1 ? entry.command().getId() : null;
+    }
+
     private void showCommands() {
         String text = search.getText().strip().toLowerCase(Locale.ROOT);
         List<TreeItem<Entry>> shown = new ArrayList<>();
@@ -444,6 +475,8 @@ final class ToolBarCustomizer extends HBox {
             super.updateItem(entry, empty);
             boolean nothing = empty || entry == null;
             setText(nothing ? null : entry.text());
+            String which = nothing ? null : told(entry);
+            setTooltip(which == null ? null : new Tooltip(which));
             setGraphic(nothing || entry.command() == null ? null : icon(entry.command()));
         }
     }
