@@ -42,7 +42,7 @@ contradict this table; that is why the exemptions are registered in A.6 and W2b 
 named nbfx module needs one, it is declared in `<friend-packages>` in `project.xml` with an owner and a removal
 milestone (A.6). A friend package is internal compatibility only: it is not in the plugin allowlist and cannot
 be used by a third-party NBM. A package shared beyond its named friend is promoted to T1/T2-FX/M deliberately.
-`platform.editor` and `platform.workspace` are extracted: their product-facing types move to API/SPI, and only
+`platform.editor` and `platform.docking` are extracted: their product-facing types move to API/SPI, and only
 their implementation packages remain as T0 friend packages during the consumer migration.
 
 The three degrading questions for any type in a T1/T2-FX/M signature: *which classloader owns it, which
@@ -85,7 +85,7 @@ mechanisms. Use *reimplement behind the API* whenever the API is already provide
 | `DialogDisplayer`, `NotifyDescriptor` | **reimplement behind the API** (register an FX implementation for the same service) | provider-based; many reused modules call it |
 | `ProgressHandleFactory` | **reimplement behind the API** (provide an FX `Provider`); keep the Swing-typed `ProgressHandle` only inside the bridge | `ProgressHandle` itself is Swing-typed, so it can never cross into M — see A.2 |
 | `StatusDisplayer`, `IOProvider` | **reimplement behind the API** | provider-based; output is a platform service |
-| `TopComponent`, window system (`core.windows`) | **replace** with nbfx `platform.workspace` | the API *is* the Swing window system; no provider seam worth keeping |
+| `TopComponent`, window system (`core.windows`) | **replace** with nbfx `platform.docking` | the API *is* the Swing window system; no provider seam worth keeping |
 | `Node`/explorer | **replace** with `api.nodes` (M) | `Node` pulls `java.awt.Image` and the explorer; nbfx already ignores it |
 | `EditorCookie`, `Document`-based editor services | **replace** with `api.editor` + offsets | the Swing text model is the thing being replaced |
 | hints/refactoring (`Fix`, `ChangeInfo`) | **bridge** in the Java layer, convert to nbfx value types (`java.elements`/`api.language.ElementRef`) | `ChangeInfo` is Swing-typed; the UI is already ours |
@@ -143,7 +143,7 @@ An expired exemption fails the build. No exemption for `javax.swing.text.Documen
 ```
 | module (owner)        | friend package(s)                         | friend consumer                         | reason | remove by |
 |-----------------------|-------------------------------------------|-----------------------------------------|--------|-----------|
-| platform.workspace    | docking internals (DockArea, DockTree, …) | platform.shell, ide.workbench (DockTree only) | shell composes the dock; workbench reset layout | M1 review |
+| platform.docking    | docking internals (DockArea, DockTree, …) | platform.shell, ide.workbench (DockTree only) | shell composes the dock; workbench reset layout | M1 review |
 | platform.shell        | implementation root                       | shell tests; ide.workbench, project.ui, java.navigation (transition) | transition to API/SPI; project.ui/java.navigation only FileDragAndDrop/DesktopActions | M1 |
 | platform.editor       | codearea/processor internals              | java.editor, ide.editor.xml/css         | consumer migration | M1 |
 | platform.status       | StatusBar/registry internals              | platform.shell                          | shell composes the status bar | M1 review |

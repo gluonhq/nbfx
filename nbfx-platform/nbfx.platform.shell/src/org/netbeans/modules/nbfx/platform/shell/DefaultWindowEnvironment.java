@@ -34,7 +34,7 @@ import javafx.scene.control.TabPane;
 import javafx.scene.layout.Region;
 import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.view.NavigatorRevealer;
-import org.netbeans.modules.nbfx.platform.workspace.WindowEnvironment;
+import org.netbeans.modules.nbfx.platform.docking.WindowEnvironment;
 import org.openide.filesystems.FileObject;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.InstanceContent;

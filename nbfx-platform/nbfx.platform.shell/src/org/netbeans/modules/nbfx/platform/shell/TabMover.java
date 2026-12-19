@@ -18,8 +18,8 @@
  */
 package org.netbeans.modules.nbfx.platform.shell;
 
-import org.netbeans.modules.nbfx.platform.workspace.DockArea;
-import org.netbeans.modules.nbfx.platform.workspace.DropTarget;
+import org.netbeans.modules.nbfx.platform.docking.DockArea;
+import org.netbeans.modules.nbfx.platform.docking.DropTarget;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -42,8 +42,7 @@ import org.netbeans.api.nbfx.content.ContentId;
 import org.netbeans.api.nbfx.content.DockPlacement;
 import org.netbeans.api.nbfx.content.TransferMode;
 import org.netbeans.api.nbfx.layout.DockGroupId;
-import org.netbeans.api.nbfx.shell.DockRequest;
-import org.netbeans.api.nbfx.shell.PaneRole;
+import org.netbeans.api.nbfx.docking.DockRequest;
 import org.netbeans.api.nbfx.shell.WindowManager;
 
 /**
@@ -135,7 +134,7 @@ final class TabMover {
             DockGroupId target = areaEdge ? null
                     : candidate.pane() instanceof NbfxTabPane nbfx ? nbfx.groupId() : null;
             manager.dock(new DockRequest(contentId, source.groupId(),
-                    areaEdge ? PaneRole.MAIN : null, target,
+                    areaEdge ? org.netbeans.api.nbfx.layout.PaneRole.MAIN : null, target,
                     placement, TransferMode.MOVE, Set.of()));
         }
         manager.select(contentId);

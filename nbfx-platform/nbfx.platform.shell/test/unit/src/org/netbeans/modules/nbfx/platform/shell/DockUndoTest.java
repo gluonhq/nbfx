@@ -34,15 +34,15 @@ import org.junit.Test;
 import org.netbeans.api.nbfx.content.DockPlacement;
 import org.netbeans.api.nbfx.content.TransferMode;
 import org.netbeans.api.nbfx.layout.DockGroupId;
-import org.netbeans.api.nbfx.shell.DockDecision;
-import org.netbeans.api.nbfx.shell.DockRequest;
-import org.netbeans.api.nbfx.shell.DockResult;
+import org.netbeans.api.nbfx.docking.DockDecision;
+import org.netbeans.api.nbfx.docking.DockRequest;
+import org.netbeans.api.nbfx.docking.DockResult;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.shell.WindowOptions;
 import org.netbeans.api.nbfx.view.ViewProvider;
 import org.netbeans.api.nbfx.views.ViewContent;
 import org.netbeans.modules.nbfx.platform.content.DefaultContentManager;
-import org.netbeans.modules.nbfx.platform.workspace.DropTarget;
+import org.netbeans.modules.nbfx.platform.docking.DropTarget;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 
 import static org.junit.Assert.*;
@@ -274,7 +274,7 @@ public class DockUndoTest {
                 Tab tab = new Tab("Root");
                 NbfxTabPane.setViewId(tab, "undo.root.group");
                 NbfxTabPane root = (NbfxTabPane) Docking.area().applyTree(
-                        org.netbeans.modules.nbfx.platform.workspace.DockTrees.parse("L")).getFirst();
+                        org.netbeans.modules.nbfx.platform.docking.DockTrees.parse("L")).getFirst();
                 NbfxTabPane.attachTab(root, tab);
                 fixtureRef.set(new RootGroupFixture(manager, main, tab, root));
                 assertTrue(Docking.area().isRootPane(root));
@@ -341,7 +341,7 @@ public class DockUndoTest {
                 NbfxTabPane.setViewId(rootTab, "undo.root.maximize");
                 NbfxTabPane.setViewId(navigatorTab, "undo.root.maximize.nav");
                 NbfxTabPane root = (NbfxTabPane) Docking.area().applyTree(
-                        org.netbeans.modules.nbfx.platform.workspace.DockTrees.parse("L")).getFirst();
+                        org.netbeans.modules.nbfx.platform.docking.DockTrees.parse("L")).getFirst();
                 NbfxTabPane.attachTab(root, rootTab);
 
                 assertEquals(DefaultWindowManager.GroupMoveResult.MOVED,
@@ -529,7 +529,7 @@ public class DockUndoTest {
                 NbfxTabPane source = (NbfxTabPane) Docking.area().split(
                         new DropTarget<>(main, Side.RIGHT));
                 NbfxTabPane.attachTab(source, tab);
-                String before = org.netbeans.modules.nbfx.platform.workspace.DockTrees.format(
+                String before = org.netbeans.modules.nbfx.platform.docking.DockTrees.format(
                         Docking.area().tree());
                 fixtureRef.set(new FloatDisposableFixture(manager, main, content, tab, source, before));
                 WindowOptions options = new WindowOptions(org.netbeans.api.nbfx.shell.WindowKind.FLOATING,
@@ -547,7 +547,7 @@ public class DockUndoTest {
                 f.manager().undo();
                 assertTrue(Docking.area().contains(f.source()));
                 assertEquals(List.of(f.tab()), f.source().getTabs());
-                assertEquals(f.before(), org.netbeans.modules.nbfx.platform.workspace.DockTrees.format(
+                assertEquals(f.before(), org.netbeans.modules.nbfx.platform.docking.DockTrees.format(
                         Docking.area().tree()));
                 assertTrue(f.manager().canRedo());
                 f.manager().redo();
@@ -707,7 +707,7 @@ public class DockUndoTest {
                         main.groupId(), DockPlacement.SPLIT_RIGHT, TransferMode.MOVE, Set.of());
                 DockGroupId group = manager.dock(split).group();
                 NbfxTabPane pane = (NbfxTabPane) tab.getTabPane();
-                String before = org.netbeans.modules.nbfx.platform.workspace.DockTrees.format(
+                String before = org.netbeans.modules.nbfx.platform.docking.DockTrees.format(
                         Docking.area().tree());
                 WindowOptions options = new WindowOptions(org.netbeans.api.nbfx.shell.WindowKind.FLOATING,
                         null, "Group Float", null, null, false, 400, 300, true, false, null);
@@ -717,7 +717,7 @@ public class DockUndoTest {
                 assertTrue(manager.canUndo());
                 manager.undo();
                 assertTrue(Docking.area().contains(pane));
-                assertEquals(before, org.netbeans.modules.nbfx.platform.workspace.DockTrees.format(
+                assertEquals(before, org.netbeans.modules.nbfx.platform.docking.DockTrees.format(
                         Docking.area().tree()));
                 manager.redo();
                 assertFalse(Docking.area().contains(pane));
@@ -764,7 +764,7 @@ public class DockUndoTest {
                         null, "Redock", null, null, false, 400, 300, true, false, null);
                 org.netbeans.api.nbfx.shell.DockWindow window = manager.floatContent(content.id(), options);
                 NbfxTabPane pane = (NbfxTabPane) tab.getTabPane();
-                DockRequest edge = new DockRequest(content.id(), pane.groupId(), PaneRole.MAIN,
+                DockRequest edge = new DockRequest(content.id(), pane.groupId(), org.netbeans.api.nbfx.layout.PaneRole.MAIN,
                         null, DockPlacement.EDGE_BOTTOM, TransferMode.MOVE, Set.of());
 
                 assertTrue(manager.redock(window, edge).decision().allowed());
@@ -864,18 +864,18 @@ public class DockUndoTest {
                 Tab tab = new Tab("Pane");
                 NbfxTabPane.setViewId(tab, "undo.pane.move");
                 NbfxTabPane.attachTab(navigator, tab);
-                String before = org.netbeans.modules.nbfx.platform.workspace.DockTrees.format(
+                String before = org.netbeans.modules.nbfx.platform.docking.DockTrees.format(
                         Docking.area().tree());
 
                 assertTrue(manager.movePaneForGesture(navigator.groupId(),
                         new DropTarget<>(main, Side.RIGHT)));
                 assertTrue(manager.canUndo());
                 manager.undo();
-                assertEquals(before, org.netbeans.modules.nbfx.platform.workspace.DockTrees.format(
+                assertEquals(before, org.netbeans.modules.nbfx.platform.docking.DockTrees.format(
                         Docking.area().tree()));
                 assertSame(navigator, Docking.area().primary(PaneRole.NAVIGATOR.name()));
                 manager.redo();
-                assertTrue(!before.equals(org.netbeans.modules.nbfx.platform.workspace.DockTrees.format(
+                assertTrue(!before.equals(org.netbeans.modules.nbfx.platform.docking.DockTrees.format(
                         Docking.area().tree())));
                 assertSame(navigator, Docking.area().primary(PaneRole.NAVIGATOR.name()));
             } finally {
@@ -911,9 +911,9 @@ public class DockUndoTest {
                 NbfxTabPane source = (NbfxTabPane) Docking.area().split(
                         new DropTarget<>(main, Side.RIGHT));
                 NbfxTabPane.attachTab(source, tab);
-                String before = org.netbeans.modules.nbfx.platform.workspace.DockTrees.format(
+                String before = org.netbeans.modules.nbfx.platform.docking.DockTrees.format(
                         Docking.area().tree());
-                DockRequest request = new DockRequest(content.id(), source.groupId(), PaneRole.MAIN,
+                DockRequest request = new DockRequest(content.id(), source.groupId(), org.netbeans.api.nbfx.layout.PaneRole.MAIN,
                         null, DockPlacement.EDGE_BOTTOM, TransferMode.MOVE, Set.of());
 
                 DockResult result = manager.dock(request);
@@ -924,7 +924,7 @@ public class DockUndoTest {
                 manager.undo();
                 assertTrue(Docking.area().contains(source));
                 assertEquals(List.of(tab), source.getTabs());
-                assertEquals(before, org.netbeans.modules.nbfx.platform.workspace.DockTrees.format(
+                assertEquals(before, org.netbeans.modules.nbfx.platform.docking.DockTrees.format(
                         Docking.area().tree()));
                 assertTrue(manager.canRedo());
                 manager.redo();
@@ -972,7 +972,7 @@ public class DockUndoTest {
                 manager.move(history.id(), navigator.groupId(), -1);
                 assertTrue(manager.canUndo());
 
-                DockRequest relocate = new DockRequest(moved.id(), source.groupId(), PaneRole.MAIN,
+                DockRequest relocate = new DockRequest(moved.id(), source.groupId(), org.netbeans.api.nbfx.layout.PaneRole.MAIN,
                         null, DockPlacement.EDGE_BOTTOM, TransferMode.MOVE, Set.of());
                 assertTrue(manager.dock(relocate).decision().allowed());
                 assertSame(source, movedTab.getTabPane());

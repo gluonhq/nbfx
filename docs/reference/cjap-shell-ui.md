@@ -133,7 +133,7 @@ Workspace / Settings / Diagnostics / Contributions
 | `api.product` | M | product metadata |
 | `api.shell` | T2-FX | shell/frame/context/window/chrome/profiles |
 | `api.layout` | M | layout/area/group/builder/XML/style refs |
-| `api.docking` | T2-FX | hosts/policy/transfer |
+| `api.docking` | T2-FX | policy/request/decision contracts (public host/presentation contracts follow CJAP-5) |
 | `api.content` | T2-FX | content/id/factory/state/sources/drop/overlay host/transfer vocabulary |
 | `api.views` | T2-FX | views/registry/manager/NodeView |
 | `api.actions` | T2-FX | commands/registry/references |
@@ -678,8 +678,9 @@ source. `WindowCompositionResolver` is the runtime selection point:
 
 ### 7.1 Policy specification and evaluation
 
-`DockPolicySpec` is immutable `api.docking` data; `DockPlacement` and `TransferMode` are neutral
-`api.content` values shared by docking and drop handlers:
+`DockPolicySpec` is immutable `org.netbeans.api.nbfx.docking` data; `DockPlacement` and `TransferMode`
+are neutral `api.content` values shared by docking and drop handlers. Target areas are
+`org.netbeans.api.nbfx.layout.PaneRole` logical area identities:
 
 ```java
 public record DockPolicySpec(
@@ -718,7 +719,11 @@ public interface DockPolicy {
 Built-in policies are composed from small predicates. `DockPolicy.fromSpec(spec, contentKinds,
 groupAreas)` executes declarative specifications with injectable identity resolvers. Empty sets are
 unrestricted; rejections use `dock.policy.kind`, `dock.policy.area`, `dock.policy.placement`,
-`dock.policy.mode`, `dock.policy.cross-area` or `dock.policy.float`.
+`dock.policy.mode`, `dock.policy.cross-area` or `dock.policy.float`. A floating group has no logical
+area; an unresolved source area therefore does not trigger the cross-area rejection and structural
+validation remains authoritative for missing identities. The runtime maps logical area roles to the
+legacy permanent pane roles through its running `WindowComposition` mapping, with neutral
+editor/navigator and synthesized-id fallbacks for isolated compositions.
 
 ### 7.2 Placements
 
@@ -735,6 +740,9 @@ shell's default floating-window options; `NEW_WINDOW` remains unsupported until 
 semantics are defined.
 
 ### 7.3 Hosts
+
+The public host/presentation contract below remains a CJAP-5 follow-up; the current
+`platform.docking` module still carries the internal `DockArea` pane-lifecycle `DockHost` SPI.
 
 ```java
 public interface DockHost {

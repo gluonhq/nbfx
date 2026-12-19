@@ -45,12 +45,12 @@ import org.netbeans.api.nbfx.layout.DockGroupId;
 import org.netbeans.api.nbfx.layout.LayoutNode;
 import org.netbeans.api.nbfx.resources.ResourceRef;
 import org.netbeans.api.nbfx.shell.AreaState;
-import org.netbeans.api.nbfx.shell.DockDecision;
-import org.netbeans.api.nbfx.shell.DockPolicy;
-import org.netbeans.api.nbfx.shell.DockPolicySpec;
+import org.netbeans.api.nbfx.docking.DockDecision;
+import org.netbeans.api.nbfx.docking.DockPolicy;
+import org.netbeans.api.nbfx.docking.DockPolicySpec;
 import org.netbeans.api.nbfx.shell.DockWindow;
-import org.netbeans.api.nbfx.shell.DockRequest;
-import org.netbeans.api.nbfx.shell.DockResult;
+import org.netbeans.api.nbfx.docking.DockRequest;
+import org.netbeans.api.nbfx.docking.DockResult;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.shell.SessionWindowState;
 import org.netbeans.api.nbfx.shell.TabHomeResolver;
@@ -66,9 +66,9 @@ import org.netbeans.api.nbfx.views.ViewContent;
 import org.netbeans.modules.nbfx.platform.content.DefaultContentManager;
 import org.openide.util.lookup.Lookups;
 import org.openide.util.test.MockLookup;
-import org.netbeans.modules.nbfx.platform.workspace.DockArea.Anchor;
-import org.netbeans.modules.nbfx.platform.workspace.DockTree;
-import org.netbeans.modules.nbfx.platform.workspace.DockTrees;
+import org.netbeans.modules.nbfx.platform.docking.DockArea.Anchor;
+import org.netbeans.modules.nbfx.platform.docking.DockTree;
+import org.netbeans.modules.nbfx.platform.docking.DockTrees;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -388,7 +388,7 @@ public class WindowManagerTest {
                 assertTrue(createdGroup != null && !createdGroup.equals(main.groupId()));
                 assertEquals(createdGroup, manager.groupOf(content.id()).orElseThrow());
 
-                DockRequest edge = new DockRequest(content.id(), createdGroup, PaneRole.MAIN,
+                DockRequest edge = new DockRequest(content.id(), createdGroup, org.netbeans.api.nbfx.layout.PaneRole.MAIN,
                         null, DockPlacement.EDGE_BOTTOM, TransferMode.MOVE, Set.of());
                 assertTrue(manager.canDock(edge).allowed());
                 DockResult edgeResult = manager.dock(edge);
@@ -637,7 +637,7 @@ public class WindowManagerTest {
                 java.util.Map<String, NbfxTabPane> panes = new java.util.LinkedHashMap<>();
                 panes.put(PaneRole.MAIN.name(), main);
                 panes.put(PaneRole.NAVIGATOR.name(), other);
-                org.netbeans.modules.nbfx.platform.workspace.DockArea<TabPane> area =
+                org.netbeans.modules.nbfx.platform.docking.DockArea<TabPane> area =
                         Docking.create(new WindowComposition(List.of(), null), panes);
                 SlidingArea slides = Docking.runtime().slides();
                 stage = new Stage();
@@ -874,7 +874,7 @@ public class WindowManagerTest {
                 TabPane endpoint = anchor.leaf() == Docking.area().mainPane() ? anchor.farLeaf() : anchor.leaf();
                 TabPane target = endpoint == anchor.leaf() ? anchor.farLeaf() : anchor.leaf();
                 Docking.area().relocate(endpoint,
-                        new org.netbeans.modules.nbfx.platform.workspace.DropTarget<>(target, Side.BOTTOM));
+                        new org.netbeans.modules.nbfx.platform.docking.DropTarget<>(target, Side.BOTTOM));
                 assertTrue(Docking.area().contains(anchor.leaf()));
                 assertTrue(Docking.area().contains(anchor.farLeaf()));
 
@@ -925,9 +925,9 @@ public class WindowManagerTest {
                 DockTree originalShape = Docking.area().tree();
 
                 Docking.area().relocate(a,
-                        new org.netbeans.modules.nbfx.platform.workspace.DropTarget<>(c, Side.BOTTOM));
+                        new org.netbeans.modules.nbfx.platform.docking.DropTarget<>(c, Side.BOTTOM));
                 Docking.area().relocate(d,
-                        new org.netbeans.modules.nbfx.platform.workspace.DropTarget<>(b, Side.TOP));
+                        new org.netbeans.modules.nbfx.platform.docking.DropTarget<>(b, Side.TOP));
 
                 assertTrue(DockTrees.sameShape(originalShape, Docking.area().tree()));
                 assertFalse(originalLeaves.equals(Docking.area().leaves()));
@@ -1180,7 +1180,7 @@ public class WindowManagerTest {
                 assertEquals(group, manager.groupOf(content.id()).orElseThrow());
                 assertEquals(LayoutNode.group(group), window.layout());
 
-                DockRequest edge = new DockRequest(content.id(), group, PaneRole.MAIN,
+                DockRequest edge = new DockRequest(content.id(), group, org.netbeans.api.nbfx.layout.PaneRole.MAIN,
                         null, DockPlacement.EDGE_BOTTOM, TransferMode.MOVE, Set.of());
                 DockResult result = manager.redock(window, edge);
                 assertTrue(result.decision().allowed());
@@ -1337,7 +1337,8 @@ public class WindowManagerTest {
                     created.put(PaneRole.MAIN.name(), main);
                     created.put(PaneRole.NAVIGATOR.name(), navigator);
                     Docking.create(new WindowComposition(List.of(), null), created);
-                    DockPolicySpec spec = new DockPolicySpec(Set.of(), Set.of(PaneRole.NAVIGATOR),
+                    DockPolicySpec spec = new DockPolicySpec(Set.of(),
+                            Set.of(org.netbeans.api.nbfx.layout.PaneRole.SIDE),
                             Set.of(), Set.of(), false, true);
                     DockPolicy policy = DockPolicy.fromSpec(spec,
                             id -> Optional.of(ContentKind.VIEW), WindowManagerTest::roleOfGroup);
@@ -1530,7 +1531,7 @@ public class WindowManagerTest {
                 NbfxTabPane floatingPane = (NbfxTabPane) window.content().root();
                 floatingPane.setAccessibleText(null);
                 DockRequest redock = new DockRequest(floating.id(), floatingPane.groupId(),
-                        PaneRole.NAVIGATOR, navigator.groupId(), DockPlacement.INTO_GROUP,
+                        org.netbeans.api.nbfx.layout.PaneRole.SIDE, navigator.groupId(), DockPlacement.INTO_GROUP,
                         TransferMode.MOVE, Set.of());
                 DockResult result = manager.redock(window, redock);
                 assertFalse(result.decision().allowed());
@@ -1663,10 +1664,15 @@ public class WindowManagerTest {
         });
     }
 
-    private static Optional<PaneRole> roleOfGroup(DockGroupId group) {
+    private static Optional<org.netbeans.api.nbfx.layout.PaneRole> roleOfGroup(DockGroupId group) {
         for (TabPane pane : NbfxTabPane.tabPanes()) {
             if (pane instanceof NbfxTabPane nbfx && nbfx.groupId().equals(group)) {
-                return Optional.of(nbfx.role());
+                if (nbfx.role() == PaneRole.MAIN) {
+                    return Optional.of(org.netbeans.api.nbfx.layout.PaneRole.MAIN);
+                }
+                if (nbfx.role() == PaneRole.NAVIGATOR) {
+                    return Optional.of(org.netbeans.api.nbfx.layout.PaneRole.SIDE);
+                }
             }
         }
         return Optional.empty();

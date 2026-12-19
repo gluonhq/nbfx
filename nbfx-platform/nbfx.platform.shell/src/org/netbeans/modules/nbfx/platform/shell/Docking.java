@@ -23,9 +23,9 @@ import org.netbeans.api.nbfx.shell.WindowManager;
 
 import org.netbeans.api.nbfx.views.DockLocation;
 import org.netbeans.api.nbfx.views.ViewArea;
-import org.netbeans.modules.nbfx.platform.workspace.DockArea;
-import org.netbeans.modules.nbfx.platform.workspace.DockTree;
-import org.netbeans.modules.nbfx.platform.workspace.WindowLayoutRegistry;
+import org.netbeans.modules.nbfx.platform.docking.DockArea;
+import org.netbeans.modules.nbfx.platform.docking.DockTree;
+import org.netbeans.modules.nbfx.platform.docking.WindowLayoutRegistry;
 import java.util.Map;
 import javafx.scene.control.TabPane;
 

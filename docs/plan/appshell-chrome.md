@@ -650,7 +650,7 @@ Implemented in this increment:
   `Docking.create` applies it when its permanent roles match.
 - `ViewSpec`/`ViewRegistry`/`ViewAreaRegistry` are `api.views` 1.9; the window-state/lifecycle
   types (`WindowSystem`, `WindowSink`, `WindowState`, `AreaState`, `WindowSystemListener`) are
-  `api.shell`; `platform.workspace` keeps the docking model and `ViewStateStore` internal.
+  `api.shell`; `platform.docking` keeps the docking model and `ViewStateStore` internal.
 
 Still imperative:
 

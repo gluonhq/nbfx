@@ -27,7 +27,7 @@ import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import org.junit.Test;
 import org.netbeans.api.nbfx.shell.PaneRole;
-import org.netbeans.modules.nbfx.platform.workspace.DockArea;
+import org.netbeans.modules.nbfx.platform.docking.DockArea;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 
 import static org.junit.Assert.assertEquals;

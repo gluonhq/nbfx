@@ -1731,7 +1731,7 @@ in a module of its own next to `nbfx.structure.java` (§23):
   `platform/core.windows/src/org/netbeans/core/windows/view/DefaultView.java:89` (`guessSlideSide`),
   `platform/o.n.swing.tabcontrol/src/org/netbeans/swing/tabcontrol/plaf/AquaViewTabDisplayerUI.java:249-273`
   (minimize / pin / restore-group buttons), `.../plaf/Bundle.properties` (`Tip_Minimize_Window_Group`,
-  `Tip_Restore_Window_Group`, `Tip_Pin`); nbfx: `nbfx-platform/nbfx.platform.workspace/src/.../DockArea.java`
+  `Tip_Restore_Window_Group`, `Tip_Pin`); nbfx: `nbfx-platform/nbfx.platform.docking/src/.../DockArea.java`
   (`minimize`/`restore`/`Anchor`), `nbfx-ide/nbfx.ui/src/.../shell/{SlidingArea,SlideBar}.java`.
 - Swing Java navigator (§23 reference): `java/java.navigation/src/org/netbeans/modules/java/navigation/`
   (`ClassMemberPanel.java`, `ClassMemberPanelUI.java`, `actions/`), `java/beans/src/org/netbeans/modules/beans/BeanPanel.java`;
