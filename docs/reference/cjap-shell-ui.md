@@ -1767,16 +1767,19 @@ public record ViewKindInfo(ViewKind kind, String displayName, int position) {}
 public interface NodeModel extends Lookup.Provider {
     String id();
     String displayName();
-    ResourceRef icon();
-    ChildrenModel children();
+    default ResourceRef icon() { return null; }
+    default ChildrenModel children() { return ChildrenModel.empty(); }
+    @Override default Lookup getLookup() { return Lookup.EMPTY; }
 }
 
 public interface ChildrenModel {
     List<NodeModel> children();
     void addChangeListener(Runnable listener);
     void removeChangeListener(Runnable listener);
+    static ChildrenModel empty() { ... }
 }
 
+@FunctionalInterface
 public interface ChildFactory {
     ChildrenModel create(NodeModel parent);
 }
@@ -1788,10 +1791,21 @@ public interface ChildFactory {
 public record ExplorerContext(
         List<NodeModel> selected,
         Lookup mergedLookup,
-        NodeModel focusOwner) {}
+        NodeModel focusOwner) {
+    static ExplorerContext empty();
+}
 ```
 
-No `Action[]` and no `DataObject`/`DataNode`.
+`NodeModel` defaults make leaves and lookup-free nodes ergonomic; `children()` returns
+`ChildrenModel.empty()` by default and `icon()` may be `null`. `ChildrenModel.children()` returns an
+immutable snapshot and listeners are notified when it changes; `empty()` is a shared immutable
+child model. `SimpleNodeModel` (immutable id/display name/icon/children/lookup; null children/lookup map to
+empty, null id/name throw NPE, blank id/name throw IAE) and `SimpleChildrenModel` (mutable child
+snapshot with listener notifications on the calling thread; one failing listener is logged and
+does not stop the others) are headless convenience implementations alongside the interfaces.
+`ExplorerContext` defensively copies its selection, requires non-null selection/lookup with no null
+nodes and unique non-null selected node ids, allows a nullable `focusOwner`, and has an `empty()`
+value. No `Action[]`, no JavaFX and no `DataObject`/`DataNode`.
 
 ### 13.2 `NodeView`
 

@@ -142,11 +142,17 @@ org.netbeans.api.nbfx.layout.ViewAreaRegistration
 org.netbeans.api.nbfx.layout.ViewAreaRegistrations
 org.netbeans.api.nbfx.layout.ViewAreaVisibility
 org.netbeans.api.nbfx.multiview.MultiViews
+org.netbeans.api.nbfx.nodes.ChildFactory
+org.netbeans.api.nbfx.nodes.ChildrenModel
+org.netbeans.api.nbfx.nodes.ExplorerContext
+org.netbeans.api.nbfx.nodes.NodeModel
 org.netbeans.api.nbfx.nodes.PropertiesProvider
 org.netbeans.api.nbfx.nodes.PropertyListener
 org.netbeans.api.nbfx.nodes.PropertyModel
 org.netbeans.api.nbfx.nodes.PropertySetModel
 org.netbeans.api.nbfx.nodes.PropertySubscription
+org.netbeans.api.nbfx.nodes.SimpleChildrenModel
+org.netbeans.api.nbfx.nodes.SimpleNodeModel
 org.netbeans.api.nbfx.nodes.SimplePropertyModel
 org.netbeans.api.nbfx.nodes.SimplePropertySetModel
 org.netbeans.api.nbfx.options.OptionsContainerRegistration

@@ -44,7 +44,7 @@ and focus/window commands. The remaining plan phases are:
 | T2 Product, shell regions and chrome | partial (product metadata, build-time `platform.product` descriptor loader/provider generator with family/variant NBM cluster/kit selection plans, shell runtime composition/`ShellBranding` hooks, embedded shell mode via `ShellEmbedding`, regions, contributions, action references, provider/frame/context, profiles landed) | downstream cluster/kit build validation/template wiring (CJAP-7); overlays and final API-surface cleanup remain |
 | T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide; `api.docking` policy/request split and `platform.docking` rename landed) | public host/controller and presentation contracts, `NEW_WINDOW` semantics, remaining focus-within ordering |
 | T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router, `ContentSource`/`SourceHandler` + `SourceRouter` + `ContentManager.open(ContentSource)`) | `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, editor/file-open source wiring, render-loop contract |
-| T5 Nodes and scoped actions | partial (property model/sheet landed; action resolve/context read and T5.3 lookup-scoped action resolution landed with `createScoped` provider APIs removed) | `NodeModel`/children/explorer context, `NodeView`, `NodeContextMenuBuilder`, scoped consumer migration, remove old context-menu contributor APIs |
+| T5 Nodes and scoped actions | partial (property model/sheet and `api.nodes` 1.1 `NodeModel`/`ChildrenModel`/`ChildFactory`/`ExplorerContext` + simple headless implementations landed; action resolve/context read and T5.3 lookup-scoped action resolution landed with `createScoped` provider APIs removed) | `NodeView` renderer, `NodeContextMenuBuilder`, scoped consumer migration, remove old context-menu contributor APIs |
 | T6 Theme, design, status and overlays | partial (`api.theme` module and contracts, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation landed; legacy theme engine retained behind the manager) | full legacy `NbfxTheme` call-site migration and removal of its public static surface, `@ThemeRegistration`, embedded `HostTheme` consumption, product theme-policy wiring, `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
 | T7 Services, extensions and build | not started | workspace/settings/dialogs/diagnostics/extensions modules, NBM/product packaging and templates |
 | T8 Migration, conformance and freeze | not started | consumer migration and old-API deletion, reference product, four usage scenarios, a11y/perf/leak gates and API freeze |
@@ -64,7 +64,10 @@ runtime product composition and publishes it for identity/style/icons and `Shell
 a host mounts the composed shell root in its own scene without owning a stage, theme or session. The
 first CJAP-4 source slice landed: `api.content` 1.7 `ContentSource`/`SourceHandler`,
 `ContentManager.open(ContentSource)` and `platform.content.SourceRouter`; editor/file-open source wiring
-and `Document`/`EditorProvider` integration remain. The T5.3 lookup-scoped action slice landed: `api.actions` 2.9 removes editor-document-specific `createScoped`
+and `Document`/`EditorProvider` integration remain. The T5.1 toolkit-free explorer model landed in
+`api.nodes` 1.1 (`NodeModel`/`ChildrenModel`/`ChildFactory`/`ExplorerContext` and simple headless
+implementations); `NodeView` rendering and scoped context menus follow. The T5.3 lookup-scoped action
+slice landed: `api.actions` 2.9 removes editor-document-specific `createScoped`
 provider methods; context-bound commands resolve through `Command.forContext(Lookup)`/`ActionRegistry.resolve(id, Lookup)`,
 with `SourceElement`/`IdeShellCommandResolver` building changing `ProxyLookup` contexts and shell close
 commands reading the lookup document. The resolved `LayoutSpec` is authoritative (including the neutral
@@ -610,6 +613,16 @@ Acceptance: session restore with missing/unknown content is deterministic.
 - Typed Lookup; no `Action[]`.
 
 Acceptance: structure/navigator model works headlessly.
+
+Landed: `api.nodes` 1.1 adds `NodeModel` (stable id, display name, defaults for optional
+`ResourceRef` icon, `ChildrenModel.empty()` children and `Lookup.EMPTY` lookup), `ChildrenModel`
+(immutable snapshot + change listeners + shared `empty()`), functional `ChildFactory` and immutable
+`ExplorerContext` (defensive selection copy, merged lookup, nullable focus owner, `empty()`). Added
+`SimpleNodeModel`/`SimpleChildrenModel` headless conveniences with null/blank validation, documented
+empty defaults, snapshot/listener semantics and failing-listener logging/isolation. `ExplorerContext`
+validates unique non-null selected ids. The model has no JavaFX or `Action[]`/`DataObject` type;
+tests prove a child-factory tree and selection context work headlessly. NodeView renderer and scoped
+context-menu/action consumers follow in T5.2-T5.4.
 
 #### T5.2 — NodeView renderer
 

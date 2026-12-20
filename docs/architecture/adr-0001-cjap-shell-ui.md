@@ -944,6 +944,34 @@ split/minimize/maximize/drop behavior and tests are preserved.
   discovery. Editor/file-open call-site migration and `Document`/`EditorProvider` integration remain
   follow-up T4 work.
 
+### 36. Review resolution: toolkit-free explorer model
+
+- `api.nodes` 1.1 adds the M-tier explorer model: `NodeModel extends Lookup.Provider` (id, display
+  name, optional `ResourceRef` icon, child model and typed lookup), `ChildrenModel` (immutable
+  children snapshot plus change listeners and a shared empty model), functional `ChildFactory` and
+  immutable `ExplorerContext` (ordered selection copy, merged lookup and nullable focus owner).
+  The module depends only on `api.resources` and `org.openide.util.lookup`; there is no JavaFX,
+  `Action[]`, `DataObject` or `DataNode` type.
+- Defaults keep simple nodes concise: icon is `null`, children is `ChildrenModel.empty()` and the
+  lookup is `Lookup.EMPTY`. `SimpleNodeModel` and `SimpleChildrenModel` give headless products/tests
+  ready implementations; `SimpleNodeModel` maps null children/lookup to empty and rejects null or
+  blank ids/names (NPE vs IAE). `SimpleChildrenModel` rejects null nodes, returns immutable
+  snapshots, is thread-safe for snapshots, notifies only on actual list changes on the calling
+  thread and isolates/logs a failing listener so remaining observers still run. `ExplorerContext`
+  rejects null selection/lookup/selected nodes and null or duplicate selected ids, and exposes
+  `empty()`.
+- UX/architecture review: keep the model toolkit-free and headless so structure/navigator models
+  can be tested without starting JavaFX; publish selections as one immutable context instead of an
+  `Action[]`; validate unique selected node ids so one logical node cannot appear twice in a
+  selection; keep IDs and display names validated for simple nodes; document simple-node
+  null/empty normalization and listener thread/exception behaviour; and keep the public surface
+  small (no renderer or context-menu types in this slice). `NodeView`, scoped action/context-menu
+  wiring and explorer consumers remain follow-up T5 work.
+- Tests cover leaf defaults, simple node metadata/lookup/null-blank validation, child snapshot
+  immutability, single notification per change, listener removal/null rejection and failing-listener
+  isolation, functional child-factory tree traversal and `ExplorerContext`
+  copying/null/duplicate-id validation/emptiness.
+
 
 ## Consequences
 
