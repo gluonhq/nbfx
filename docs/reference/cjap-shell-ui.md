@@ -1813,15 +1813,38 @@ value. No `Action[]`, no JavaFX and no `DataObject`/`DataNode`.
 
 ```java
 public interface NodeView {
+    enum Kind { TREE, LIST, TREE_TABLE, TABLE }
     Node node();
     void setRoot(NodeModel root);
     ExplorerContext selection();
     void setContextMenuBuilder(NodeContextMenuBuilder builder);
+    default void dispose() {}
+}
+
+@FunctionalInterface
+public interface NodeContextMenuBuilder {
+    List<MenuItem> itemsFor(ExplorerContext context);
+}
+
+public interface NodeViewFactory {
+    NodeView create(NodeView.Kind kind);
+    static NodeViewFactory defaultFactory();
 }
 ```
 
-Implementations support tree/list/tree-table/table, custom cells, badges, icons, DnD, inline
-rename, multi-select, grouping/filter/sort and accessibility.
+`NodeViewFactory` is the platform service contract; `platform.nodes` registers the default JavaFX
+renderer and products obtain it via `NodeViewFactory.defaultFactory()` without importing T0
+classes. Tree and tree-table kinds show the root row and lazily materialize/refresh expanded
+descendants; list/table kinds show the root's children. All kinds support multiple selection and
+preserve selection when child models refresh; the focus owner comes from the control's focus model
+when focused. Selection and focused node lookups are published as `ExplorerContext`; `ResourceRef`
+icons resolve through the owning module class loader (with optional `_dark` themed drawings and
+missing module/resource skip), controls expose accessible names, and an optional
+`NodeContextMenuBuilder` supplies fresh `MenuItem`s on menu opening (builder failures are logged
+and yield an empty menu). Mutations and selection reads run on the JavaFX Application Thread;
+`setRoot(null)` clears and `dispose()` is idempotent and clears selection state. The default
+renderer provides icon/name cells today; custom cells, badges, DnD, inline rename,
+grouping/filter/sort and the layer-backed context-menu migration remain follow-up work.
 
 ## 14. Styling and theming
 

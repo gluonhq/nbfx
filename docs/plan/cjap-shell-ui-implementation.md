@@ -44,7 +44,7 @@ and focus/window commands. The remaining plan phases are:
 | T2 Product, shell regions and chrome | partial (product metadata, build-time `platform.product` descriptor loader/provider generator with family/variant NBM cluster/kit selection plans, shell runtime composition/`ShellBranding` hooks, embedded shell mode via `ShellEmbedding`, regions, contributions, action references, provider/frame/context, profiles landed) | downstream cluster/kit build validation/template wiring (CJAP-7); overlays and final API-surface cleanup remain |
 | T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide; `api.docking` policy/request split and `platform.docking` rename landed) | public host/controller and presentation contracts, `NEW_WINDOW` semantics, remaining focus-within ordering |
 | T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router, `ContentSource`/`SourceHandler` + `SourceRouter` + `ContentManager.open(ContentSource)`) | `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, editor/file-open source wiring, render-loop contract |
-| T5 Nodes and scoped actions | partial (property model/sheet and `api.nodes` 1.1 `NodeModel`/`ChildrenModel`/`ChildFactory`/`ExplorerContext` + simple headless implementations landed; action resolve/context read and T5.3 lookup-scoped action resolution landed with `createScoped` provider APIs removed) | `NodeView` renderer, `NodeContextMenuBuilder`, scoped consumer migration, remove old context-menu contributor APIs |
+| T5 Nodes and scoped actions | partial (property model/sheet, `api.nodes` 1.1 `NodeModel`/`ChildrenModel`/`ChildFactory`/`ExplorerContext` + simple headless implementations, `api.views` 1.14 `NodeView`/`NodeContextMenuBuilder`/`NodeViewFactory` and `platform.nodes` default tree/list/tree-table/table renderer landed; action resolve/context read and T5.3 lookup-scoped action resolution landed with `createScoped` provider APIs removed) | custom cells/badges/DnD/inline rename/grouping/filter/sort, layer-backed `NodeContextMenuBuilder`, scoped consumer migration, remove old context-menu contributor APIs |
 | T6 Theme, design, status and overlays | partial (`api.theme` module and contracts, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation landed; legacy theme engine retained behind the manager) | full legacy `NbfxTheme` call-site migration and removal of its public static surface, `@ThemeRegistration`, embedded `HostTheme` consumption, product theme-policy wiring, `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
 | T7 Services, extensions and build | not started | workspace/settings/dialogs/diagnostics/extensions modules, NBM/product packaging and templates |
 | T8 Migration, conformance and freeze | not started | consumer migration and old-API deletion, reference product, four usage scenarios, a11y/perf/leak gates and API freeze |
@@ -66,7 +66,10 @@ first CJAP-4 source slice landed: `api.content` 1.7 `ContentSource`/`SourceHandl
 `ContentManager.open(ContentSource)` and `platform.content.SourceRouter`; editor/file-open source wiring
 and `Document`/`EditorProvider` integration remain. The T5.1 toolkit-free explorer model landed in
 `api.nodes` 1.1 (`NodeModel`/`ChildrenModel`/`ChildFactory`/`ExplorerContext` and simple headless
-implementations); `NodeView` rendering and scoped context menus follow. The T5.3 lookup-scoped action
+implementations). The T5.2 default `NodeView` renderer landed in `api.views` 1.14/`platform.nodes`
+(tree/list/tree-table/table, selection contexts, module-resolved icons, child subscriptions, context-menu
+hook and a11y); advanced cells, DnD, rename, grouping and layer-backed context menus follow. The T5.3
+lookup-scoped action
 slice landed: `api.actions` 2.9 removes editor-document-specific `createScoped`
 provider methods; context-bound commands resolve through `Command.forContext(Lookup)`/`ActionRegistry.resolve(id, Lookup)`,
 with `SourceElement`/`IdeShellCommandResolver` building changing `ProxyLookup` contexts and shell close
@@ -630,6 +633,18 @@ context-menu/action consumers follow in T5.2-T5.4.
 - Custom cells, badges, icons, DnD, inline rename, multi-select, grouping/filter/sort, a11y.
 
 Acceptance: one renderer serves all M0 explorer scenarios.
+
+Landed: `api.views` 1.14 adds `NodeView` (`TREE`/`LIST`/`TREE_TABLE`/`TABLE`, root/selection/
+context-menu/dispose contract), `NodeContextMenuBuilder` and the `NodeViewFactory` platform service.
+`platform.nodes` registers `DefaultNodeViewFactory`/`DefaultNodeView`: four JavaFX controls over
+`NodeModel` with icon/name cells (themed `ResourceRef` icons resolved through the owning module,
+missing module/resources skipped), lazy tree/tree-table expansion and `ChildrenModel`
+refresh/detachment with selection preserved across list/table refreshes, multiple selection and
+focus-model focus owner published as `ExplorerContext` with merged lookups, context-menu builder
+invocation (failures logged and shown empty), accessible names and FX-thread checks. Tests cover
+service discovery, all kinds, selection/focus/context-menu, dynamic child updates, disposal,
+module icon/missing fallback and off-FX rejection. Custom cells, badges, DnD, inline rename,
+grouping/filter/sort and layer-backed context-menu migration remain follow-up T5 work.
 
 #### T5.3 — Scoped actions
 

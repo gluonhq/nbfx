@@ -343,7 +343,7 @@ plugin implements is not yet in its API/SPI packages.
 | Module | Tier | State | Contents |
 |---|---|---|---|
 | `api.actions` | T2-FX | **landed (2.9); CJAP-2 references landed** | `Command`, `CommandsProvider`, `ActionRegistry` (`resolve(id, Lookup)`/`Command.forContext`), `KeyMap`, `ActionContext`, `@ActionRegistration`, `@ActionReference(s)`, generic `ActionIds` (IDE ids live in `ide.workbench.IdeActionIds`); CJAP-2 adds reusable context/profile references and profile-only surface reads (#248); 2.9 removes editor-document-specific `createScoped` provider methods in favour of lookup-scoped resolution |
-| `api.views` | T2-FX | **landed (1.9); CJAP-5 extends** | `ViewProvider`, `ViewManager`, `ViewSpec`, `ViewRegistry`, `ViewAreaRegistry`, `FileSelectionContext`, `ViewArea`, `DockLocation`, `ViewKind`, `PaneKind`, `@ViewRegistration`, `@AreaRegistration`, `@MenuRegistration(s)`, `@ToolbarRegistration(s)`, plus the CJAP `ViewContent`/profile-aware surfaces landed in #248–#252; dynamic views, tab/group metadata and per-view state remain follow-up |
+| `api.views` | T2-FX | **landed (1.14); CJAP-5 extends** | `ViewProvider`, `ViewManager`, `ViewSpec`, `ViewRegistry`, `ViewAreaRegistry`, `FileSelectionContext`, `ViewArea`, `DockLocation`, `ViewKind`, `PaneKind`, `@ViewRegistration`, `@AreaRegistration`, `@MenuRegistration(s)`, `@ToolbarRegistration(s)`, plus the CJAP `ViewContent`/profile-aware surfaces landed in #248–#252 and `NodeView`/`NodeViewFactory`/`NodeContextMenuBuilder` in 1.14; dynamic views, tab/group metadata and per-view state remain follow-up |
 | `api.status` | T2-FX | **landed** | `StatusElement`, `StatusElementSpec`, `StatusElementEntry`, `StatusElementRegistry`, `StatusAlignment`, `StatusMessageService`, `@StatusRegistration`; `platform.status` is the T0 renderer |
 | `api.shell` | T2-FX | **landed; CJAP-2/CJAP-3/CJAP-5 windows landed** | `ShellWindow`, `WindowManager`, `PaneRole`, `ShellContext`, `ShellCommandResolver`, `ShellIconProvider`, `ShellWindowProvider`, `@OnUiReady`, window-environment capabilities, shutdown, and the window-system/session contracts; CJAP adds `ShellProvider`/`ShellFrame`, `ShellContribution`/registry, `ShellProfileSpec`/registry/resolver, `ChromeProfilePolicyProvider`, `ShellRegionHost`, `WindowKind`/`WindowDecoration`/`WindowOptions`, `WindowContent`/`WindowContentState`/`DockWindow`, `WindowClosePolicy`, `SessionState`/`SessionWindowState`, `ActiveWindowContext` (#248–#252), embedded composition (`ShellEmbedding`, `ShellEmbeddingProvider`) in 1.31. Docking request/policy types moved to `api.docking` in 1.29; `ShellContext.product()` added in 1.30. Legacy `ShellBranding`, `ShellChromeProvider` and `WindowPane*` remain compatibility adapters until C8 |
 | `api.product` | M | **landed — CJAP-2** | `Product`, `ProductProvider`, `ProductIdentity`, `ProductIcons`, `ProductStyle`, `DesktopAssociation`, `AboutInfo`; immutable metadata, string policy ids and exactly-one provider discovery; no feature-pack API |
@@ -427,7 +427,7 @@ generated, per-module report (`build/api-audit.txt`); it is a report, not a gate
 | `platform.theme` | theme manager, light/dark palettes, branding, editor syntax palettes | **landed legacy + CJAP-3 foundation** (light/dark palettes, token providers, OS light/dark; `DefaultThemeManager` service, live mode+accent overlays, typed token snapshots and theme-scoped `Parent` stylesheets). `NbfxTheme` remains a temporary public static adapter until call sites migrate and it is internalized |
 | `platform.settings` | settings storage UI (preferences browser, export/import) | planned — M1 |
 | `platform.options` | options window (categories, tabs, search, validity) | **T0** implementation; the panel SPI and displayer live in `api.options` (#162); no public package, spec, arch or apichanges |
-| `platform.nodes` | FX node views + generic property sheet; project/editor property contributors live in `ide.workbench` | property sheet on `api.nodes`/`api.property` landed; `api.nodes` 1.1 explorer model landed, NodeView renderer planned T5.2/M1; T0 implementation with no public package |
+| `platform.nodes` | FX node views + generic property sheet; project/editor property contributors live in `ide.workbench` | property sheet on `api.nodes`/`api.property` landed; `api.nodes` 1.1 explorer model and `platform.nodes` default `NodeViewFactory`/`DefaultNodeView` (tree/list/tree-table/table, selection contexts, icons, child subscriptions, context-menu hook, a11y) landed; advanced cells/DnD/rename/grouping/filter/sort remain M1; T0 implementation with no public package |
 | `platform.output` | Output window and console service behind `api.output` | **T0** implementation (#171): pane-styled console tabs, tool bar (re-run, stop), read-only `RichTextArea` over a line model coloured by `OutputKind` through `-nbfx-output-*` theme tokens, NetBeans' context menu (copy, wrap, font size, save, clear, close); no public package, spec, arch or apichanges; **window parity M1** (§11 W3b) |
 | `platform.execution` | process launcher, pumps, PTY (JLine), cancellation | planned — M1 (process first; terminal separate) |
 | `platform.terminal` | VT/xterm model + FX renderer + tabs | planned — M2, after the VT parser/library decision in M1 |
@@ -547,7 +547,7 @@ works), `partial` (the API/SPI is not yet the contract a plugin can implement), 
 | Options | `platform.options` + `api.options` | **landed (#162)**; `platform.options` is T0, the controller/displayer contract is `api.options` |
 | Settings | `platform.settings` + `api.settings` | planned — CJAP-6/M0: app/workspace/plugin scopes, migration, export/import |
 | Wizards | `platform.wizard` + `api.wizard` | **landed**: `Wizard`/`WizardPanel`/`WizardEntry`/`WizardRegistry`/`WizardDisplayer` are `api.wizard`; `platform.wizard` is the T0 themed dialog |
-| Nodes/explorer + property sheet | `platform.nodes` + `api.nodes` + `api.property` + `platform.design` | property model and sheet landed; `api.nodes` 1.1 adds the toolkit-free explorer model (`NodeModel`/`ChildrenModel`/`ChildFactory`/`ExplorerContext` + simple headless implementations); the public `NodeView` tree/list/tree-table/table with product cells, DnD, rename, multi-select, grouping and a11y remains T5.2 |
+| Nodes/explorer + property sheet | `platform.nodes` + `api.nodes` + `api.property` + `api.views` + `platform.design` | property model and sheet landed; `api.nodes` 1.1 adds the toolkit-free explorer model (`NodeModel`/`ChildrenModel`/`ChildFactory`/`ExplorerContext` + simple headless implementations); `api.views` 1.14 `NodeView`/factory/context-menu builder and `platform.nodes` default tree/list/tree-table/table renderer landed with selection, icons, child subscriptions and a11y; advanced cells, DnD, rename, grouping/filter/sort remain follow-up |
 | Dialogs, notifications | `platform.dialogs` + `api.dialogs` + `platform.design` | **API partial (`ErrorReporter` only); CJAP-6 adds notifications/toasts, exception view, About/Diagnostics, file chooser, close/dirty guard and external-change prompts** |
 | Progress | `platform.progress` + `api.progress` | landed |
 | Output | `platform.output` + `api.output` | output UI landed (tabs, tool bar, rich-text console, context menu); `platform.output` is T0 and the console contract is `api.output` (#171, partial); **contract completion + window parity M1** |
@@ -1080,7 +1080,10 @@ foundation (`api.theme` contracts, `DefaultThemeManager`, mode+accent overlays, 
 stage/theme/session takeover), the first CJAP-4 source slice (`ContentSource`/`SourceHandler`,
 `ContentManager.open(ContentSource)` and `platform.content.SourceRouter`), and the T5.1 toolkit-free
 explorer model (`api.nodes` 1.1 `NodeModel`/`ChildrenModel`/`ChildFactory`/`ExplorerContext` and simple
-headless implementations)). `NodeView` rendering and scoped context menus follow. Downstream cluster/kit
+headless implementations)). The T5.2 default `NodeView` renderer then landed in `api.views` 1.14/`platform.nodes`
+(tree/list/tree-table/table, selection contexts, module-resolved icons, child subscriptions,
+context-menu hook and a11y); advanced cells, DnD, rename, grouping and layer-backed context menus
+follow. Downstream cluster/kit
 build validation/template wiring (CJAP-7) remains; the rest of CJAP-3, CJAP-4/CJAP-5, CJAP-6, CJAP-7 and
 CJAP-8 remain; see `cjap-shell-ui-implementation.md` §0 for the phase breakdown.
 `cjap-shell-ui-implementation.md` §0 for the phase breakdown.
@@ -1317,7 +1320,9 @@ host-owned scene without stage, theme or session takeover. The first CJAP-4 sour
 `api.content` 1.7 `ContentSource`/`SourceHandler`, `ContentManager.open(ContentSource)` and
 `platform.content.SourceRouter`; editor/file-open wiring and `Document`/`EditorProvider` integration
 remain. The T5.1 toolkit-free explorer model landed in `api.nodes` 1.1 (`NodeModel`/`ChildrenModel`/
-`ChildFactory`/`ExplorerContext` and simple headless implementations); `NodeView` rendering and scoped
+`ChildFactory`/`ExplorerContext` and simple headless implementations). The T5.2 default `NodeView` renderer landed in `api.views` 1.14/
+`platform.nodes` (tree/list/tree-table/table, selection contexts, module-resolved icons, child
+subscriptions, context-menu hook and a11y); advanced cells, DnD, rename, grouping and layer-backed
 context menus follow. Downstream cluster/kit build validation/template wiring remains CJAP-7. CJAP-3 has
 started: `api.theme` owns the theme contracts and `platform.theme` implements `ThemeManager`, typed tokens,
 mode+accent and `ThemeScope`; legacy `NbfxTheme` migration, `HostTheme` wiring and `platform.design` follow.
