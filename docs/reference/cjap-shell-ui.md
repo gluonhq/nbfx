@@ -1640,7 +1640,7 @@ Files and URIs are sources, not content kinds.
 
 ```java
 public interface ContentManager {
-    void open(ContentSource source);
+    default void open(ContentSource source) throws ContentCreationException;
     void open(Content content);
     void close(Content content);
     Optional<Content> find(ContentId id);
@@ -1648,6 +1648,12 @@ public interface ContentManager {
     ObservableValue<Content> activeContent();
 }
 ```
+
+The default `open(ContentSource)` keeps older custom managers source-compatible; the platform
+`platform.content.DefaultContentManager` implements it through `SourceRouter`. A source is opened
+into one or more contents (for multi-file or multi-result handlers), all registered with the
+manager; a source no handler accepts or a handler that returns no content reports a
+`ContentCreationException` with the source kind/handler context.
 
 ### 11.5 `EditorDocument` and `EditorService`
 
@@ -1659,6 +1665,43 @@ optional; text/navigation/preview/state are capabilities.
 
 `EditorPreview`, `OpenSources`, `FileSelectionContext` and `FileTypes` remain useful facades over
 the generic model.
+
+### 11.6 ContentSource and SourceHandler
+
+```java
+public record ContentSource(TransferKind kind, Lookup data) {
+    static ContentSource of(TransferKind kind, Lookup data);
+    static ContentSource of(TransferKind kind, Object... data);
+}
+
+public interface SourceHandler {
+    Set<TransferKind> sourceKinds();
+    default int priority() { return 0; }
+    default boolean canHandle(ContentSource source) { return true; }
+    List<Content> open(ContentSource source) throws ContentCreationException;
+}
+```
+
+`ContentSource` is a neutral request to open content: `TransferKind` classifies the source
+(`FILES`, `URIS`, `TEXT`, `CONTENT`, `NODES` or a product-defined kind) and the lookup carries the
+concrete values, so a multi-file source carries every file and base content does not require a
+`FileObject`. Conventions for neutral kinds are files/`Path`/`FileObject` in `FILES`, `URI` in
+`URIS`, `String` in `TEXT`, content ids/instances in `CONTENT` and node model values in `NODES`;
+handlers inspect only the types they understand.
+
+`SourceHandler` is a `Lookup` service with its accepted source kinds, optional priority and
+handling predicate. `platform.content.SourceRouter.open(source)` discovers handlers deterministically
+(higher priority first, class-name tie-break), consults only handlers whose kinds contain the source
+kind and whose `canHandle` accepts it, and stops at the first handler that owns the source. That
+handler must return a non-empty list of non-null contents with unique non-null ids; an empty/null,
+duplicate or null-id result, a runtime failure or a thrown `ContentCreationException` fails the open
+without falling through to another handler and before any content is registered. Runtime failures
+are wrapped in `ContentCreationException` naming the handler and source kind. No matching handler
+returns empty from the router and makes `ContentManager.open(source)` throw
+`ContentCreationException` naming the source kind. Each returned content is opened in order, so
+the first becomes active when the manager was empty. Tests cover file/URI/text/node routing,
+priority/predicate/class-name ordering, multi-file opening, invalid results, runtime and checked
+handler failures and lookup discovery.
 
 ## 12. Views
 
