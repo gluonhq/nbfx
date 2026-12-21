@@ -117,6 +117,25 @@ public class GitIgnoreTest {
     }
 
     @Test
+    public void whatCanBeDoneIsToldOfThoseTheActionsAreOfAndNotOfOneInsideAnother() throws Exception {
+        write("out/a/kept.txt", "kept\n");
+        GitRefsTest.git(root, "add", "out/a/kept.txt");
+        GitRefsTest.git(root, "commit", "--quiet", "-m", "kept");
+        write("out/a/made.txt", "made\n");
+        // The file git keeps is in the folder, which is the one that is ignored: as the action does.
+        List<Path> selected = List.of(root.resolve("out/a"), root.resolve("out/a/kept.txt"));
+        assertEquals(List.of(root.resolve("out/a")), GitBrowserActions.Chosen.of(root, selected).paths());
+        assertEquals(new GitIgnore.State(true, false), GitIgnore.state(root, selected));
+        assertEquals("alone, it cannot be", new GitIgnore.State(false, false),
+                GitIgnore.state(root, List.of(root.resolve("out/a/kept.txt"))));
+        // Of nothing, and with one that is not in the working tree: nothing can be done.
+        assertEquals(List.of(), GitBrowserActions.Chosen.of(root, List.of()).paths());
+        assertEquals(new GitIgnore.State(false, false), GitIgnore.state(root, List.of()));
+        assertEquals(new GitIgnore.State(false, false),
+                GitIgnore.state(root, List.of(root.resolve("out/a"), root.getParent().resolve("elsewhere"))));
+    }
+
+    @Test
     public void whatGitKeepsAndWhatIsIgnoredAlreadyAreSaidAndNothingIsWritten() throws Exception {
         // A file git keeps is not ignored, whatever the file says.
         assertEquals(new GitIgnore.State(false, false), GitIgnore.state(root, root.resolve("pom.xml")));

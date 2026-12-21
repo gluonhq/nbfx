@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javafx.application.Platform;
 import org.openide.util.RequestProcessor;
 
@@ -41,6 +43,8 @@ import org.openide.util.RequestProcessor;
  * @since 1.7
  */
 final class GitRepositoryReads {
+
+    private static final Logger LOG = Logger.getLogger(GitRepositoryReads.class.getName());
 
     /** What reads a repository: git, or a test. */
     @FunctionalInterface
@@ -68,10 +72,15 @@ final class GitRepositoryReads {
     private record Outcome(long number, GitRepositoryInfo read, Exception failure) {
 
         void tell(Ask ask) {
-            if (failure == null) {
-                ask.then().accept(read);
-            } else {
-                ask.failed().accept(failure);
+            // One that fails keeps none of the others from being told.
+            try {
+                if (failure == null) {
+                    ask.then().accept(read);
+                } else {
+                    ask.failed().accept(failure);
+                }
+            } catch (RuntimeException thrown) {
+                LOG.log(Level.WARNING, "One told of a repository failed", thrown);
             }
         }
     }

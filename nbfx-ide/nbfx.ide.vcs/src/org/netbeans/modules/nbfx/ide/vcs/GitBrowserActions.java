@@ -354,6 +354,10 @@ final class GitBrowserActions {
         private static final int NAMED = 3;
 
         static Chosen of(Path root, List<Path> selection) {
+            if (selection.isEmpty()) {
+                // Of nothing: none to act on, and none outside.
+                return new Chosen(List.of(), List.of(), "", false, null);
+            }
             Map<String, Path> all = new java.util.LinkedHashMap<>();
             for (Path path : selection) {
                 String named = GitClient.named(root, path);
