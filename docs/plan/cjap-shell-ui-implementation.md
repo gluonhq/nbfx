@@ -44,7 +44,7 @@ and focus/window commands. The remaining plan phases are:
 | T2 Product, shell regions and chrome | partial (product metadata, `platform.product` descriptor loader/provider generator/runtime composition, regions, contributions, action references, provider/frame/context, profiles landed) | embedded mode, family/variant metadata, NBM cluster/kit selection; overlays and final API-surface cleanup remain |
 | T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide; `api.docking` policy/request split and `platform.docking` rename landed) | public host/controller and presentation contracts, `NEW_WINDOW` semantics, remaining focus-within ordering |
 | T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router) | `ContentSource`/`SourceHandler`, `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, overlays/render-loop contract |
-| T5 Nodes and scoped actions | not started (only property model/landed property sheet; action resolve/context read exists) | `NodeModel`/children/explorer context, `NodeView`, `NodeContextMenuBuilder`, remove old context-menu contributor APIs |
+| T5 Nodes and scoped actions | partial (property model/sheet landed; action resolve/context read and T5.3 lookup-scoped action resolution landed with `createScoped` provider APIs removed) | `NodeModel`/children/explorer context, `NodeView`, `NodeContextMenuBuilder`, scoped consumer migration, remove old context-menu contributor APIs |
 | T6 Theme, design, status and overlays | not started (legacy theme implementation only) | `api.theme`/`ThemeManager`/typed tokens/scopes, `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
 | T7 Services, extensions and build | not started | workspace/settings/dialogs/diagnostics/extensions modules, NBM/product packaging and templates |
 | T8 Migration, conformance and freeze | not started | consumer migration and old-API deletion, reference product, four usage scenarios, a11y/perf/leak gates and API freeze |
@@ -58,17 +58,20 @@ descriptor/composition boundary are landed: `LayoutRegistry` and `Product.layout
 first-run layout ahead of the legacy `WindowLayoutRegistry` fallback, docking policy/request contracts
 live in `api.docking`, the workspace runtime module is `platform.docking`, and `platform.product`
 loads/validates `product.yaml`, generates the API-only `ProductProvider`, resolves the optional runtime
-product, and publishes it to the shell for identity/style/icons and `ShellContext.product()`. The
-resolved `LayoutSpec` is authoritative (including the neutral layout's explicit divider and capability
-inheritance); legacy `default` trees and overridden explorer weights are fallback-only. Area matching is
-rank-ordered, namespace- and kind-safe, declared pane positions are preserved for `defaultViewRole`,
-and extra groups/slots are empty startup placeholders dropped once startup completes. The remaining
-CJAP-1/CJAP-2 exit gap before CJAP-3 is the rest of product composition: embedded mode, family/variant
-metadata and NBM cluster/kit selection. CJAP-3 (`api.theme`/design) follows once that product boundary
-is complete. The PR #308 docking-policy review was resolved: pointer/keyboard edge drops now map
-`MAIN` through `DockRoles.layoutRole` like moves and redock (neutral `nbfx:editor` vs legacy
-`nbfx:main`), with layout-backed policy tests for edge drops, group moves, cross-area and redock, and
-documented area-less target/floating semantics.
+product, and publishes it to the shell for identity/style/icons and `ShellContext.product()`. The T5.3
+lookup-scoped action slice landed: `api.actions` 2.9 removes editor-document-specific `createScoped`
+provider methods; context-bound commands resolve through `Command.forContext(Lookup)`/`ActionRegistry.resolve(id, Lookup)`,
+with `SourceElement`/`IdeShellCommandResolver` building changing `ProxyLookup` contexts and shell close
+commands reading the lookup document. The resolved `LayoutSpec` is authoritative (including the neutral
+layout's explicit divider and capability inheritance); legacy `default` trees and overridden explorer
+weights are fallback-only. Area matching is rank-ordered, namespace- and kind-safe, declared pane
+positions are preserved for `defaultViewRole`, and extra groups/slots are empty startup placeholders
+dropped once startup completes. The remaining CJAP-1/CJAP-2 exit gap before CJAP-3 is the rest of product
+composition: embedded mode, family/variant metadata and NBM cluster/kit selection. CJAP-3 (`api.theme`/design)
+follows once that product boundary is complete. The PR #308 docking-policy review was resolved:
+pointer/keyboard edge drops now map `MAIN` through `DockRoles.layoutRole` like moves and redock (neutral
+`nbfx:editor` vs legacy `nbfx:main`), with layout-backed policy tests for edge drops, group moves, cross-area
+and redock, and documented area-less target/floating semantics.
 
 ## 1. Architectural decisions
 
@@ -560,6 +563,25 @@ Acceptance: one renderer serves all M0 explorer scenarios.
 - Remove editor-document-specific scoped provider methods.
 
 Acceptance: right-click uses clicked node, not global selection.
+
+Landed: `api.actions` 2.9 removes `ActionRegistry.createScoped`/`CommandsProvider.createScoped`;
+resolution uses `ActionRegistry.resolve(id, Lookup)` and `Command.forContext(Lookup)`.
+`ActiveDocumentCommand` (and its subclasses, including toggles) binds to the `EditorDocument` in
+the supplied lookup and follows lookup/property changes; `FindUsagesCommand`, `GoToCommand`,
+`InspectMembersCommand` and the shell close-document commands use context-bound views; `SourceElement`
+and the IDE window command resolver use changing `ProxyLookup` contexts and dispose owned views
+without disposing canonical commands. Bound views remove lookup listeners on dispose (including
+partial-construction cleanup), the toggle-selected listener detaches instead of retaining a document
+binding, and shell document commands dispose idempotently. The review regression was fixed by
+making the window scope a document-first proxy over the global `ActionContext` (so Build/Run/Debug
+keep following Projects selection), keeping canonical commands when no window scope exists,
+supporting nested `forContext` with outer fallback and `DispatchingCommand.forContext` forwarding,
+and returning `null` from `SourceElement` when only the canonical command resolves. Tests cover
+clicked-context lookup over global selection, split-pane target changes, detached-window
+caching/disposal plus resolver scope-following, document-over-global precedence and fallback,
+null-scope canonical resolution, nested scoped views, shell close-command context resolution, and
+canonical preservation. T5.4's layer-backed `NodeContextMenuBuilder` wiring and old contributor-API
+removal follow.
 
 #### T5.4 — Context menus
 

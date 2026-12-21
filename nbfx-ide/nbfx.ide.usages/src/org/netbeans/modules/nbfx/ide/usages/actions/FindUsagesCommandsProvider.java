@@ -18,19 +18,13 @@
  */
 package org.netbeans.modules.nbfx.ide.usages.actions;
 
-import org.netbeans.modules.nbfx.ide.actions.IdeActionIds;
-
-import org.netbeans.api.nbfx.actions.ActionIds;
 import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.actions.CommandsProvider;
 import org.netbeans.api.nbfx.editor.EditorContext;
-import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.modules.nbfx.ide.usages.model.UsagesModel;
 import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 import java.util.logging.Logger;
-import javafx.beans.value.ObservableValue;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.ServiceProvider;
 
@@ -58,15 +52,7 @@ public class FindUsagesCommandsProvider implements CommandsProvider {
             return List.of();
         }
         return List.of(
-                new FindUsagesCommand(context.activeDocumentProperty(), model),
+                new FindUsagesCommand(model),
                 new SelectUsagesCommand());
-    }
-
-    @Override
-    public Optional<Command> createScoped(String id, ObservableValue<EditorDocument> activeDocument) {
-        if (context == null || model == null || activeDocument == null || !IdeActionIds.FIND_USAGES.equals(id)) {
-            return Optional.empty();
-        }
-        return Optional.of(new FindUsagesCommand(activeDocument, model));
     }
 }

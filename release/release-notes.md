@@ -47,6 +47,10 @@ and bundles OpenJFX 27 for all four (GPLv2 with the Classpath Exception, see `TH
   downstream modules must recompile. The runtime module was renamed to `platform.docking`; do a
   clean build (or remove a stale `org-netbeans-modules-nbfx-platform-workspace.jar`) so the old
   module cannot coexist with the renamed one and double-register its service/layer.
+- `api.actions` 2.8→2.9 is binary incompatible: `ActionRegistry.createScoped` and
+  `CommandsProvider.createScoped` were removed in favour of `ActionRegistry.resolve(id, Lookup)` /
+  `Command.forContext(Lookup)`. Downstream modules implementing or overriding `createScoped` must
+  recompile after removing those overrides and binding commands through their context lookup.
 
 ## Verify
 

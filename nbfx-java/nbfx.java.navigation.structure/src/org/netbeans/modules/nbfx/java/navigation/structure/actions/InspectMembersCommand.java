@@ -23,16 +23,14 @@ import org.netbeans.modules.nbfx.ide.actions.IdeActionIds;
 import static org.netbeans.modules.nbfx.ide.actions.IdeActionIds.INSPECT_FILE_MEMBERS;
 import static org.netbeans.modules.nbfx.ide.actions.IdeActionIds.INSPECT_MEMBERS;
 
+import org.netbeans.api.nbfx.actions.ActionContext;
 import org.netbeans.api.nbfx.actions.ActionReference;
-import org.netbeans.api.nbfx.actions.AbstractCommand;
-import org.netbeans.api.nbfx.actions.ActionIds;
+import org.netbeans.api.nbfx.actions.ContextSensitiveCommand;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.modules.nbfx.java.navigation.structure.ui.ClassMemberPanel;
-import javafx.beans.value.ObservableValue;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
-import javafx.util.Subscription;
 import org.openide.filesystems.FileObject;
 import org.openide.util.NbBundle;
 
@@ -45,26 +43,22 @@ import org.openide.util.NbBundle;
 @ActionReference(id = INSPECT_MEMBERS, path = "Menus/Navigate", position = 50, separatorBefore = true)
 @ActionReference(id = INSPECT_FILE_MEMBERS, path = "Menus/Navigate", position = 60)
 @ActionReference(id = INSPECT_MEMBERS, path = "ContextMenus/Editor/Navigate", position = 50, separatorBefore = true)
-final class InspectMembersCommand extends AbstractCommand {
+final class InspectMembersCommand extends ContextSensitiveCommand {
 
     static final KeyCombination MEMBERS_SHORTCUT =
             new KeyCodeCombination(KeyCode.F12, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN);
     static final KeyCombination FILE_MEMBERS_SHORTCUT =
             new KeyCodeCombination(KeyCode.F12, KeyCombination.SHORTCUT_DOWN);
 
-    private final ObservableValue<EditorDocument> activeDocument;
     private final boolean atCaret;
-    private final Subscription subscription;
 
     /** @param atCaret the type at the caret ({@code true}) or the file's main type */
-    InspectMembersCommand(ObservableValue<EditorDocument> activeDocument, boolean atCaret) {
+    InspectMembersCommand(boolean atCaret) {
         super(atCaret ? IdeActionIds.INSPECT_MEMBERS : IdeActionIds.INSPECT_FILE_MEMBERS,
                 NbBundle.getMessage(InspectMembersCommand.class,
                         atCaret ? "CTL_InspectMembersCommand" : "CTL_InspectFileMembersCommand"),
-                atCaret ? MEMBERS_SHORTCUT : FILE_MEMBERS_SHORTCUT);
-        this.activeDocument = activeDocument;
+                atCaret ? MEMBERS_SHORTCUT : FILE_MEMBERS_SHORTCUT, EditorDocument.class);
         this.atCaret = atCaret;
-        this.subscription = activeDocument.subscribe(document -> setDisabled(!isJava(document)));
     }
 
     static boolean isJava(EditorDocument document) {
@@ -73,8 +67,26 @@ final class InspectMembersCommand extends AbstractCommand {
     }
 
     @Override
+    public boolean scopesToActiveDocument() {
+        return true;
+    }
+
+    @Override
+    protected boolean isEnabled(ActionContext context) {
+        return isJava(context.lookup(EditorDocument.class));
+    }
+
+    @Override
     public void run() {
-        EditorDocument document = activeDocument.getValue();
+        ActionContext context = context();
+        if (context != null) {
+            run(context);
+        }
+    }
+
+    @Override
+    protected void run(ActionContext context) {
+        EditorDocument document = context.lookup(EditorDocument.class);
         ClassMemberPanel members = ClassMemberPanel.instance();
         if (!isJava(document) || members == null) {
             return;
@@ -84,10 +96,5 @@ final class InspectMembersCommand extends AbstractCommand {
         } else {
             members.inspectFile(document.getFileObject());
         }
-    }
-
-    @Override
-    public void dispose() {
-        subscription.unsubscribe();
     }
 }
