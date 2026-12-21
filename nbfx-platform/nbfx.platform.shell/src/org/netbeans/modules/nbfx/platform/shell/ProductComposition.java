@@ -16,7 +16,7 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-package org.netbeans.modules.nbfx.platform.product;
+package org.netbeans.modules.nbfx.platform.shell;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -31,7 +31,7 @@ import org.openide.util.Lookup;
  * product-native distribution has exactly one {@link ProductProvider}. Duplicate providers and null
  * products remain startup errors through {@link ProductProvider#resolve(Lookup)}.
  */
-public final class ProductComposition {
+final class ProductComposition {
 
     private ProductComposition() {
     }

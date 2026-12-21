@@ -47,6 +47,7 @@ import org.netbeans.api.nbfx.shell.ShellRegionKind;
 import org.netbeans.api.nbfx.shell.ShellRegionSpec;
 import org.netbeans.api.nbfx.shell.WindowKind;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
+import org.openide.modules.ModuleInfo;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.Lookups;
 import org.openide.util.lookup.ProxyLookup;
@@ -58,6 +59,7 @@ import static org.junit.Assert.assertTrue;
 /** Product metadata drives shell presentation and is published before frame creation. */
 public class ShellProductCompositionTest {
 
+    private static final String MODULE = "org.netbeans.modules.nbfx.platform.shell";
     private static final String ICON = "org/netbeans/modules/nbfx/platform/shell/element.png";
     private static final String STYLESHEET = "org/netbeans/modules/nbfx/platform/shell/styles.css";
 
@@ -74,8 +76,8 @@ public class ShellProductCompositionTest {
                     + System.nanoTime());
             try {
                 Product product = product(
-                        List.of(ResourceRef.of("example", ICON)),
-                        List.of(ResourceRef.of("example", STYLESHEET)),
+                        List.of(ResourceRef.of(MODULE, ICON)),
+                        List.of(ResourceRef.of(MODULE, STYLESHEET)),
                         List.of("product-test"));
                 ChromeProfilePolicy policy = new ChromeProfilePolicy("product:chrome",
                         Map.of(WindowKind.MAIN, "main"), "main");
@@ -86,7 +88,7 @@ public class ShellProductCompositionTest {
                 };
                 Application application = new Application(provider,
                         Lookups.fixed((ChromeProfilePolicyProvider) () -> policy,
-                                (ProductProvider) () -> product),
+                                (ProductProvider) () -> product, module()),
                         new org.netbeans.modules.nbfx.platform.docking.ViewStateStore(prefs));
                 application.start(new Stage());
 
@@ -116,13 +118,14 @@ public class ShellProductCompositionTest {
             BorderPane root = new BorderPane();
             Scene scene = new Scene(root);
             Product product = product(
-                    List.of(ResourceRef.of("example", "missing/icon.png")),
-                    List.of(ResourceRef.of("example", "missing/product.css")),
+                    List.of(ResourceRef.of(MODULE, "missing/icon.png")),
+                    List.of(ResourceRef.of(MODULE, "missing/product.css")),
                     List.of("product-test"));
+            Lookup lookup = Lookups.fixed(module());
 
             ProductAppearance.applyRoot(product, root);
-            ProductAppearance.applyScene(product, scene);
-            ProductAppearance.applyStage(product, stage);
+            ProductAppearance.applyScene(product, scene, lookup);
+            ProductAppearance.applyStage(product, stage, lookup);
 
             assertEquals("Example App", stage.getTitle());
             assertTrue(root.getStyleClass().contains("product-test"));
@@ -135,11 +138,15 @@ public class ShellProductCompositionTest {
     private static Product product(List<ResourceRef> icons, List<ResourceRef> stylesheets,
             List<String> rootClasses) {
         return new Product(
-                new ProductIdentity("example", "Example App", "1.0", null, null, null, null),
+                new ProductIdentity("org.example.app", "Example App", "1.0", null, null, null, null),
                 new ProductIcons(icons, null, List.of()),
                 new ProductStyle(stylesheets, List.of(), rootClasses),
                 "theme.default", "default", "shell.default", "product:chrome",
                 List.of(), new AboutInfo("", List.of(), List.of(), null));
+    }
+
+    private static ModuleInfo module() {
+        return new TestModuleInfo(MODULE, ShellProductCompositionTest.class.getClassLoader());
     }
 
     private static final class Application extends ShellApplication {
@@ -157,6 +164,11 @@ public class ShellProductCompositionTest {
         @Override
         protected Lookup shellLookup() {
             return new ProxyLookup(Lookups.fixed(provider), extra, super.shellLookup());
+        }
+
+        @Override
+        protected Lookup resourceLookup() {
+            return extra;
         }
     }
 

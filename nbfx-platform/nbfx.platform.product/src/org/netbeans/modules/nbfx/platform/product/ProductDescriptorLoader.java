@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.netbeans.api.nbfx.product.AboutInfo;
 import org.netbeans.api.nbfx.product.DesktopAssociation;
 import org.netbeans.api.nbfx.product.Product;
@@ -45,14 +46,18 @@ import org.snakeyaml.engine.v2.exceptions.YamlEngineException;
  * Loads the immutable {@code product.yaml} descriptor into a validated {@link Product}.
  * <p>
  * The descriptor is the single product metadata source. Resource paths are relative to the
- * product's module/owner id ({@link ProductIdentity#id()}), and every required policy/layout/shell
- * id is validated by the {@link Product} constructor. Unknown keys, duplicate keys, wrong types and
- * malformed values fail with the descriptor source name and key path.
+ * product's module ({@link ProductIdentity#id()}), which must be a NetBeans module code-name base
+ * so {@code ResourceRef} resolution can use that module's class loader. Every required
+ * policy/layout/shell id is validated by the {@link Product} constructor. Unknown keys, duplicate
+ * keys, wrong types and malformed values fail with the descriptor source name and key path.
  */
 public final class ProductDescriptorLoader {
 
     /** The descriptor schema version understood by this loader. */
     public static final int SCHEMA_VERSION = 1;
+
+    private static final Pattern MODULE_CODE_NAME = Pattern.compile(
+            "[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)+");
 
     private static final Set<String> ROOT_KEYS = Set.of(
             "schema", "id", "name", "version", "vendor", "license", "website", "copyright",
@@ -162,8 +167,13 @@ public final class ProductDescriptorLoader {
 
     private static ProductIdentity identity(Map<String, Object> root, String source) {
         String id = requiredString(root, "id", source, "$.id");
+        if (!MODULE_CODE_NAME.matcher(id).matches()) {
+            throw error(source, "$.id",
+                    "must be a NetBeans module code-name base such as org.example.notes;"
+                    + " it identifies the module that owns product resources");
+        }
         String name = requiredString(root, "name", source, "$.name");
-        String version = requiredString(root, "version", source, "$.version");
+        String version = requiredVersion(root, source);
         String vendor = optionalString(root, "vendor", source, "$.vendor");
         String license = optionalString(root, "license", source, "$.license");
         URI website = optionalUri(root, "website", source, "$.website");
@@ -333,6 +343,20 @@ public final class ProductDescriptorLoader {
         Object value = required(map, key, source, path);
         if (!(value instanceof String text)) {
             throw error(source, path, "must be a string");
+        }
+        if (text.isBlank()) {
+            throw error(source, path, "must not be blank");
+        }
+        return text;
+    }
+
+    private static String requiredVersion(Map<String, Object> root, String source) {
+        String path = "$.version";
+        Object value = required(root, "version", source, path);
+        if (!(value instanceof String text)) {
+            String hint = value instanceof Number
+                    ? "; quote numeric versions (e.g. version: \"1.2\")" : "";
+            throw error(source, path, "must be a string" + hint);
         }
         if (text.isBlank()) {
             throw error(source, path, "must not be blank");

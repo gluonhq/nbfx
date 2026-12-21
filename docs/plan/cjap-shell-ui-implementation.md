@@ -41,7 +41,7 @@ and focus/window commands. The remaining plan phases are:
 |---|---|---|
 | T0 Baseline and contracts | foundation landed | keep module/API governance and fixtures current as later slices land |
 | T1 Pure layout and metadata | runtime bridge landed (model, builder, XML, validation, normalization, node snapshots; neutral `default` and product `layoutId` layouts drive `WindowComposition` with legacy fallback) | target-only cleanup of transient `PaneRole` values, final persistence boundaries, and richer split-group/slot mapping after the docking migration |
-| T2 Product, shell regions and chrome | partial (product metadata, `platform.product` descriptor loader/provider generator/runtime composition, regions, contributions, action references, provider/frame/context, profiles landed) | embedded mode, family/variant metadata, NBM cluster/kit selection; overlays and final API-surface cleanup remain |
+| T2 Product, shell regions and chrome | partial (product metadata, build-time `platform.product` descriptor loader/provider generator with shell runtime composition/`ShellBranding` hooks, regions, contributions, action references, provider/frame/context, profiles landed) | embedded mode, family/variant metadata, NBM cluster/kit selection; overlays and final API-surface cleanup remain |
 | T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide; `api.docking` policy/request split and `platform.docking` rename landed) | public host/controller and presentation contracts, `NEW_WINDOW` semantics, remaining focus-within ordering |
 | T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router) | `ContentSource`/`SourceHandler`, `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, overlays/render-loop contract |
 | T5 Nodes and scoped actions | partial (property model/sheet landed; action resolve/context read and T5.3 lookup-scoped action resolution landed with `createScoped` provider APIs removed) | `NodeModel`/children/explorer context, `NodeView`, `NodeContextMenuBuilder`, scoped consumer migration, remove old context-menu contributor APIs |
@@ -57,8 +57,9 @@ The CJAP-1 runtime layout bridge, the `api.docking`/`platform.docking` module sh
 descriptor/composition boundary are landed: `LayoutRegistry` and `Product.layoutId` select the
 first-run layout ahead of the legacy `WindowLayoutRegistry` fallback, docking policy/request contracts
 live in `api.docking`, the workspace runtime module is `platform.docking`, and `platform.product`
-loads/validates `product.yaml`, generates the API-only `ProductProvider`, resolves the optional runtime
-product, and publishes it to the shell for identity/style/icons and `ShellContext.product()`. The T5.3
+is build-time tooling that loads/validates `product.yaml` and generates the API-only `ProductProvider`;
+`platform.shell` owns the optional runtime product composition and publishes it for identity/style/icons
+and `ShellContext.product()`, with `ShellBranding` still supplying its behavioral hooks. The T5.3
 lookup-scoped action slice landed: `api.actions` 2.9 removes editor-document-specific `createScoped`
 provider methods; context-bound commands resolve through `Command.forContext(Lookup)`/`ActionRegistry.resolve(id, Lookup)`,
 with `SourceElement`/`IdeShellCommandResolver` building changing `ProxyLookup` contexts and shell close
@@ -338,9 +339,13 @@ source.
 Landed in the product-composition slice: `platform.product` parses strict schema-1 `product.yaml`
 into validated `Product` values with source/key-path diagnostics, generates a no-arg
 `ProductProvider` using API/SPI imports only, and exposes `ProductDescriptorTool validate|generate`
-for build tooling. Runtime `ProductComposition` keeps zero/one product semantics and the shell
-publishes `Product` in `ShellContext` before frame creation; product identity/style/icons drive the
-main window with legacy `ShellBranding` only as the no-product fallback.
+for build tooling. Its follow-up moved runtime `ProductComposition` into `platform.shell` (removing
+the shell's SnakeYAML dependency), resolves `ResourceRef`s through the owning module's class loader,
+requires `ProductIdentity.id` to be a module code-name base, wires `ant product-validate|generate`
+to an annotated sample descriptor, and documents the descriptor fields still reserved for later
+slices. Product metadata drives static identity/style/icons; `ShellBranding` still supplies live
+title, minimum size, empty-editor text and disposal hooks. The shell publishes `Product` in
+`ShellContext` before frame creation.
 
 #### T2.2 — Declarative shell regions
 

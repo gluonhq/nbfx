@@ -1,0 +1,70 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+# Sample product descriptor. Validate with:
+#   ant product-validate -Dproduct.descriptor=nbfx-platform/nbfx.platform.product/sample/product.yaml
+# Generate the API-only ProductProvider with:
+#   ant product-generate \
+#       -Dproduct.descriptor=nbfx-platform/nbfx.platform.product/sample/product.yaml \
+#       -Dproduct.output=/tmp/org/example/notes/NotesProductProvider.java \
+#       -Dproduct.package=org.example.notes -Dproduct.class=NotesProductProvider
+schema: 1
+
+# The product id must be the owning NetBeans module code-name base. ResourceRef
+# values in this descriptor are resolved through that module's class loader.
+id: com.example.notes
+name: Notes
+version: "1.2.3"
+vendor: Example Corp
+license: Apache-2.0
+website: https://example.com/notes
+copyright: Copyright 2026 Example Corp
+
+defaults:
+  theme: notes.theme
+  layout: notes.layout
+  shell: notes.shell
+  chromeProfile: notes.chrome
+
+icons:
+  # Consumed by the shell main window today.
+  window: [icons/window-32.png, icons/window-64.png]
+  # Reserved for the About dialog slice (CJAP-6).
+  aboutLogo: icons/about.svg
+  # Reserved for installer/packaging integration (CJAP-7).
+  installer: [icons/installer.png]
+
+style:
+  # Consumed by the shell main window today.
+  stylesheets: [styles/product.css]
+  rootStyleClasses: [notes-product]
+  # Reserved for the theme-token slice (CJAP-3).
+  tokenResources: [styles/tokens.json]
+
+# Reserved for the About/diagnostics slice (CJAP-6).
+about:
+  description: Notes for teams
+  credits: [Example Corp, Contributors]
+  notices: [about/NOTICE.txt]
+  support: https://example.com/help
+
+# Reserved for desktop/installer association integration (CJAP-7).
+associations:
+  - extension: notes
+    mimeType: text/x-notes
+    uriScheme: notes
+    actionId: notes.open
