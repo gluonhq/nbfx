@@ -22,7 +22,7 @@ Every number the plan states is derived here from the tree. Regenerate with
 | modules importing `org.netbeans.api.java.source` | 5: nbfx.java.editor, nbfx.java.model, nbfx.java.navigation, nbfx.java.navigation.structure, nbfx.java.usages |
 | files importing `org.netbeans.api.java.source` | 47 |
 | files touching the Java semantic surface (`java.source`, `api.java.*`, `com.sun.source`, `libs.javacapi`) | 63 |
-| files using `NbBundle` | 221 |
+| files using `NbBundle` | 222 |
 | `Bundle.properties` files | 77 |
 | test files | 251 |
 | modules with tests | 52 of 75 |

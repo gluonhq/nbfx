@@ -23,6 +23,9 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.UnaryOperator;
+import org.netbeans.api.nbfx.progress.Progress;
+import org.openide.util.Lookup;
+import org.openide.util.NbBundle;
 import org.openide.util.RequestProcessor;
 
 /**
@@ -37,6 +40,11 @@ import org.openide.util.RequestProcessor;
  * <p>
  * A repository is told by the real path of its working tree: reached by a link, it is the same.
  * The disk is asked for it off the FX thread, as the action is queued.
+ * <p>
+ * An action that takes long is seen to: it is a task of the progress bar of the status bar
+ * ({@link Progress}), by its name and its repository, from when it is asked for - waiting for
+ * its turn too - until it ends, however it ends. With no end known before it comes, and nothing
+ * to cancel it with: git is not stopped half way through what it writes.
  *
  * @since 1.11
  */
@@ -89,7 +97,71 @@ final class GitTurns {
      * of the disk on the one that calls.
      */
     static void post(Path root, Runnable action) {
-        ASKED.post(() -> QUEUES.computeIfAbsent(key(root),
-                led -> new RequestProcessor("nbfx-git-actions " + led.getFileName(), 1)).post(action));
+        post(root, null, action);
+    }
+
+    /**
+     * As {@link #post(Path, Runnable)}, with what the action is called: what the progress bar of
+     * the status bar says of it while it waits and runs. Just Git, for {@code null}.
+     *
+     * @param what the name of the action, as its menu entry or the title of its dialog has it
+     */
+    static void post(Path root, String what, Runnable action) {
+        Progress.Handle shown = shown(root, what);
+        boolean asked = false;
+        try {
+            ASKED.post(() -> {
+                boolean queued = false;
+                try {
+                    QUEUES.computeIfAbsent(key(root),
+                            led -> new RequestProcessor("nbfx-git-actions " + led.getFileName(), 1)).post(() -> {
+                                try {
+                                    action.run();
+                                } finally {
+                                    finish(shown);
+                                }
+                            });
+                    queued = true;
+                } finally {
+                    if (!queued) {
+                        finish(shown);
+                    }
+                }
+            });
+            asked = true;
+        } finally {
+            if (!asked) {
+                finish(shown);
+            }
+        }
+    }
+
+    /** A task of the progress bar for {@code what} in the repository at {@code root}; {@code null} with no bar. */
+    private static Progress.Handle shown(Path root, String what) {
+        try {
+            Progress progress = Lookup.getDefault().lookup(Progress.class);
+            if (progress == null) {
+                return null;
+            }
+            String repository = GitRepositoryInfo.nameOf(root);
+            // As a menu entry has it, less the dots that say it asks first.
+            String name = what == null ? null : what.endsWith("...") ? what.substring(0, what.length() - 3) : what;
+            return progress.start(name == null || name.isBlank()
+                    ? NbBundle.getMessage(GitTurns.class, "Git.progress.plain", repository)
+                    : NbBundle.getMessage(GitTurns.class, "Git.progress", name.strip(), repository), null);
+        } catch (RuntimeException failed) {
+            // The action runs all the same: it is only not seen to.
+            return null;
+        }
+    }
+
+    private static void finish(Progress.Handle shown) {
+        if (shown != null) {
+            try {
+                shown.finish();
+            } catch (RuntimeException failed) {
+                // Nothing to do about a bar that does not end its task.
+            }
+        }
     }
 }

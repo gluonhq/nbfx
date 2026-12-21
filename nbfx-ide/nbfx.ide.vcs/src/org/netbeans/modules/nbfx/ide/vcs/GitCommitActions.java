@@ -172,12 +172,17 @@ final class GitCommitActions {
      * {@link Error} too - or the step could not be queued.
      */
     private void offFx(Supplier<Runnable> work) {
+        offFx(null, work);
+    }
+
+    /** As {@link #offFx(Supplier)}, with what the progress bar of the status bar calls it meanwhile. */
+    private void offFx(String what, Supplier<Runnable> work) {
         running(true);
         boolean posted = false;
         try {
             // In the queue of the repository, with the actions of the browser, of the menus and of
             // the tool bar: those of another repository do not wait for it.
-            GitTurns.post(root, () -> {
+            GitTurns.post(root, what, () -> {
                 boolean queued = false;
                 try {
                     Platform.runLater(work.get());
@@ -502,7 +507,7 @@ final class GitCommitActions {
      * also when writing it ends in an error.
      */
     private void write(Commit commit, Path file) {
-        offFx(() -> {
+        offFx(message("Git.commit.export.title"), () -> {
             // What could not be run, or written, is a failure like what git refuses: said.
             GitClient.Result written = closed ? null : GitBrowserActions.attempt(() -> written(commit, file));
             return () -> {
@@ -601,7 +606,7 @@ final class GitCommitActions {
             release();
             return false;
         }
-        offFx(() -> {
+        offFx(title, () -> {
             // One that could not be run to its end is a failure like any other: said.
             Unfinished[] left = new Unfinished[1];
             GitClient.Result result = GitBrowserActions.attempt(() -> {
