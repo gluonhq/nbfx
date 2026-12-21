@@ -7,12 +7,12 @@ Every number the plan states is derived here from the tree. Regenerate with
 | Figure | Value |
 |---|---|
 | nbfx modules | 76 |
-| nbfx source files | 1026 |
+| nbfx source files | 1027 |
 | modules exporting packages (`<public-packages>`) | 53 |
 | of those, subtree exports (`<subpackages>`) | 15 |
 | modules with `arch.xml` | 27 |
 | modules with `apichanges.xml` | 22 |
-| distinct `OpenIDE-Module-Specification-Version` values | 10: 1.0, 1.1, 1.11, 1.12, 1.13, 1.14, 1.2, 1.30, 1.6, 2.8 |
+| distinct `OpenIDE-Module-Specification-Version` values | 10: 1.0, 1.1, 1.11, 1.12, 1.13, 1.15, 1.2, 1.30, 1.6, 2.8 |
 | public `Fx*` types (total) | 4 |
 | public `Fx*` types in exporting modules | 0 |
 | files constructing TreeView/TreeTableView/TableView/ListView | 31 |

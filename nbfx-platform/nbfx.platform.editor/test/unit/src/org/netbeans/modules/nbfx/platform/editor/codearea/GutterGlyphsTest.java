@@ -42,6 +42,7 @@ import org.netbeans.api.nbfx.editor.EditorAnnotation;
 import org.netbeans.api.nbfx.editor.EditorMark;
 import org.netbeans.api.nbfx.editor.EditorMark.Kind;
 import org.netbeans.api.nbfx.editor.EditorMarks;
+import org.netbeans.api.nbfx.editor.LineNote;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 
 import static org.junit.Assert.assertEquals;
@@ -265,6 +266,95 @@ public class GutterGlyphsTest {
             assertEquals("2", number(gutter.getNode(1)));
             assertSame(MarkLineNumberDecorator.glyph(Kind.ERROR), glyph(gutter.getNode(3)));
         });
+    }
+
+    @Test
+    public void theNotesOfTheLinesAreInAColumnOfTheirOwnBesideTheNumbersAndTheGlyphs() throws Exception {
+        CodeTextModel model = model("one\ntwo\nthree\nfour\n");
+        EditorMarks marks = marks(mark(model, 1, 0, 3, Kind.ERROR, "e"));
+        List<String> done = new ArrayList<>();
+        JavaFxTestSupport.onFx(() -> {
+            MarkLineNumberDecorator gutter = new MarkLineNumberDecorator(marks, null);
+            // None yet: a gutter as it was, with no column for them.
+            assertNull(note(gutter.getNode(0)));
+            assertNull(note(gutter.getMeasurementNode(0)));
+
+            gutter.setNotes(model, List.of(
+                    new LineNote(0, "ada 1a2b3c4", "Ada Lovelace, 1a2b3c4: first", () -> done.add("first")),
+                    new LineNote(1, "grace_h 5d6e7f8", null, null),
+                    // Of two for one line, the first; and one past the end of the text is left out.
+                    new LineNote(0, "another", null, null),
+                    new LineNote(40, "nowhere, and longer than any other of them", null, null)));
+
+            // Beside the number, at its left, and beside the glyph of a line that has one.
+            Label first = note(gutter.getNode(0));
+            assertEquals("ada 1a2b3c4", first.getText());
+            assertTrue(((Pane) gutter.getNode(0)).getChildren().getFirst().getStyleClass().contains("line-note"));
+            assertEquals("1", numberOf(gutter.getNode(0)));
+            assertEquals("grace_h 5d6e7f8", note(gutter.getNode(1)).getText());
+            assertNotNull(badge(gutter.getNode(1)));
+            // An underscore in a name is no mnemonic.
+            assertFalse(note(gutter.getNode(1)).isMnemonicParsing());
+            // A line without one has the room of it, empty.
+            assertEquals("", note(gutter.getNode(2)).getText());
+            assertEquals("3", numberOf(gutter.getNode(2)));
+            // As wide as the longest that is shown, which is what the column is measured by.
+            assertEquals("8".repeat(15), note(gutter.getMeasurementNode(0)).getText());
+
+            // What it says at more length, to who points at it and to a screen reader; and what
+            // a click does, with the first button only.
+            assertEquals("Line 1: Ada Lovelace, 1a2b3c4: first", first.getAccessibleText());
+            assertEquals(AccessibleRole.BUTTON, first.getAccessibleRole());
+            assertEquals("Line 2: grace_h 5d6e7f8", note(gutter.getNode(1)).getAccessibleText());
+            assertNotSame(AccessibleRole.BUTTON, note(gutter.getNode(1)).getAccessibleRole());
+            click(first, MouseButton.SECONDARY);
+            assertEquals(List.of(), done);
+            click(first, MouseButton.PRIMARY);
+            first.executeAccessibleAction(AccessibleAction.FIRE);
+            assertEquals(List.of("first", "first"), done);
+            // One that only says something does nothing when clicked.
+            click(note(gutter.getNode(1)), MouseButton.PRIMARY);
+            assertEquals(2, done.size());
+
+            // They follow their lines: one typed above another moves that one down.
+            model.replace(null, TextPos.ofLeading(0, 3), TextPos.ofLeading(0, 3), "\nand a half");
+            assertEquals("ada 1a2b3c4", note(gutter.getNode(0)).getText());
+            assertEquals("", note(gutter.getNode(1)).getText());
+            assertEquals("grace_h 5d6e7f8", note(gutter.getNode(2)).getText());
+
+            // Without the numbers: the notes all the same, and the room of a glyph after them.
+            gutter.setShowLineNumbers(false);
+            assertEquals("ada 1a2b3c4", note(gutter.getNode(0)).getText());
+            assertNull(numberOf(gutter.getNode(0)));
+            assertEquals(2, ((Pane) gutter.getNode(0)).getChildren().size());
+            assertEquals("8".repeat(15), note(gutter.getMeasurementNode(0)).getText());
+            gutter.setShowLineNumbers(true);
+
+            // A note longer than the column has room for does not widen it past that.
+            gutter.setNotes(model, List.of(new LineNote(0, "x".repeat(60), null, null)));
+            assertEquals(MarkLineNumberDecorator.NOTE_CHARS, note(gutter.getMeasurementNode(0)).getText().length());
+
+            // Taken away: no column.
+            gutter.setNotes(model, List.of());
+            assertNull(note(gutter.getNode(1)));
+            assertEquals("2", number(gutter.getNode(1)));
+        });
+    }
+
+    /** The note a gutter cell shows - empty for a line without - or {@code null} with no column of notes. */
+    private static Label note(Node cell) {
+        if (!(cell instanceof Pane pane)) {
+            return null;
+        }
+        return (Label) pane.getChildren().stream()
+                .filter(child -> child.getStyleClass().contains("line-note")).findFirst().orElse(null);
+    }
+
+    /** The number a gutter cell shows beside its note, or {@code null} when it shows none. */
+    private static String numberOf(Node cell) {
+        return ((Pane) cell).getChildren().stream()
+                .filter(child -> child.getStyleClass().contains("line-number-decorator-label"))
+                .map(Label.class::cast).map(Label::getText).findFirst().orElse(null);
     }
 
     // --- Helpers ---------------------------------------------------------------------------------
