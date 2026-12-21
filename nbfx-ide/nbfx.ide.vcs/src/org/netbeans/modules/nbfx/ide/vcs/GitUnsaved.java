@@ -64,11 +64,17 @@ final class GitUnsaved {
      * @param failed told the title, and why a file could not be saved
      */
     static boolean saved(String title, Path root, Collection<Path> concerned, BiConsumer<String, String> failed) {
+        return saved(title, "Git.unsaved.question", root, concerned, failed);
+    }
+
+    /** As the other, asked with the text of {@code questionKey}: for what reads the files, and does not change them. */
+    static boolean saved(String title, String questionKey, Path root, Collection<Path> concerned,
+            BiConsumer<String, String> failed) {
         List<String> unsaved = List.copyOf(among(root, concerned).values());
         if (unsaved.isEmpty()) {
             return true;
         }
-        if (!GitBrowserActions.confirmed(title, NbBundle.getMessage(GitUnsaved.class, "Git.unsaved.question",
+        if (!GitBrowserActions.confirmed(title, NbBundle.getMessage(GitUnsaved.class, questionKey,
                 GitBrowserActions.Chosen.listed(unsaved)),
                 new ButtonType(NbBundle.getMessage(GitUnsaved.class, "Git.unsaved.save"), ButtonData.OK_DONE))) {
             return false;
@@ -110,18 +116,32 @@ final class GitUnsaved {
      *
      * @throws IOException of the first that cannot be saved
      */
+    /** Whether {@code document}, a tab of no file, says it is of one of {@code files}, or of a folder one is in. */
+    private static boolean isOf(EditorDocument document, Set<FileObject> files) {
+        for (FileObject subject : document.getLookup().lookupAll(FileObject.class)) {
+            if (files.stream().anyMatch(file -> file.equals(subject) || FileUtil.isParentOf(subject, file))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static void save(Path root, Collection<Path> concerned) throws IOException {
         EditorContext context = Lookup.getDefault().lookup(EditorContext.class);
         List<EditorDocument> documents = context == null ? List.of() : List.copyOf(context.getDocuments());
+        // Looked for once for each kind of tab: of two tabs of a file, the second is not changed
+        // any more once the first is saved.
+        Set<FileObject> files = among(root, concerned).keySet();
         for (EditorDocument document : documents) {
-            // Asked again for each: two tabs of a file are saved with the first.
-            if (document.isModified() && document.getFileObject() != null
-                    && among(root, concerned).containsKey(document.getFileObject())) {
+            if (document.isModified() && document.getFileObject() != null && files.contains(document.getFileObject())) {
                 document.save();
             }
         }
+        // What is left was edited in a tab that is of no file, as a diff is: that one, and not
+        // one that git does not change - a file not yet named, a preview.
+        Set<FileObject> others = among(root, concerned).keySet();
         for (EditorDocument document : documents) {
-            if (document.getFileObject() == null && document.isModified() && !among(root, concerned).isEmpty()) {
+            if (document.getFileObject() == null && document.isModified() && isOf(document, others)) {
                 document.save();
             }
         }

@@ -1570,6 +1570,10 @@ final class GitBrowserActions {
     void exportChanges(GitRepositoryInfo repository, List<Path> selection) {
         Path root = repository.root();
         String titleKey = "Git.patch.export.title";
+        // What is typed and not saved is not in the working tree, nor in a patch of it.
+        if (!GitUnsaved.saved(message(titleKey), "Git.unsaved.export", root, selection, failed)) {
+            return;
+        }
         READS.post(() -> {
             Chosen chosen = Chosen.of(root, selection);
             VcsStatus status = null;
