@@ -19,8 +19,11 @@
 package org.netbeans.modules.nbfx.platform.shell;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Predicate;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -31,20 +34,24 @@ import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextInputDialog;
+import javafx.scene.control.Tooltip;
 import javafx.scene.control.TreeCell;
 import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeView;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
+import javafx.stage.Stage;
 import javafx.util.StringConverter;
 import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.shell.ShellContext;
@@ -79,6 +86,8 @@ final class ToolBarCustomizer extends HBox {
     final Button delete = button("ToolBarCustomizer.delete", () -> delete(bars.getValue()));
     /** Asks for the name of a bar, with the one it has; replaced by tests. */
     UnaryOperator<String> nameAsker = this::askName;
+    /** Asks whether a bar with something on it is done away with; another in tests. */
+    Predicate<ToolBarItems.Bar> deleteAsker = this::askDelete;
 
     private final ShellContext context;
     private final ToolBarEdit edit;
@@ -89,6 +98,10 @@ final class ToolBarCustomizer extends HBox {
     private final Map<String, List<String>> edited = new LinkedHashMap<>();
     private final Map<String, Command> known = new LinkedHashMap<>();
     private List<ToolBarCommands.Category> offered = List.of();
+    /** The categories the user opened, which are open again when the commands are shown anew. */
+    private final Set<String> opened = new HashSet<>();
+    /** Shown in place of the commands when the search finds none. */
+    final Label notFound = new Label(message("ToolBarCustomizer.notFound"));
 
     ToolBarCustomizer(ShellContext context, ToolBarEdit edit) {
         this.context = context;
@@ -97,6 +110,7 @@ final class ToolBarCustomizer extends HBox {
         getStyleClass().add("toolbar-customizer");
         search.setPromptText(message("ToolBarCustomizer.search"));
         search.setAccessibleText(message("ToolBarCustomizer.search"));
+        items.setAccessibleText(message("ToolBarCustomizer.items"));
         commands.setShowRoot(false);
         commands.setRoot(new TreeItem<>());
         commands.setCellFactory(view -> new CommandCell());
@@ -132,7 +146,9 @@ final class ToolBarCustomizer extends HBox {
         Label hint = new Label(message("ToolBarCustomizer.hint"));
         hint.setWrapText(true);
         hint.setMinHeight(USE_PREF_SIZE);
-        VBox left = new VBox(commandsLabel, search, commands, hint);
+        StackPane found = new StackPane(commands, notFound);
+        notFound.setVisible(false);
+        VBox left = new VBox(commandsLabel, search, found, hint);
         VBox middle = new VBox(add, remove, separator, up, down, reset, resetAll);
         HBox ownRow = new HBox(create, rename, delete);
         ownRow.getStyleClass().add("toolbar-customizer-row");
@@ -146,7 +162,7 @@ final class ToolBarCustomizer extends HBox {
         for (VBox column : List.of(left, middle, right)) {
             column.getStyleClass().add("toolbar-customizer-column");
         }
-        VBox.setVgrow(commands, Priority.ALWAYS);
+        VBox.setVgrow(found, Priority.ALWAYS);
         VBox.setVgrow(items, Priority.ALWAYS);
         HBox.setHgrow(left, Priority.ALWAYS);
         HBox.setHgrow(right, Priority.ALWAYS);
@@ -169,31 +185,59 @@ final class ToolBarCustomizer extends HBox {
 
     /** Opens it beside the window of the bars, which can be used meanwhile, and runs {@code closed} at its end. */
     static Dialog<?> show(ShellContext context, ToolBarEdit edit, Runnable closed) {
+        return show(context, edit, closed, Dialog::show);
+    }
+
+    /** As the other, shown by {@code shower}: if that or anything before it fails, nothing is left listening. */
+    static Dialog<?> show(ShellContext context, ToolBarEdit edit, Runnable closed, Consumer<Dialog<?>> shower) {
         ToolBarCustomizer customizer = new ToolBarCustomizer(context, edit);
+        try {
+            return show(customizer, edit, closed, shower);
+        } catch (RuntimeException | Error failure) {
+            customizer.forget();
+            throw failure;
+        }
+    }
+
+    private static Dialog<?> show(ToolBarCustomizer customizer, ToolBarEdit edit, Runnable closed,
+            Consumer<Dialog<?>> shower) {
         Dialog<ButtonType> dialog = new Dialog<>();
         ShellDialogSupport.install(dialog, message("ToolBarCustomizer.title"));
         dialog.getDialogPane().getStyleClass().add("toolbar-customizer-dialog");
         dialog.initModality(Modality.NONE);
+        // Of the window whose bars it changes, also when asked for in a detached one, which
+        // follows them: the buttons are dragged there, and it is closed with that window.
         if (edit.container().getScene() != null) {
             dialog.initOwner(edit.container().getScene().getWindow());
         }
         dialog.setResizable(true);
         dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
         dialog.getDialogPane().setContent(customizer);
-        dialog.setOnShown(event -> customizer.search.requestFocus());
+        dialog.setOnShown(event -> {
+            customizer.search.requestFocus();
+            // Before the window it was asked for in, when that is not its own.
+            if (dialog.getDialogPane().getScene().getWindow() instanceof Stage stage) {
+                stage.toFront();
+            }
+        });
         edit.takeOff(dialog.getDialogPane());
         dialog.setOnHidden(event -> {
             customizer.close(dialog.getResult() == ButtonType.OK);
             closed.run();
         });
-        dialog.show();
+        shower.accept(dialog);
         return dialog;
     }
 
     /** Keeps the bars as they are, or has them as they were. */
-    void close(boolean keep) {
+    /** Listens to the bars no more. */
+    private void forget() {
         model.removeListener(itemsListener);
         model.removeBarsListener(barsListener);
+    }
+
+    void close(boolean keep) {
+        forget();
         edit.close(keep);
     }
 
@@ -205,11 +249,14 @@ final class ToolBarCustomizer extends HBox {
         edited.keySet().retainAll(all.stream().map(ToolBarItems.Bar::id).toList());
         bars.getItems().setAll(all);
         bars.setValue(all.stream().filter(bar -> chosen != null && bar.id().equals(chosen.id())).findFirst()
-                .orElse(all.getFirst()));
+                .orElse(all.isEmpty() ? null : all.getFirst()));
+        if (all.isEmpty()) {
+            showItems();
+        }
     }
 
     private void showItems() {
-        items.getItems().setAll(edited.get(bars.getValue().id()));
+        items.getItems().setAll(bars.getValue() == null ? List.of() : edited.get(bars.getValue().id()));
         items.getSelectionModel().clearSelection();
         updateButtons();
     }
@@ -218,7 +265,7 @@ final class ToolBarCustomizer extends HBox {
     private void itemsChanged(String bar) {
         if (edited.containsKey(bar) && !ToolBarItems.parted(edited.get(bar)).equals(model.items(bar))) {
             edited.put(bar, new ArrayList<>(model.items(bar)));
-            if (bar.equals(bars.getValue().id())) {
+            if (bars.getValue() != null && bar.equals(bars.getValue().id())) {
                 showItems();
             }
         }
@@ -241,10 +288,20 @@ final class ToolBarCustomizer extends HBox {
     }
 
     private void delete(ToolBarItems.Bar bar) {
-        model.delete(bar.id());
+        if (model.items(bar.id()).isEmpty() || deleteAsker.test(bar)) {
+            model.delete(bar.id());
+        }
     }
 
     /** Asks for the name of a bar; {@code null} if it is given up. */
+    private boolean askDelete(ToolBarItems.Bar bar) {
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION, java.text.MessageFormat.format(message("ToolBarCustomizer.deleteAsk"), bar.name()),
+                ButtonType.OK, ButtonType.CANCEL);
+        ShellDialogSupport.install(alert, message("ToolBarCustomizer.deleteTitle"));
+        alert.setHeaderText(null);
+        return alert.showAndWait().filter(ButtonType.OK::equals).isPresent();
+    }
+
     private String askName(String name) {
         TextInputDialog dialog = new TextInputDialog(name);
         ShellDialogSupport.install(dialog, message(name.isEmpty() ? "ToolBarCustomizer.newTitle"
@@ -254,10 +311,20 @@ final class ToolBarCustomizer extends HBox {
         dialog.setContentText(message("ToolBarCustomizer.name"));
         dialog.getDialogPane().lookupButton(ButtonType.OK).disableProperty().bind(dialog.getEditor().textProperty()
                 .map(text -> !canBeNamed(text, name)));
+        Label why = new Label();
+        why.textProperty().bind(dialog.getEditor().textProperty().map(text -> refusal(text, name)).orElse(""));
+        if (dialog.getDialogPane().getContent() instanceof GridPane grid) {
+            grid.add(why, 1, 1);
+        }
         return dialog.showAndWait().map(String::strip).orElse(null);
     }
 
     /** Whether a bar that has the name {@code name} can have {@code text} for one: no other has it. */
+    /** Why a bar named {@code name} cannot be named {@code text}, when that is not plain; {@code null} otherwise. */
+    String refusal(String text, String name) {
+        return !text.isBlank() && !canBeNamed(text, name) ? message("ToolBarCustomizer.nameTaken") : null;
+    }
+
     boolean canBeNamed(String text, String name) {
         String wanted = text.strip();
         return !wanted.isEmpty() && model.bars().stream().map(ToolBarItems.Bar::name)
@@ -320,18 +387,27 @@ final class ToolBarCustomizer extends HBox {
     private void updateButtons() {
         TreeItem<Entry> chosen = commands.getSelectionModel().getSelectedItem();
         Command command = chosen == null || chosen.getValue() == null ? null : chosen.getValue().command();
-        add.setDisable(command == null || items.getItems().contains(command.getId()));
+        boolean none = bars.getValue() == null;
+        add.setDisable(none || command == null || items.getItems().contains(command.getId()));
+        separator.setDisable(none);
         int at = items.getSelectionModel().getSelectedIndex();
         remove.setDisable(at < 0);
         up.setDisable(at <= 0);
         down.setDisable(at < 0 || at >= items.getItems().size() - 1);
         boolean own = bars.getValue() != null && ToolBarItems.isOwn(bars.getValue().id());
-        reset.setDisable(own);
+        reset.setDisable(own || none);
+        resetAll.setDisable(model.bars().stream().allMatch(bar -> ToolBarItems.isOwn(bar.id())));
         rename.setDisable(!own);
         delete.setDisable(!own);
     }
 
     /** Those of the categories, or those with what is searched for in their names. */
+    /** What tells {@code entry} from another command with its name: its id; {@code null} when none has it. */
+    String told(Entry entry) {
+        return entry.command() != null && offered.stream().flatMap(category -> category.commands().stream())
+                .filter(command -> command.getText().equals(entry.text())).count() > 1 ? entry.command().getId() : null;
+    }
+
     private void showCommands() {
         String text = search.getText().strip().toLowerCase(Locale.ROOT);
         List<TreeItem<Entry>> shown = new ArrayList<>();
@@ -342,13 +418,23 @@ final class ToolBarCustomizer extends HBox {
                     item.getChildren().add(new TreeItem<>(new Entry(command.getText(), command)));
                 }
             }
-            item.setExpanded(!text.isEmpty());
+            item.setExpanded(!text.isEmpty() || opened.contains(category.name()));
+            if (text.isEmpty()) {
+                item.expandedProperty().subscribe(open -> {
+                    if (open) {
+                        opened.add(category.name());
+                    } else {
+                        opened.remove(category.name());
+                    }
+                });
+            }
             if (!item.getChildren().isEmpty()) {
                 shown.add(item);
             }
         }
         commands.getSelectionModel().clearSelection();
         commands.getRoot().getChildren().setAll(shown);
+        notFound.setVisible(shown.isEmpty());
         updateButtons();
     }
 
@@ -389,6 +475,8 @@ final class ToolBarCustomizer extends HBox {
             super.updateItem(entry, empty);
             boolean nothing = empty || entry == null;
             setText(nothing ? null : entry.text());
+            String which = nothing ? null : told(entry);
+            setTooltip(which == null ? null : new Tooltip(which));
             setGraphic(nothing || entry.command() == null ? null : icon(entry.command()));
         }
     }

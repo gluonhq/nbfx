@@ -22,7 +22,6 @@ import org.netbeans.api.nbfx.shell.ShellIconProvider;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -70,7 +69,6 @@ final class ToolBarCommands {
         }
         Map<String, List<Command>> categories = new LinkedHashMap<>();
         List<Command> others = new ArrayList<>();
-        Set<String> names = new HashSet<>();
         for (String id : ids) {
             Command command = commands.containsKey(id) ? commands.get(id) : context.command(id);
             if (command == null || command.getText() == null || command.getText().isBlank()
@@ -78,16 +76,15 @@ final class ToolBarCommands {
                     || ShellToolBars.icon(context, command, ShellIconProvider.TOOLBAR_SIZE) == null) {
                 continue;
             }
-            String category = command.getCategory() != null ? command.getCategory() : places.get(id);
+            String category = command.getCategory() != null && !command.getCategory().isBlank() ? command.getCategory()
+                    : places.get(id);
             if (category == null) {
                 others.add(command);
             } else {
                 categories.computeIfAbsent(category, name -> new ArrayList<>()).add(command);
-                names.add(command.getText());
             }
         }
-        // What one of a menu does for something else, as Cut of a file: that one does it there.
-        others.removeIf(command -> names.contains(command.getText()));
+        // Also one with the name of another: by its name alone it is not known to do the same.
         others.sort(Comparator.comparing(Command::getText));
         List<Category> offered = new ArrayList<>();
         categories.forEach((name, those) -> offered.add(new Category(name, List.copyOf(those))));

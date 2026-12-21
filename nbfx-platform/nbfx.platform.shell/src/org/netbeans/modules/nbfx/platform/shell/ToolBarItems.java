@@ -237,7 +237,8 @@ final class ToolBarItems {
             }
         }
         List<String> registered = bars.get(bar).registered();
-        if (after.equals(registered)) {
+        // As what is there of it: one that is not there is not what the user changed.
+        if (after.equals(registered) || parted(items).equals(registered(bar))) {
             reset(bar);
             return;
         }

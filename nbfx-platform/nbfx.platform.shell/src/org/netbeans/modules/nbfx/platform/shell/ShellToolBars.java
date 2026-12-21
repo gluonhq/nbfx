@@ -29,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
 import javafx.geometry.Orientation;
+import javafx.scene.Group;
 import javafx.scene.Node;
 import javafx.scene.control.Separator;
 import org.netbeans.api.nbfx.shell.ShellChromeProfile;
@@ -221,6 +222,14 @@ public final class ShellToolBars {
             view.setFitWidth(fit);
             view.setFitHeight(fit);
             view.setPreserveRatio(true);
+        } else if (icon != null) {
+            // A drawing has no image to fit: it is made smaller as a whole.
+            double drawn = Math.max(icon.getBoundsInLocal().getWidth(), icon.getBoundsInLocal().getHeight());
+            if (drawn > size) {
+                icon.setScaleX(size / drawn);
+                icon.setScaleY(size / drawn);
+                icon = new Group(icon);
+            }
         }
         return icon;
     }
@@ -229,8 +238,9 @@ public final class ShellToolBars {
     private boolean has(ToolBarItems.Bar bar, String id) {
         // What the user put on a bar of the main window is on this one too: what the profile of
         // this window leaves out is of what is registered.
+        // Nothing is registered for a bar of the user's own: all on it is asked of the profile.
         return command(id) != null && (profile.includeToolBarItem(bar.id(), id)
-                || follows && !bar.registered().contains(id));
+                || follows && !ToolBarItems.isOwn(bar.id()) && !bar.registered().contains(id));
     }
 
     /** Puts on {@code bar} what it is to have. With nothing on it, it has no handle either, and takes no place. */
