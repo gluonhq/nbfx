@@ -653,6 +653,11 @@ public class ToolBarCustomizerTest {
             assertEquals(null, customizer.bars.getValue());
             assertEquals(List.of(), customizer.items.getItems());
             assertEquals(List.of(), view.items());
+            assertEquals("no bar to offer a command for", Map.of(), shown(customizer));
+            assertTrue(customizer.notFound.isVisible());
+            assertEquals("No toolbar selected", customizer.notFound.getText());
+            assertEquals("No toolbar selected", customizer.commands.getAccessibleHelp());
+            assertEquals("No toolbar selected", customizer.search.getAccessibleHelp());
             for (javafx.scene.control.Button button : List.of(customizer.add, customizer.separator, customizer.reset,
                     customizer.resetAll, customizer.rename, customizer.delete)) {
                 assertTrue(button.getText(), button.isDisabled());
@@ -661,6 +666,9 @@ public class ToolBarCustomizerTest {
             customizer.nameAsker = name -> "Again";
             customizer.create.fire();
             assertEquals("Again", customizer.bars.getValue().name());
+            assertFalse("offered for it", shown(customizer).isEmpty());
+            assertFalse(customizer.notFound.isVisible());
+            assertEquals(null, customizer.search.getAccessibleHelp());
             customizer.close(false);
             view.dispose();
             return null;
@@ -713,26 +721,6 @@ public class ToolBarCustomizerTest {
             assertEquals(order, bars.container().defaultOrder());
             bars.container().resetArrangement();
             assertEquals(String.join(",", order), bars.container().getArrangement());
-            return null;
-        });
-    }
-
-    @Test
-    public void ifTheDialogCannotBeOpenedTheBarsAreNotLeftAsCustomized() throws Exception {
-        JavaFxTestSupport.onFx(() -> {
-            ShellToolBars bars = inWindow();
-            bars.container().opener = edit -> {
-                throw new IllegalStateException("no dialog");
-            };
-            try {
-                bars.container().customize();
-                org.junit.Assert.fail();
-            } catch (IllegalStateException expected) {
-                assertEquals("no dialog", expected.getMessage());
-            }
-            assertFalse(bars.container().customizingProperty().get());
-            bars.container().items().set("onebar", List.of("t.zoom"));
-            assertEquals("and what is changed from then on is kept", 1, keys("toolbars.items"));
             return null;
         });
     }
@@ -850,25 +838,133 @@ public class ToolBarCustomizerTest {
     }
 
     @Test
-    public void ifTheDialogFailsWhileItIsMadeOrShownItListensToTheBarsNoMore() throws Exception {
+    public void ifTheDialogFailsWhileItIsMadeOrShownAllIsTakenBack() throws Exception {
         JavaFxTestSupport.onFx(() -> {
             ShellToolBars bars = inWindow();
-            ToolBarEdit edit = new ToolBarEdit(bars.container());
             javafx.scene.control.Dialog<?>[] made = {null};
             try {
-                ToolBarCustomizer.show(context(), edit, () -> { }, dialog -> {
+                ToolBarCustomizer.show(context(), bars.container(), () -> { }, dialog -> {
                     made[0] = dialog;
+                    assertTrue(bars.container().customizingProperty().get());
+                    // Also when it is on the screen by then.
+                    dialog.show();
+                    assertTrue(dialog.isShowing());
                     throw new IllegalStateException("not shown");
                 });
                 org.junit.Assert.fail();
             } catch (IllegalStateException expected) {
                 assertEquals("not shown", expected.getMessage());
             }
+            assertFalse("not left as customized", bars.container().customizingProperty().get());
+            assertFalse("nor on the screen", made[0].isShowing());
             ToolBarCustomizer customizer = (ToolBarCustomizer) made[0].getDialogPane().getContent();
             int before = customizer.bars.getItems().size();
             bars.container().items().create("Mine");
             assertEquals("not told of it", before, customizer.bars.getItems().size());
-            edit.close(false);
+            bars.container().items().set("onebar", List.of("t.zoom"));
+            assertEquals("and what is changed from then on is kept", 1, keys("toolbars.items"));
+
+            // The same when the edit itself fails while it is made.
+            ShellToolBars others = inWindow();
+            int children = others.container().getChildren().size();
+            try {
+                new ToolBarEdit(others.container(), () -> {
+                    assertTrue(others.container().customizingProperty().get());
+                    throw new IllegalStateException("not made");
+                });
+                org.junit.Assert.fail();
+            } catch (IllegalStateException expected) {
+                assertEquals("not made", expected.getMessage());
+            }
+            assertFalse(others.container().customizingProperty().get());
+            assertFalse(others.container().getStyleClass().contains("toolbar-customizing"));
+            assertEquals("nothing of it left on the bars", children, others.container().getChildren().size());
+            others.container().items().set("twobar", List.of("t.zoom"));
+            assertEquals("not held", 2, keys("toolbars.items"));
+
+            // And when taking it back fails too, that is told with what failed first, and the
+            // bars are not left as customized.
+            ShellToolBars more = inWindow();
+            Runnable failing = () -> {
+                throw new IllegalArgumentException("told of the bars");
+            };
+            try {
+                new ToolBarEdit(more.container(), () -> {
+                    more.container().items().create("Mine");
+                    more.container().items().addBarsListener(failing);
+                    throw new IllegalStateException("not made");
+                });
+                org.junit.Assert.fail();
+            } catch (IllegalStateException expected) {
+                assertEquals("not made", expected.getMessage());
+                assertEquals(1, expected.getSuppressed().length);
+                assertEquals("told of the bars", expected.getSuppressed()[0].getMessage());
+            } finally {
+                more.container().items().removeBarsListener(failing);
+            }
+            assertFalse(more.container().customizingProperty().get());
+            return null;
+        });
+    }
+
+    @Test
+    public void commandsWithOneNameAreToldApartAlsoWithoutAMouseAndNoneAtAllIsSaid() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ToolBarCustomizer customizer = customizer(new ShellToolBars(context()));
+            new javafx.scene.Scene(customizer, 700, 500);
+            customizer.search.setText("cu");
+            customizer.applyCss();
+            customizer.layout();
+            Map<String, String> read = new java.util.TreeMap<>();
+            Map<String, String> tips = new java.util.TreeMap<>();
+            for (Node node : customizer.commands.lookupAll(".tree-cell")) {
+                javafx.scene.control.TreeCell<?> cell = (javafx.scene.control.TreeCell<?>) node;
+                if (cell.getItem() instanceof ToolBarCustomizer.Entry entry && entry.command() != null) {
+                    read.put(entry.command().getId(), cell.getAccessibleText());
+                    tips.put(entry.command().getId(), cell.getTooltip() == null ? null : cell.getTooltip().getText());
+                }
+            }
+            assertEquals(Map.of("t.cut", "Cut (t.cut)", "t.file.cut", "Cut (t.file.cut)"), read);
+            assertEquals(Map.of("t.cut", "t.cut", "t.file.cut", "t.file.cut"), tips);
+            assertEquals(null, customizer.search.getAccessibleHelp());
+            customizer.search.setText("zoo");
+            customizer.layout();
+            for (Node node : customizer.commands.lookupAll(".tree-cell")) {
+                javafx.scene.control.TreeCell<?> cell = (javafx.scene.control.TreeCell<?>) node;
+                if (cell.getItem() instanceof ToolBarCustomizer.Entry entry && entry.command() != null) {
+                    assertEquals("one of its name", null, cell.getAccessibleText());
+                    assertEquals(null, cell.getTooltip());
+                }
+            }
+            assertEquals(null, customizer.commands.getAccessibleHelp());
+            // The cells are used again: of the two with one name once more.
+            customizer.search.setText("cu");
+            customizer.layout();
+            read.clear();
+            for (Node node : customizer.commands.lookupAll(".tree-cell")) {
+                javafx.scene.control.TreeCell<?> cell = (javafx.scene.control.TreeCell<?>) node;
+                if (cell.getItem() instanceof ToolBarCustomizer.Entry entry && entry.command() != null) {
+                    read.put(entry.command().getId(), cell.getAccessibleText());
+                }
+            }
+            assertEquals(Map.of("t.cut", "Cut (t.cut)", "t.file.cut", "Cut (t.file.cut)"), read);
+            customizer.search.setText("no such");
+            assertEquals("No commands found", customizer.notFound.getText());
+            assertEquals("No commands found", customizer.commands.getAccessibleHelp());
+            assertEquals("where the focus is while it is typed", "No commands found",
+                    customizer.search.getAccessibleHelp());
+            customizer.close(false);
+
+            // Of a product that has no command for the bars.
+            ShellChromeProfile none = profile(bar -> true, bar -> true, id -> false);
+            ShellToolBars nothing = new ShellToolBars(context(none));
+            nothing.container().items().create("Mine");
+            ToolBarCustomizer empty = new ToolBarCustomizer(context(none), new ToolBarEdit(nothing.container()));
+            assertEquals("a bar, and nothing for it", "Mine", empty.bars.getValue().name());
+            assertTrue(empty.notFound.isVisible());
+            assertEquals("No commands available", empty.notFound.getText());
+            assertEquals("No commands available", empty.commands.getAccessibleHelp());
+            empty.close(false);
             return null;
         });
     }
