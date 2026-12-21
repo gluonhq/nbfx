@@ -81,12 +81,30 @@ final class ToolBarEdit {
     private Place to;
 
     ToolBarEdit(ToolBarContainer container) {
+        this(container, () -> { });
+    }
+
+    /**
+     * As the other, with {@code started} run when all is set up; for tests. If that or anything
+     * of the setting up fails, the bars are as they were: not held, and not as customized.
+     */
+    ToolBarEdit(ToolBarContainer container, Runnable started) {
         this.container = container;
         this.model = container.items();
         this.arrangement = container.getArrangement();
         this.order = container.defaultOrder();
         this.hidden = container.getHiddenToolBarIds();
         this.scene = container.getScene();
+        try {
+            start();
+            started.run();
+        } catch (RuntimeException | Error failure) {
+            close(false);
+            throw failure;
+        }
+    }
+
+    private void start() {
         model.hold();
         container.setCustomizing(true);
         line.getStyleClass().add("toolbar-insertion");

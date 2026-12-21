@@ -268,7 +268,8 @@ No `File`/`Edit`/`View`/`Window` switch.
 - the entries of the menus of the bars are bound to them, and let go of (`ToolBarMenu.release`) when the menu is hidden
   or filled again; an icon that is not an image is made smaller as a whole; Delete of a bar with something on it asks;
 - in the dialog every command with an icon is offered, also one with the name of another, told apart by its id, in a tooltip and
-  for a screen reader; a category the user opened stays open, and it is said when a search finds none, or there is none;
+  for a screen reader; a category the user opened stays open, and it is said when a search finds none, there is none, or no bar is
+  chosen, also of the search for a screen reader;
   if it fails while it is made or shown, `ToolBarCustomizer.show` takes all back; it is of the main window, whose bars it changes, also when asked for
   in a detached one, which follows them and is not customized itself;
   while it is open the bars have the style class `toolbar-customizing`, and a bar that is being moved is put down

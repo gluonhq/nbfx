@@ -31,6 +31,7 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javafx.geometry.Pos;
+import javafx.scene.AccessibleAttribute;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
@@ -207,16 +208,20 @@ final class ToolBarCustomizer extends HBox {
      */
     static Dialog<?> show(ShellContext context, ToolBarContainer container, Runnable closed,
             Consumer<Dialog<?>> shower) {
-        ToolBarEdit edit = new ToolBarEdit(container);
+        ToolBarEdit edit = null;
         ToolBarCustomizer customizer = null;
         try {
+            // Which takes itself back if it fails while it is made.
+            edit = new ToolBarEdit(container);
             customizer = new ToolBarCustomizer(context, edit);
             return show(customizer, edit, closed, shower);
         } catch (RuntimeException | Error failure) {
             if (customizer != null) {
                 customizer.forget();
             }
-            edit.close(false);
+            if (edit != null) {
+                edit.close(false);
+            }
             throw failure;
         }
     }
@@ -247,7 +252,16 @@ final class ToolBarCustomizer extends HBox {
             customizer.close(dialog.getResult() == ButtonType.OK);
             closed.run();
         });
-        shower.accept(dialog);
+        try {
+            shower.accept(dialog);
+        } catch (RuntimeException | Error failure) {
+            // Not left on the screen with nothing behind it; who called takes the rest back.
+            dialog.setOnHidden(null);
+            if (dialog.isShowing()) {
+                dialog.getDialogPane().getScene().getWindow().hide();
+            }
+            throw failure;
+        }
         return dialog;
     }
 
@@ -456,9 +470,16 @@ final class ToolBarCustomizer extends HBox {
         commands.getSelectionModel().clearSelection();
         commands.getRoot().getChildren().setAll(shown);
         notFound.setVisible(shown.isEmpty());
-        notFound.setText(message(text.isEmpty() ? "ToolBarCustomizer.notAvailable" : "ToolBarCustomizer.notFound"));
-        // Said too of the list, which is where the focus is: the label is only seen.
-        commands.setAccessibleHelp(shown.isEmpty() ? notFound.getText() : null);
+        notFound.setText(message(!text.isEmpty() ? "ToolBarCustomizer.notFound"
+                : bars.getValue() == null ? "ToolBarCustomizer.noBar" : "ToolBarCustomizer.notAvailable"));
+        // The label is only seen. Said of the search too, which has the focus while it is typed
+        // in, and told as a change; and of the list, for when the focus goes there.
+        String said = shown.isEmpty() ? notFound.getText() : null;
+        commands.setAccessibleHelp(said);
+        if (!java.util.Objects.equals(said, search.getAccessibleHelp())) {
+            search.setAccessibleHelp(said);
+            search.notifyAccessibleAttributeChanged(AccessibleAttribute.HELP);
+        }
         updateButtons();
     }
 
