@@ -102,8 +102,6 @@ final class GitBrowserActions {
      * waiting. Two at a time, as one that is no longer wanted may take a moment to be given up.
      */
     private static final RequestProcessor READS = new RequestProcessor("nbfx-git-dialog-reads", 2);
-    /** The actions of each repository, by its folder, one after the other. */
-    private static final Map<Path, RequestProcessor> ACTIONS = new java.util.concurrent.ConcurrentHashMap<>();
     /** How much of the id of a commit is shown, as in NetBeans. */
     private static final int ID_LENGTH = 10;
     /** The date of a commit, as the user's locale writes one, in the user's time. */
@@ -147,15 +145,8 @@ final class GitBrowserActions {
 
     /** Runs {@code action} off the FX thread, after those of {@code repository} asked for before, and beside those of others. */
     private static void act(GitRepositoryInfo repository, Runnable action) {
-        // By its real path: reached by a link, it is the same repository. And in its turn with
-        // the actions of the History, which are not in this queue.
-        Path root = repository.root();
-        ACTIONS.computeIfAbsent(GitTurns.key(root),
-                real -> new RequestProcessor("nbfx-git-actions " + real.getFileName(), 1))
-                .post(() -> GitTurns.inTurn(root, () -> {
-                    action.run();
-                    return null;
-                }));
+        // In the queue of the repository, which the actions of the History are in too.
+        GitTurns.post(repository.root(), action);
     }
 
     /**
@@ -1485,6 +1476,12 @@ final class GitBrowserActions {
             String chosen = typed.getValue();
             GitRevert.Reset kind = soft.isSelected() ? GitRevert.Reset.SOFT
                     : hard.isSelected() ? GitRevert.Reset.HARD : GitRevert.Reset.MIXED;
+            // What is typed and not saved is saved first, or the editors would keep it over what
+            // the reset writes: asked before the last word, and said that it is discarded too.
+            if (kind == GitRevert.Reset.HARD && !GitUnsaved.saved(message("Git.reset.title"), "Git.unsaved.reset",
+                    repository.root(), List.of(repository.root()), failed)) {
+                return;
+            }
             // What it discards is not had back: asked once more, as Revert Commit is.
             if (kind == GitRevert.Reset.HARD && !confirmed("Git.reset.title",
                     NbBundle.getMessage(GitBrowserActions.class, "Git.reset.hard.question", chosen))) {

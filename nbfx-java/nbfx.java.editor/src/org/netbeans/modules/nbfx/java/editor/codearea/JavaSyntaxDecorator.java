@@ -408,6 +408,10 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
             // Whatever it failed with - a class that is not found, a source too deep for the stack.
             LOG.log(Level.WARNING, "Could not start the java analysis of " + context.fileObject().getNameExt(), ex);
             FX_EXECUTOR.execute(() -> analysisEnded(run));
+            if (ex instanceof VirtualMachineError fatal && !(ex instanceof StackOverflowError)) {
+                // Out of memory, or the machine itself: not for here to keep to itself.
+                throw fatal;
+            }
             return;
         }
 

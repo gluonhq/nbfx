@@ -180,11 +180,28 @@ public class JavaSyntaxDecoratorTest {
         await(() -> !decorator.marks().isAnalyzing());
         assertEquals(2, asked.size());
 
+        // What the machine itself fails with is not kept here; the marks do not wait for it either.
+        refused = null;
+        JavaFxTestSupport.onFx(() -> decorator.analyzeInBackground(model));
+        assertTrue(analyzing(decorator));
+        refused = new OutOfMemoryError("as if there were no memory left");
+        Throwable[] thrown = new Throwable[1];
+        JavaFxTestSupport.onFx(() -> {
+            try {
+                decorator.analyzeInBackground(model);
+            } catch (OutOfMemoryError ex) {
+                thrown[0] = ex;
+            }
+        });
+        assertTrue(thrown[0] instanceof OutOfMemoryError);
+        await(() -> !decorator.marks().isAnalyzing());
+        assertEquals(3, asked.size());
+
         // And the next one that starts is waited for as any other.
         refused = null;
         JavaFxTestSupport.onFx(() -> decorator.analyzeInBackground(model));
         assertTrue(analyzing(decorator));
-        asked.get(2).complete(List.of());
+        asked.get(3).complete(List.of());
         await(() -> !decorator.marks().isAnalyzing());
     }
 

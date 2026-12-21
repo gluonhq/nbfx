@@ -223,6 +223,10 @@ final class GitStatusView extends BorderPane {
      * shown leads was asked as it was read.
      */
     private void repositoryChanged(Path root) {
+        if (disposed) {
+            // Let go of since this was asked for.
+            return;
+        }
         Led known = led;
         // Nothing to ask where the paths say it by themselves, nor of a folder not read yet.
         boolean plain = root == null || known == null || known.folder().startsWith(root) || root.startsWith(known.folder());
@@ -567,7 +571,12 @@ final class GitStatusView extends BorderPane {
                         reload();
                     }).commitFolder(read, dir);
                 },
-                failure -> ErrorReporter.report(message("Git.title"), message("Git.error"), failure.getMessage(), failure));
+                failure -> {
+                    // Nor is a window that is closed told why there is none.
+                    if (!disposed) {
+                        ErrorReporter.report(message("Git.title"), message("Git.error"), failure.getMessage(), failure);
+                    }
+                });
     }
 
     private static String message(String key) {

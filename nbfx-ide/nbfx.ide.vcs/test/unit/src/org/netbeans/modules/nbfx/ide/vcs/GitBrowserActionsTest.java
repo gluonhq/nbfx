@@ -148,6 +148,66 @@ public class GitBrowserActionsTest {
     }
 
     @Test
+    public void theActionsOfARepositoryRunAsAskedForAndThoseOfAnotherDoNotWaitNorIsTheDiskAskedOnTheFxThread()
+            throws Exception {
+        java.nio.file.Path other = temp.newFolder("another").toPath();
+        GitRefsTest.git(other, "init", "--quiet");
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> order = new java.util.concurrent.CopyOnWriteArrayList<>();
+        List<Boolean> askedOnFx = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.function.UnaryOperator<java.nio.file.Path> real = GitTurns.real;
+        CountDownLatch began = new CountDownLatch(1);
+        CountDownLatch goOn = new CountDownLatch(1);
+        CountDownLatch elsewhere = new CountDownLatch(1);
+        CountDownLatch last = new CountDownLatch(1);
+        GitTurns.real = path -> {
+            askedOnFx.add(javafx.application.Platform.isFxApplicationThread());
+            return real.apply(path);
+        };
+        try {
+            GitCommitActions history = new GitCommitActions(root, () -> { }, () -> { },
+                    (title, said) -> failures.add(title + ": " + said));
+            GitCommitActions ofAnother = new GitCommitActions(other, () -> { }, () -> { },
+                    (title, said) -> failures.add(title + ": " + said));
+            JavaFxTestSupport.onFx(() -> {
+                actions.run("Git.branch.merge.title", repository, false, () -> {
+                    order.add("of the browser");
+                    began.countDown();
+                    await(goOn);
+                    return new GitClient.Result(0, "");
+                });
+                assertTrue(history.run("Git.commit.revert.title", false, () -> {
+                    order.add("of the History");
+                    return new GitClient.Result(0, "");
+                }));
+                actions.run("Git.branch.merge.title", repository, false, () -> {
+                    order.add("of the browser again");
+                    last.countDown();
+                    return new GitClient.Result(0, "");
+                });
+            });
+            assertTrue(began.await(10, TimeUnit.SECONDS));
+            // Of another repository, while the first has one running and two waiting.
+            JavaFxTestSupport.onFx(() -> assertTrue(ofAnother.run("Git.commit.revert.title", false, () -> {
+                elsewhere.countDown();
+                return new GitClient.Result(0, "");
+            })));
+            assertTrue("it waited for the other repository", elsewhere.await(10, TimeUnit.SECONDS));
+            assertEquals(List.of("of the browser"), order);
+            goOn.countDown();
+            assertTrue(last.await(10, TimeUnit.SECONDS));
+            assertEquals(List.of("of the browser", "of the History", "of the browser again"), order);
+            assertEquals(4, askedOnFx.size());
+            assertFalse("the disk was asked on the FX thread", askedOnFx.contains(true));
+        } finally {
+            goOn.countDown();
+            GitTurns.real = real;
+        }
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+    }
+
+    @Test
     public void aCommandThatSucceedsSaysNothingAndTheBrowserReadsAgain() throws Exception {
         GitRepositoryInfo repository = GitRefs.read(root);
 

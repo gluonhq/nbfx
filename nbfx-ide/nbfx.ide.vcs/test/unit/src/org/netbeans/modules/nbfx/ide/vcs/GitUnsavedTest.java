@@ -320,6 +320,78 @@ public class GitUnsavedTest {
     }
 
     @Test
+    public void aFileEditedInItsTabAndInADiffIsSavedOnceAndNothingIsLeft() throws Exception {
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> saved = new CopyOnWriteArrayList<>();
+        // A diff edits the text of its file, the one the tab of the file has: changed while that is.
+        EditorDocument diff = (EditorDocument) java.lang.reflect.Proxy.newProxyInstance(
+                EditorDocument.class.getClassLoader(), new Class<?>[] {EditorDocument.class},
+                (proxy, method, arguments) -> switch (method.getName()) {
+                    case "getFileObject" -> null;
+                    case "isModified" -> editor.isModified();
+                    case "getLookup" -> org.openide.util.lookup.Lookups.fixed(editor.getFileObject());
+                    case "save" -> {
+                        saved.add("the diff");
+                        editor.save();
+                        yield null;
+                    }
+                    case "equals" -> proxy == arguments[0];
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "toString" -> "a diff of the file";
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+        EditorDocument notNamed = tabOfNoFile("not named yet", saved, () -> { });
+        JavaFxTestSupport.onFx(() -> Context.OPEN.setAll(editor, diff, notNamed));
+        JavaFxTestSupport.onFx(() -> {
+            answer("Save");
+            actions.run("Git.branch.merge.title", repository, true, () -> new GitClient.Result(0, ""));
+        });
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        assertEquals("typed second\n", read("a.txt"));
+        assertEquals("with the tab of the file, and nothing left for the diff or for another", List.of(), saved);
+        assertEquals(List.of(), failures);
+    }
+
+    @Test
+    public void aHardResetAsksToSaveWhatIsTypedBeforeItAsksOnceMoreAndSaysItIsDiscardedToo() throws Exception {
+        GitRepositoryInfo repository = GitRefs.read(root);
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        JavaFxTestSupport.onFx(() -> {
+            // The dialog of Reset, then the two questions, in the order they come.
+            hard(until);
+            answer("Save", until);
+            answer("OK", until);
+            actions.reset(repository);
+        });
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        assertEquals(List.of("Not saved: a.txt. Save first? The reset discards it with the rest.",
+                "Reset to HEAD, and discard every change that is not committed?"), asked);
+        assertEquals("first\n", read("a.txt"));
+        until(() -> "first\n".equals(text()));
+        assertEquals(List.of(), failures);
+    }
+
+    /** Chooses a hard reset to HEAD in the dialog of Reset, once it shows. */
+    private void hard(long until) {
+        Platform.runLater(() -> {
+            for (Window window : List.copyOf(Window.getWindows())) {
+                if (window.isShowing() && window.getScene() != null
+                        && window.getScene().getRoot() instanceof DialogPane dialog
+                        && dialog.lookup(".combo-box") instanceof javafx.scene.control.ComboBox<?> revision) {
+                    revision.getEditor().setText("HEAD");
+                    dialog.lookupAll(".radio-button").stream().map(javafx.scene.control.RadioButton.class::cast)
+                            .toList().get(2).fire();
+                    ((Button) dialog.lookupButton(ButtonType.OK)).fire();
+                    return;
+                }
+            }
+            if (System.nanoTime() < until) {
+                hard(until);
+            }
+        });
+    }
+
+    @Test
     public void whatIsTypedIsAskedToBeSavedForAPatchOfWhatIsNotCommitted() throws Exception {
         GitRepositoryInfo repository = GitRefs.read(root);
         Path patch = temp.getRoot().toPath().resolve("all.patch");

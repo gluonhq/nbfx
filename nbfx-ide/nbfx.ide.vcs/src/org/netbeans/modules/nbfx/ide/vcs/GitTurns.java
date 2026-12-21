@@ -22,49 +22,62 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.locks.ReentrantLock;
-import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
+import org.openide.util.RequestProcessor;
 
 /**
  * Whose turn it is to change a repository: git takes one command that writes at a time, and the
  * actions of the Repository Browser, of the menus and of the tool bar ({@link GitBrowserActions})
  * and those of the History ({@link GitCommitActions}) each know only of their own. Here they
- * wait for one another, off the FX thread: a Pull and a Revert Commit do not run together.
+ * have one queue for each repository, off the FX thread: a Pull and a Revert Commit do not run
+ * together, each runs in the order it was asked for, and those of another repository do not
+ * wait for them.
  * <p>
  * A repository is told by the real path of its working tree: reached by a link, it is the same.
+ * The disk is asked for it off the FX thread, as the action is queued.
  *
  * @since 1.11
  */
 final class GitTurns {
 
-    private static final Map<Path, ReentrantLock> TURNS = new ConcurrentHashMap<>();
+    /** Finds the queue of each action, in the order they were asked for: quick, and for all repositories. */
+    private static final RequestProcessor ASKED = new RequestProcessor("nbfx-git-turns", 1);
+    /**
+     * The actions of each repository, by its real path, one after the other. One for each
+     * repository worked on, as the browser had them before: its thread ends when it is idle.
+     */
+    private static final Map<Path, RequestProcessor> QUEUES = new ConcurrentHashMap<>();
+    /** Asks the disk where a path leads, {@code null} when it does not say; or what a test has in its place. */
+    static volatile UnaryOperator<Path> real = GitTurns::realPath;
 
     private GitTurns() {
     }
 
-    /**
-     * What the repository with the working tree at {@code root} is told apart by: its real path,
-     * or, when the disk does not give it, the path as it is written, in full.
-     */
-    static Path key(Path root) {
+    private static Path realPath(Path root) {
         try {
             return root.toRealPath();
         } catch (IOException | RuntimeException notThere) {
-            return root.toAbsolutePath().normalize();
+            return null;
         }
     }
 
     /**
-     * Runs {@code command} when no other is run here for the repository at {@code root}, and
-     * waits until then. Not on the FX thread.
+     * What the repository with the working tree at {@code root} is told apart by: its real path,
+     * or, when the disk does not give it, the path as it is written, in full. Asks the disk: not
+     * for the FX thread.
      */
-    static <T> T inTurn(Path root, Supplier<T> command) {
-        ReentrantLock turn = TURNS.computeIfAbsent(key(root), path -> new ReentrantLock());
-        turn.lock();
-        try {
-            return command.get();
-        } finally {
-            turn.unlock();
-        }
+    static Path key(Path root) {
+        Path led = real.apply(root);
+        return led != null ? led : root.toAbsolutePath().normalize();
+    }
+
+    /**
+     * Runs {@code action} off the FX thread, after those asked for before it for the repository
+     * at {@code root}, and beside those of other repositories. From any thread: nothing is asked
+     * of the disk on the one that calls.
+     */
+    static void post(Path root, Runnable action) {
+        ASKED.post(() -> QUEUES.computeIfAbsent(key(root),
+                led -> new RequestProcessor("nbfx-git-actions " + led.getFileName(), 1)).post(action));
     }
 }

@@ -138,7 +138,9 @@ final class GitUnsaved {
             }
         }
         // What is left was edited in a tab that is of no file, as a diff is: that one, and not
-        // one that git does not change - a file not yet named, a preview.
+        // one that git does not change - a file not yet named, a preview. A diff edits the text
+        // of its file, the one a tab of that file has (EditorService.createDocument): what it
+        // has changed is among the files that are, and saved with a tab of the file it is not left.
         Set<FileObject> others = among(root, concerned).keySet();
         for (EditorDocument document : documents) {
             if (document.getFileObject() == null && document.isModified() && isOf(document, others)) {
