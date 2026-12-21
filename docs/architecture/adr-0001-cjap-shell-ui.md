@@ -579,6 +579,25 @@ api.plugins (T1)        → api.layer, api.resources
   `FileDragAndDrop.localFilesFrom` now feeds routing for both native file lists and the private
   internal-navigator format, fixing internal file drags that previously reached only the legacy
   fallback.
+- C1-R1 adds the runtime layout bridge. `PlatformLayout` registers the neutral `default` layout
+  (`nbfx:explorer`/`nbfx:editor`, horizontal split 0.3, no duplicated capabilities), and
+  `WindowCompositionResolver` selects the product `Product.layoutId()` layout from
+  `LayoutRegistry` ahead of the neutral default and the legacy `NbFx/WindowLayouts` fallback. The
+  new `LayoutSpec` path is authoritative: a product-defined legacy `default` or overridden explorer
+  weight does not replace the neutral layout or its explicit divider; legacy trees are read only
+  when no layout resolves or composes. `ShellApplication` passes its shell lookup so product
+  providers are visible; duplicate product providers fail, while a missing product layout logs a
+  warning and falls back to the neutral layout. `LayoutComposition` matches areas to declared panes
+  with rank-ordered one-to-one matching across all areas (canonical hosted id, namespace-safe pane
+  id, legacy area alias, then built-in kind fallback); pane kinds must agree, so non-editor areas
+  never claim `MAIN` and product local names do not cross namespaces. It synthesizes deterministic
+  unique `\w+` roles for product areas, retains uncovered declared panes sorted by position,
+  preserves declared hosted areas and positions while applying layout display/empty policy/
+  capabilities, and accepts only `MAIN` as an editor pane. Additional groups per area and slots
+  become `DOCKED` startup placeholders that are dropped when still empty at startup completion
+  (populated ones survive), and composition failures fall back to the legacy tree/weights with a
+  warning. `PaneCapabilities` prefers the running composition's pane declarations and defaults cover
+  a neutral layout without duplicated capabilities.
 
 ### 15. Review resolution: custom-shell composition contract
 

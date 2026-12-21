@@ -347,7 +347,7 @@ plugin implements is not yet in its API/SPI packages.
 | `api.status` | T2-FX | **landed** | `StatusElement`, `StatusElementSpec`, `StatusElementEntry`, `StatusElementRegistry`, `StatusAlignment`, `StatusMessageService`, `@StatusRegistration`; `platform.status` is the T0 renderer |
 | `api.shell` | T2-FX | **landed; CJAP-2/CJAP-3/CJAP-5 windows landed** | `ShellWindow`, `WindowManager`, `PaneRole`, `ShellContext`, `ShellCommandResolver`, `ShellIconProvider`, `ShellWindowProvider`, `@OnUiReady`, window-environment capabilities, shutdown, and the window-system/session contracts; CJAP adds `ShellProvider`/`ShellFrame`, `ShellContribution`/registry, `ShellProfileSpec`/registry/resolver, `ChromeProfilePolicyProvider`, `ShellRegionHost`, `WindowKind`/`WindowDecoration`/`WindowOptions`, `WindowContent`/`WindowContentState`/`DockWindow`, `WindowClosePolicy`, `SessionState`/`SessionWindowState`, `DockPolicy`/`DockPolicySpec`/`DockRequest`/`DockResult`, `ActiveWindowContext` (#248–#252). Legacy `ShellBranding`, `ShellChromeProvider` and `WindowPane*` remain compatibility adapters until C8; docking contracts move to `api.docking` in a later slice |
 | `api.product` | M | **landed — CJAP-2** | `Product`, `ProductProvider`, `ProductIdentity`, `ProductIcons`, `ProductStyle`, `DesktopAssociation`, `AboutInfo`; immutable metadata, string policy ids and exactly-one provider discovery; no feature-pack API |
-| `api.layout` | M | **landed — CJAP-1/CJAP-2** | `PaneRole`, `ViewAreaKind`, `ViewArea`, `DockGroupId`, `SlotId`, `PresentationId`, `DockGroupSpec`, `LayoutSpec`, `LayoutNode`, builder, XML reader/writer, registration/discovery, validation and normalization; persistence follows CJAP-3 |
+| `api.layout` | M | **landed — CJAP-1/CJAP-2** | `PaneRole`, `ViewAreaKind`, `ViewArea`, `DockGroupId`, `SlotId`, `PresentationId`, `DockGroupSpec`, `LayoutSpec`, `LayoutNode`, builder, XML reader/writer, registration/discovery, validation and normalization; `platform.shell` selects the neutral/product layout from `LayoutRegistry` into `WindowComposition` with legacy fallback; persistence follows CJAP-3 |
 | `api.content` | T2-FX | **partial — CJAP-4 foundation landed (#249/#252)** | Landed: `Content`, `ContentFactory`, `ContentState`, `ContentId`/`ContentIds`, `ContentKind`, `ContentRequirements`, `ContentManager`, `DockPlacement`, `TransferKind`/`TransferMode`, `TransferSource`, `DropRequest`/`DropDecision`/`DropTarget`/`DropHandler`/`@DropRegistration`; `ContentStateStore` and `DropRouter` in `platform.content`. Remaining: `ContentSource`/`SourceHandler`/file-open routing, Document/EditorProvider integration, dynamic content versioning and persistence integration, overlays/render-loop contract |
 | `api.docking` | T2-FX | **planned — CJAP-1/CJAP-5** | `DockHost`, `DockController`, transfer/policy, tab/group/focus contracts, presentations; docking request/policy types currently live in `api.shell` until this split lands |
 | `api.theme` | M/T2 | **planned — CJAP-3** | `Theme`, `ThemeManager`, `ThemeMode`, `ThemeTokens`, `ThemeScope`, `@ThemeRegistration`, accent schemes; `NbfxTheme` becomes an internal implementation |
@@ -1063,11 +1063,12 @@ not get NBM kit/update semantics.
 | **CJAP-7** | downstream template, NBM wrapper generator, product metadata, packaging, cluster/kit validation, update center, compatibility matrix | product-only distribution builds; no post-processing; kit module groups a feature |
 | **CJAP-8** | UX/a11y/perf audit, reference product, four scenario gates, docs/playbooks | reference product hides platform feel; scenarios pass with zero T0/patches |
 
-**Current status (2026-12-17, #248–#252):** the shell/UI foundation is landed through CJAP-0/CJAP-1/CJAP-2 plus
-parts of CJAP-4/CJAP-5 (layout/resource/product contracts, declarative regions/profiles/contributions/action
-references, DockRuntime/content/view/editor adapters, drop routing, window lifecycle/custom windows/policies/undo,
-multi-window session persistence and focus/window commands). CJAP-3, the rest of CJAP-4/CJAP-5, CJAP-6, CJAP-7
-and CJAP-8 remain; see `cjap-shell-ui-implementation.md` §0 for the phase breakdown.
+**Current status (2026-12-18, #248–#252):** the shell/UI foundation is landed through CJAP-0/CJAP-1/CJAP-2 plus
+parts of CJAP-4/CJAP-5 (layout/resource/product contracts, runtime product/neutral layout selection with legacy
+fallback, declarative regions/profiles/contributions/action references, DockRuntime/content/view/editor adapters,
+drop routing, window lifecycle/custom windows/policies/undo, multi-window session persistence and focus/window
+commands). CJAP-3, the rest of CJAP-4/CJAP-5, CJAP-6, CJAP-7 and CJAP-8 remain; see
+`cjap-shell-ui-implementation.md` §0 for the phase breakdown.
 
 #### 10.5.10 M0 exit for CJAP
 
@@ -1287,12 +1288,14 @@ Branch slices, in dependency order:
 Acceptance: §10.5.1 and §10.5.10. W2b signs the CJAP API set after `refactor/cjap-theme-design` and before
 `feature/cjap-conformance`; the reference product and scenarios are the gate, not the IDE.
 
-Landed so far through #252: the shell/UI foundation slices covering the product/layout/content/shell
-contracts, declarative shell regions/profiles/contributions/action references, DockRuntime and content/view/editor
-adapters, transfer/drop routing, multi-window lifecycle/persistence and focus/window commands. Before CJAP-3,
-close the remaining CJAP-1/CJAP-2 exit gaps: runtime layout-registry/product-layout wiring, the
-`api.docking`/`platform.docking` module shape, and product composition (`platform.product`, variants, embedded
-mode, NBM selection). Then proceed with `refactor/cjap-theme-design` (CJAP-3).
+Landed so far through #252 and the CJAP-1 runtime layout bridge: the shell/UI foundation slices covering the
+product/layout/content/shell contracts, declarative shell regions/profiles/contributions/action references,
+DockRuntime and content/view/editor adapters, transfer/drop routing, multi-window lifecycle/persistence and
+focus/window commands. The neutral `default` layout and product `layoutId` selection from `LayoutRegistry` now
+drive `WindowComposition` with the legacy `WindowLayoutRegistry` as fallback. Before CJAP-3, close the remaining
+CJAP-1/CJAP-2 exit gaps: the `api.docking`/`platform.docking` module shape and product composition
+(`platform.product`, variants, embedded mode, NBM selection). Then proceed with `refactor/cjap-theme-design`
+(CJAP-3).
 
 **W3a — AppShell chrome (landed).** The `feature/shell` branches are on `main`:
 
