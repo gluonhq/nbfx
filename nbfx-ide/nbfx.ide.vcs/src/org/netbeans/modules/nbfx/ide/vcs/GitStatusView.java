@@ -497,11 +497,17 @@ final class GitStatusView extends BorderPane {
             return;
         }
         GitRepositoryReads.getDefault().read(root,
-                read -> new GitBrowserActions(() -> {
-                    // The trees mark the changed files from the cache: the commit left none, or fewer.
-                    GitStatusCache.getDefault().refresh(dir);
-                    reload();
-                }).commitFolder(read, dir),
+                read -> {
+                    // Read by now, and the window closed meanwhile: no dialog of it comes then.
+                    if (disposed) {
+                        return;
+                    }
+                    new GitBrowserActions(() -> {
+                        // The trees mark the changed files from the cache: the commit left none, or fewer.
+                        GitStatusCache.getDefault().refresh(dir);
+                        reload();
+                    }).commitFolder(read, dir);
+                },
                 failure -> ErrorReporter.report(message("Git.title"), message("Git.error"), failure.getMessage(), failure));
     }
 

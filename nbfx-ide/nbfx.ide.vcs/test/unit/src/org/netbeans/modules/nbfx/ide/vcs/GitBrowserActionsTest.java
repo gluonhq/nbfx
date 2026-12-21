@@ -468,6 +468,61 @@ public class GitBrowserActionsTest {
     }
 
     @Test
+    public void asANewBranchIsLeftAsTheUserHasItOnceTheyTickedItOrNot() throws Exception {
+        GitRefsTest.git(root, "branch", "feature");
+        for (String branch : List.of("topic", "other", "feature")) {
+            GitRefsTest.git(root, "update-ref", "refs/remotes/origin/" + branch, "HEAD");
+        }
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> told = new CopyOnWriteArrayList<>();
+        Thread answers = answer(pane -> {
+            @SuppressWarnings("unchecked")
+            javafx.scene.control.ComboBox<String> revision = (javafx.scene.control.ComboBox<String>) pane.lookup(".combo-box");
+            javafx.scene.control.CheckBox asNew = (javafx.scene.control.CheckBox) pane.lookup(".check-box");
+            // Of a branch of a remote it is proposed, and no longer of one whose name is taken.
+            revision.getEditor().setText("origin/topic");
+            told.add("of a remote: " + asNew.isSelected());
+            revision.getEditor().setText("origin/feature");
+            told.add("its name is taken: " + asNew.isSelected());
+            revision.getEditor().setText("origin/topic");
+            // Unticked by the user, another branch of a remote does not tick it.
+            asNew.fire();
+            revision.getEditor().setText("origin/other");
+            told.add("unticked, another of a remote: " + asNew.isSelected());
+            // And ticked by the user, one whose name is taken does not untick it.
+            asNew.fire();
+            revision.getEditor().setText("origin/feature");
+            told.add("ticked, its name is taken: " + asNew.isSelected());
+            ((javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.CANCEL)).fire();
+        });
+
+        JavaFxTestSupport.onFx(() -> actions.checkoutRevision(repository));
+        JavaFxTestSupport.onFx(() -> { });
+        answers.interrupt();
+        assertEquals(List.of("of a remote: true", "its name is taken: false", "unticked, another of a remote: false",
+                "ticked, its name is taken: true"), told);
+    }
+
+    @Test
+    public void theListOfFilesIsAsHighAsItsRowsUpToThoseThatShowAndNotLowerAgain() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            GitBrowserActions.FileList list = new GitBrowserActions.FileList(4);
+            list.view().setFixedCellSize(20);
+            assertEquals(5 * 20 + 6, list.view().getPrefHeight(), 0.01);
+            java.util.function.IntFunction<List<org.netbeans.modules.nbfx.ide.vcs.model.VcsFileStatus>> files = count ->
+                    java.util.stream.IntStream.range(0, count).mapToObj(
+                            i -> new org.netbeans.modules.nbfx.ide.vcs.model.VcsFileStatus("f" + i, null, null,
+                                    org.netbeans.modules.nbfx.ide.vcs.model.VcsChangeKind.MODIFIED, false)).toList();
+            list.set(files.apply(6), file -> "Modified");
+            assertEquals("of the six it has", 7 * 20 + 6, list.view().getPrefHeight(), 0.01);
+            list.set(files.apply(30), file -> "Modified");
+            assertEquals("of the eight that show", 9 * 20 + 6, list.view().getPrefHeight(), 0.01);
+            list.set(files.apply(1), file -> "Modified");
+            assertEquals("not lower again", 9 * 20 + 6, list.view().getPrefHeight(), 0.01);
+        });
+    }
+
+    @Test
     public void checkoutFilesTakesTheFileBackToTheRevisionProposedAndSaysWhatIsLost() throws Exception {
         Files.writeString(root.resolve("a.txt"), "changed\n", StandardCharsets.UTF_8);
         GitRepositoryInfo repository = GitRefs.read(root);
@@ -1360,7 +1415,18 @@ public class GitBrowserActionsTest {
                     while (!answered.get()) {
                         Thread.sleep(50);
                         javafx.application.Platform.runLater(() -> {
-                            if (!answered.get() && !files.getItems().isEmpty()) {
+                            if (!answered.get() && !files.getItems().isEmpty() && told.isEmpty()) {
+                                // Another revision is typed: the files of the one before are not
+                                // listed as its own while it is read.
+                                @SuppressWarnings("unchecked")
+                                javafx.scene.control.ComboBox<String> revision =
+                                        (javafx.scene.control.ComboBox<String>) pane.lookup(".combo-box");
+                                pane.lookupAll(".radio-button").stream().map(javafx.scene.control.RadioButton.class::cast)
+                                        .filter(button -> !button.isSelected() && button.getText().contains("revision"))
+                                        .findFirst().ifPresent(javafx.scene.control.RadioButton::fire);
+                                revision.getEditor().setText("HEAD~0");
+                                told.add("while another is typed: " + files.getItems().size() + " " + ok.isDisable());
+                            } else if (!answered.get() && !files.getItems().isEmpty()) {
                                 answered.set(true);
                                 files.getItems().forEach(row -> told.add(row.file().path() + " " + row.status() + " "
                                         + row.chosen().get()));
@@ -1384,7 +1450,7 @@ public class GitBrowserActionsTest {
         answers.interrupt();
         JavaFxTestSupport.onFx(() -> { });
         assertTrue(failures.toString(), failures.isEmpty());
-        assertEquals(List.of("src/b.txt Modified true", "src/c.txt Modified true",
+        assertEquals(List.of("while another is typed: 0 true", "src/b.txt Modified true", "src/c.txt Modified true",
                 "one left out: false"), told);
         assertEquals("changed\n", Files.readString(root.resolve("src/b.txt")));
         assertEquals("first\n", Files.readString(root.resolve("src/c.txt")));

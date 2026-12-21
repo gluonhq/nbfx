@@ -488,6 +488,41 @@ public class GitStatusViewTest {
     }
 
     @Test
+    public void noCommitDialogComesOfAWindowThatIsClosedWhileTheRepositoryIsRead() throws Exception {
+        write(first, "a.txt", "changed\n");
+        GitStatusView view = view();
+        JavaFxTestSupport.onFx(() -> view.show(first, "First"));
+        await(() -> rows(view).equals(List.of("a.txt")) && !commit(view).isDisabled());
+
+        // Of the window as it is, the dialog comes.
+        JavaFxTestSupport.onFx(() -> commit(view).fire());
+        await(() -> dialogs().size() == 1);
+        JavaFxTestSupport.onFx(() -> dialogs().forEach(window -> ((javafx.scene.control.Button)
+                ((javafx.scene.control.DialogPane) window.getScene().getRoot())
+                        .lookupButton(javafx.scene.control.ButtonType.CANCEL)).fire()));
+        await(() -> dialogs().isEmpty());
+
+        // Asked for, and the window closed before the repository is read.
+        java.util.concurrent.CountDownLatch read = new java.util.concurrent.CountDownLatch(1);
+        JavaFxTestSupport.onFx(() -> {
+            commit(view).fire();
+            view.dispose();
+            // Told after the one of the dialog, which was asked for first.
+            GitRepositoryReads.getDefault().read(first, told -> read.countDown(), failure -> read.countDown());
+        });
+        assertTrue(read.await(20, java.util.concurrent.TimeUnit.SECONDS));
+        Thread.sleep(300);
+        assertEquals(0, (int) JavaFxTestSupport.onFx(() -> dialogs().size()));
+    }
+
+    /** The dialogs that show. */
+    private static List<javafx.stage.Window> dialogs() {
+        return javafx.stage.Window.getWindows().stream().filter(window -> window.isShowing()
+                && window.getScene() != null
+                && window.getScene().getRoot() instanceof javafx.scene.control.DialogPane).toList();
+    }
+
+    @Test
     public void offersNoCommitWhileAFileIsConflicted() throws Exception {
         git(first, "checkout", "--quiet", "-b", "feature");
         write(first, "a.txt", "theirs\n");
