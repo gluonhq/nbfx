@@ -446,6 +446,50 @@ public class GitStatusViewTest {
     }
 
     @Test
+    public void whereARepositoryLeadsIsAskedOfTheDiskOffTheFxThreadAndNotOfAViewThatIsLetGoOf() throws Exception {
+        Path link = first.resolveSibling("link-to-first-of-the-view");
+        try {
+            Files.createSymbolicLink(link, first);
+        } catch (java.io.IOException | UnsupportedOperationException ex) {
+            org.junit.Assume.assumeNoException("no links here", ex);
+        }
+        write(first, "a.txt", "changed\n");
+        GitStatusView view = view();
+        List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.function.Function<Path, Path> real = view.real;
+        view.real = path -> {
+            asked.add(path.getFileName() + " " + javafx.application.Platform.isFxApplicationThread());
+            return real.apply(path);
+        };
+        JavaFxTestSupport.onFx(() -> view.show(first, "First"));
+        await(() -> rows(view).equals(List.of("a.txt")));
+        assertEquals("of the folder, as it is read", List.of("first false"), asked);
+
+        // Of the repository itself, however often: nothing to ask.
+        asked.clear();
+        write(first, "b.txt", "changed\n");
+        view.statusListenerForTests().accept(first);
+        await(() -> rows(view).equals(List.of("a.txt", "b.txt")));
+        assertEquals(List.of(), asked);
+
+        // Reached by a link, and told on the FX thread at that: asked once, and not there.
+        write(first, "c.txt", "new\n");
+        JavaFxTestSupport.onFx(() -> view.statusListenerForTests().accept(link));
+        await(() -> rows(view).equals(List.of("a.txt", "b.txt", "c.txt")));
+        assertEquals(List.of(link.getFileName() + " false"), asked);
+
+        // Let go of: the disk is asked nothing more.
+        asked.clear();
+        java.util.function.Consumer<Path> listener = view.statusListenerForTests();
+        JavaFxTestSupport.onFx(view::dispose);
+        listener.accept(link);
+        JavaFxTestSupport.onFx(() -> listener.accept(link));
+        Thread.sleep(300);
+        assertEquals(List.of(), asked);
+        Files.delete(link);
+    }
+
+    @Test
     public void aRepositoryIsOfAFolderInItOrAroundItHoweverItIsReached() throws Exception {
         assertTrue(GitStatusView.concerns(first, first.resolve("src")));
         assertTrue("one in it, as a submodule", GitStatusView.concerns(first.resolve("module"), first));

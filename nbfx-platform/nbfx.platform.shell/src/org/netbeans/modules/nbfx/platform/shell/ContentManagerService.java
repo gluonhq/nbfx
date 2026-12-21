@@ -203,9 +203,14 @@ public class ContentManagerService implements ContentManager {
                 shown.accept(answer);
             }, true);
         } catch (RuntimeException | Error ex) {
-            // No document for the file: no tab is on its way, and who asked is told so.
+            // No document for the file: no tab is on its way, and who asked is told so. What
+            // telling it fails with goes with what there was no document for, and not over it.
             if (!told[0]) {
-                shown.accept(false);
+                try {
+                    shown.accept(false);
+                } catch (RuntimeException | Error left) {
+                    ex.addSuppressed(left);
+                }
             }
             throw ex;
         }
@@ -367,6 +372,19 @@ public class ContentManagerService implements ContentManager {
     }
 
     /**
+     * Lets go of {@code document} as {@link #letGoOf(EditorDocument, Tab, EditorContext)}, for
+     * {@code failure}, which is what its tab could not be made with and is thrown after this:
+     * what letting go of it fails with is added to that, and does not hide it.
+     */
+    private static void letGoOf(EditorDocument document, Tab tab, EditorContext context, Throwable failure) {
+        try {
+            letGoOf(document, tab, context);
+        } catch (RuntimeException | Error left) {
+            failure.addSuppressed(left);
+        }
+    }
+
+    /**
      * Builds a tab for a freshly created {@code document} and adds it to the pane editors open in.
      *
      * @param arriving whether the document was told to the panes as on its way, by who calls
@@ -399,7 +417,7 @@ public class ContentManagerService implements ContentManager {
             } catch (RuntimeException | Error ex) {
                 // No tab for it after all: let go of, as one whose tab was closed, so that who
                 // made it does not keep it for one that is open.
-                letGoOf(document, made[0], editorContext);
+                letGoOf(document, made[0], editorContext, ex);
                 throw ex;
             } finally {
                 if (onItsWay != null) {
@@ -434,7 +452,7 @@ public class ContentManagerService implements ContentManager {
             clone.restoreView(document.getTopParagraph(), document.getCaretParagraph(), document.getCaretColumn());
         } catch (RuntimeException | Error ex) {
             // No tab for the clone after all: let go of, as a document whose tab could not be attached.
-            letGoOf(clone, made[0], editorContext);
+            letGoOf(clone, made[0], editorContext, ex);
             throw ex;
         }
         return clone;
