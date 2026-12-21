@@ -1330,6 +1330,19 @@ final class GitHistoryPane extends BorderPane {
         return commitActions.apply(commit);
     }
 
+    /**
+     * Searches the history of {@code revision} - a branch, a tag, a commit - in place of that
+     * shown: it is the Branch of the Search Options, which are opened to say so. Checks nothing
+     * out. Must run on the JavaFX Application Thread.
+     */
+    void searchFrom(String revision) {
+        branch.setText(revision);
+        if (getBottom() instanceof TitledPane options) {
+            options.setExpanded(true);
+        }
+        search();
+    }
+
     /** Search: finds the commits the Search Options ask for, in place of those shown. */
     void search() {
         if (closed) {
@@ -1462,6 +1475,11 @@ final class GitHistoryPane extends BorderPane {
                 }
             });
         });
+    }
+
+    /** What the commits shown, or on their way, were searched with; for tests. */
+    Criteria searched() {
+        return searched;
     }
 
     /** What the Search Options ask for; a limit that is no number above zero is the usual one. */

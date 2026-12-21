@@ -434,6 +434,25 @@ final class GitHistoryView {
         return true;
     }
 
+    /**
+     * Opens the history of the whole repository at {@code root} as {@code revision} has it - a
+     * branch, a tag, a remote branch - without checking it out: its tab, or the one that is open
+     * brought to the front, searched from that revision. Must run on the JavaFX Application Thread.
+     *
+     * @return whether the history was handed to the editor area, as {@link #open(Scope)}
+     */
+    static boolean openOf(Path root, String revision) {
+        Scope scope = scopeOfFolder(root, "");
+        if (!open(scope)) {
+            return false;
+        }
+        GitHistoryDocument open = OPEN.get(key(scope));
+        if (open != null) {
+            open.pane().searchFrom(revision);
+        }
+        return true;
+    }
+
     /** A document for the history of {@code scope}, which searches it at once. */
     static GitHistoryDocument document(Scope scope) {
         return document(scope, null, () -> { });
