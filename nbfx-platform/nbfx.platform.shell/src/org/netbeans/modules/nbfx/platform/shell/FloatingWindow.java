@@ -38,8 +38,8 @@ import org.netbeans.api.nbfx.shell.WindowKind;
 import org.netbeans.api.nbfx.shell.WindowOptions;
 import org.netbeans.api.nbfx.shell.WindowState;
 import org.netbeans.api.nbfx.view.ViewProvider;
-import org.netbeans.modules.nbfx.platform.workspace.DockArea;
-import org.netbeans.modules.nbfx.platform.workspace.DockTree;
+import org.netbeans.modules.nbfx.platform.docking.DockArea;
+import org.netbeans.modules.nbfx.platform.docking.DockTree;
 import org.openide.util.Lookup;
 
 /**

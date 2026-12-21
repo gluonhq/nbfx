@@ -21,8 +21,8 @@ package org.netbeans.modules.nbfx.platform.shell;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.views.PaneKind;
 
-import org.netbeans.modules.nbfx.platform.workspace.DockArea;
-import org.netbeans.modules.nbfx.platform.workspace.DockArea.Anchor;
+import org.netbeans.modules.nbfx.platform.docking.DockArea;
+import org.netbeans.modules.nbfx.platform.docking.DockArea.Anchor;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;

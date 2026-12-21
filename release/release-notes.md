@@ -42,6 +42,11 @@ and bundles OpenJFX 27 for all four (GPLv2 with the Classpath Exception, see `TH
 ## Known limitations
 
 - No installers; the binary is a platform-independent zip.
+- Upgrading over a build with `api.shell` 1.28 or the `platform.workspace` runtime: docking
+  request/policy types moved to `api.docking` in `api.shell` 1.29 (binary incompatible), so
+  downstream modules must recompile. The runtime module was renamed to `platform.docking`; do a
+  clean build (or remove a stale `org-netbeans-modules-nbfx-platform-workspace.jar`) so the old
+  module cannot coexist with the renamed one and double-register its service/layer.
 
 ## Verify
 

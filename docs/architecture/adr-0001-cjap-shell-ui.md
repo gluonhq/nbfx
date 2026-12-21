@@ -693,6 +693,37 @@ split/minimize/maximize/drop behavior and tests are preserved.
   a valid persisted MAIN profile before frame creation; complete per-window/multi-window restoration
   remains C3-3.
 
+### 20. Review resolution: docking policy area mapping
+
+- PR #308 review: policy evaluation saw two different target area ids for the same editor pane
+  because pointer/keyboard area-edge drops sent literal layout `PaneRole.MAIN` (`nbfx:main`) while
+  moves, redock and restore used `DockRoles.layoutRole(...)`. With the neutral layout `MAIN` maps
+  to `nbfx:editor`, so `acceptedAreas={MAIN}` rejected editor group moves, `acceptedAreas=
+  {nbfx:editor}` rejected edge drops, and `allowCrossArea=false` treated an editor edge move as
+  cross-area.
+- Review fix: `NbfxTabPane.applySplitDrop` and `TabMover.moveTabWithManager` now route area-edge
+  requests through `DockRoles.layoutRole(org.netbeans.api.nbfx.shell.PaneRole.MAIN)`. All runtime
+  docking gesture routes therefore agree on logical layout area ids; the isolated legacy fallback
+  still maps `MAIN` to `nbfx:main`/`NAVIGATOR` to `nbfx:side`.
+- Policy semantics are documented and pinned: `DockPolicySpec.acceptedAreas` is checked only for
+  non-floating placements against the explicit target area or the target group's resolved area; a
+  floating or transient docked target group has no logical area in the current runtime and is
+  rejected with `dock.policy.area` by a non-empty set, while `FLOAT`/`NEW_WINDOW` skip the area
+  check and are governed by `allowFloat`. An unresolved source group does not trigger the
+  cross-area rejection; structural validation remains authoritative. Rejections evaluate in the
+  order kind, area, placement, mode, cross-area, float.
+- Tests: `WindowManagerTest` now exercises a real neutral layout composition and policy (not the
+  manual role resolver): pointer and keyboard edge drops, group moves, cross-area rejection, and
+  redock accept/reject under `acceptedAreas={nbfx:editor}` and `{PaneRole.MAIN}` with
+  `allowCrossArea` both enabled and disabled. `DockPolicyTest` covers area-less target groups and
+  floating area-check bypass. The API module notes that its current policy/request vocabulary is
+  toolkit-free; its T2-FX tier records the docking/UI contracts for CJAP-5.
+- Release/upgrade note: `api.shell` 1.28→1.29 is binary incompatible (docking types moved to
+  `api.docking`), so downstream modules must recompile. The runtime module rename
+  `platform.workspace`→`platform.docking` can leave a stale
+  `org-netbeans-modules-nbfx-platform-workspace.jar` beside the renamed jar; do a clean build or remove
+  the stale jar when upgrading an existing cluster.
+
 ## Consequences
 
 - Public API breaks are accepted and coordinated by domain.

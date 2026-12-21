@@ -38,7 +38,7 @@ import org.netbeans.api.nbfx.product.ProductIdentity;
 import org.netbeans.api.nbfx.product.ProductIcons;
 import org.netbeans.api.nbfx.product.ProductProvider;
 import org.netbeans.api.nbfx.product.ProductStyle;
-import org.netbeans.modules.nbfx.platform.workspace.DockTrees;
+import org.netbeans.modules.nbfx.platform.docking.DockTrees;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.Lookups;
 

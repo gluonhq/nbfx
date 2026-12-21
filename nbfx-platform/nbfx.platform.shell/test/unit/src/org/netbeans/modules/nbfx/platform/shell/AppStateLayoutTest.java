@@ -29,7 +29,7 @@ import org.netbeans.modules.nbfx.platform.shell.AppState.PaneLayout.Minimized;
 import org.netbeans.modules.nbfx.platform.shell.AppState.TabEntry;
 import org.netbeans.modules.nbfx.platform.shell.AppState.TabKind;
 import org.netbeans.api.nbfx.views.PaneKind;
-import org.netbeans.modules.nbfx.platform.workspace.DockTrees;
+import org.netbeans.modules.nbfx.platform.docking.DockTrees;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import java.util.List;
 import java.util.function.BiFunction;

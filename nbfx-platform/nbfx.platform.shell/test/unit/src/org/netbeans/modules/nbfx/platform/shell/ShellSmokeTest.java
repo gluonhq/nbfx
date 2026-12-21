@@ -30,7 +30,7 @@ import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import org.netbeans.api.nbfx.view.ViewProvider;
 import org.netbeans.modules.nbfx.platform.launcher.AppProvider;
-import org.netbeans.modules.nbfx.platform.workspace.DockArea;
+import org.netbeans.modules.nbfx.platform.docking.DockArea;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;

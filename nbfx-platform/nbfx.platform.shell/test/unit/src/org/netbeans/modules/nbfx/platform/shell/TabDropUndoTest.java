@@ -37,13 +37,13 @@ import org.netbeans.api.nbfx.content.DockPlacement;
 import org.netbeans.api.nbfx.editor.CaretInfo;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.content.TransferMode;
-import org.netbeans.api.nbfx.shell.DockDecision;
+import org.netbeans.api.nbfx.docking.DockDecision;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.view.ViewProvider;
 import org.netbeans.api.nbfx.views.ViewContent;
 import org.netbeans.modules.nbfx.platform.content.DefaultContentManager;
-import org.netbeans.modules.nbfx.platform.workspace.DockTrees;
-import org.netbeans.modules.nbfx.platform.workspace.DropTarget;
+import org.netbeans.modules.nbfx.platform.docking.DockTrees;
+import org.netbeans.modules.nbfx.platform.docking.DropTarget;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import org.openide.filesystems.FileObject;
 
