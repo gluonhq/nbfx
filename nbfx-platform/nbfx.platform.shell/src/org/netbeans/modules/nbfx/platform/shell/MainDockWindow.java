@@ -38,8 +38,8 @@ import org.netbeans.api.nbfx.shell.WindowKind;
 import org.netbeans.api.nbfx.shell.WindowState;
 import org.netbeans.api.nbfx.view.ActiveComponent;
 import org.netbeans.api.nbfx.view.ActiveComponentContext;
-import org.netbeans.modules.nbfx.platform.workspace.DockArea;
-import org.netbeans.modules.nbfx.platform.workspace.DockTree;
+import org.netbeans.modules.nbfx.platform.docking.DockArea;
+import org.netbeans.modules.nbfx.platform.docking.DockTree;
 import org.openide.util.Lookup;
 
 /** Main-shell adapter for the public {@link DockWindow} contract. */

@@ -44,7 +44,7 @@ column is what the bridge module must be allowed to carry permanently (Appendix 
 | `IOProvider` / `InputOutput` | `platform/openide.io` | yes (Lookup) | `InputOutput.select()` takes `javax.swing.Action`; `IOSelect` | **bridge**: register an FX `IOProvider` over `api.output` | `javax.swing.Action` (selection) |
 | `ProgressHandleFactory` | `platform/api.progress` | yes (`Lookup.getDefault().lookup(ProgressUIWorkerProvider.class)`, `ProgressHandleFactory.java:229`) | `ProgressHandle` imports `javax.swing.Action`, `java.awt.event.ActionListener` (`ProgressHandle.java:22-27`); the worker SPI is Swing-typed | **bridge**: register an FX `ProgressUIWorkerProvider`; everything else keeps calling `ProgressHandleFactory` | `javax.swing.Action`, `java.awt.event.ActionListener` |
 | `Node` / `ExplorerManager` | `platform/openide.nodes/explorer` | — | `getIcon()` returns `java.awt.Image` | **replace** with `api.nodes`; no nbfx source uses it, but it is *enabled and initialized* via `core.ui` and `DataObject` until the retirement rows land (D.2.1) | unused in nbfx sources |
-| `TopComponent` / window system | `platform/core.windows` | — | whole API | **replace** with `platform.workspace` (already absent from the cluster) | must stay unused |
+| `TopComponent` / window system | `platform/core.windows` | — | whole API | **replace** with `platform.docking` (already absent from the cluster) | must stay unused |
 | `EditorCookie` / `Document` | `ide/editor.*` | — | `javax.swing.text.Document` | **replace** with `platform.editor` + character offsets (Appendix B) | must stay unused |
 | `Keymap` | `platform/api.keymap` | partial | `KeyStroke`-based UI | **replace** with `api.actions.KeyMap` | must stay unused |
 
@@ -184,7 +184,7 @@ on; not merely unused.
 | Milestone | Modules that must be gone (or replaced in place) |
 |---|---|
 | M0 | `core.windows` (already), `progress.ui` (landed, PR #2), the `launcher`/`ui` `projectuiapi.base` bridge (gone; the remaining `ide.project` reuse is IDE-tier, M1 review), the status/output **providers** we replaced (the dialog provider is M1), `ide/editor*` from the runtime path (the app does not load them) |
-| M1 services | the `platform.editor`/`platform.workspace` public implementation packages (extracted to API/SPI; internals are T0 friend packages only), the output/dialog providers replaced by `platform.output`/`platform.dialogs` |
+| M1 services | the `platform.editor`/`platform.docking` public implementation packages (extracted to API/SPI; internals are T0 friend packages only), the output/dialog providers replaced by `platform.output`/`platform.dialogs` |
 | M1 IDE core | `ide/editor.lib`, `ide/editor.lib2`, `ide/editor.document`, `ide/editor.completion`, `ide/editor.search`, `ide/editor.bracesmatching`, `ide/editor.codetemplates`, `ide/editor.fold*`, `ide/editor.guards`, `ide/editor.indent*`, `ide/editor.actions`, `ide/editor.structure`, `ide/editor.settings.lib`, `ide/editor.errorstripe`, `ide/editor.bookmarks`, `ide/projectui` (the project problems UI is replaced by `ide.project.ui`) |
 | M2 | `java/java.editor`, `java/java.editor.base`, `java/java.editor.lib`, `java/java.sourceui`, `java/java.hints`' UI half, `java/java.project.ui` |
 | M3 | `java/java.j2seproject`'s Swing project UI, SceneBuilder's Swing shell (if any) |

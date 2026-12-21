@@ -33,7 +33,7 @@ import org.netbeans.api.nbfx.layout.PaneRole;
 import org.netbeans.api.nbfx.layout.ViewArea;
 import org.netbeans.api.nbfx.layout.ViewAreaCapability;
 import org.netbeans.api.nbfx.layout.ViewAreaKind;
-import org.netbeans.modules.nbfx.platform.workspace.DockTrees;
+import org.netbeans.modules.nbfx.platform.docking.DockTrees;
 import org.netbeans.spi.nbfx.shell.WindowPane;
 
 import static org.junit.Assert.assertEquals;
@@ -74,6 +74,11 @@ public class LayoutCompositionTest {
         assertEquals("editor", editor.area());
         assertEquals(org.netbeans.api.nbfx.views.PaneKind.EDITOR, editor.kind());
         assertEquals(custom, composition.pane("RIGHT_SIDEBAR").orElseThrow());
+        assertEquals(PaneRole.of("nbfx:explorer"),
+                composition.layoutRole("NAVIGATOR").orElseThrow());
+        assertEquals("MAIN",
+                composition.paneForLayoutRole(PaneRole.of("nbfx:editor")).orElseThrow());
+        assertTrue(composition.layoutRole("RIGHT_SIDEBAR").isEmpty());
     }
 
     @Test
@@ -112,6 +117,10 @@ public class LayoutCompositionTest {
         assertFalse(outline.keepWhenEmpty());
         assertEquals(org.netbeans.api.nbfx.views.PaneKind.VIEW, outline.kind());
         assertTrue(outline.capabilities().isEmpty());
+        assertEquals(PaneRole.of("product:outline"),
+                composition.layoutRole("PRODUCT_OUTLINE").orElseThrow());
+        assertEquals("PRODUCT_OUTLINE",
+                composition.paneForLayoutRole(PaneRole.of("product:outline")).orElseThrow());
     }
 
     @Test

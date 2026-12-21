@@ -55,6 +55,7 @@ nb.cluster.nbfx-platform=\
         nbfx.api.actions,\
         nbfx.api.content,\
         nbfx.api.dialogs,\
+        nbfx.api.docking,\
         nbfx.api.editor,\
         nbfx.api.language,\
         nbfx.api.layer,\
@@ -73,6 +74,7 @@ nb.cluster.nbfx-platform=\
         nbfx.api.wizard,\
         nbfx.platform.actions,\
         nbfx.platform.content,\
+        nbfx.platform.docking,\
         nbfx.platform.editor,\
         nbfx.platform.launcher,\
         nbfx.platform.macos,\
@@ -84,8 +86,7 @@ nb.cluster.nbfx-platform=\
         nbfx.platform.shell,\
         nbfx.platform.status,\
         nbfx.platform.theme,\
-        nbfx.platform.wizard,\
-        nbfx.platform.workspace
+        nbfx.platform.wizard
 
 # --- nbfx-ide: FX replacements for ide/ + the app shell -----------------------
 nb.cluster.nbfx-ide.dir=nbfx-ide

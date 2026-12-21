@@ -39,7 +39,7 @@ import org.netbeans.api.nbfx.layout.PaneRole;
 import org.netbeans.api.nbfx.layout.SplitOrientation;
 import org.netbeans.api.nbfx.layout.ViewArea;
 import org.netbeans.api.nbfx.layout.ViewAreaKind;
-import org.netbeans.modules.nbfx.platform.workspace.DockTree;
+import org.netbeans.modules.nbfx.platform.docking.DockTree;
 import org.netbeans.spi.nbfx.shell.WindowPane;
 
 /**
@@ -72,6 +72,7 @@ final class LayoutComposition {
         Map<PaneRole, WindowPane> matches = matchAreas(layout, declared);
         Set<WindowPane> claimed = Collections.newSetFromMap(new IdentityHashMap<>());
         Map<PaneRole, String> areaPanes = new LinkedHashMap<>();
+        Map<String, PaneRole> layoutRoles = new LinkedHashMap<>();
         List<WindowPane> panes = new ArrayList<>();
         Set<String> reservedIds = new LinkedHashSet<>();
         for (WindowPane pane : declared) {
@@ -87,6 +88,7 @@ final class LayoutComposition {
             }
             panes.add(composePane(area, layout, declaredPane, id));
             areaPanes.put(area.id(), id);
+            layoutRoles.put(id, area.id());
         }
         if (panes.isEmpty()) {
             throw new IllegalArgumentException("Layout has no areas: " + layout.id());
@@ -98,7 +100,7 @@ final class LayoutComposition {
         }
         panes.sort(Comparator.comparingInt(WindowPane::position));
         DockTree tree = toTree(layout, layout.root(), areaPanes, new LinkedHashSet<>());
-        return new WindowComposition(panes, tree);
+        return new WindowComposition(panes, tree, layoutRoles);
     }
 
     private static Map<PaneRole, WindowPane> matchAreas(LayoutSpec layout,

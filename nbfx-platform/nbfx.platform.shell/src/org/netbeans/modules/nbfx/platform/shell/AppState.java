@@ -28,9 +28,9 @@ import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.shell.WindowClosePolicy;
 import org.netbeans.api.nbfx.shell.WindowDecoration;
 import org.netbeans.api.nbfx.shell.WindowId;
-import org.netbeans.modules.nbfx.platform.workspace.DockTree;
+import org.netbeans.modules.nbfx.platform.docking.DockTree;
 import org.netbeans.api.nbfx.views.PaneKind;
-import org.netbeans.modules.nbfx.platform.workspace.DockTrees;
+import org.netbeans.modules.nbfx.platform.docking.DockTrees;
 
 import org.netbeans.api.nbfx.editor.EditorSettings;
 import java.io.ByteArrayInputStream;

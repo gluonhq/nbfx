@@ -55,7 +55,7 @@ import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.layout.DockGroupId;
 import org.netbeans.api.nbfx.layout.LayoutNode;
-import org.netbeans.api.nbfx.shell.DockRequest;
+import org.netbeans.api.nbfx.docking.DockRequest;
 import org.netbeans.api.nbfx.shell.DockWindow;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.shell.SessionState;
@@ -73,8 +73,8 @@ import org.netbeans.api.nbfx.view.ViewProvider;
 import org.netbeans.api.nbfx.views.PaneKind;
 import org.netbeans.api.nbfx.views.ViewContent;
 import org.netbeans.modules.nbfx.platform.content.DefaultContentManager;
-import org.netbeans.modules.nbfx.platform.workspace.DockTrees;
-import org.netbeans.modules.nbfx.platform.workspace.WindowEnvironment;
+import org.netbeans.modules.nbfx.platform.docking.DockTrees;
+import org.netbeans.modules.nbfx.platform.docking.WindowEnvironment;
 import org.netbeans.modules.nbfx.platform.shell.AppState.Layout;
 import org.netbeans.modules.nbfx.platform.shell.AppState.PaneLayout;
 import org.netbeans.modules.nbfx.platform.shell.AppState.PaneLayout.FloatingOptions.RedockAnchor;
@@ -234,7 +234,7 @@ public class SessionRestorerTest {
                 ViewContent content = f.open("restore.options.capture");
                 Tab tab = tab(content);
                 NbfxTabPane source = (NbfxTabPane) Docking.area().split(
-                        new org.netbeans.modules.nbfx.platform.workspace.DropTarget<>(
+                        new org.netbeans.modules.nbfx.platform.docking.DropTarget<>(
                                 f.main, javafx.geometry.Side.RIGHT));
                 NbfxTabPane.attachTab(source, tab);
                 WindowOptions options = new WindowOptions(WindowKind.FLOATING,
@@ -943,7 +943,7 @@ public class SessionRestorerTest {
                 NbfxTabPane pane = (NbfxTabPane) SessionRestorer.restoreDetachedPane(
                         detachedLayout("restore.redock"), List.of(tab), tab);
                 DockWindow window = f.manager.windows().getFirst();
-                DockRequest edge = new DockRequest(content.id(), pane.groupId(), PaneRole.MAIN,
+                DockRequest edge = new DockRequest(content.id(), pane.groupId(), org.netbeans.api.nbfx.layout.PaneRole.MAIN,
                         null, DockPlacement.EDGE_BOTTOM, TransferMode.MOVE, Set.of());
                 assertTrue(f.manager.redock(window, edge).decision().allowed());
                 assertTrue(Docking.area().contains(pane));
@@ -975,7 +975,7 @@ public class SessionRestorerTest {
                 ViewContent content = f.open("restore.docked.float");
                 Tab tab = tab(content);
                 NbfxTabPane source = (NbfxTabPane) Docking.area().split(
-                        new org.netbeans.modules.nbfx.platform.workspace.DropTarget<>(
+                        new org.netbeans.modules.nbfx.platform.docking.DropTarget<>(
                                 f.main, javafx.geometry.Side.RIGHT));
                 NbfxTabPane.attachTab(source, tab);
                 WindowOptions options = new WindowOptions(WindowKind.FLOATING, null, null, null, null,
@@ -1330,7 +1330,7 @@ public class SessionRestorerTest {
                 NbfxTabPane pane = (NbfxTabPane) SessionRestorer.restoreDetachedPane(
                         detachedLayout("restore.role.undo"), List.of(tab), tab);
                 DockWindow window = f.manager.windows().getFirst();
-                DockRequest edge = new DockRequest(content.id(), pane.groupId(), PaneRole.MAIN,
+                DockRequest edge = new DockRequest(content.id(), pane.groupId(), org.netbeans.api.nbfx.layout.PaneRole.MAIN,
                         null, DockPlacement.EDGE_BOTTOM, TransferMode.MOVE, Set.of());
                 assertTrue(f.manager.redock(window, edge).decision().allowed());
                 assertEquals(PaneRole.DOCKED, NbfxTabPane.roleOf(pane));
@@ -1362,7 +1362,7 @@ public class SessionRestorerTest {
                 NbfxTabPane pane = (NbfxTabPane) SessionRestorer.restoreDetachedPane(
                         detachedLayout("restore.group.move"), List.of(tab), tab);
                 DockWindow window = f.manager.windows().getFirst();
-                DockRequest edge = new DockRequest(content.id(), pane.groupId(), PaneRole.MAIN,
+                DockRequest edge = new DockRequest(content.id(), pane.groupId(), org.netbeans.api.nbfx.layout.PaneRole.MAIN,
                         null, DockPlacement.EDGE_BOTTOM, TransferMode.MOVE, Set.of());
                 assertTrue(f.manager.redock(window, edge).decision().allowed());
                 assertEquals(PaneRole.DOCKED, NbfxTabPane.roleOf(pane));
@@ -1390,7 +1390,7 @@ public class SessionRestorerTest {
                 NbfxTabPane pane = (NbfxTabPane) SessionRestorer.restoreDetachedPane(
                         layout, List.of(tab), tab);
                 DockWindow window = f.manager.windows().getFirst();
-                DockRequest edge = new DockRequest(content.id(), pane.groupId(), PaneRole.MAIN,
+                DockRequest edge = new DockRequest(content.id(), pane.groupId(), org.netbeans.api.nbfx.layout.PaneRole.MAIN,
                         null, DockPlacement.EDGE_BOTTOM, TransferMode.MOVE, Set.of());
                 assertTrue(f.manager.redock(window, edge).decision().allowed());
                 Docking.slides().minimize(pane);
@@ -1502,7 +1502,7 @@ public class SessionRestorerTest {
                 ViewContent content = f.open("restore.hidden.float.undo");
                 Tab tab = tab(content);
                 NbfxTabPane source = (NbfxTabPane) Docking.area().split(
-                        new org.netbeans.modules.nbfx.platform.workspace.DropTarget<>(
+                        new org.netbeans.modules.nbfx.platform.docking.DropTarget<>(
                                 f.main, javafx.geometry.Side.RIGHT));
                 NbfxTabPane.attachTab(source, tab);
                 WindowOptions options = new WindowOptions(WindowKind.FLOATING, null, null, null, null,

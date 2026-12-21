@@ -52,13 +52,13 @@ import org.netbeans.api.nbfx.content.TransferMode;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.layout.DockGroupId;
 import org.netbeans.api.nbfx.resources.ResourceRef;
-import org.netbeans.api.nbfx.shell.DockDecision;
+import org.netbeans.api.nbfx.docking.DockDecision;
 import org.netbeans.api.nbfx.shell.CustomWindowProvider;
 import org.netbeans.api.nbfx.shell.CustomWindowRestoration;
-import org.netbeans.api.nbfx.shell.DockPolicy;
+import org.netbeans.api.nbfx.docking.DockPolicy;
 import org.netbeans.api.nbfx.shell.DockWindow;
-import org.netbeans.api.nbfx.shell.DockRequest;
-import org.netbeans.api.nbfx.shell.DockResult;
+import org.netbeans.api.nbfx.docking.DockRequest;
+import org.netbeans.api.nbfx.docking.DockResult;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.shell.SessionState;
 import org.netbeans.api.nbfx.shell.SessionWindowState;
@@ -77,11 +77,11 @@ import org.netbeans.api.nbfx.shell.WindowState;
 import org.netbeans.api.nbfx.view.ActiveComponent;
 import org.netbeans.api.nbfx.view.ActiveComponentContext;
 import org.netbeans.api.nbfx.views.ViewContent;
-import org.netbeans.modules.nbfx.platform.workspace.DockArea;
-import org.netbeans.modules.nbfx.platform.workspace.DockArea.Anchor;
-import org.netbeans.modules.nbfx.platform.workspace.DockTree;
-import org.netbeans.modules.nbfx.platform.workspace.DockTrees;
-import org.netbeans.modules.nbfx.platform.workspace.DropTarget;
+import org.netbeans.modules.nbfx.platform.docking.DockArea;
+import org.netbeans.modules.nbfx.platform.docking.DockArea.Anchor;
+import org.netbeans.modules.nbfx.platform.docking.DockTree;
+import org.netbeans.modules.nbfx.platform.docking.DockTrees;
+import org.netbeans.modules.nbfx.platform.docking.DropTarget;
 import org.openide.util.Lookup;
 
 /**
@@ -1647,7 +1647,7 @@ final class DefaultWindowManager implements WindowManager {
         }
         DockGroupId sourceGroup = source instanceof NbfxTabPane nbfxSource
                 ? nbfxSource.groupId() : null;
-        return canDock(new DockRequest(content, sourceGroup, nbfx.role(), target,
+        return canDock(new DockRequest(content, sourceGroup, DockRoles.layoutRole(nbfx.role()), target,
                 DockPlacement.INTO_GROUP, TransferMode.MOVE, Set.of())).allowed();
     }
 
@@ -1784,8 +1784,8 @@ final class DefaultWindowManager implements WindowManager {
                 PaneRole targetArea = restoreAtAnchor ? anchorArea
                         : destination instanceof NbfxTabPane nbfx ? nbfx.role() : null;
                 DockDecision decision = canDock(new DockRequest(content.get(),
-                        window.pane().groupId(), targetArea, null, DockPlacement.INTO_GROUP,
-                        TransferMode.MOVE, Set.of()));
+                        window.pane().groupId(), DockRoles.layoutRole(targetArea), null,
+                        DockPlacement.INTO_GROUP, TransferMode.MOVE, Set.of()));
                 if (!decision.allowed()) {
                     DropAccessibility.dockRejected(window.pane(), decision.reasonKey());
                     return false;
@@ -1997,8 +1997,8 @@ final class DefaultWindowManager implements WindowManager {
             PaneRole targetRole = targetPane instanceof NbfxTabPane nbfx ? nbfx.role() : null;
             DockGroupId sourceGroup = source instanceof NbfxTabPane nbfxSource
                     ? nbfxSource.groupId() : null;
-            decision = canDock(new DockRequest(content, sourceGroup, targetRole, target,
-                    DockPlacement.INTO_GROUP, TransferMode.MOVE, Set.of()));
+            decision = canDock(new DockRequest(content, sourceGroup, DockRoles.layoutRole(targetRole),
+                    target, DockPlacement.INTO_GROUP, TransferMode.MOVE, Set.of()));
         }
         announceRejected(decision, source, targetPane, fallback);
     }
@@ -2057,8 +2057,9 @@ final class DefaultWindowManager implements WindowManager {
         if (request.targetGroup() != null) {
             return request.targetGroup();
         }
-        if (request.targetArea() != null) {
-            TabPane pane = NbfxTabPane.paneWithRole(request.targetArea());
+        PaneRole targetRole = DockRoles.runtimeRole(request.targetArea());
+        if (targetRole != null) {
+            TabPane pane = NbfxTabPane.paneWithRole(targetRole);
             if (pane instanceof NbfxTabPane nbfx) {
                 return nbfx.groupId();
             }

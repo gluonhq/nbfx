@@ -87,8 +87,8 @@ import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
 import org.netbeans.spi.nbfx.shell.WindowPane;
 import org.netbeans.spi.nbfx.shell.WindowPaneContext;
 import org.netbeans.spi.nbfx.shell.WindowPaneProvider;
-import org.netbeans.modules.nbfx.platform.workspace.DockArea;
-import org.netbeans.api.nbfx.shell.DockPolicy;
+import org.netbeans.modules.nbfx.platform.docking.DockArea;
+import org.netbeans.api.nbfx.docking.DockPolicy;
 import org.netbeans.api.nbfx.shell.ActiveWindowContext;
 import org.netbeans.api.nbfx.shell.DockWindow;
 import org.netbeans.api.nbfx.shell.SessionState;
@@ -139,13 +139,13 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     private final AppState appState = new AppState();
     private final SessionRestorer sessionRestorer = new SessionRestorer(appState, this::viewTabFor, this::viewStateStore);
     /** Persisted MAIN-window state read narrowly before profile/frame selection; injectable for tests. */
-    private final org.netbeans.modules.nbfx.platform.workspace.ViewStateStore stateStore;
+    private final org.netbeans.modules.nbfx.platform.docking.ViewStateStore stateStore;
 
     public ShellApplication() {
-        this(new org.netbeans.modules.nbfx.platform.workspace.ViewStateStore());
+        this(new org.netbeans.modules.nbfx.platform.docking.ViewStateStore());
     }
 
-    ShellApplication(org.netbeans.modules.nbfx.platform.workspace.ViewStateStore stateStore) {
+    ShellApplication(org.netbeans.modules.nbfx.platform.docking.ViewStateStore stateStore) {
         this.stateStore = Objects.requireNonNull(stateStore, "stateStore");
     }
 
@@ -968,7 +968,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     }
 
     private void captureSessionBaseline() {
-        if (windowSystem instanceof org.netbeans.modules.nbfx.platform.workspace.DefaultWindowSystem
+        if (windowSystem instanceof org.netbeans.modules.nbfx.platform.docking.DefaultWindowSystem
                 defaultSystem) {
             defaultSystem.captureSessionBaseline();
         }

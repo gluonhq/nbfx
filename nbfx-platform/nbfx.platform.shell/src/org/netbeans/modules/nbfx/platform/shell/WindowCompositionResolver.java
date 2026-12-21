@@ -29,9 +29,9 @@ import org.netbeans.api.nbfx.product.Product;
 import org.netbeans.api.nbfx.product.ProductProvider;
 import org.netbeans.api.nbfx.views.ViewArea;
 import org.netbeans.api.nbfx.views.ViewAreaRegistry;
-import org.netbeans.modules.nbfx.platform.workspace.DockTree;
-import org.netbeans.modules.nbfx.platform.workspace.DockTrees;
-import org.netbeans.modules.nbfx.platform.workspace.WindowLayoutRegistry;
+import org.netbeans.modules.nbfx.platform.docking.DockTree;
+import org.netbeans.modules.nbfx.platform.docking.DockTrees;
+import org.netbeans.modules.nbfx.platform.docking.WindowLayoutRegistry;
 import org.netbeans.spi.nbfx.shell.WindowPane;
 import org.openide.util.Lookup;
 

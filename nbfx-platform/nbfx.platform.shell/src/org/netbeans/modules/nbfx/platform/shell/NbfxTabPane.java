@@ -54,7 +54,7 @@ import org.netbeans.api.nbfx.editor.FileTypes;
 import org.netbeans.api.nbfx.view.ViewProvider;
 import org.netbeans.modules.nbfx.platform.content.DropRouter;
 import org.openide.util.lookup.Lookups;
-import org.netbeans.modules.nbfx.platform.workspace.WindowEnvironment;
+import org.netbeans.modules.nbfx.platform.docking.WindowEnvironment;
 import org.netbeans.api.nbfx.layout.DockGroupId;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.shell.ShellBranding;
@@ -63,8 +63,8 @@ import org.netbeans.api.nbfx.shell.WindowManager;
 import org.netbeans.api.nbfx.shell.WindowPaneHost;
 import org.netbeans.spi.nbfx.shell.WindowPane;
 import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
-import org.netbeans.modules.nbfx.platform.workspace.DockArea;
-import org.netbeans.modules.nbfx.platform.workspace.DropTarget;
+import org.netbeans.modules.nbfx.platform.docking.DockArea;
+import org.netbeans.modules.nbfx.platform.docking.DropTarget;
 import javafx.application.Platform;
 import javafx.beans.InvalidationListener;
 import javafx.beans.Observable;
@@ -2036,9 +2036,10 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
                 && (target.pane() == null || target.pane() instanceof NbfxTabPane)) {
             org.netbeans.api.nbfx.content.DockPlacement placement = dockPlacement(target);
             DockGroupId targetGroup = target.pane() instanceof NbfxTabPane nbfx ? nbfx.groupId() : null;
-            PaneRole targetArea = target.isArea() ? PaneRole.MAIN : null;
-            org.netbeans.api.nbfx.shell.DockResult result = manager.dock(
-                    new org.netbeans.api.nbfx.shell.DockRequest(content.get(), source.groupId(),
+            org.netbeans.api.nbfx.layout.PaneRole targetArea = target.isArea()
+                    ? DockRoles.layoutRole(PaneRole.MAIN) : null;
+            org.netbeans.api.nbfx.docking.DockResult result = manager.dock(
+                    new org.netbeans.api.nbfx.docking.DockRequest(content.get(), source.groupId(),
                             targetArea, targetGroup, placement,
                             org.netbeans.api.nbfx.content.TransferMode.MOVE, Set.of()));
             if (!result.decision().allowed()) {

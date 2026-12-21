@@ -18,8 +18,8 @@
  */
 package org.netbeans.modules.nbfx.platform.shell;
 
-import org.netbeans.modules.nbfx.platform.workspace.DockArea;
-import org.netbeans.modules.nbfx.platform.workspace.DropTarget;
+import org.netbeans.modules.nbfx.platform.docking.DockArea;
+import org.netbeans.modules.nbfx.platform.docking.DropTarget;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -42,8 +42,7 @@ import org.netbeans.api.nbfx.content.ContentId;
 import org.netbeans.api.nbfx.content.DockPlacement;
 import org.netbeans.api.nbfx.content.TransferMode;
 import org.netbeans.api.nbfx.layout.DockGroupId;
-import org.netbeans.api.nbfx.shell.DockRequest;
-import org.netbeans.api.nbfx.shell.PaneRole;
+import org.netbeans.api.nbfx.docking.DockRequest;
 import org.netbeans.api.nbfx.shell.WindowManager;
 
 /**
@@ -60,7 +59,7 @@ final class TabMover {
     private static final double SIDEWAYS_TOLERANCE = 1.5;
 
     /** One place to move to: next to {@code pane} on {@code side}, joining it ({@code side == null}), or along the area ({@code pane == null}). */
-    private record Candidate(TabPane pane, Side side, Bounds bounds) {
+    record Candidate(TabPane pane, Side side, Bounds bounds) {
 
         boolean isJoin() {
             return pane != null && side == null;
@@ -115,7 +114,7 @@ final class TabMover {
         });
     }
 
-    private static boolean moveTabWithManager(Tab tab, Candidate candidate) {
+    static boolean moveTabWithManager(Tab tab, Candidate candidate) {
         WindowManager manager = Docking.windowManager();
         Optional<ContentId> content = NbfxTabPane.contentIdForTab(tab);
         if (manager == null || content.isEmpty() || !(tab.getTabPane() instanceof NbfxTabPane source)) {
@@ -135,7 +134,8 @@ final class TabMover {
             DockGroupId target = areaEdge ? null
                     : candidate.pane() instanceof NbfxTabPane nbfx ? nbfx.groupId() : null;
             manager.dock(new DockRequest(contentId, source.groupId(),
-                    areaEdge ? PaneRole.MAIN : null, target,
+                    areaEdge ? DockRoles.layoutRole(
+                            org.netbeans.api.nbfx.shell.PaneRole.MAIN) : null, target,
                     placement, TransferMode.MOVE, Set.of()));
         }
         manager.select(contentId);

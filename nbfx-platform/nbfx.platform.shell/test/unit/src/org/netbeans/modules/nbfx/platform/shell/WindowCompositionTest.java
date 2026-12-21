@@ -23,7 +23,7 @@ import org.junit.Test;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.views.PaneKind;
 import org.netbeans.spi.nbfx.shell.WindowPane;
-import org.netbeans.modules.nbfx.platform.workspace.DockTrees;
+import org.netbeans.modules.nbfx.platform.docking.DockTrees;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;

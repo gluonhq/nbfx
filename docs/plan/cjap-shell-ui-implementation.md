@@ -42,7 +42,7 @@ and focus/window commands. The remaining plan phases are:
 | T0 Baseline and contracts | foundation landed | keep module/API governance and fixtures current as later slices land |
 | T1 Pure layout and metadata | runtime bridge landed (model, builder, XML, validation, normalization, node snapshots; neutral `default` and product `layoutId` layouts drive `WindowComposition` with legacy fallback) | target-only cleanup of transient `PaneRole` values, final persistence boundaries, and richer split-group/slot mapping after the docking migration |
 | T2 Product, shell regions and chrome | partial (product metadata, regions, contributions, action references, provider/frame/context, profiles landed) | `platform.product` and descriptor/build loading, embedded mode, family/variant metadata, NBM cluster/kit selection; overlays and final API-surface cleanup remain |
-| T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide) | `api.docking` split, `platform.docking` rename, presentation providers/hosts, `NEW_WINDOW` semantics, remaining focus-within ordering |
+| T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide; `api.docking` policy/request split and `platform.docking` rename landed) | public host/controller and presentation contracts, `NEW_WINDOW` semantics, remaining focus-within ordering |
 | T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router) | `ContentSource`/`SourceHandler`, `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, overlays/render-loop contract |
 | T5 Nodes and scoped actions | not started (only property model/landed property sheet; action resolve/context read exists) | `NodeModel`/children/explorer context, `NodeView`, `NodeContextMenuBuilder`, remove old context-menu contributor APIs |
 | T6 Theme, design, status and overlays | not started (legacy theme implementation only) | `api.theme`/`ThemeManager`/typed tokens/scopes, `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
@@ -53,15 +53,20 @@ Follow-ups inside already-landed slices are tracked in the reference/ADR: final 
 session read-side wiring, persisted undo history, richer `DropRouter` node/Escape semantics, and legacy
 `ShellApplication`/compatibility adapters until the C8 migration.
 
-The CJAP-1 runtime layout bridge is landed: `LayoutRegistry` and `Product.layoutId` select the first-run
-layout ahead of the legacy `WindowLayoutRegistry` fallback. The resolved `LayoutSpec` is authoritative
-(including the neutral layout's explicit divider and capability inheritance); legacy `default` trees and
-overridden explorer weights are fallback-only. Area matching is rank-ordered, namespace- and kind-safe,
-declared pane positions are preserved for `defaultViewRole`, and extra groups/slots are empty startup
-placeholders dropped once startup completes. The remaining CJAP-1/CJAP-2 exit gaps are the next work
-before CJAP-3: settle the `api.docking`/`platform.docking` module shape and complete product composition
-(`platform.product`, variants, embedded mode, NBM selection). CJAP-3 (`api.theme`/design) follows once those
-product and runtime boundaries are complete.
+The CJAP-1 runtime layout bridge and the `api.docking`/`platform.docking` module shape are landed:
+`LayoutRegistry` and `Product.layoutId` select the first-run layout ahead of the legacy
+`WindowLayoutRegistry` fallback, docking policy/request contracts live in `api.docking`, and the
+workspace runtime module is now `platform.docking`. The resolved `LayoutSpec` is authoritative
+(including the neutral layout's explicit divider and capability inheritance); legacy `default` trees
+and overridden explorer weights are fallback-only. Area matching is rank-ordered, namespace- and
+kind-safe, declared pane positions are preserved for `defaultViewRole`, and extra groups/slots are
+empty startup placeholders dropped once startup completes. The remaining CJAP-1/CJAP-2 exit gap
+before CJAP-3 is product composition (`platform.product`, variants, embedded mode, NBM selection).
+CJAP-3 (`api.theme`/design) follows once that product boundary is complete. The PR #308
+docking-policy review was resolved: pointer/keyboard edge drops now map `MAIN` through
+`DockRoles.layoutRole` like moves and redock (neutral `nbfx:editor` vs legacy `nbfx:main`), with
+layout-backed policy tests for edge drops, group moves, cross-area and redock, and documented
+area-less target/floating semantics.
 
 ## 1. Architectural decisions
 
@@ -121,7 +126,7 @@ The shell-region model is additional to #104:
 | `api.product` | M | `Product`, `ProductProvider`, identity/icons/style/About/associations; policy ids |
 | `api.shell` | T2-FX | `ShellProvider`, `ShellFrame`, `ShellContext`, `ShellWindow`, `WindowManager`, `WindowSystem`, `WindowKind`, `WindowOptions`, `DockWindow`, chrome/profile contracts |
 | `api.layout` | M | `LayoutSpec`, `LayoutNode`, `ViewArea`, `ViewAreaKind`, `DockGroupSpec`, `PaneRole`, `DockLocation`, `PaneKind`, `PresentationId`, `AreaStyle`, builder/XML |
-| `api.docking` | T2-FX | `DockHost`, `DockPolicySpec`, `DockRequest`, `DockDecision`, `DockPolicy`, transfer contracts |
+| `api.docking` | T2-FX | `DockPolicy`, `DockPolicySpec`, `DockRequest`, `DockDecision`, `DockResult`, `DockModifier`; public `DockHost`/`DockController` and presentation contracts follow CJAP-5 |
 | `api.content` | T2-FX | `Content`, `ContentId`, `ContentFactory`, `ContentState`, `ContentSource`, `SourceHandler`, `DropHandler`, `OverlayHost`, `DockPlacement`, `TransferMode` |
 | `api.views` | T2-FX | `ViewProvider`, `ViewManager`, `ViewSpec`, `ViewRegistry`, `ViewInfo`, `ViewKind`, `NodeView`; depends on `api.nodes` |
 | `api.actions` | T2-FX | existing action model, scoped `Lookup`, shell-region references |
@@ -142,7 +147,7 @@ The shell-region model is additional to #104:
 |---|---|
 | `platform.shell` | `ShellApplication`/`ShellRuntime`, window/focus/composition |
 | `platform.shell.default` | neutral default shell/frame and chrome renderers |
-| `platform.docking` | `DockRuntime`, groups, hosts, transfer, persistence; rename/replacement of `platform.workspace` |
+| `platform.docking` | `DockRuntime`, groups, hosts, transfer, persistence; renamed from `platform.workspace` |
 | `platform.content` | content registry/manager/routing |
 | `platform.views` | view registry/manager/routing |
 | `platform.design` | neutral component/design system |
