@@ -49,9 +49,15 @@ public interface DockPolicy {
     /**
      * Builds a policy from declarative data. Empty sets are unrestricted. Content-kind and
      * group-area resolvers may return empty when the requested identity is unknown; structural
-     * validation in the window manager remains authoritative for missing identities. An unresolved
-     * source group (for example a floating group, which has no logical area) does not trigger the
-     * cross-area rejection; floating is governed by {@link DockPolicySpec#allowFloat()}.
+     * validation in the window manager remains authoritative for missing identities. A non-empty
+     * {@link DockPolicySpec#acceptedAreas()} is checked for non-floating requests against the
+     * explicit target area, or the target group's resolved area when no explicit area is given. A
+     * target group with no logical area (for example a floating group or a transient docked group)
+     * therefore does not match accepted areas and is rejected with {@code dock.policy.area};
+     * {@code FLOAT}/{@code NEW_WINDOW} placements skip the area check and are governed by
+     * {@link DockPolicySpec#allowFloat()}. An unresolved source group does not trigger the
+     * cross-area rejection; structural validation remains authoritative for missing identities.
+     * Rejections are evaluated in the order kind, area, placement, mode, cross-area, float.
      *
      * @param spec the policy specification
      * @param contentKinds resolves a content id to its kind

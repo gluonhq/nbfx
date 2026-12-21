@@ -2037,7 +2037,7 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             org.netbeans.api.nbfx.content.DockPlacement placement = dockPlacement(target);
             DockGroupId targetGroup = target.pane() instanceof NbfxTabPane nbfx ? nbfx.groupId() : null;
             org.netbeans.api.nbfx.layout.PaneRole targetArea = target.isArea()
-                    ? org.netbeans.api.nbfx.layout.PaneRole.MAIN : null;
+                    ? DockRoles.layoutRole(PaneRole.MAIN) : null;
             org.netbeans.api.nbfx.docking.DockResult result = manager.dock(
                     new org.netbeans.api.nbfx.docking.DockRequest(content.get(), source.groupId(),
                             targetArea, targetGroup, placement,

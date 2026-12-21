@@ -174,6 +174,31 @@ public class DockPolicyTest {
     }
 
     @Test
+    public void specRejectsAreaLessTargetForNonFloatingAndSkipsAreaCheckForFloat() {
+        ContentId content = ContentId.of("nbfx:editor.test");
+        DockGroupId target = DockGroupId.of("nbfx:floating.1");
+        DockPolicySpec spec = new DockPolicySpec(Set.of(),
+                Set.of(PaneRole.MAIN), Set.of(), Set.of(), true, true);
+        DockPolicy policy = DockPolicy.fromSpec(spec,
+                id -> Optional.of(ContentKind.EDITOR), group -> Optional.empty());
+
+        DockRequest intoAreaLessGroup = new DockRequest(content, null, null, target,
+                DockPlacement.INTO_GROUP, TransferMode.MOVE, Set.of());
+        assertEquals("dock.policy.area", policy.evaluate(intoAreaLessGroup).reasonKey());
+
+        // Floating placements have no logical target area and are governed only by allowFloat.
+        DockRequest floatRequest = new DockRequest(content, null, null, null,
+                DockPlacement.FLOAT, TransferMode.MOVE, Set.of());
+        assertTrue(policy.evaluate(floatRequest).allowed());
+        assertEquals("dock.policy.float", DockPolicy.fromSpec(
+                new DockPolicySpec(Set.of(), Set.of(PaneRole.MAIN), Set.of(), Set.of(), true, false),
+                id -> Optional.of(ContentKind.EDITOR), group -> Optional.empty())
+                .evaluate(new DockRequest(content, null, null, null,
+                        DockPlacement.NEW_WINDOW, TransferMode.MOVE, Set.of()))
+                .reasonKey());
+    }
+
+    @Test
     public void specCopiesPredicateSets() {
         Set<ContentKind> kinds = new HashSet<>();
         kinds.add(ContentKind.EDITOR);

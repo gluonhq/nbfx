@@ -55,8 +55,10 @@
 
   <answer id="arch-quality">
     <p>Unit tests cover policy composition order, placement refinement, declarative kind/area/
-      placement/mode/cross-area/float predicates, unresolved identities, defensive set copying and
-      the unrestricted default specification.</p>
+      placement/mode/cross-area/float predicates, unresolved identities, area-less target groups
+      and floating area-check bypass, defensive set copying and the unrestricted default
+      specification. Runtime shell tests verify that pointer/keyboard edge drops, moves, cross-area
+      checks and redock all send the same composition-mapped logical area ids.</p>
   </answer>
 
   <answer id="dep-jrejdk">

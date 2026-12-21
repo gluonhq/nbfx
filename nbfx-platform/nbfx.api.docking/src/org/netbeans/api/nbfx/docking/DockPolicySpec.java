@@ -29,7 +29,11 @@ import org.netbeans.api.nbfx.layout.PaneRole;
  * Immutable declarative docking-policy data. Empty sets mean unrestricted.
  *
  * @param acceptedKinds accepted content kinds
- * @param acceptedAreas accepted target logical layout areas
+ * @param acceptedAreas accepted target logical layout areas for non-floating placements; checked
+ *        against the request's explicit area or the target group's resolved area. A non-empty set
+ *        rejects a non-floating request whose target has no logical area (for example a floating
+ *        or transient docked group) with {@code dock.policy.area}; floating placements are
+ *        governed only by {@link #allowFloat()}
  * @param placements accepted dock placements
  * @param modes accepted transfer modes
  * @param allowCrossArea whether content may move between different pane roles

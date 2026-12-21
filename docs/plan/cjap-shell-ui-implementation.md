@@ -62,7 +62,11 @@ and overridden explorer weights are fallback-only. Area matching is rank-ordered
 kind-safe, declared pane positions are preserved for `defaultViewRole`, and extra groups/slots are
 empty startup placeholders dropped once startup completes. The remaining CJAP-1/CJAP-2 exit gap
 before CJAP-3 is product composition (`platform.product`, variants, embedded mode, NBM selection).
-CJAP-3 (`api.theme`/design) follows once that product boundary is complete.
+CJAP-3 (`api.theme`/design) follows once that product boundary is complete. The PR #308
+docking-policy review was resolved: pointer/keyboard edge drops now map `MAIN` through
+`DockRoles.layoutRole` like moves and redock (neutral `nbfx:editor` vs legacy `nbfx:main`), with
+layout-backed policy tests for edge drops, group moves, cross-area and redock, and documented
+area-less target/floating semantics.
 
 ## 1. Architectural decisions
 

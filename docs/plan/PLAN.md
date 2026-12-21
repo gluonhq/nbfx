@@ -1065,8 +1065,10 @@ not get NBM kit/update semantics.
 
 **Current status (2026-12-18, #248–#252):** the shell/UI foundation is landed through CJAP-0/CJAP-1/CJAP-2 plus
 parts of CJAP-4/CJAP-5 (layout/resource/product contracts, runtime product/neutral layout selection with legacy
-fallback, `api.docking` policy/request split and `platform.docking` rename from `platform.workspace`,
-declarative regions/profiles/contributions/action references, DockRuntime/content/view/editor adapters,
+fallback, `api.docking` policy/request split and `platform.docking` rename from `platform.workspace`
+(all docking gesture routes now send composition-mapped logical areas through `DockRoles.layoutRole`;
+floating/area-less target semantics are documented), declarative
+regions/profiles/contributions/action references, DockRuntime/content/view/editor adapters,
 drop routing, window lifecycle/custom windows/policies/undo, multi-window session persistence and focus/window
 commands). CJAP-3, the rest of CJAP-4/CJAP-5, CJAP-6, CJAP-7 and CJAP-8 remain; see
 `cjap-shell-ui-implementation.md` §0 for the phase breakdown.

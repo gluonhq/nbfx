@@ -719,11 +719,22 @@ public interface DockPolicy {
 Built-in policies are composed from small predicates. `DockPolicy.fromSpec(spec, contentKinds,
 groupAreas)` executes declarative specifications with injectable identity resolvers. Empty sets are
 unrestricted; rejections use `dock.policy.kind`, `dock.policy.area`, `dock.policy.placement`,
-`dock.policy.mode`, `dock.policy.cross-area` or `dock.policy.float`. A floating group has no logical
-area; an unresolved source area therefore does not trigger the cross-area rejection and structural
-validation remains authoritative for missing identities. The runtime maps logical area roles to the
-legacy permanent pane roles through its running `WindowComposition` mapping, with neutral
-editor/navigator and synthesized-id fallbacks for isolated compositions.
+`dock.policy.mode`, `dock.policy.cross-area` or `dock.policy.float`, evaluated in that order.
+
+Area checks use logical `api.layout.PaneRole` ids end to end. Every runtime gesture route sends
+the mapped layout area: pointer and keyboard edge drops call `DockRoles.layoutRole(MAIN)`,
+group/content moves map the target pane role, and redock/restore map the resolved destination
+area. With the neutral layout `MAIN` maps to `nbfx:editor` and `NAVIGATOR` to `nbfx:explorer`;
+the isolated legacy fallback maps `MAIN` to `nbfx:main` and `NAVIGATOR` to `nbfx:side`.
+
+A non-empty `acceptedAreas` set is checked for non-floating placements against
+`DockRequest.targetArea()`, or the target group's resolved area when no explicit area is given. A
+floating or transient docked target group has no logical area in the current runtime, so a
+non-empty `acceptedAreas` rejects a non-floating request aimed at it with `dock.policy.area`;
+`FLOAT`/`NEW_WINDOW` placements skip the area check and are governed by `allowFloat`. The
+`allowCrossArea=false` check compares the target area with the source group's resolved area; an
+unresolved source area (for example a floating group) does not trigger the cross-area rejection,
+and structural validation in the window manager remains authoritative for missing identities.
 
 ### 7.2 Placements
 

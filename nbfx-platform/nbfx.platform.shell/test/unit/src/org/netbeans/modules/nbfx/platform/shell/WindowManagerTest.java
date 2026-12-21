@@ -43,6 +43,8 @@ import org.netbeans.api.nbfx.content.DockPlacement;
 import org.netbeans.api.nbfx.content.TransferMode;
 import org.netbeans.api.nbfx.layout.DockGroupId;
 import org.netbeans.api.nbfx.layout.LayoutNode;
+import org.netbeans.api.nbfx.layout.LayoutRegistry;
+import org.netbeans.api.nbfx.layout.LayoutSpec;
 import org.netbeans.api.nbfx.resources.ResourceRef;
 import org.netbeans.api.nbfx.shell.AreaState;
 import org.netbeans.api.nbfx.docking.DockDecision;
@@ -69,10 +71,13 @@ import org.openide.util.test.MockLookup;
 import org.netbeans.modules.nbfx.platform.docking.DockArea.Anchor;
 import org.netbeans.modules.nbfx.platform.docking.DockTree;
 import org.netbeans.modules.nbfx.platform.docking.DockTrees;
+import org.netbeans.modules.nbfx.platform.docking.DropTarget;
+import org.netbeans.spi.nbfx.shell.WindowPane;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -1662,6 +1667,330 @@ public class WindowManagerTest {
             }
             return null;
         });
+    }
+
+    @Test
+    public void layoutPolicyUsesNeutralEditorAreaForPointerEdgeDrop() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+            NbfxTabPane navigator = new NbfxTabPane(PaneRole.NAVIGATOR);
+            DefaultContentManager contentManager = new DefaultContentManager();
+            try {
+                createNeutralDocking(main, navigator);
+                ViewContent accepted = new ViewContent(new FakeView("edge.pointer.accepted", "Accepted"));
+                ViewContent rejected = new ViewContent(new FakeView("edge.pointer.rejected", "Rejected"));
+                contentManager.open(accepted);
+                contentManager.open(rejected);
+                Tab acceptedTab = new Tab("Accepted");
+                Tab rejectedTab = new Tab("Rejected");
+                NbfxTabPane.setViewId(acceptedTab, "edge.pointer.accepted");
+                NbfxTabPane.setViewId(rejectedTab, "edge.pointer.rejected");
+                NbfxTabPane.attachTab(main, acceptedTab);
+                NbfxTabPane.attachTab(main, rejectedTab);
+
+                DefaultWindowManager accepting = new DefaultWindowManager(contentManager,
+                        () -> List.of(neutralPolicy(Set.of(
+                                org.netbeans.api.nbfx.layout.PaneRole.of("nbfx:editor")), false)));
+                Docking.runtime().setWindowManager(accepting);
+                assertTrue("pointer edge drop uses the mapped neutral editor area",
+                        NbfxTabPane.applyTabDrop(main, acceptedTab,
+                                new DropTarget<>(null, Side.BOTTOM), -1));
+                assertNotEquals(main.groupId(), accepting.groupOf(accepted.id()).orElseThrow());
+
+                DefaultWindowManager rejecting = new DefaultWindowManager(contentManager,
+                        () -> List.of(neutralPolicy(Set.of(
+                                org.netbeans.api.nbfx.layout.PaneRole.MAIN), true)));
+                Docking.runtime().setWindowManager(rejecting);
+                assertFalse("a policy restricted to legacy MAIN rejects the neutral editor edge drop",
+                        NbfxTabPane.applyTabDrop(main, rejectedTab,
+                                new DropTarget<>(null, Side.TOP), -1));
+                assertEquals(main.groupId(), rejecting.groupOf(rejected.id()).orElseThrow());
+                assertSame(main, rejectedTab.getTabPane());
+            } finally {
+                unregisterDockedPanes();
+                NbfxTabPane.unregister(main);
+                NbfxTabPane.unregister(navigator);
+                disposeDocking();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void layoutPolicyUsesNeutralEditorAreaForKeyboardEdgeMove() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+            NbfxTabPane navigator = new NbfxTabPane(PaneRole.NAVIGATOR);
+            DefaultContentManager contentManager = new DefaultContentManager();
+            try {
+                createNeutralDocking(main, navigator);
+                ViewContent accepted = new ViewContent(new FakeView("edge.keyboard.accepted", "Accepted"));
+                ViewContent rejected = new ViewContent(new FakeView("edge.keyboard.rejected", "Rejected"));
+                contentManager.open(accepted);
+                contentManager.open(rejected);
+                Tab acceptedTab = new Tab("Accepted");
+                Tab rejectedTab = new Tab("Rejected");
+                NbfxTabPane.setViewId(acceptedTab, "edge.keyboard.accepted");
+                NbfxTabPane.setViewId(rejectedTab, "edge.keyboard.rejected");
+                NbfxTabPane.attachTab(main, acceptedTab);
+                NbfxTabPane.attachTab(main, rejectedTab);
+
+                DefaultWindowManager accepting = new DefaultWindowManager(contentManager,
+                        () -> List.of(neutralPolicy(Set.of(
+                                org.netbeans.api.nbfx.layout.PaneRole.of("nbfx:editor")), false)));
+                Docking.runtime().setWindowManager(accepting);
+                assertTrue("keyboard area-edge move uses the mapped neutral editor area",
+                        TabMover.moveTabWithManager(acceptedTab,
+                                new TabMover.Candidate(null, Side.BOTTOM,
+                                        new javafx.geometry.BoundingBox(0, 0, 10, 10))));
+                assertNotEquals(main.groupId(), accepting.groupOf(accepted.id()).orElseThrow());
+
+                DefaultWindowManager rejecting = new DefaultWindowManager(contentManager,
+                        () -> List.of(neutralPolicy(Set.of(
+                                org.netbeans.api.nbfx.layout.PaneRole.MAIN), true)));
+                Docking.runtime().setWindowManager(rejecting);
+                assertTrue("keyboard move stays managed when the policy rejects it",
+                        TabMover.moveTabWithManager(rejectedTab,
+                                new TabMover.Candidate(null, Side.TOP,
+                                        new javafx.geometry.BoundingBox(0, 0, 10, 10))));
+                assertEquals(main.groupId(), rejecting.groupOf(rejected.id()).orElseThrow());
+                assertSame(main, rejectedTab.getTabPane());
+                assertNotNull(main.getAccessibleText());
+                assertTrue(main.getAccessibleText().contains("dock.policy.area"));
+            } finally {
+                unregisterDockedPanes();
+                NbfxTabPane.unregister(main);
+                NbfxTabPane.unregister(navigator);
+                disposeDocking();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void layoutPolicyUsesNeutralEditorAreaForGroupMove() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+            NbfxTabPane navigator = new NbfxTabPane(PaneRole.NAVIGATOR);
+            DefaultContentManager contentManager = new DefaultContentManager();
+            try {
+                createNeutralDocking(main, navigator);
+                ViewContent content = new ViewContent(new FakeView("group.move.editor", "Group"));
+                contentManager.open(content);
+                Tab tab = new Tab("Group");
+                NbfxTabPane.setViewId(tab, "group.move.editor");
+                NbfxTabPane.attachTab(navigator, tab);
+                DefaultWindowManager manager = new DefaultWindowManager(contentManager,
+                        () -> List.of(neutralPolicy(Set.of(
+                                org.netbeans.api.nbfx.layout.PaneRole.of("nbfx:editor")), true)));
+                Docking.runtime().setWindowManager(manager);
+
+                assertEquals(DefaultWindowManager.GroupMoveResult.MOVED,
+                        manager.moveGroupForGesture(navigator.groupId(), main.groupId(), 0));
+                assertSame(main, tab.getTabPane());
+                assertEquals(main.groupId(), manager.groupOf(content.id()).orElseThrow());
+            } finally {
+                unregisterDockedPanes();
+                NbfxTabPane.unregister(main);
+                NbfxTabPane.unregister(navigator);
+                disposeDocking();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void layoutPolicyRejectsGroupMoveOutsideNeutralEditorArea() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+            NbfxTabPane navigator = new NbfxTabPane(PaneRole.NAVIGATOR);
+            DefaultContentManager contentManager = new DefaultContentManager();
+            try {
+                createNeutralDocking(main, navigator);
+                ViewContent content = new ViewContent(new FakeView("group.move.legacy.denied", "Group"));
+                contentManager.open(content);
+                Tab tab = new Tab("Group");
+                NbfxTabPane.setViewId(tab, "group.move.legacy.denied");
+                NbfxTabPane.attachTab(navigator, tab);
+                DefaultWindowManager manager = new DefaultWindowManager(contentManager,
+                        () -> List.of(neutralPolicy(Set.of(
+                                org.netbeans.api.nbfx.layout.PaneRole.MAIN), true)));
+                Docking.runtime().setWindowManager(manager);
+
+                assertEquals(DefaultWindowManager.GroupMoveResult.REJECTED,
+                        manager.moveGroupForGesture(navigator.groupId(), main.groupId(), 0));
+                assertSame(navigator, tab.getTabPane());
+                assertEquals(navigator.groupId(), manager.groupOf(content.id()).orElseThrow());
+            } finally {
+                unregisterDockedPanes();
+                NbfxTabPane.unregister(main);
+                NbfxTabPane.unregister(navigator);
+                disposeDocking();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void layoutPolicyCrossAreaRuleUsesNeutralEditorAreaForGroupMove() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+            NbfxTabPane navigator = new NbfxTabPane(PaneRole.NAVIGATOR);
+            DefaultContentManager contentManager = new DefaultContentManager();
+            try {
+                createNeutralDocking(main, navigator);
+                ViewContent content = new ViewContent(new FakeView("group.move.cross.denied", "Group"));
+                contentManager.open(content);
+                Tab tab = new Tab("Group");
+                NbfxTabPane.setViewId(tab, "group.move.cross.denied");
+                NbfxTabPane.attachTab(navigator, tab);
+                DefaultWindowManager manager = new DefaultWindowManager(contentManager,
+                        () -> List.of(neutralPolicy(Set.of(
+                                org.netbeans.api.nbfx.layout.PaneRole.of("nbfx:editor")), false)));
+                Docking.runtime().setWindowManager(manager);
+
+                assertEquals(DefaultWindowManager.GroupMoveResult.REJECTED,
+                        manager.moveGroupForGesture(navigator.groupId(), main.groupId(), 0));
+                assertSame(navigator, tab.getTabPane());
+                assertEquals(navigator.groupId(), manager.groupOf(content.id()).orElseThrow());
+            } finally {
+                unregisterDockedPanes();
+                NbfxTabPane.unregister(main);
+                NbfxTabPane.unregister(navigator);
+                disposeDocking();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void layoutPolicyUsesNeutralEditorAreaForRedock() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+            NbfxTabPane navigator = new NbfxTabPane(PaneRole.NAVIGATOR);
+            DefaultContentManager contentManager = new DefaultContentManager();
+            DockWindow window = null;
+            try {
+                createNeutralDocking(main, navigator);
+                DefaultWindowManager manager = new DefaultWindowManager(contentManager,
+                        () -> List.of(neutralPolicy(Set.of(
+                                org.netbeans.api.nbfx.layout.PaneRole.of("nbfx:editor")), false)));
+                Docking.runtime().setWindowManager(manager);
+                ViewContent content = new ViewContent(new FakeView("redock.editor.accepted", "Redock"));
+                contentManager.open(content);
+                Tab tab = new Tab("Redock");
+                NbfxTabPane.setViewId(tab, "redock.editor.accepted");
+                NbfxTabPane.attachTab(main, tab);
+
+                window = manager.floatGroup(main.groupId(),
+                        floatingOptions(WindowClosePolicy.REDOCK));
+                assertTrue(window.window().isShowing());
+                window.close();
+                assertFalse(window.window().isShowing());
+                assertSame(main, tab.getTabPane());
+                assertEquals(main.groupId(), manager.groupOf(content.id()).orElseThrow());
+            } finally {
+                if (window != null && window.window().isShowing()) {
+                    NbfxTabPane.closeFloatingPane((NbfxTabPane) window.content().root(), true);
+                }
+                unregisterDockedPanes();
+                NbfxTabPane.unregister(main);
+                NbfxTabPane.unregister(navigator);
+                disposeDocking();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void layoutPolicyRejectsRedockOutsideNeutralEditorArea() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+            NbfxTabPane navigator = new NbfxTabPane(PaneRole.NAVIGATOR);
+            DefaultContentManager contentManager = new DefaultContentManager();
+            DockWindow window = null;
+            try {
+                createNeutralDocking(main, navigator);
+                DefaultWindowManager manager = new DefaultWindowManager(contentManager,
+                        () -> List.of(neutralPolicy(Set.of(
+                                org.netbeans.api.nbfx.layout.PaneRole.MAIN), true)));
+                Docking.runtime().setWindowManager(manager);
+                ViewContent content = new ViewContent(new FakeView("redock.editor.denied", "Redock"));
+                contentManager.open(content);
+                Tab tab = new Tab("Redock");
+                NbfxTabPane.setViewId(tab, "redock.editor.denied");
+                NbfxTabPane.attachTab(main, tab);
+
+                window = manager.floatGroup(main.groupId(), floatingOptions());
+                assertTrue(window.window().isShowing());
+                NbfxTabPane floatingPane = (NbfxTabPane) window.content().root();
+                DockRequest redock = new DockRequest(content.id(), floatingPane.groupId(),
+                        org.netbeans.api.nbfx.layout.PaneRole.of("nbfx:editor"), main.groupId(),
+                        DockPlacement.INTO_GROUP, TransferMode.MOVE, Set.of());
+                DockResult result = manager.redock(window, redock);
+                assertFalse(result.decision().allowed());
+                assertEquals("dock.policy.area", result.decision().reasonKey());
+                assertTrue(window.window().isShowing());
+                assertSame(floatingPane, tab.getTabPane());
+                assertNotNull(floatingPane.getAccessibleText());
+                assertTrue(floatingPane.getAccessibleText().contains("dock.policy.area"));
+            } finally {
+                if (window != null && window.window().isShowing()) {
+                    window.close();
+                }
+                unregisterDockedPanes();
+                NbfxTabPane.unregister(main);
+                NbfxTabPane.unregister(navigator);
+                disposeDocking();
+            }
+            return null;
+        });
+    }
+
+    private static WindowComposition neutralLayoutComposition() {
+        LayoutSpec layout = LayoutRegistry.find("default").orElseThrow();
+        return LayoutComposition.compose(layout, List.of(
+                new WindowPane("NAVIGATOR", "Navigator",
+                        org.netbeans.api.nbfx.views.PaneKind.VIEW, "explorer", false, 10),
+                new WindowPane("MAIN", "Editor",
+                        org.netbeans.api.nbfx.views.PaneKind.EDITOR, "editor", true, 20)));
+    }
+
+    private static void createNeutralDocking(NbfxTabPane main, NbfxTabPane navigator) {
+        java.util.Map<String, NbfxTabPane> panes = new java.util.LinkedHashMap<>();
+        panes.put(PaneRole.MAIN.name(), main);
+        panes.put(PaneRole.NAVIGATOR.name(), navigator);
+        Docking.create(neutralLayoutComposition(), panes);
+    }
+
+    private static Optional<org.netbeans.api.nbfx.layout.PaneRole> neutralAreaOfGroup(DockGroupId group) {
+        for (TabPane pane : NbfxTabPane.tabPanes()) {
+            if (pane instanceof NbfxTabPane nbfx && nbfx.groupId().equals(group)) {
+                if (nbfx.role() == PaneRole.MAIN) {
+                    return Optional.of(org.netbeans.api.nbfx.layout.PaneRole.of("nbfx:editor"));
+                }
+                if (nbfx.role() == PaneRole.NAVIGATOR) {
+                    return Optional.of(org.netbeans.api.nbfx.layout.PaneRole.of("nbfx:explorer"));
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static DockPolicy neutralPolicy(
+            Set<org.netbeans.api.nbfx.layout.PaneRole> acceptedAreas, boolean allowCrossArea) {
+        DockPolicySpec spec = new DockPolicySpec(Set.of(), acceptedAreas, Set.of(), Set.of(),
+                allowCrossArea, true);
+        return DockPolicy.fromSpec(spec, id -> Optional.of(ContentKind.VIEW),
+                WindowManagerTest::neutralAreaOfGroup);
+    }
+
+    private static void unregisterDockedPanes() {
+        for (TabPane pane : new java.util.ArrayList<>(NbfxTabPane.tabPanes())) {
+            if (pane instanceof NbfxTabPane nbfx && nbfx.role() == PaneRole.DOCKED) {
+                NbfxTabPane.unregister(nbfx);
+            }
+        }
     }
 
     private static Optional<org.netbeans.api.nbfx.layout.PaneRole> roleOfGroup(DockGroupId group) {

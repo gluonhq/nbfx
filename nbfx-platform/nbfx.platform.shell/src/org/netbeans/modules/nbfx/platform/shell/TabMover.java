@@ -59,7 +59,7 @@ final class TabMover {
     private static final double SIDEWAYS_TOLERANCE = 1.5;
 
     /** One place to move to: next to {@code pane} on {@code side}, joining it ({@code side == null}), or along the area ({@code pane == null}). */
-    private record Candidate(TabPane pane, Side side, Bounds bounds) {
+    record Candidate(TabPane pane, Side side, Bounds bounds) {
 
         boolean isJoin() {
             return pane != null && side == null;
@@ -114,7 +114,7 @@ final class TabMover {
         });
     }
 
-    private static boolean moveTabWithManager(Tab tab, Candidate candidate) {
+    static boolean moveTabWithManager(Tab tab, Candidate candidate) {
         WindowManager manager = Docking.windowManager();
         Optional<ContentId> content = NbfxTabPane.contentIdForTab(tab);
         if (manager == null || content.isEmpty() || !(tab.getTabPane() instanceof NbfxTabPane source)) {
@@ -134,7 +134,8 @@ final class TabMover {
             DockGroupId target = areaEdge ? null
                     : candidate.pane() instanceof NbfxTabPane nbfx ? nbfx.groupId() : null;
             manager.dock(new DockRequest(contentId, source.groupId(),
-                    areaEdge ? org.netbeans.api.nbfx.layout.PaneRole.MAIN : null, target,
+                    areaEdge ? DockRoles.layoutRole(
+                            org.netbeans.api.nbfx.shell.PaneRole.MAIN) : null, target,
                     placement, TransferMode.MOVE, Set.of()));
         }
         manager.select(contentId);
