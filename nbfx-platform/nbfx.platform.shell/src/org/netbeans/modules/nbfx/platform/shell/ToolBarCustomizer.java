@@ -220,7 +220,12 @@ final class ToolBarCustomizer extends HBox {
                 customizer.forget();
             }
             if (edit != null) {
-                edit.close(false);
+                // What fails while it is taken back is told with it, and not in its place.
+                try {
+                    edit.close(false);
+                } catch (RuntimeException | Error second) {
+                    failure.addSuppressed(second);
+                }
             }
             throw failure;
         }

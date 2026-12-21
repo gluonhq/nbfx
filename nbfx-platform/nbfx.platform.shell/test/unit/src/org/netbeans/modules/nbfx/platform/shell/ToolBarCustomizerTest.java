@@ -881,6 +881,28 @@ public class ToolBarCustomizerTest {
             assertEquals("nothing of it left on the bars", children, others.container().getChildren().size());
             others.container().items().set("twobar", List.of("t.zoom"));
             assertEquals("not held", 2, keys("toolbars.items"));
+
+            // And when taking it back fails too, that is told with what failed first, and the
+            // bars are not left as customized.
+            ShellToolBars more = inWindow();
+            Runnable failing = () -> {
+                throw new IllegalArgumentException("told of the bars");
+            };
+            try {
+                new ToolBarEdit(more.container(), () -> {
+                    more.container().items().create("Mine");
+                    more.container().items().addBarsListener(failing);
+                    throw new IllegalStateException("not made");
+                });
+                org.junit.Assert.fail();
+            } catch (IllegalStateException expected) {
+                assertEquals("not made", expected.getMessage());
+                assertEquals(1, expected.getSuppressed().length);
+                assertEquals("told of the bars", expected.getSuppressed()[0].getMessage());
+            } finally {
+                more.container().items().removeBarsListener(failing);
+            }
+            assertFalse(more.container().customizingProperty().get());
             return null;
         });
     }

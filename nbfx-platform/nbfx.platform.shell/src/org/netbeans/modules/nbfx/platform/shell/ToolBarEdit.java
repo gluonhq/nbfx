@@ -74,6 +74,9 @@ final class ToolBarEdit {
     };
     private final EventHandler<DragEvent> done = event -> endDrag();
 
+    /** Whether the bars are held: until then nothing of them is changed, and nothing is to be put back. */
+    private boolean held;
+
     private String item;
     /** Where what is dragged is from, or {@code null} for a command of the dialog. */
     private Place from;
@@ -99,13 +102,19 @@ final class ToolBarEdit {
             start();
             started.run();
         } catch (RuntimeException | Error failure) {
-            close(false);
+            // What fails while it is taken back is told with it, and not in its place.
+            try {
+                close(false);
+            } catch (RuntimeException | Error second) {
+                failure.addSuppressed(second);
+            }
             throw failure;
         }
     }
 
     private void start() {
         model.hold();
+        held = true;
         container.setCustomizing(true);
         line.getStyleClass().add("toolbar-insertion");
         line.setManaged(false);
@@ -145,14 +154,22 @@ final class ToolBarEdit {
             scene.removeEventFilter(DragEvent.DRAG_DROPPED, over);
             scene.removeEventFilter(DragEvent.DRAG_EXITED_TARGET, exited);
         }
-        if (!keep) {
-            model.release(false);
-            // A bar that was done away with is back as the last: put where it was to reset to.
-            container.setDefaultOrder(order);
-            container.applyArrangement(arrangement);
-            container.applyHiddenToolBarIds(hidden);
+        if (!held) {
+            return;
         }
-        container.setCustomizing(false);
+        held = false;
+        try {
+            if (!keep) {
+                model.release(false);
+                // A bar that was done away with is back as the last: put where it was to reset to.
+                container.setDefaultOrder(order);
+                container.applyArrangement(arrangement);
+                container.applyHiddenToolBarIds(hidden);
+            }
+        } finally {
+            // Also when one that is told of it fails: the buttons are not left doing nothing.
+            container.setCustomizing(false);
+        }
         if (keep) {
             // After who keeps the arrangement knows it: the two are kept together.
             model.release(true);
