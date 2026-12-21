@@ -39,6 +39,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import javafx.application.Platform;
 import javafx.util.Subscription;
+import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.editor.LineNote;
 import org.netbeans.api.nbfx.editor.OpenSources;
@@ -59,7 +60,8 @@ import org.openide.util.RequestProcessor;
  * Read off the FX thread ({@link GitBlame}), of the text as it is in the editor, saved or not;
  * and read again, a moment after the last key, as the text is typed in, and when the repository
  * is found changed - a commit was made. A file git does not keep, or one in no working tree,
- * cannot be annotated: that is said in the status bar, and nothing is shown.
+ * cannot be annotated: that is said in the status bar, and nothing is shown. A click on what a
+ * line says shows its commit in the History of the file, in its tab.
  * <p>
  * To be used on the JavaFX Application Thread.
  *
@@ -82,15 +84,54 @@ final class GitAnnotations {
      * What a click on the annotation of a line does with the file and the id of the commit;
      * {@code null} for nothing, and the annotations are then only read.
      */
-    static volatile BiConsumer<FileObject, String> onCommit;
+    static volatile BiConsumer<FileObject, String> onCommit = GitHistoryElement::show;
+    /** The Source among the elements of a tab, as the editor area names it. */
+    private static final String SOURCE = "source";
 
     private GitAnnotations() {
     }
 
     /** Whether the annotations of {@code document} can be asked for: it is the editor of a file on disk. */
     static boolean canShow(EditorDocument document) {
-        FileObject file = document == null ? null : document.getFileObject();
+        return document != null && canShow(document.getFileObject());
+    }
+
+    /** Whether the annotations of {@code file} can be asked for: it is a file on disk. */
+    static boolean canShow(FileObject file) {
         return file != null && file.isData() && FileUtil.toFile(file) != null;
+    }
+
+    /** Whether the editor of {@code file} shows them, or is about to; not that of a file that is not open. */
+    static boolean isShown(FileObject file) {
+        ContentManager content = Lookup.getDefault().lookup(ContentManager.class);
+        return content != null && file != null && isShown(content.documentForFile(file));
+    }
+
+    /**
+     * Show Annotations, which toggles: shows them in the editor of {@code file}, opened and
+     * brought to its Source if it is not there, or takes them away from it. Must run on the
+     * JavaFX Application Thread.
+     */
+    static void toggle(FileObject file) {
+        ContentManager content = Lookup.getDefault().lookup(ContentManager.class);
+        if (content == null || !canShow(file)) {
+            return;
+        }
+        EditorDocument open = content.documentForFile(file);
+        if (isShown(open)) {
+            setShown(open, false);
+            return;
+        }
+        // Where they are seen: the Source, also of a tab that shows its History.
+        content.openElement(file, SOURCE, there -> {
+            if (!there) {
+                content.openFile(file, null);
+            }
+            EditorDocument editor = content.documentForFile(file);
+            if (editor != null) {
+                setShown(editor, true);
+            }
+        });
     }
 
     /** Whether {@code document} shows them, or is about to. */

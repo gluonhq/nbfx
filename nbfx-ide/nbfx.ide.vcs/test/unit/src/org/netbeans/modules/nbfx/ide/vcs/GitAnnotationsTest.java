@@ -23,9 +23,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Label;
 import javafx.stage.Stage;
@@ -43,11 +48,14 @@ import org.netbeans.modules.nbfx.platform.editor.EditorServiceImpl;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
+import org.openide.util.lookup.Lookups;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -89,11 +97,52 @@ public class GitAnnotationsTest {
         }
     }
 
+    /** The editor area: the tabs of the files a test says are open, and what was asked of them. */
+    public static final class Tabs extends GitHistoryViewTest.Content {
+
+        static final Map<FileObject, EditorDocument> OPEN = new ConcurrentHashMap<>();
+        /** The elements asked for, as the name of the file and the id of the element. */
+        static final List<String> ELEMENTS = new CopyOnWriteArrayList<>();
+        /** The files asked for with no element. */
+        static final List<String> FILES = new CopyOnWriteArrayList<>();
+        /** Whether the tabs have elements. */
+        static volatile boolean elements = true;
+        /** What a tab does as it comes to show an element; nothing by default. */
+        static volatile Consumer<String> showing = id -> { };
+
+        @Override
+        public EditorDocument documentForFile(FileObject file) {
+            return OPEN.get(file);
+        }
+
+        @Override
+        public void openElement(FileObject file, String elementId, Consumer<Boolean> shown) {
+            ELEMENTS.add(file.getNameExt() + " " + elementId);
+            if (elements) {
+                showing.accept(elementId);
+            }
+            shown.accept(elements);
+        }
+
+        @Override
+        public void openFile(FileObject file, Node graphic) {
+            FILES.add(file.getNameExt());
+        }
+    }
+
+    private final BiConsumer<FileObject, String> showsCommits = GitAnnotations.onCommit;
+
     @Before
     public void createRepository() throws Exception {
         Assume.assumeTrue("git is not installed", GitRefsTest.gitAvailable());
-        MockServices.setServices(Said.class);
+        MockServices.setServices(Said.class, Tabs.class, GitToolBarTest.Selected.class);
+        GitToolBarTest.Selected.CONTENT.set(List.of(), null);
         Said.TEXTS.clear();
+        Tabs.OPEN.clear();
+        Tabs.ELEMENTS.clear();
+        Tabs.FILES.clear();
+        Tabs.elements = true;
+        Tabs.showing = id -> { };
         root = temp.newFolder("repo").toPath().toRealPath();
         GitRefsTest.git(root, "init", "--quiet", "--initial-branch=main");
         GitRefsTest.git(root, "config", "user.name", "Ada Lovelace");
@@ -112,7 +161,8 @@ public class GitAnnotationsTest {
 
     @After
     public void closed() throws Exception {
-        GitAnnotations.onCommit = null;
+        GitAnnotations.onCommit = showsCommits;
+        GitToolBarTest.Selected.CONTENT.set(List.of(), null);
         JavaFxTestSupport.onFx(() -> made.forEach(document -> {
             GitAnnotations.setShown(document, false);
             document.dispose();
@@ -147,12 +197,7 @@ public class GitAnnotationsTest {
         until(() -> notes(editor).equals(List.of("", "", grace, ada, "")));
 
         // A click on one tells its commit, whole, to who shows it.
-        JavaFxTestSupport.onFx(() -> {
-            Label ofGrace = labels(editor).stream().filter(label -> label.getText().equals(grace)).findFirst().orElseThrow();
-            javafx.event.Event.fireEvent(ofGrace, new javafx.scene.input.MouseEvent(
-                    javafx.scene.input.MouseEvent.MOUSE_CLICKED, 1, 1, 1, 1, javafx.scene.input.MouseButton.PRIMARY, 1,
-                    false, false, false, false, false, false, false, true, false, true, null));
-        });
+        JavaFxTestSupport.onFx(() -> click(editor, grace));
         assertEquals(List.of("a.txt " + second), opened);
 
         // Taken away: no column, and nothing read for what is typed from then on.
@@ -203,12 +248,13 @@ public class GitAnnotationsTest {
             GitAnnotations.removeListener(listener);
         }
         // What is no file has none to ask for.
-        assertFalse(GitAnnotations.canShow(null));
+        assertFalse(GitAnnotations.canShow((EditorDocument) null));
     }
 
     @Test
     public void theNotesAreOfTheLinesInACommitAndTheTextIsGivenToGitAsItWouldBeSaved() throws Exception {
         FileObject file = FileUtil.toFileObject(root.resolve("a.txt").toFile());
+        GitAnnotations.onCommit = null;
         List<LineNote> notes = GitAnnotations.notes(file, List.of(
                 new GitBlame.Line("1234567890abcdef", "Ada Lovelace", java.time.Instant.ofEpochSecond(1_700_000_000L), "first"),
                 new GitBlame.Line(null, "", null, ""),
@@ -226,6 +272,181 @@ public class GitAnnotationsTest {
         assertArrayEquals("uno\r\ntwo\r\n".getBytes(StandardCharsets.UTF_8), GitAnnotations.asSaved("uno\ntwo\n", windows));
         assertArrayEquals("uno\ntwo\n".getBytes(StandardCharsets.UTF_8),
                 GitAnnotations.asSaved("uno\ntwo\n", root.resolve("a.txt").toFile()));
+    }
+
+    @Test
+    public void showAnnotationsTogglesThemInTheSourceOfTheOneFileItIsOf() throws Exception {
+        FileObject file = FileUtil.toFileObject(root.resolve("a.txt").toFile());
+        EditorDocument editor = show("a.txt");
+        Tabs.OPEN.put(file, editor);
+        AtomicReference<List<FileObject>> chosen = new AtomicReference<>(List.of(file));
+        GitActions actions = new GitActions(() -> root, () -> { }, chosen::get, () -> { }, () -> { });
+        GitMenuEntries entries = JavaFxTestSupport.onFx(() -> new GitMenuEntries(false, actions));
+
+        JavaFxTestSupport.onFx(() -> {
+            entries.lookAtTheRepository();
+            assertFalse(entries.showAnnotations.isDisable());
+            assertFalse(entries.showAnnotations.isSelected());
+            assertNotNull(entries.showAnnotations.getGraphic());
+            entries.showAnnotations.fire();
+            // In the Source of its tab, which is brought there.
+            assertEquals(List.of("a.txt source"), Tabs.ELEMENTS);
+            assertTrue(actions.annotationsShown());
+        });
+        until(() -> notes(editor).size() == 4 && !notes(editor).get(0).isEmpty());
+
+        // Chosen again, they are taken away: the entry is checked as the menu opens, and the tab is not asked for.
+        JavaFxTestSupport.onFx(() -> {
+            entries.showAnnotations.setSelected(false);
+            entries.lookAtTheRepository();
+            assertTrue(entries.showAnnotations.isSelected());
+            entries.showAnnotations.fire();
+            assertFalse(actions.annotationsShown());
+            assertEquals(1, Tabs.ELEMENTS.size());
+        });
+        until(() -> labels(editor).isEmpty());
+
+        // Of a folder and of more than one file there are none to show.
+        Files.writeString(root.resolve("b.txt"), "b\n");
+        for (List<FileObject> other : List.of(List.of(FileUtil.toFileObject(root.toFile())),
+                List.of(file, FileUtil.toFileObject(root.resolve("b.txt").toFile())), List.<FileObject>of())) {
+            chosen.set(other);
+            JavaFxTestSupport.onFx(() -> {
+                entries.lookAtTheRepository();
+                assertTrue(entries.showAnnotations.isDisable());
+                assertFalse(entries.showAnnotations.isSelected());
+                actions.showAnnotations();
+                assertEquals(1, Tabs.ELEMENTS.size());
+                assertFalse(GitAnnotations.isShown(editor));
+            });
+        }
+
+        // In an editor area whose tabs have no elements the file is opened as it is.
+        chosen.set(List.of(file));
+        Tabs.elements = false;
+        JavaFxTestSupport.onFx(() -> {
+            actions.showAnnotations();
+            assertEquals(List.of("a.txt"), Tabs.FILES);
+            assertTrue(GitAnnotations.isShown(file));
+        });
+        assertEquals(List.of(), List.copyOf(Said.TEXTS));
+    }
+
+    @Test
+    public void theCommandOfTheBarIsOfTheOneFileSelectedAndSaysWhetherItsEditorShowsThem() throws Exception {
+        FileObject file = FileUtil.toFileObject(root.resolve("a.txt").toFile());
+        EditorDocument editor = show("a.txt");
+        Tabs.OPEN.put(file, editor);
+        GitSelection selection = JavaFxTestSupport.onFx(() -> new GitSelection(GitRepositoryReads.getDefault()));
+        try {
+            GitCommand command = JavaFxTestSupport.onFx(() -> new GitCommand(GitCommand.SHOW_ANNOTATIONS,
+                    "Git.annotations.menu", GitIcons.ANNOTATE, () -> GitAnnotations.toggle(file),
+                    selection.nothingToAnnotateProperty(), selection.annotatedProperty()));
+            assertEquals("Show Annotations", command.getText());
+            assertSame(selection.annotatedProperty(), command.selectedProperty());
+            settle();
+            assertTrue("nothing is selected", command.isDisabled());
+
+            GitToolBarTest.Selected.CONTENT.set(List.of(file), null);
+            settle();
+            assertFalse(command.isDisabled());
+            assertFalse(command.selectedProperty().getValue());
+
+            // On from when it is asked for, and off when taken away: who shows them tells the bar.
+            JavaFxTestSupport.onFx(command::run);
+            settle();
+            assertTrue(command.selectedProperty().getValue());
+
+            // A folder has none; the file has them still when it is selected again.
+            GitToolBarTest.Selected.CONTENT.set(List.of(FileUtil.toFileObject(root.toFile())), null);
+            settle();
+            assertTrue(command.isDisabled());
+            assertFalse(command.selectedProperty().getValue());
+            GitToolBarTest.Selected.CONTENT.set(List.of(file), null);
+            settle();
+            assertTrue(command.selectedProperty().getValue());
+
+            JavaFxTestSupport.onFx(command::run);
+            settle();
+            assertFalse(command.selectedProperty().getValue());
+            assertFalse(JavaFxTestSupport.onFx(() -> GitAnnotations.isShown(editor)));
+        } finally {
+            JavaFxTestSupport.onFx(selection::dispose);
+        }
+        // A command that does not toggle says nothing of it.
+        assertNull(JavaFxTestSupport.onFx(() -> new GitCommand(GitCommand.SHOW_HISTORY, "Git.history.menu",
+                GitIcons.SHOW_HISTORY, () -> { }, selection.unversionedProperty())).selectedProperty());
+    }
+
+    @Test
+    public void aClickOnWhatALineSaysShowsItsCommitInTheHistoryOfTheFile() throws Exception {
+        FileObject file = FileUtil.toFileObject(root.resolve("a.txt").toFile());
+        EditorDocument editor = show("a.txt");
+        Tabs.OPEN.put(file, editor);
+        GitHistoryElement history = JavaFxTestSupport.onFx(() -> {
+            GitHistoryElement element = new GitHistoryElement(Lookups.fixed(file));
+            Stage stage = new Stage();
+            stage.setScene(new Scene((javafx.scene.Parent) element.getNode(), 800, 500));
+            stage.show();
+            return element;
+        });
+        // As a tab does: the History is read when it first comes to be shown.
+        Tabs.showing = id -> {
+            if (id.equals(GitHistoryElement.ID) && history.pane() == null) {
+                history.componentOpened();
+                history.componentShowing();
+            }
+        };
+        try {
+            JavaFxTestSupport.onFx(() -> GitAnnotations.setShown(editor, true));
+            String ada = first.substring(0, 7) + " Ada Lovelace";
+            String grace = second.substring(0, 7) + " Grace Hopper";
+            until(() -> notes(editor).equals(List.of(ada, grace, ada, "")));
+
+            // The older commit, which a History does not select of itself.
+            JavaFxTestSupport.onFx(() -> click(editor, ada));
+            assertEquals(List.of("a.txt " + GitHistoryElement.ID), Tabs.ELEMENTS);
+            until(() -> first.equals(selectedIn(history)));
+            // And in a History that is shown already, which is not told that it is shown.
+            JavaFxTestSupport.onFx(() -> click(editor, grace));
+            until(() -> second.equals(selectedIn(history)));
+            // One it has not: what is selected stays.
+            JavaFxTestSupport.onFx(() -> GitHistoryElement.show(file, "f".repeat(40)));
+            settle();
+            assertEquals(second, JavaFxTestSupport.onFx(() -> selectedIn(history)));
+
+            // Where the tab cannot show it, the History opens in a tab of its own.
+            Tabs.elements = false;
+            JavaFxTestSupport.onFx(() -> click(editor, ada));
+            assertEquals(1, GitHistoryViewTest.Content.OPENED.size());
+            assertEquals(second, JavaFxTestSupport.onFx(() -> selectedIn(history)));
+        } finally {
+            JavaFxTestSupport.onFx(() -> {
+                history.componentClosed();
+                List.copyOf(GitHistoryViewTest.Content.OPENED).forEach(EditorDocument::dispose);
+                GitHistoryViewTest.Content.OPENED.clear();
+            });
+        }
+    }
+
+    private static void click(EditorDocument editor, String text) {
+        Label label = labels(editor).stream().filter(note -> note.getText().equals(text)).findFirst().orElseThrow();
+        javafx.event.Event.fireEvent(label, new javafx.scene.input.MouseEvent(
+                javafx.scene.input.MouseEvent.MOUSE_CLICKED, 1, 1, 1, 1, javafx.scene.input.MouseButton.PRIMARY, 1,
+                false, false, false, false, false, false, false, true, false, true, null));
+    }
+
+    /** The id of the commit selected in {@code history}, or {@code null}. */
+    private static String selectedIn(GitHistoryElement history) {
+        GitHistoryPane pane = history.pane();
+        return pane != null && pane.table().selected() instanceof HistoryRows.CommitRow row ? row.commit().id() : null;
+    }
+
+    /** Lets what was posted to the FX thread, and what that posted, run. */
+    private static void settle() throws Exception {
+        for (int i = 0; i < 3; i++) {
+            JavaFxTestSupport.onFx(() -> { });
+        }
     }
 
     /** An editor of the file {@code name} of the repository, in a window. */

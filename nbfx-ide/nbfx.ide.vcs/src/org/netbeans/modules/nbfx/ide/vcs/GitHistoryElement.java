@@ -19,9 +19,11 @@
 package org.netbeans.modules.nbfx.ide.vcs;
 
 import java.io.File;
+import java.util.List;
 import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.layout.StackPane;
+import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.spi.nbfx.multiview.MultiViewElement;
 import org.netbeans.spi.nbfx.multiview.MultiViewElementRegistration;
 import org.openide.filesystems.FileObject;
@@ -52,6 +54,12 @@ public final class GitHistoryElement implements MultiViewElement {
     /** Where the History is among the elements: far after the Source, as in NetBeans. */
     public static final int POSITION = 1_000_000;
 
+    /** The commit to select in the History of a file, once it is shown: see {@link #show}. */
+    private static final java.util.Map<FileObject, String> WANTED = new java.util.HashMap<>();
+    /** Those there are; let go of with their tabs. */
+    private static final java.util.Set<GitHistoryElement> LIVE =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
     private final FileObject file;
     private final StackPane holder = new StackPane();
     private final Label none = new Label(NbBundle.getMessage(GitHistoryElement.class, "Git.history.element.none"));
@@ -69,6 +77,39 @@ public final class GitHistoryElement implements MultiViewElement {
         holder.getStyleClass().add("git-history-element");
         none.getStyleClass().add("git-history-none");
         holder.getChildren().add(none);
+        LIVE.add(this);
+    }
+
+    /**
+     * Shows the History of {@code file} in its tab, with the commit {@code id} selected once
+     * its commits are found; in a tab of its own, as it opens, where the tab of the file cannot
+     * show it. The tab answers once its History is there, so that is when it is selected. Must run on the JavaFX Application Thread.
+     */
+    static void show(FileObject file, String id) {
+        ContentManager content = Lookup.getDefault().lookup(ContentManager.class);
+        if (file == null || content == null) {
+            GitHistoryView.show(file);
+            return;
+        }
+        WANTED.put(file, id);
+        content.openElement(file, ID, shown -> {
+            if (shown) {
+                // One that was shown already is not told that it is: asked here.
+                List.copyOf(LIVE).forEach(GitHistoryElement::selectWanted);
+                // Of a file in no working tree there is no History to select it in.
+                WANTED.remove(file);
+            } else {
+                WANTED.remove(file);
+                GitHistoryView.show(file);
+            }
+        });
+    }
+
+    /** Selects the commit asked for with {@link #show}, if this is the History of its file and has one. */
+    private void selectWanted() {
+        if (history != null && file != null && WANTED.containsKey(file)) {
+            history.pane().select(WANTED.remove(file));
+        }
     }
 
     @Override
