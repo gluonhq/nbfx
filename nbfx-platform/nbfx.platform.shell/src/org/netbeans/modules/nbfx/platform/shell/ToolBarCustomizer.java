@@ -28,6 +28,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -98,6 +99,8 @@ final class ToolBarCustomizer extends HBox {
     private final Map<String, List<String>> edited = new LinkedHashMap<>();
     private final Map<String, Command> known = new LinkedHashMap<>();
     private List<ToolBarCommands.Category> offered = List.of();
+    /** The names that more than one of the commands offered has. */
+    private Set<String> shared = Set.of();
     /** The categories the user opened, which are open again when the commands are shown anew. */
     private final Set<String> opened = new HashSet<>();
     /** Shown in place of the commands when the search finds none. */
@@ -171,9 +174,17 @@ final class ToolBarCustomizer extends HBox {
         bars.valueProperty().subscribe(bar -> {
             if (bar != null) {
                 offered = ToolBarCommands.offered(context, bar.id());
+                Set<String> names = new HashSet<>();
+                shared = offered.stream().flatMap(category -> category.commands().stream()).map(Command::getText)
+                        .filter(name -> !names.add(name)).collect(Collectors.toSet());
                 offered.forEach(category -> category.commands()
                         .forEach(command -> known.putIfAbsent(command.getId(), command)));
                 showItems();
+                showCommands();
+            } else {
+                // With no bar there is none to offer a command for.
+                offered = List.of();
+                shared = Set.of();
                 showCommands();
             }
         });
@@ -184,17 +195,28 @@ final class ToolBarCustomizer extends HBox {
     }
 
     /** Opens it beside the window of the bars, which can be used meanwhile, and runs {@code closed} at its end. */
-    static Dialog<?> show(ShellContext context, ToolBarEdit edit, Runnable closed) {
-        return show(context, edit, closed, Dialog::show);
+    /** Has the user choose what is on the bars of {@code container}, which are customized from now until it is closed. */
+    static Dialog<?> show(ShellContext context, ToolBarContainer container, Runnable closed) {
+        return show(context, container, closed, Dialog::show);
     }
 
-    /** As the other, shown by {@code shower}: if that or anything before it fails, nothing is left listening. */
-    static Dialog<?> show(ShellContext context, ToolBarEdit edit, Runnable closed, Consumer<Dialog<?>> shower) {
-        ToolBarCustomizer customizer = new ToolBarCustomizer(context, edit);
+    /**
+     * As the other, shown by {@code shower}. If that or anything before it fails, all is taken
+     * back here: the bars are not left as customized, with buttons that do nothing, and nothing
+     * is left listening to them.
+     */
+    static Dialog<?> show(ShellContext context, ToolBarContainer container, Runnable closed,
+            Consumer<Dialog<?>> shower) {
+        ToolBarEdit edit = new ToolBarEdit(container);
+        ToolBarCustomizer customizer = null;
         try {
+            customizer = new ToolBarCustomizer(context, edit);
             return show(customizer, edit, closed, shower);
         } catch (RuntimeException | Error failure) {
-            customizer.forget();
+            if (customizer != null) {
+                customizer.forget();
+            }
+            edit.close(false);
             throw failure;
         }
     }
@@ -404,8 +426,7 @@ final class ToolBarCustomizer extends HBox {
     /** Those of the categories, or those with what is searched for in their names. */
     /** What tells {@code entry} from another command with its name: its id; {@code null} when none has it. */
     String told(Entry entry) {
-        return entry.command() != null && offered.stream().flatMap(category -> category.commands().stream())
-                .filter(command -> command.getText().equals(entry.text())).count() > 1 ? entry.command().getId() : null;
+        return entry.command() != null && shared.contains(entry.text()) ? entry.command().getId() : null;
     }
 
     private void showCommands() {
@@ -435,6 +456,9 @@ final class ToolBarCustomizer extends HBox {
         commands.getSelectionModel().clearSelection();
         commands.getRoot().getChildren().setAll(shown);
         notFound.setVisible(shown.isEmpty());
+        notFound.setText(message(text.isEmpty() ? "ToolBarCustomizer.notAvailable" : "ToolBarCustomizer.notFound"));
+        // Said too of the list, which is where the focus is: the label is only seen.
+        commands.setAccessibleHelp(shown.isEmpty() ? notFound.getText() : null);
         updateButtons();
     }
 
@@ -477,6 +501,8 @@ final class ToolBarCustomizer extends HBox {
             setText(nothing ? null : entry.text());
             String which = nothing ? null : told(entry);
             setTooltip(which == null ? null : new Tooltip(which));
+            // Also for who does not see it, or has no mouse: read with the name.
+            setAccessibleText(which == null ? null : entry.text() + " (" + which + ")");
             setGraphic(nothing || entry.command() == null ? null : icon(entry.command()));
         }
     }

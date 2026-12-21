@@ -718,26 +718,6 @@ public class ToolBarCustomizerTest {
     }
 
     @Test
-    public void ifTheDialogCannotBeOpenedTheBarsAreNotLeftAsCustomized() throws Exception {
-        JavaFxTestSupport.onFx(() -> {
-            ShellToolBars bars = inWindow();
-            bars.container().opener = edit -> {
-                throw new IllegalStateException("no dialog");
-            };
-            try {
-                bars.container().customize();
-                org.junit.Assert.fail();
-            } catch (IllegalStateException expected) {
-                assertEquals("no dialog", expected.getMessage());
-            }
-            assertFalse(bars.container().customizingProperty().get());
-            bars.container().items().set("onebar", List.of("t.zoom"));
-            assertEquals("and what is changed from then on is kept", 1, keys("toolbars.items"));
-            return null;
-        });
-    }
-
-    @Test
     public void anEmptyBarTakesNoPlaceAlsoAloneInItsRow() throws Exception {
         JavaFxTestSupport.onFx(() -> {
             ShellToolBars bars = inWindow();
@@ -850,25 +830,76 @@ public class ToolBarCustomizerTest {
     }
 
     @Test
-    public void ifTheDialogFailsWhileItIsMadeOrShownItListensToTheBarsNoMore() throws Exception {
+    public void ifTheDialogFailsWhileItIsMadeOrShownAllIsTakenBack() throws Exception {
         JavaFxTestSupport.onFx(() -> {
             ShellToolBars bars = inWindow();
-            ToolBarEdit edit = new ToolBarEdit(bars.container());
             javafx.scene.control.Dialog<?>[] made = {null};
             try {
-                ToolBarCustomizer.show(context(), edit, () -> { }, dialog -> {
+                ToolBarCustomizer.show(context(), bars.container(), () -> { }, dialog -> {
                     made[0] = dialog;
+                    assertTrue(bars.container().customizingProperty().get());
                     throw new IllegalStateException("not shown");
                 });
                 org.junit.Assert.fail();
             } catch (IllegalStateException expected) {
                 assertEquals("not shown", expected.getMessage());
             }
+            assertFalse("not left as customized", bars.container().customizingProperty().get());
             ToolBarCustomizer customizer = (ToolBarCustomizer) made[0].getDialogPane().getContent();
             int before = customizer.bars.getItems().size();
             bars.container().items().create("Mine");
             assertEquals("not told of it", before, customizer.bars.getItems().size());
-            edit.close(false);
+            bars.container().items().set("onebar", List.of("t.zoom"));
+            assertEquals("and what is changed from then on is kept", 1, keys("toolbars.items"));
+            return null;
+        });
+    }
+
+    @Test
+    public void commandsWithOneNameAreToldApartAlsoWithoutAMouseAndNoneAtAllIsSaid() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ToolBarCustomizer customizer = customizer(new ShellToolBars(context()));
+            new javafx.scene.Scene(customizer, 700, 500);
+            customizer.search.setText("cu");
+            customizer.applyCss();
+            customizer.layout();
+            Map<String, String> read = new java.util.TreeMap<>();
+            Map<String, String> tips = new java.util.TreeMap<>();
+            for (Node node : customizer.commands.lookupAll(".tree-cell")) {
+                javafx.scene.control.TreeCell<?> cell = (javafx.scene.control.TreeCell<?>) node;
+                if (cell.getItem() instanceof ToolBarCustomizer.Entry entry && entry.command() != null) {
+                    read.put(entry.command().getId(), cell.getAccessibleText());
+                    tips.put(entry.command().getId(), cell.getTooltip() == null ? null : cell.getTooltip().getText());
+                }
+            }
+            assertEquals(Map.of("t.cut", "Cut (t.cut)", "t.file.cut", "Cut (t.file.cut)"), read);
+            assertEquals(Map.of("t.cut", "t.cut", "t.file.cut", "t.file.cut"), tips);
+            customizer.search.setText("zoo");
+            customizer.layout();
+            for (Node node : customizer.commands.lookupAll(".tree-cell")) {
+                javafx.scene.control.TreeCell<?> cell = (javafx.scene.control.TreeCell<?>) node;
+                if (cell.getItem() instanceof ToolBarCustomizer.Entry entry && entry.command() != null) {
+                    assertEquals("one of its name", null, cell.getAccessibleText());
+                    assertEquals(null, cell.getTooltip());
+                }
+            }
+            assertEquals(null, customizer.commands.getAccessibleHelp());
+            customizer.search.setText("no such");
+            assertEquals("No commands found", customizer.notFound.getText());
+            assertEquals("No commands found", customizer.commands.getAccessibleHelp());
+            customizer.close(false);
+
+            // Of a product that has no command for the bars.
+            ShellChromeProfile none = profile(bar -> true, bar -> true, id -> false);
+            ToolBarCustomizer empty = new ToolBarCustomizer(context(none),
+                    new ToolBarEdit(new ShellToolBars(context(none)).container()));
+            if (!empty.bars.getItems().isEmpty()) {
+                empty.bars.setValue(empty.bars.getItems().getFirst());
+            }
+            assertTrue(empty.notFound.isVisible());
+            assertEquals("No commands available", empty.notFound.getText());
+            assertEquals("No commands available", empty.commands.getAccessibleHelp());
+            empty.close(false);
             return null;
         });
     }

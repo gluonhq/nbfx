@@ -90,9 +90,6 @@ public final class ToolBarContainer extends Pane {
     private Dialog<?> customizer;
 
     private boolean dragging;
-    /** Opens the dialog of {@link #customize()}; another in tests. */
-    java.util.function.Function<ToolBarEdit, Dialog<?>> opener =
-            edit -> ToolBarCustomizer.show(context, edit, () -> customizer = null);
     private ToolBar dragged;
     private Target dragTarget;
     private double dragPinnedHeight;
@@ -178,14 +175,7 @@ public final class ToolBarContainer extends Pane {
             }
             return;
         }
-        ToolBarEdit edit = new ToolBarEdit(this);
-        try {
-            customizer = opener.apply(edit);
-        } catch (RuntimeException | Error failure) {
-            // Not left as being customized, with buttons that do nothing.
-            edit.close(false);
-            throw failure;
-        }
+        customizer = ToolBarCustomizer.show(context, this, () -> customizer = null);
     }
 
     /** The ids of the bars in the order {@link #resetArrangement} has them. */
