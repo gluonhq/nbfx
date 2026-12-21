@@ -146,7 +146,10 @@ public final class SourceElement implements MultiViewElement {
             highlight.disableProperty().bind(toggle.disabledProperty());
             highlight.setOnAction(event -> {
                 follow();
-                toggle.run();
+                // Asked again of the half it acts on by now: the button says what was so of the last one.
+                if (!toggle.disabledProperty().get()) {
+                    toggle.run();
+                }
                 // What the command says, and not what the press made of the button.
                 highlight.setSelected(Boolean.TRUE.equals(on.getValue()));
             });
@@ -185,14 +188,16 @@ public final class SourceElement implements MultiViewElement {
 
     /**
      * Comment and Uncomment are of a text that takes edits, in a language that has a comment:
-     * asked of the document as it is now, which may have got its language since the bar was made.
+     * asked of the editor the bar acts on as it is now, which may have got its language since the
+     * bar was made.
      */
     private void commentsAsNow() {
         if (comment == null) {
             return;
         }
         follow();
-        boolean comments = document.canComment();
+        // Of the half the buttons act on, which is another editor, and may have got its language later.
+        boolean comments = acted().canComment();
         if (comments != commentsThen) {
             // A command asks it of a document as it gets it: given it again.
             commentsThen = comments;
@@ -249,7 +254,11 @@ public final class SourceElement implements MultiViewElement {
             button.disableProperty().bind(does.disabledProperty());
             button.setOnAction(event -> {
                 follow();
-                does.run();
+                // Asked again of the half it acts on by now: the button says what was so of the
+                // last one, and that one may take no edits, or have no comment.
+                if (!does.disabledProperty().get()) {
+                    does.run();
+                }
             });
         }
         return button;

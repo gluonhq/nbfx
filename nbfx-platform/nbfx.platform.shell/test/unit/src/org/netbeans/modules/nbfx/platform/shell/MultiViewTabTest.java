@@ -342,6 +342,21 @@ public class MultiViewTabTest {
                 source.getToolBar();
                 assertFalse(buttons.get(6).isDisabled());
 
+                // The other half has the keyboard by the time the button is pressed, and no
+                // comment: asked again, the command does nothing there.
+                ScopedCommands.RAN.clear();
+                keyboard[0] = half;
+                buttons.get(6).fire();
+                assertEquals(List.of(), ScopedCommands.RAN);
+                // And its language comes later than that of the document: asked of that half.
+                source.getToolBar();
+                assertTrue(buttons.get(6).isDisabled());
+                half.comments = true;
+                source.getToolBar();
+                assertFalse(buttons.get(6).isDisabled());
+                buttons.get(6).fire();
+                assertEquals(List.of("commentLines B.txt"), ScopedCommands.RAN);
+
                 // Closed, nothing of the bar follows the document any more.
                 source.componentClosed();
                 assertEquals(8, ScopedCommands.disposed);

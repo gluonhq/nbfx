@@ -170,11 +170,21 @@ public class JavaSyntaxDecoratorTest {
         JavaFxTestSupport.onFx(() -> decorator.analyzeInBackground(model));
         await(() -> !decorator.marks().isAnalyzing());
 
+        // Nor one that fails with any other error: a source too deep for the stack of the
+        // compiler, as one is under way.
+        refused = null;
+        JavaFxTestSupport.onFx(() -> decorator.analyzeInBackground(model));
+        assertTrue(analyzing(decorator));
+        refused = new StackOverflowError();
+        JavaFxTestSupport.onFx(() -> decorator.analyzeInBackground(model));
+        await(() -> !decorator.marks().isAnalyzing());
+        assertEquals(2, asked.size());
+
         // And the next one that starts is waited for as any other.
         refused = null;
         JavaFxTestSupport.onFx(() -> decorator.analyzeInBackground(model));
         assertTrue(analyzing(decorator));
-        asked.get(1).complete(List.of());
+        asked.get(2).complete(List.of());
         await(() -> !decorator.marks().isAnalyzing());
     }
 

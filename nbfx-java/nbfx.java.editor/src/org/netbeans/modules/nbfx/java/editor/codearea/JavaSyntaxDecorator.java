@@ -403,8 +403,9 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
             rerunWhenScanFinishes(model);
 
             started = analysis.process(snapshot, editLine);
-        } catch (RuntimeException | LinkageError | AssertionError ex) {
+        } catch (RuntimeException | Error ex) {
             // It never started: it has ended all the same, or the marks would wait for it for good.
+            // Whatever it failed with - a class that is not found, a source too deep for the stack.
             LOG.log(Level.WARNING, "Could not start the java analysis of " + context.fileObject().getNameExt(), ex);
             FX_EXECUTOR.execute(() -> analysisEnded(run));
             return;
