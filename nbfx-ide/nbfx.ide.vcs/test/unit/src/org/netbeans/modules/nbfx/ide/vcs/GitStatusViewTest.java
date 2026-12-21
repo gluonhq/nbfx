@@ -446,6 +446,50 @@ public class GitStatusViewTest {
     }
 
     @Test
+    public void whereARepositoryLeadsIsAskedOfTheDiskOffTheFxThreadAndNotOfAViewThatIsLetGoOf() throws Exception {
+        Path link = first.resolveSibling("link-to-first-of-the-view");
+        try {
+            Files.createSymbolicLink(link, first);
+        } catch (java.io.IOException | UnsupportedOperationException ex) {
+            org.junit.Assume.assumeNoException("no links here", ex);
+        }
+        write(first, "a.txt", "changed\n");
+        GitStatusView view = view();
+        List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.function.Function<Path, Path> real = view.real;
+        view.real = path -> {
+            asked.add(path.getFileName() + " " + javafx.application.Platform.isFxApplicationThread());
+            return real.apply(path);
+        };
+        JavaFxTestSupport.onFx(() -> view.show(first, "First"));
+        await(() -> rows(view).equals(List.of("a.txt")));
+        assertEquals("of the folder, as it is read", List.of("first false"), asked);
+
+        // Of the repository itself, however often: nothing to ask.
+        asked.clear();
+        write(first, "b.txt", "changed\n");
+        view.statusListenerForTests().accept(first);
+        await(() -> rows(view).equals(List.of("a.txt", "b.txt")));
+        assertEquals(List.of(), asked);
+
+        // Reached by a link, and told on the FX thread at that: asked once, and not there.
+        write(first, "c.txt", "new\n");
+        JavaFxTestSupport.onFx(() -> view.statusListenerForTests().accept(link));
+        await(() -> rows(view).equals(List.of("a.txt", "b.txt", "c.txt")));
+        assertEquals(List.of(link.getFileName() + " false"), asked);
+
+        // Let go of: the disk is asked nothing more.
+        asked.clear();
+        java.util.function.Consumer<Path> listener = view.statusListenerForTests();
+        JavaFxTestSupport.onFx(view::dispose);
+        listener.accept(link);
+        JavaFxTestSupport.onFx(() -> listener.accept(link));
+        Thread.sleep(300);
+        assertEquals(List.of(), asked);
+        Files.delete(link);
+    }
+
+    @Test
     public void aRepositoryIsOfAFolderInItOrAroundItHoweverItIsReached() throws Exception {
         assertTrue(GitStatusView.concerns(first, first.resolve("src")));
         assertTrue("one in it, as a submodule", GitStatusView.concerns(first.resolve("module"), first));
@@ -485,6 +529,41 @@ public class GitStatusViewTest {
         await(() -> rows(view).equals(List.of("b.txt", "new.txt")));
         assertTrue(title(view), title(view).startsWith("Git - second [second] - "));
         assertFalse(commit(view).isDisabled());
+    }
+
+    @Test
+    public void noCommitDialogComesOfAWindowThatIsClosedWhileTheRepositoryIsRead() throws Exception {
+        write(first, "a.txt", "changed\n");
+        GitStatusView view = view();
+        JavaFxTestSupport.onFx(() -> view.show(first, "First"));
+        await(() -> rows(view).equals(List.of("a.txt")) && !commit(view).isDisabled());
+
+        // Of the window as it is, the dialog comes.
+        JavaFxTestSupport.onFx(() -> commit(view).fire());
+        await(() -> dialogs().size() == 1);
+        JavaFxTestSupport.onFx(() -> dialogs().forEach(window -> ((javafx.scene.control.Button)
+                ((javafx.scene.control.DialogPane) window.getScene().getRoot())
+                        .lookupButton(javafx.scene.control.ButtonType.CANCEL)).fire()));
+        await(() -> dialogs().isEmpty());
+
+        // Asked for, and the window closed before the repository is read.
+        java.util.concurrent.CountDownLatch read = new java.util.concurrent.CountDownLatch(1);
+        JavaFxTestSupport.onFx(() -> {
+            commit(view).fire();
+            view.dispose();
+            // Told after the one of the dialog, which was asked for first.
+            GitRepositoryReads.getDefault().read(first, told -> read.countDown(), failure -> read.countDown());
+        });
+        assertTrue(read.await(20, java.util.concurrent.TimeUnit.SECONDS));
+        Thread.sleep(300);
+        assertEquals(0, (int) JavaFxTestSupport.onFx(() -> dialogs().size()));
+    }
+
+    /** The dialogs that show. */
+    private static List<javafx.stage.Window> dialogs() {
+        return javafx.stage.Window.getWindows().stream().filter(window -> window.isShowing()
+                && window.getScene() != null
+                && window.getScene().getRoot() instanceof javafx.scene.control.DialogPane).toList();
     }
 
     @Test

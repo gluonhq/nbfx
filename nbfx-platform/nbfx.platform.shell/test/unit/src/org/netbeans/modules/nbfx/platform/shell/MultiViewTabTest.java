@@ -342,6 +342,21 @@ public class MultiViewTabTest {
                 source.getToolBar();
                 assertFalse(buttons.get(6).isDisabled());
 
+                // The other half has the keyboard by the time the button is pressed, and no
+                // comment: asked again, the command does nothing there.
+                ScopedCommands.RAN.clear();
+                keyboard[0] = half;
+                buttons.get(6).fire();
+                assertEquals(List.of(), ScopedCommands.RAN);
+                // And its language comes later than that of the document: asked of that half.
+                source.getToolBar();
+                assertTrue(buttons.get(6).isDisabled());
+                half.comments = true;
+                source.getToolBar();
+                assertFalse(buttons.get(6).isDisabled());
+                buttons.get(6).fire();
+                assertEquals(List.of("commentLines B.txt"), ScopedCommands.RAN);
+
                 // Closed, nothing of the bar follows the document any more.
                 source.componentClosed();
                 assertEquals(8, ScopedCommands.disposed);
@@ -1210,6 +1225,61 @@ public class MultiViewTabTest {
     }
 
     @Test
+    public void whatATabCouldNotBeMadeWithIsNotHiddenByWhatLettingGoOfItFailsWith() throws Exception {
+        ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
+        registerHistory();
+        FileObject file = file("Stuck.txt");
+        FileObject none = file("NoneStuck.txt");
+        Thread.UncaughtExceptionHandler handler = JavaFxTestSupport.onFx(
+                () -> Thread.currentThread().getUncaughtExceptionHandler());
+        List<Throwable> thrown = new java.util.concurrent.CopyOnWriteArrayList<>();
+        try {
+            JavaFxTestSupport.onFx(() -> service.openFile(file, null));
+            JavaFxTestSupport.onFx(() -> { });
+            Document original = JavaFxTestSupport.onFx(() -> Editors.last);
+            JavaFxTestSupport.onFx(() -> Thread.currentThread().setUncaughtExceptionHandler((thread, failure) -> thrown.add(failure)));
+            Document.broken = true;
+            Document.stuck = true;
+
+            // Of a clone, to who asked for it.
+            Document.untitled = file;
+            JavaFxTestSupport.onFx(() -> {
+                AssertionError failure = org.junit.Assert.assertThrows(AssertionError.class,
+                        () -> service.cloneDocument(original));
+                assertEquals("no title for Stuck.txt", failure.getMessage());
+                assertEquals(1, failure.getSuppressed().length);
+                assertEquals("not let go of", failure.getSuppressed()[0].getMessage());
+            });
+
+            // Of a file, in the step that makes its tab.
+            Document.untitled = none;
+            JavaFxTestSupport.onFx(() -> service.openFile(none, null));
+            JavaFxTestSupport.onFx(() -> { });
+            JavaFxTestSupport.onFx(() -> { });
+            assertEquals(1, thrown.size());
+            assertEquals("no title for NoneStuck.txt", thrown.get(0).getMessage());
+            assertEquals("not let go of", thrown.get(0).getSuppressed()[0].getMessage());
+
+            // Nor by what telling who asked fails with, of a file that has no document.
+            Editors.failing = none;
+            JavaFxTestSupport.onFx(() -> {
+                IllegalStateException failure = org.junit.Assert.assertThrows(IllegalStateException.class,
+                        () -> service.openElement(none, "demo-history", shown -> {
+                            throw new IllegalStateException("told");
+                        }));
+                assertTrue(failure.getMessage(), !"told".equals(failure.getMessage()));
+                assertEquals("told", failure.getSuppressed()[0].getMessage());
+            });
+        } finally {
+            Editors.failing = null;
+            Document.broken = false;
+            Document.stuck = false;
+            Document.untitled = null;
+            JavaFxTestSupport.onFx(() -> Thread.currentThread().setUncaughtExceptionHandler(handler));
+        }
+    }
+
+    @Test
     public void aTabThatIsBeingClosedIsNotTheOneAnElementIsShownIn() throws Exception {
         ContentManagerService service = JavaFxTestSupport.onFx(ContentManagerService::new);
         registerHistory();
@@ -1707,6 +1777,8 @@ public class MultiViewTabTest {
         static volatile FileObject untitled;
         /** Whether it fails to say it with an {@code Error}. */
         static volatile boolean broken;
+        /** Whether a document fails as it is disposed of. */
+        static volatile boolean stuck;
         final List<String> selected = new ArrayList<>();
         int saves;
         int undos;
@@ -1877,6 +1949,9 @@ public class MultiViewTabTest {
         @Override
         public void dispose() {
             disposed++;
+            if (stuck) {
+                throw new IllegalStateException("not let go of");
+            }
         }
     }
 }

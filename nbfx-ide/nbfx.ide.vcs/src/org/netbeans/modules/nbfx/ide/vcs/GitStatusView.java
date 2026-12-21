@@ -191,11 +191,62 @@ final class GitStatusView extends BorderPane {
 
     private volatile boolean disposed;
     /** Told off the FX thread, when the state of the files of a repository is read and has changed. */
-    private final Consumer<Path> statusListener = root -> Platform.runLater(() -> {
-        if (target == null || concerns(root, target.folder())) {
-            reload();
+    private final Consumer<Path> statusListener = root -> {
+        if (disposed) {
+            return;
         }
-    });
+        if (Platform.isFxApplicationThread()) {
+            // Told there after all: the disk is asked elsewhere.
+            RP.post(() -> repositoryChanged(root));
+        } else {
+            repositoryChanged(root);
+        }
+    };
+    /** What is told of a repository whose files changed, for a test to tell it. */
+    Consumer<Path> statusListenerForTests() {
+        return statusListener;
+    }
+
+    /** Asks the disk where a path leads: {@link #realPath}, or what a test counts them with. */
+    java.util.function.Function<Path, Path> real = path -> realPath(path.toFile());
+    /** The folder last read, and where it leads: asked of the disk as it is read, off the FX thread. */
+    private volatile Led led;
+
+    /** Where {@code folder} leads; {@code real} is {@code null} when the disk could not tell. */
+    private record Led(Path folder, Path real) {
+    }
+
+    /**
+     * The files of the repository at {@code root} changed: read again if it may be the one
+     * shown. Not on the FX thread, where only what is known already is compared: the disk is
+     * asked here where {@code root} leads, when that is needed at all, and where the folder
+     * shown leads was asked as it was read.
+     */
+    private void repositoryChanged(Path root) {
+        if (disposed) {
+            // Let go of since this was asked for.
+            return;
+        }
+        Led known = led;
+        // Nothing to ask where the paths say it by themselves, nor of a folder not read yet.
+        boolean plain = root == null || known == null || known.folder().startsWith(root) || root.startsWith(known.folder());
+        Path realRoot = plain ? null : real.apply(root);
+        Platform.runLater(() -> {
+            if (disposed) {
+                return;
+            }
+            if (target == null) {
+                reload();
+                return;
+            }
+            Path folder = target.folder();
+            // Of another folder by now than the one that was asked of the disk: it may be.
+            Path realFolder = known != null && known.folder().equals(folder) ? known.real() : null;
+            if (concerns(root, realRoot, folder, realFolder)) {
+                reload();
+            }
+        });
+    }
 
     /**
      * Whether a change of the repository at {@code root} may be one of {@code folder}: it is in
@@ -206,9 +257,17 @@ final class GitStatusView extends BorderPane {
         if (root == null || folder.startsWith(root) || root.startsWith(folder)) {
             return true;
         }
-        Path realRoot = realPath(root.toFile());
-        Path realFolder = realPath(folder.toFile());
-        return realRoot == null || realFolder == null || realFolder.startsWith(realRoot) || realRoot.startsWith(realFolder);
+        return concerns(root, realPath(root.toFile()), folder, realPath(folder.toFile()));
+    }
+
+    /**
+     * As {@link #concerns(Path, Path)}, of where they lead as it was asked of the disk before:
+     * nothing is asked here. Not known, {@code null}, it may be.
+     */
+    static boolean concerns(Path root, Path realRoot, Path folder, Path realFolder) {
+        return root == null || folder.startsWith(root) || root.startsWith(folder)
+                || realRoot == null || realFolder == null
+                || realFolder.startsWith(realRoot) || realRoot.startsWith(realFolder);
     }
 
     /**
@@ -335,6 +394,10 @@ final class GitStatusView extends BorderPane {
         }
         long read = asked.read();
         Path dir = asked.target().folder();
+        Led known = led;
+        if (known == null || !known.folder().equals(dir)) {
+            led = new Led(dir, real.apply(dir));
+        }
         try {
             if (!GitClient.isRepository(dir)) {
                 Platform.runLater(() -> {
@@ -497,12 +560,23 @@ final class GitStatusView extends BorderPane {
             return;
         }
         GitRepositoryReads.getDefault().read(root,
-                read -> new GitBrowserActions(() -> {
-                    // The trees mark the changed files from the cache: the commit left none, or fewer.
-                    GitStatusCache.getDefault().refresh(dir);
-                    reload();
-                }).commitFolder(read, dir),
-                failure -> ErrorReporter.report(message("Git.title"), message("Git.error"), failure.getMessage(), failure));
+                read -> {
+                    // Read by now, and the window closed meanwhile: no dialog of it comes then.
+                    if (disposed) {
+                        return;
+                    }
+                    new GitBrowserActions(() -> {
+                        // The trees mark the changed files from the cache: the commit left none, or fewer.
+                        GitStatusCache.getDefault().refresh(dir);
+                        reload();
+                    }).commitFolder(read, dir);
+                },
+                failure -> {
+                    // Nor is a window that is closed told why there is none.
+                    if (!disposed) {
+                        ErrorReporter.report(message("Git.title"), message("Git.error"), failure.getMessage(), failure);
+                    }
+                });
     }
 
     private static String message(String key) {

@@ -87,6 +87,36 @@ public class GitRepositoryReadsTest {
     }
 
     @Test
+    public void oneToldOfAReadThatFailsKeepsNoneOfTheOthersFromBeingTold() throws Exception {
+        Path first = Path.of("/repos/first");
+        Path second = Path.of("/repos/second");
+        Path third = Path.of("/repos/third");
+        CountDownLatch bothStarted = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        GitRepositoryReads reads = new GitRepositoryReads(root -> {
+            if (!root.equals(third)) {
+                bothStarted.countDown();
+                await(go);
+            }
+            return GitToolBarTest.info(root, "main", null, false);
+        });
+        reads.read(first, info -> { }, failure -> { });
+        reads.read(second, info -> { }, failure -> { });
+        assertTrue(bothStarted.await(5, TimeUnit.SECONDS));
+        // Three wait for the one read of the third: the one in the middle fails.
+        List<String> told = new CopyOnWriteArrayList<>();
+        CountDownLatch others = new CountDownLatch(2);
+        reads.read(third, info -> tell(told, others, "before"), failure -> { });
+        reads.read(third, info -> {
+            throw new IllegalStateException("of the one told");
+        }, failure -> { });
+        reads.read(third, info -> tell(told, others, "after"), failure -> { });
+        go.countDown();
+        assertTrue(told.toString(), others.await(5, TimeUnit.SECONDS));
+        assertEquals(List.of("before", "after"), told);
+    }
+
+    @Test
     public void whatIsReadIsToldOnTheFxThreadAndWhatCannotBeReadIsSaidAndNoLongerKnown() throws Exception {
         Path root = Path.of("/repos/one");
         boolean[] fails = {false};

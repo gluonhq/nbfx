@@ -40,7 +40,7 @@ import org.openide.util.NbBundle;
  */
 record GitCommitDraft(String message, String amended, String author, String committer) {
 
-    private static final Pattern PERSON = Pattern.compile("\\s*([^<>\\s][^<>]*?)\\s*<([^<>\\s]+)>\\s*");
+    private static final Pattern PERSON = Pattern.compile("[ \\t]*([^<>\\s][^<>\\r\\n]*?)[ \\t]*<([^<>\\s]+)>[ \\t]*");
 
     /** A commit of its own with {@code message}, by who git is configured with. */
     static GitCommitDraft of(String message) {
@@ -102,8 +102,9 @@ record GitCommitDraft(String message, String amended, String author, String comm
         String author = person(line(root, "var", "GIT_AUTHOR_IDENT"));
         String committer = person(line(root, "var", "GIT_COMMITTER_IDENT"));
         String last = line(root, "rev-parse", "--quiet", "--verify", "HEAD");
-        if (last.isEmpty() || GitClient.isMerging(root)
-                || GitCommits.unfinished(root) == GitCommits.Unfinished.CHERRY_PICK) {
+        // Nor while a revert is stopped at a conflict: amended then, it would be the commit
+        // before that took what the revert is of.
+        if (last.isEmpty() || GitClient.isMerging(root) || GitCommits.unfinished(root) != null) {
             return new Known(author, committer, null, "", "", false);
         }
         GitClient.Result elsewhere = GitClient.result(root, Map.of(), "rev-list", "-1", last, "--not", "--remotes");

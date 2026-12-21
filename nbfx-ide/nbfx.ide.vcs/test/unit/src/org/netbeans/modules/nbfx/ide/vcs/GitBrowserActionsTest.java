@@ -109,6 +109,139 @@ public class GitBrowserActionsTest {
     }
 
     @Test
+    public void anActionOfTheBrowserAndOneOfTheHistoryHaveTheRepositoryInTurnAlsoWhenItIsReachedByALink()
+            throws Exception {
+        java.nio.file.Path link = temp.getRoot().toPath().resolve("link");
+        try {
+            Files.createSymbolicLink(link, root);
+        } catch (java.io.IOException | UnsupportedOperationException noLinks) {
+            Assume.assumeNoException(noLinks);
+        }
+        assertEquals(GitTurns.key(root), GitTurns.key(link));
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> order = new java.util.concurrent.CopyOnWriteArrayList<>();
+        CountDownLatch began = new CountDownLatch(1);
+        CountDownLatch goOn = new CountDownLatch(1);
+        CountDownLatch ran = new CountDownLatch(1);
+        JavaFxTestSupport.onFx(() -> actions.run("Git.branch.merge.title", repository, false, () -> {
+            order.add("of the browser");
+            began.countDown();
+            await(goOn);
+            order.add("and its end");
+            return new GitClient.Result(0, "");
+        }));
+        assertTrue(began.await(10, TimeUnit.SECONDS));
+        GitCommitActions history = new GitCommitActions(link, () -> { }, () -> { },
+                (title, said) -> failures.add(title + ": " + said));
+        JavaFxTestSupport.onFx(() -> assertTrue(history.run("Git.commit.revert.title", false, () -> {
+            order.add("of the History");
+            ran.countDown();
+            return new GitClient.Result(0, "");
+        })));
+        assertFalse("not while the other runs", ran.await(400, TimeUnit.MILLISECONDS));
+        goOn.countDown();
+        assertTrue(ran.await(10, TimeUnit.SECONDS));
+        assertEquals(List.of("of the browser", "and its end", "of the History"), order);
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+    }
+
+    @Test
+    public void theActionsOfARepositoryRunAsAskedForAndThoseOfAnotherDoNotWaitNorIsTheDiskAskedOnTheFxThread()
+            throws Exception {
+        java.nio.file.Path other = temp.newFolder("another").toPath();
+        GitRefsTest.git(other, "init", "--quiet");
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> order = new java.util.concurrent.CopyOnWriteArrayList<>();
+        List<Boolean> askedOnFx = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.function.UnaryOperator<java.nio.file.Path> real = GitTurns.real;
+        CountDownLatch began = new CountDownLatch(1);
+        CountDownLatch goOn = new CountDownLatch(1);
+        CountDownLatch elsewhere = new CountDownLatch(1);
+        CountDownLatch last = new CountDownLatch(1);
+        GitTurns.real = path -> {
+            askedOnFx.add(javafx.application.Platform.isFxApplicationThread());
+            return real.apply(path);
+        };
+        try {
+            GitCommitActions history = new GitCommitActions(root, () -> { }, () -> { },
+                    (title, said) -> failures.add(title + ": " + said));
+            GitCommitActions ofAnother = new GitCommitActions(other, () -> { }, () -> { },
+                    (title, said) -> failures.add(title + ": " + said));
+            JavaFxTestSupport.onFx(() -> {
+                actions.run("Git.branch.merge.title", repository, false, () -> {
+                    order.add("of the browser");
+                    began.countDown();
+                    await(goOn);
+                    return new GitClient.Result(0, "");
+                });
+                assertTrue(history.run("Git.commit.revert.title", false, () -> {
+                    order.add("of the History");
+                    return new GitClient.Result(0, "");
+                }));
+                actions.run("Git.branch.merge.title", repository, false, () -> {
+                    order.add("of the browser again");
+                    last.countDown();
+                    return new GitClient.Result(0, "");
+                });
+            });
+            assertTrue(began.await(10, TimeUnit.SECONDS));
+            // Of another repository, while the first has one running and two waiting.
+            JavaFxTestSupport.onFx(() -> assertTrue(ofAnother.run("Git.commit.revert.title", false, () -> {
+                elsewhere.countDown();
+                return new GitClient.Result(0, "");
+            })));
+            assertTrue("it waited for the other repository", elsewhere.await(10, TimeUnit.SECONDS));
+            assertEquals(List.of("of the browser"), order);
+            goOn.countDown();
+            assertTrue(last.await(10, TimeUnit.SECONDS));
+            assertEquals(List.of("of the browser", "of the History", "of the browser again"), order);
+            assertEquals(4, askedOnFx.size());
+            assertFalse("the disk was asked on the FX thread", askedOnFx.contains(true));
+        } finally {
+            goOn.countDown();
+            GitTurns.real = real;
+        }
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+    }
+
+    @Test
+    public void anActionRunsAndTheHistoryIsFreeAgainWhenTheRealPathCannotBeAsked() throws Exception {
+        java.util.function.UnaryOperator<java.nio.file.Path> real = GitTurns.real;
+        CountDownLatch first = new CountDownLatch(1);
+        CountDownLatch second = new CountDownLatch(1);
+        GitTurns.real = path -> {
+            throw new IllegalStateException("no disk");
+        };
+        try {
+            GitCommitActions history = new GitCommitActions(root, () -> { }, () -> { },
+                    (title, said) -> failures.add(title + ": " + said));
+            JavaFxTestSupport.onFx(() -> assertTrue(history.run("Git.commit.revert.title", false, () -> {
+                first.countDown();
+                return new GitClient.Result(0, "");
+            })));
+            assertTrue("the action was lost", first.await(10, TimeUnit.SECONDS));
+            // Its last step, on the FX thread, gives the repository back: not refused after it.
+            long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            boolean taken = false;
+            while (!taken && System.nanoTime() < until) {
+                taken = JavaFxTestSupport.onFx(() -> history.run("Git.commit.revert.title", false, () -> {
+                    second.countDown();
+                    return new GitClient.Result(0, "");
+                }));
+            }
+            assertTrue("the repository was not given back", taken);
+            assertTrue(second.await(10, TimeUnit.SECONDS));
+        } finally {
+            GitTurns.real = real;
+        }
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+    }
+
+    @Test
     public void aCommandThatSucceedsSaysNothingAndTheBrowserReadsAgain() throws Exception {
         GitRepositoryInfo repository = GitRefs.read(root);
 
@@ -426,6 +559,61 @@ public class GitBrowserActionsTest {
         assertEquals(List.of("feature v1", "nothing: true", "an option: true", "the one checked out: true",
                 "a tag: false, on no branch said: true", "a branch: false, on no branch said: false"), told);
         assertEquals("feature", GitClient.branch(root));
+    }
+
+    @Test
+    public void asANewBranchIsLeftAsTheUserHasItOnceTheyTickedItOrNot() throws Exception {
+        GitRefsTest.git(root, "branch", "feature");
+        for (String branch : List.of("topic", "other", "feature")) {
+            GitRefsTest.git(root, "update-ref", "refs/remotes/origin/" + branch, "HEAD");
+        }
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> told = new CopyOnWriteArrayList<>();
+        Thread answers = answer(pane -> {
+            @SuppressWarnings("unchecked")
+            javafx.scene.control.ComboBox<String> revision = (javafx.scene.control.ComboBox<String>) pane.lookup(".combo-box");
+            javafx.scene.control.CheckBox asNew = (javafx.scene.control.CheckBox) pane.lookup(".check-box");
+            // Of a branch of a remote it is proposed, and no longer of one whose name is taken.
+            revision.getEditor().setText("origin/topic");
+            told.add("of a remote: " + asNew.isSelected());
+            revision.getEditor().setText("origin/feature");
+            told.add("its name is taken: " + asNew.isSelected());
+            revision.getEditor().setText("origin/topic");
+            // Unticked by the user, another branch of a remote does not tick it.
+            asNew.fire();
+            revision.getEditor().setText("origin/other");
+            told.add("unticked, another of a remote: " + asNew.isSelected());
+            // And ticked by the user, one whose name is taken does not untick it.
+            asNew.fire();
+            revision.getEditor().setText("origin/feature");
+            told.add("ticked, its name is taken: " + asNew.isSelected());
+            ((javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.CANCEL)).fire();
+        });
+
+        JavaFxTestSupport.onFx(() -> actions.checkoutRevision(repository));
+        JavaFxTestSupport.onFx(() -> { });
+        answers.interrupt();
+        assertEquals(List.of("of a remote: true", "its name is taken: false", "unticked, another of a remote: false",
+                "ticked, its name is taken: true"), told);
+    }
+
+    @Test
+    public void theListOfFilesIsAsHighAsItsRowsUpToThoseThatShowAndNotLowerAgain() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            GitBrowserActions.FileList list = new GitBrowserActions.FileList(4);
+            list.view().setFixedCellSize(20);
+            assertEquals(5 * 20 + 6, list.view().getPrefHeight(), 0.01);
+            java.util.function.IntFunction<List<org.netbeans.modules.nbfx.ide.vcs.model.VcsFileStatus>> files = count ->
+                    java.util.stream.IntStream.range(0, count).mapToObj(
+                            i -> new org.netbeans.modules.nbfx.ide.vcs.model.VcsFileStatus("f" + i, null, null,
+                                    org.netbeans.modules.nbfx.ide.vcs.model.VcsChangeKind.MODIFIED, false)).toList();
+            list.set(files.apply(6), file -> "Modified");
+            assertEquals("of the six it has", 7 * 20 + 6, list.view().getPrefHeight(), 0.01);
+            list.set(files.apply(30), file -> "Modified");
+            assertEquals("of the eight that show", 9 * 20 + 6, list.view().getPrefHeight(), 0.01);
+            list.set(files.apply(1), file -> "Modified");
+            assertEquals("not lower again", 9 * 20 + 6, list.view().getPrefHeight(), 0.01);
+        });
     }
 
     @Test
@@ -1321,7 +1509,18 @@ public class GitBrowserActionsTest {
                     while (!answered.get()) {
                         Thread.sleep(50);
                         javafx.application.Platform.runLater(() -> {
-                            if (!answered.get() && !files.getItems().isEmpty()) {
+                            if (!answered.get() && !files.getItems().isEmpty() && told.isEmpty()) {
+                                // Another revision is typed: the files of the one before are not
+                                // listed as its own while it is read.
+                                @SuppressWarnings("unchecked")
+                                javafx.scene.control.ComboBox<String> revision =
+                                        (javafx.scene.control.ComboBox<String>) pane.lookup(".combo-box");
+                                pane.lookupAll(".radio-button").stream().map(javafx.scene.control.RadioButton.class::cast)
+                                        .filter(button -> !button.isSelected() && button.getText().contains("revision"))
+                                        .findFirst().ifPresent(javafx.scene.control.RadioButton::fire);
+                                revision.getEditor().setText("HEAD~0");
+                                told.add("while another is typed: " + files.getItems().size() + " " + ok.isDisable());
+                            } else if (!answered.get() && !files.getItems().isEmpty()) {
                                 answered.set(true);
                                 files.getItems().forEach(row -> told.add(row.file().path() + " " + row.status() + " "
                                         + row.chosen().get()));
@@ -1345,7 +1544,7 @@ public class GitBrowserActionsTest {
         answers.interrupt();
         JavaFxTestSupport.onFx(() -> { });
         assertTrue(failures.toString(), failures.isEmpty());
-        assertEquals(List.of("src/b.txt Modified true", "src/c.txt Modified true",
+        assertEquals(List.of("while another is typed: 0 true", "src/b.txt Modified true", "src/c.txt Modified true",
                 "one left out: false"), told);
         assertEquals("changed\n", Files.readString(root.resolve("src/b.txt")));
         assertEquals("first\n", Files.readString(root.resolve("src/c.txt")));

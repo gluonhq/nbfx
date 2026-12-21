@@ -170,11 +170,38 @@ public class JavaSyntaxDecoratorTest {
         JavaFxTestSupport.onFx(() -> decorator.analyzeInBackground(model));
         await(() -> !decorator.marks().isAnalyzing());
 
+        // Nor one that fails with any other error: a source too deep for the stack of the
+        // compiler, as one is under way.
+        refused = null;
+        JavaFxTestSupport.onFx(() -> decorator.analyzeInBackground(model));
+        assertTrue(analyzing(decorator));
+        refused = new StackOverflowError();
+        JavaFxTestSupport.onFx(() -> decorator.analyzeInBackground(model));
+        await(() -> !decorator.marks().isAnalyzing());
+        assertEquals(2, asked.size());
+
+        // What the machine itself fails with is not kept here; the marks do not wait for it either.
+        refused = null;
+        JavaFxTestSupport.onFx(() -> decorator.analyzeInBackground(model));
+        assertTrue(analyzing(decorator));
+        refused = new OutOfMemoryError("as if there were no memory left");
+        Throwable[] thrown = new Throwable[1];
+        JavaFxTestSupport.onFx(() -> {
+            try {
+                decorator.analyzeInBackground(model);
+            } catch (OutOfMemoryError ex) {
+                thrown[0] = ex;
+            }
+        });
+        assertTrue(thrown[0] instanceof OutOfMemoryError);
+        await(() -> !decorator.marks().isAnalyzing());
+        assertEquals(3, asked.size());
+
         // And the next one that starts is waited for as any other.
         refused = null;
         JavaFxTestSupport.onFx(() -> decorator.analyzeInBackground(model));
         assertTrue(analyzing(decorator));
-        asked.get(1).complete(List.of());
+        asked.get(3).complete(List.of());
         await(() -> !decorator.marks().isAnalyzing());
     }
 

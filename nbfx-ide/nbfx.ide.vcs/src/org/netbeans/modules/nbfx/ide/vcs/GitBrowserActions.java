@@ -102,8 +102,6 @@ final class GitBrowserActions {
      * waiting. Two at a time, as one that is no longer wanted may take a moment to be given up.
      */
     private static final RequestProcessor READS = new RequestProcessor("nbfx-git-dialog-reads", 2);
-    /** The actions of each repository, by its folder, one after the other. */
-    private static final Map<Path, RequestProcessor> ACTIONS = new java.util.concurrent.ConcurrentHashMap<>();
     /** How much of the id of a commit is shown, as in NetBeans. */
     private static final int ID_LENGTH = 10;
     /** The date of a commit, as the user's locale writes one, in the user's time. */
@@ -147,8 +145,8 @@ final class GitBrowserActions {
 
     /** Runs {@code action} off the FX thread, after those of {@code repository} asked for before, and beside those of others. */
     private static void act(GitRepositoryInfo repository, Runnable action) {
-        ACTIONS.computeIfAbsent(repository.root().toAbsolutePath().normalize(),
-                root -> new RequestProcessor("nbfx-git-actions " + root.getFileName(), 1)).post(action);
+        // In the queue of the repository, which the actions of the History are in too.
+        GitTurns.post(repository.root(), action);
     }
 
     /**
@@ -347,6 +345,10 @@ final class GitBrowserActions {
         private static final int NAMED = 3;
 
         static Chosen of(Path root, List<Path> selection) {
+            if (selection.isEmpty()) {
+                // Of nothing: none to act on, and none outside.
+                return new Chosen(List.of(), List.of(), "", false, null);
+            }
             Map<String, Path> all = new java.util.LinkedHashMap<>();
             for (Path path : selection) {
                 String named = GitClient.named(root, path);
@@ -578,6 +580,15 @@ final class GitBrowserActions {
         GridPane.setVgrow(text, Priority.ALWAYS);
         TextField author = new TextField(known.author());
         TextField committer = new TextField(known.committer());
+        // How one is written, where nothing is, and said when one is not: OK is disabled then.
+        author.setPromptText(message("Git.commit.person"));
+        committer.setPromptText(message("Git.commit.person"));
+        Label person = new Label(message("Git.commit.person.how"));
+        person.getStyleClass().addAll("git-dialog-note", "git-dialog-warning", "git-commit-person");
+        person.visibleProperty().bind(Bindings.createBooleanBinding(
+                () -> !GitCommitDraft.isPerson(author.getText()) || !GitCommitDraft.isPerson(committer.getText()),
+                author.textProperty(), committer.textProperty()));
+        person.managedProperty().bind(person.visibleProperty());
         CheckBox amend = new CheckBox(message("Git.commit.amend"));
         amend.setDisable(known.last() == null);
         Label pushed = new Label(message("Git.commit.amend.pushed"));
@@ -619,9 +630,11 @@ final class GitBrowserActions {
         form.add(pushed);
         form.add("Git.commit.author", author);
         form.add("Git.commit.committer", committer);
+        form.add(person);
         form.okText(message(okKey));
         if (all == null) {
-            form.instead(message("Git.commit.menu"), () -> commitAll(repository, draft.get()));
+            form.instead(message("Git.commit.menu"), message("Git.commit.menu.tip"),
+                    () -> commitAll(repository, draft.get()));
         }
         // Nothing to commit without a message, nor with no file chosen, but to amend what is told
         // of the last commit; nor by someone git cannot be told.
@@ -1104,12 +1117,18 @@ final class GitBrowserActions {
         // Of a branch of a remote a new one of its name is proposed, as by the menu of that branch
         // in the Repository Browser; not over a name that was typed.
         String[] proposed = {""};
+        // Once the user ticks it or not, it is theirs: left as it is from then on.
+        boolean[] touched = {false};
+        asNew.setOnAction(event -> touched[0] = true);
         typed.subscribe(text -> {
             if (name.getText().equals(proposed[0])) {
                 String before = proposed[0];
                 proposed[0] = repository.remoteBranches().stream().filter(branch -> branch.name().equals(text))
                         .findFirst().map(branch -> proposedName(repository, branch)).orElse("");
                 name.setText(proposed[0]);
+                if (touched[0]) {
+                    return;
+                }
                 if (!proposed[0].isEmpty()) {
                     asNew.setSelected(true);
                 } else if (!before.isEmpty()) {
@@ -1239,8 +1258,11 @@ final class GitBrowserActions {
             };
             typing.setOnFinished(event -> read.run());
             typed.subscribe((before, now) -> {
-                // The files listed are of another revision from now on, and not of the one typed.
+                // The files listed are of another revision from now on, and not of the one typed:
+                // not shown as if they were of it.
                 asked.incrementAndGet();
+                files.set(List.of(), file -> "");
+                files.say(message("Git.revision.loading"));
                 reading.set(true);
                 typing.playFromStart();
             });
@@ -1454,6 +1476,17 @@ final class GitBrowserActions {
             String chosen = typed.getValue();
             GitRevert.Reset kind = soft.isSelected() ? GitRevert.Reset.SOFT
                     : hard.isSelected() ? GitRevert.Reset.HARD : GitRevert.Reset.MIXED;
+            // What is typed and not saved is saved first, or the editors would keep it over what
+            // the reset writes: asked before the last word, and said that it is discarded too.
+            if (kind == GitRevert.Reset.HARD && !GitUnsaved.saved(message("Git.reset.title"), "Git.unsaved.reset",
+                    repository.root(), List.of(repository.root()), failed)) {
+                return;
+            }
+            // What it discards is not had back: asked once more, as Revert Commit is.
+            if (kind == GitRevert.Reset.HARD && !confirmed("Git.reset.title",
+                    NbBundle.getMessage(GitBrowserActions.class, "Git.reset.hard.question", chosen))) {
+                return;
+            }
             // The others change no file on disk.
             run("Git.reset.title", repository, kind == GitRevert.Reset.HARD,
                     () -> GitRevert.reset(repository.root(), chosen, kind));
@@ -1559,6 +1592,10 @@ final class GitBrowserActions {
     void exportChanges(GitRepositoryInfo repository, List<Path> selection) {
         Path root = repository.root();
         String titleKey = "Git.patch.export.title";
+        // What is typed and not saved is not in the working tree, nor in a patch of it.
+        if (!GitUnsaved.saved(message(titleKey), "Git.unsaved.export", root, selection, failed)) {
+            return;
+        }
         READS.post(() -> {
             Chosen chosen = Chosen.of(root, selection);
             VcsStatus status = null;
@@ -1893,6 +1930,8 @@ final class GitBrowserActions {
         private final javafx.beans.property.ReadOnlyIntegerWrapper chosen = new javafx.beans.property.ReadOnlyIntegerWrapper();
         /** Ticks all of them, or none: in the heading of the boxes. */
         private final CheckBox every = new CheckBox();
+        /** How many rows it has room for: those it was made for, or more once it had more. */
+        private int room;
 
         /**
          * Of {@code files}, each said to have changed as the Git window says it: in the index and
@@ -1917,6 +1956,24 @@ final class GitBrowserActions {
             }
             view.getItems().setAll(rows);
             count();
+            // As high as the rows it has, up to those that show before it scrolls: not lower
+            // again with fewer, which would have the dialog jump as a revision is typed.
+            if (files.size() > room) {
+                room = files.size();
+                size();
+                if (view.getScene() != null && view.getScene().getWindow() != null) {
+                    view.getScene().getWindow().sizeToScene();
+                }
+            }
+        }
+
+        /** Has the table as high as {@link #room} rows, the heading of the columns and the border. */
+        private void size() {
+            double height = view.getFixedCellSize();
+            if (height > 0) {
+                view.setPrefHeight((Math.min(room, ROWS) + 1) * height + 6);
+                view.setMinHeight((Math.min(room, 3) + 1) * height + 6);
+            }
         }
 
         /** Says {@code text} where the files are, while there is none: that they are read, or why there is none. */
@@ -1932,6 +1989,7 @@ final class GitBrowserActions {
          * @param rows how many it has room for at first, of no more than {@link #ROWS}
          */
         FileList(int rows) {
+            room = rows;
             every.setAccessibleText(message("Git.files.all"));
             every.setOnAction(event -> {
                 boolean all = every.isSelected();
@@ -1970,10 +2028,8 @@ final class GitBrowserActions {
             // The height of a row goes by the font, in the style sheet: known once that is applied.
             view.fixedCellSizeProperty().subscribe(size -> {
                 double height = size.doubleValue();
+                size();
                 if (height > 0) {
-                    // The rows, the heading of the columns and the border.
-                    view.setPrefHeight((Math.min(rows, ROWS) + 1) * height + 6);
-                    view.setMinHeight((Math.min(rows, 3) + 1) * height + 6);
                     // A box grows with the font as well.
                     double width = Math.ceil(height * 4 / 3);
                     ticked.setMinWidth(width);
@@ -2243,6 +2299,15 @@ final class GitBrowserActions {
             other = new ButtonType(text, javafx.scene.control.ButtonBar.ButtonData.LEFT);
             instead = action;
             dialog.getDialogPane().getButtonTypes().add(other);
+        }
+
+        /** As the other, with {@code tip} to say what the button is of: shown over it, and for a screen reader. */
+        void instead(String text, String tip, Runnable action) {
+            instead(text, action);
+            if (dialog.getDialogPane().lookupButton(other) instanceof javafx.scene.control.Control button) {
+                button.setTooltip(new javafx.scene.control.Tooltip(tip));
+                button.setAccessibleHelp(tip);
+            }
         }
 
         /** There is nothing to choose: the dialog tells, and is closed. */

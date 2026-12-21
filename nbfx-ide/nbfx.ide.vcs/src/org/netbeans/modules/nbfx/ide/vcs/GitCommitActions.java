@@ -124,7 +124,12 @@ final class GitCommitActions {
         this.repository = root.toAbsolutePath().normalize();
     }
 
-    /** The root, as the repositories an action is running in are told apart by. */
+    /**
+     * The root, as the repositories an action is running in are told apart by: as it is written,
+     * in full. The disk is not asked where it leads, on the FX thread: of a repository reached
+     * by a link in another History, an action is not refused, and waits for its turn
+     * ({@link GitTurns}).
+     */
     private final Path repository;
 
     /**
@@ -167,7 +172,9 @@ final class GitCommitActions {
         running(true);
         boolean posted = false;
         try {
-            RP.post(() -> {
+            // In the queue of the repository, with the actions of the browser, of the menus and of
+            // the tool bar: those of another repository do not wait for it.
+            GitTurns.post(root, () -> {
                 boolean queued = false;
                 try {
                     Platform.runLater(work.get());
@@ -217,7 +224,10 @@ final class GitCommitActions {
         onUnfinished = Objects.requireNonNull(listener);
     }
 
-    /** Looks, off the FX thread, at what the repository is in the middle of, and tells who listens. */
+    /**
+     * Looks, off the FX thread, at what the repository is in the middle of, and tells who listens.
+     * It only reads, and does not wait for its turn: asked again after each action.
+     */
     void refreshUnfinished() {
         if (closed) {
             return;
@@ -546,7 +556,13 @@ final class GitCommitActions {
         if (!reserve()) {
             return false;
         }
-        return execute(titleKey, title, changesFiles, changesHistory, command);
+        try {
+            return execute(titleKey, title, changesFiles, changesHistory, command);
+        } catch (RuntimeException | Error failure) {
+            // Not begun: the repository is not left taken by what never ran.
+            release();
+            throw failure;
+        }
     }
 
     /**

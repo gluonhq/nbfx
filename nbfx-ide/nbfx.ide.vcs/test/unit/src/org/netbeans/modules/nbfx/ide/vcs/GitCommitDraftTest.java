@@ -298,6 +298,53 @@ public class GitCommitDraftTest {
         assertEquals(null, GitCommitDraft.known(root).last());
     }
 
+    @Test
+    public void theLastCommitIsNotAmendedWhileARevertIsStoppedAtAConflict() throws Exception {
+        write("a.txt", "third\n");
+        git("commit", "--quiet", "-a", "-m", "third");
+        assertTrue(GitCommitDraft.known(root).last() != null);
+        // Of the commit before the last: its lines are changed since, and it stops.
+        GitClient.Result reverted = GitClient.result(root, java.util.Map.of(), "revert", "--no-edit", "HEAD~1");
+        assertTrue(reverted.output(), reverted.exitCode() != 0);
+        assertEquals(GitCommits.Unfinished.REVERT, GitCommits.unfinished(root));
+        assertEquals(null, GitCommitDraft.known(root).last());
+    }
+
+    @Test
+    public void whoCommitsIsWrittenAsGitWritesOneWhichIsSaidWhenItIsNot() throws Exception {
+        assertTrue(GitCommitDraft.isPerson("Some One <some@example.invalid>"));
+        assertFalse(GitCommitDraft.isPerson("Some One"));
+        assertFalse("in one line", GitCommitDraft.isPerson("Some\nOne <some@example.invalid>"));
+        assertFalse(GitCommitDraft.isPerson("\nSome One <some@example.invalid>"));
+        write("a.txt", "third\n");
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> told = new java.util.concurrent.CopyOnWriteArrayList<>();
+        answer(pane -> {
+            javafx.scene.Node how = pane.lookup(".git-commit-person");
+            List<javafx.scene.control.TextField> people = pane.lookupAll(".text-field").stream()
+                    .map(javafx.scene.control.TextField.class::cast)
+                    .filter(field -> "Name <address>".equals(field.getPromptText())).toList();
+            text(pane).setText("said");
+            told.add(people.size() + " " + how.isVisible() + " " + ok(pane).isDisable());
+            people.get(0).setText("nobody");
+            told.add(how.isVisible() + " " + ok(pane).isDisable() + " " + ((javafx.scene.control.Label) how).getText());
+            people.get(0).setText("Some One <some@example.invalid>");
+            told.add(how.isVisible() + " " + ok(pane).isDisable());
+            // And what the other button is of, which its name does not say.
+            pane.getButtonTypes().stream().filter(type -> "Commit All...".equals(type.getText())).findFirst()
+                    .ifPresent(type -> told.add(((javafx.scene.control.Control) pane.lookupButton(type)).getTooltip().getText()));
+            ((Button) pane.lookupButton(ButtonType.CANCEL)).fire();
+        });
+        JavaFxTestSupport.onFx(() -> actions.commit(repository, List.of(root.resolve("a.txt"))));
+        JavaFxTestSupport.onFx(() -> { });
+        long until = System.currentTimeMillis() + 10_000;
+        while (told.size() < 4 && System.currentTimeMillis() < until) {
+            Thread.sleep(50);
+        }
+        assertEquals(List.of("2 false false", "true true Author and Committer are written as: Name <address>",
+                "false false", "Commits every change of the repository, and not only these."), told);
+    }
+
     private static CheckBox amend(DialogPane pane) {
         return pane.lookupAll(".check-box").stream().map(CheckBox.class::cast)
                 .filter(box -> "Amend last commit".equals(box.getText())).findFirst().orElseThrow();

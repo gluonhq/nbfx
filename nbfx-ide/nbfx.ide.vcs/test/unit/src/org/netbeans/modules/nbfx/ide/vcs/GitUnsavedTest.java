@@ -247,6 +247,172 @@ public class GitUnsavedTest {
     }
 
     @Test
+    public void anActionOfTheHistoryThatFailsBeforeItStartsLeavesTheRepositoryFree() throws Exception {
+        // In no tab that is known: there is nothing to save it with, and who is told of it fails.
+        JavaFxTestSupport.onFx(Context.OPEN::clear);
+        GitCommitActions history = new GitCommitActions(root, () -> { }, () -> { }, (title, said) -> {
+            throw new IllegalStateException("told: " + said);
+        });
+        CountDownLatch ran = new CountDownLatch(1);
+        JavaFxTestSupport.onFx(() -> {
+            answer("Save");
+            try {
+                history.run("Git.commit.revert.title", true, () -> new GitClient.Result(0, ""));
+                org.junit.Assert.fail();
+            } catch (IllegalStateException expected) {
+                assertTrue(expected.getMessage(), expected.getMessage().startsWith("told: "));
+            }
+            assertTrue("free again", history.run("Git.commit.tag.title", false, () -> {
+                ran.countDown();
+                return new GitClient.Result(0, "");
+            }));
+        });
+        assertTrue(ran.await(10, TimeUnit.SECONDS));
+    }
+
+    /** A tab of no file, changed, that says it is of {@code subjects} and does {@code save} when saved. */
+    private static EditorDocument tabOfNoFile(String name, List<String> saved, Runnable save, Object... subjects) {
+        org.openide.util.Lookup lookup = org.openide.util.lookup.Lookups.fixed(subjects);
+        return (EditorDocument) java.lang.reflect.Proxy.newProxyInstance(EditorDocument.class.getClassLoader(),
+                new Class<?>[] {EditorDocument.class}, (proxy, method, arguments) -> switch (method.getName()) {
+                    case "getFileObject" -> null;
+                    case "isModified" -> !saved.contains(name);
+                    case "getLookup" -> lookup;
+                    case "save" -> {
+                        saved.add(name);
+                        save.run();
+                        yield null;
+                    }
+                    case "equals" -> proxy == arguments[0];
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "toString" -> name;
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+    }
+
+    @Test
+    public void ofTheTabsOfNoFileOnlyThoseOfAFileThatIsChangedAreSaved() throws Exception {
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> saved = new CopyOnWriteArrayList<>();
+        Runnable asItsEditor = () -> {
+            try {
+                editor.save();
+            } catch (java.io.IOException ex) {
+                throw new IllegalStateException(ex);
+            }
+        };
+        Path elsewhere = temp.newFolder("elsewhere").toPath();
+        // The file is in no tab of its own now: in a diff of its folder, among others.
+        EditorDocument notNamed = tabOfNoFile("not named yet", saved, () -> { });
+        EditorDocument other = tabOfNoFile("a diff of another folder", saved, () -> { },
+                FileUtil.toFileObject(elsewhere.toFile()));
+        EditorDocument diff = tabOfNoFile("a diff of its folder", saved, asItsEditor,
+                FileUtil.toFileObject(root.toFile()));
+        JavaFxTestSupport.onFx(() -> Context.OPEN.setAll(notNamed, other, diff));
+        JavaFxTestSupport.onFx(() -> {
+            answer("Save");
+            actions.run("Git.branch.merge.title", repository, true, () -> new GitClient.Result(0, ""));
+        });
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        assertEquals(List.of("a diff of its folder"), saved);
+        assertEquals("typed second\n", read("a.txt"));
+        assertEquals(List.of(), failures);
+    }
+
+    @Test
+    public void aFileEditedInItsTabAndInADiffIsSavedOnceAndNothingIsLeft() throws Exception {
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> saved = new CopyOnWriteArrayList<>();
+        // A diff edits the text of its file, the one the tab of the file has: changed while that is.
+        EditorDocument diff = (EditorDocument) java.lang.reflect.Proxy.newProxyInstance(
+                EditorDocument.class.getClassLoader(), new Class<?>[] {EditorDocument.class},
+                (proxy, method, arguments) -> switch (method.getName()) {
+                    case "getFileObject" -> null;
+                    case "isModified" -> editor.isModified();
+                    case "getLookup" -> org.openide.util.lookup.Lookups.fixed(editor.getFileObject());
+                    case "save" -> {
+                        saved.add("the diff");
+                        editor.save();
+                        yield null;
+                    }
+                    case "equals" -> proxy == arguments[0];
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "toString" -> "a diff of the file";
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+        EditorDocument notNamed = tabOfNoFile("not named yet", saved, () -> { });
+        JavaFxTestSupport.onFx(() -> Context.OPEN.setAll(editor, diff, notNamed));
+        JavaFxTestSupport.onFx(() -> {
+            answer("Save");
+            actions.run("Git.branch.merge.title", repository, true, () -> new GitClient.Result(0, ""));
+        });
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        assertEquals("typed second\n", read("a.txt"));
+        assertEquals("with the tab of the file, and nothing left for the diff or for another", List.of(), saved);
+        assertEquals(List.of(), failures);
+    }
+
+    @Test
+    public void aHardResetAsksToSaveWhatIsTypedBeforeItAsksOnceMoreAndSaysItIsDiscardedToo() throws Exception {
+        GitRepositoryInfo repository = GitRefs.read(root);
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        JavaFxTestSupport.onFx(() -> {
+            // The dialog of Reset, then the two questions, in the order they come.
+            hard(until);
+            answer("Save", until);
+            answer("OK", until);
+            actions.reset(repository);
+        });
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        assertEquals(List.of("Not saved: a.txt. Save first? The reset discards it with the rest.",
+                "Reset to HEAD, and discard every change that is not committed?"), asked);
+        assertEquals("first\n", read("a.txt"));
+        until(() -> "first\n".equals(text()));
+        assertEquals(List.of(), failures);
+    }
+
+    /** Chooses a hard reset to HEAD in the dialog of Reset, once it shows. */
+    private void hard(long until) {
+        Platform.runLater(() -> {
+            for (Window window : List.copyOf(Window.getWindows())) {
+                if (window.isShowing() && window.getScene() != null
+                        && window.getScene().getRoot() instanceof DialogPane dialog
+                        && dialog.lookup(".combo-box") instanceof javafx.scene.control.ComboBox<?> revision) {
+                    revision.getEditor().setText("HEAD");
+                    dialog.lookupAll(".radio-button").stream().map(javafx.scene.control.RadioButton.class::cast)
+                            .toList().get(2).fire();
+                    ((Button) dialog.lookupButton(ButtonType.OK)).fire();
+                    return;
+                }
+            }
+            if (System.nanoTime() < until) {
+                hard(until);
+            }
+        });
+    }
+
+    @Test
+    public void whatIsTypedIsAskedToBeSavedForAPatchOfWhatIsNotCommitted() throws Exception {
+        GitRepositoryInfo repository = GitRefs.read(root);
+        Path patch = temp.getRoot().toPath().resolve("all.patch");
+        actions.setFiles((title, name) -> patch);
+        JavaFxTestSupport.onFx(() -> {
+            answer(ButtonType.CANCEL.getText());
+            actions.exportChanges(repository, List.of(root));
+        });
+        assertFalse("not agreed to, nothing is written", done.await(400, TimeUnit.MILLISECONDS));
+        assertFalse(java.nio.file.Files.exists(patch));
+        JavaFxTestSupport.onFx(() -> {
+            answer("Save");
+            actions.exportChanges(repository, List.of(root));
+        });
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        assertEquals("Not saved: a.txt. Save, to have it in the patch?", asked.getLast());
+        assertTrue(java.nio.file.Files.readString(patch).contains("+typed second"));
+        assertEquals(List.of(), failures);
+    }
+
+    @Test
     public void whatIsTypedIsStashedWithTheRest() throws Exception {
         GitRepositoryInfo repository = GitRefs.read(root);
         JavaFxTestSupport.onFx(() -> {

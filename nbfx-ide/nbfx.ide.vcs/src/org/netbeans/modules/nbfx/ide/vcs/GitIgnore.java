@@ -95,7 +95,11 @@ final class GitIgnore {
 
     /** What can be done with all of {@code paths}: ignored when each of them can be, and so unignored; runs git. */
     static State state(Path root, List<Path> paths) {
-        List<State> states = paths.stream().map(path -> state(root, path)).toList();
+        // Of those the actions are of: one inside another is taken as that one, and is not asked
+        // about. With one outside the working tree, nothing can be done.
+        GitBrowserActions.Chosen chosen = GitBrowserActions.Chosen.of(root, paths);
+        List<State> states = chosen.outside() != null ? List.of()
+                : chosen.paths().stream().map(path -> state(root, path)).toList();
         return new State(!states.isEmpty() && states.stream().allMatch(State::ignorable),
                 !states.isEmpty() && states.stream().allMatch(State::unignorable));
     }

@@ -257,11 +257,26 @@ public class GitPatchesTest {
             revision(pane).getEditor().setText("HEAD");
             kinds.get(2).fire();
             told.add(pane.lookup(".git-dialog-warning").isVisible() + " " + ok(pane).isDisable());
+            // Asked once more, and not agreed to: nothing is discarded.
+            answer(asked -> {
+                told.add(asked.getContentText());
+                ((Button) asked.lookupButton(ButtonType.CANCEL)).fire();
+            });
+            ok(pane).fire();
+        });
+        JavaFxTestSupport.onFx(() -> actions.reset(repository));
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(" M a.txt", git("status", "--porcelain").stripTrailing());
+        answer(pane -> {
+            revision(pane).getEditor().setText("HEAD");
+            pane.lookupAll(".radio-button").stream().map(RadioButton.class::cast).toList().get(2).fire();
+            answer(asked -> ok(asked).fire());
             ok(pane).fire();
         });
         JavaFxTestSupport.onFx(() -> actions.reset(repository));
         isDone();
-        assertEquals(List.of("[Mixed: keep the changes, not staged] false true", "true false"), told);
+        assertEquals(List.of("[Mixed: keep the changes, not staged] false true", "true false",
+                "Reset to HEAD, and discard every change that is not committed?"), told);
         assertEquals("first\n", read("a.txt"));
         assertEquals("", git("status", "--porcelain").strip());
     }
