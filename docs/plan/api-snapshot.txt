@@ -3,6 +3,7 @@
 # nbfx-ide/nbfx.api.vcs
 # nbfx-platform/nbfx.api.actions
 # nbfx-platform/nbfx.api.content
+# nbfx-platform/nbfx.api.docking
 # nbfx-platform/nbfx.api.editor
 # nbfx-platform/nbfx.api.layer
 # nbfx-platform/nbfx.api.layout
@@ -70,6 +71,12 @@ org.netbeans.api.nbfx.diff.DiffOptions
 org.netbeans.api.nbfx.diff.DiffResult
 org.netbeans.api.nbfx.diff.Difference
 org.netbeans.api.nbfx.diff.UnifiedDiff
+org.netbeans.api.nbfx.docking.DockDecision
+org.netbeans.api.nbfx.docking.DockModifier
+org.netbeans.api.nbfx.docking.DockPolicy
+org.netbeans.api.nbfx.docking.DockPolicySpec
+org.netbeans.api.nbfx.docking.DockRequest
+org.netbeans.api.nbfx.docking.DockResult
 org.netbeans.api.nbfx.editor.BreadcrumbsElements
 org.netbeans.api.nbfx.editor.CaretInfo
 org.netbeans.api.nbfx.editor.ContentManager
@@ -176,12 +183,6 @@ org.netbeans.api.nbfx.shell.CustomWindowProvider
 org.netbeans.api.nbfx.shell.CustomWindowRestoration
 org.netbeans.api.nbfx.shell.DetachedBarsContext
 org.netbeans.api.nbfx.shell.DetachedBarsProvider
-org.netbeans.api.nbfx.shell.DockDecision
-org.netbeans.api.nbfx.shell.DockModifier
-org.netbeans.api.nbfx.shell.DockPolicy
-org.netbeans.api.nbfx.shell.DockPolicySpec
-org.netbeans.api.nbfx.shell.DockRequest
-org.netbeans.api.nbfx.shell.DockResult
 org.netbeans.api.nbfx.shell.DockWindow
 org.netbeans.api.nbfx.shell.NavigatorRevealState
 org.netbeans.api.nbfx.shell.OnUiReady

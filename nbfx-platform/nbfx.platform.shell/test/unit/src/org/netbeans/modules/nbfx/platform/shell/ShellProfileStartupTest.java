@@ -94,7 +94,7 @@ public class ShellProfileStartupTest {
                 ProductProvider productProvider = () -> product;
                 Application application = new Application(provider,
                         Lookups.fixed(policyProvider, productProvider),
-                        new org.netbeans.modules.nbfx.platform.workspace.ViewStateStore(prefs));
+                        new org.netbeans.modules.nbfx.platform.docking.ViewStateStore(prefs));
                 application.start(stage);
                 assertEquals("presentation", received.get().id());
                 assertEquals(StageStyle.UNDECORATED, stage.getStyle());
@@ -121,7 +121,7 @@ public class ShellProfileStartupTest {
         private final Lookup extra;
 
         private Application(ShellProvider provider, Lookup extra,
-                org.netbeans.modules.nbfx.platform.workspace.ViewStateStore stateStore) {
+                org.netbeans.modules.nbfx.platform.docking.ViewStateStore stateStore) {
             super(stateStore);
             this.provider = provider;
             this.extra = extra;
