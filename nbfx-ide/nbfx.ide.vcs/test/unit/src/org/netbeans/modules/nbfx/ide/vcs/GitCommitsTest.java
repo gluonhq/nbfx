@@ -412,6 +412,113 @@ public class GitCommitsTest {
     }
 
     @Test
+    public void theFilesACheckoutWouldWriteOverAreToldBeforeItAndAreThoseGitRefusesItFor() throws Exception {
+        // With nothing changed, none: also of a commit that has other files.
+        assertEquals(List.of(), GitCommits.overwrittenBy(root, first, () -> false));
+        // A change of a file the two commits have the same is carried along: not in the way.
+        // The commit of the side has side.txt as the merge has it, and a.txt otherwise.
+        Commit side = GitLog.read(root, Criteria.of(List.of())).commits().stream()
+                .filter(commit -> commit.summary().equals("side")).findFirst().orElseThrow();
+        write("side.txt", "side\nmore\n");
+        assertEquals(List.of(), GitCommits.overwrittenBy(root, side, () -> false));
+        assertEquals(0, GitCommits.checkout(root, side).exitCode());
+        assertEquals("side\nmore\n", Files.readString(root.resolve("side.txt")));
+        git("checkout", "--quiet", "main");
+        // Where the commit has none of it, the change would be lost.
+        assertEquals(List.of("side.txt"), GitCommits.overwrittenBy(root, second, () -> false));
+        git("checkout", "--quiet", "--", "side.txt");
+        // Of one they have otherwise, it is: not staged, and staged.
+        write("a.txt", "one\ntwo\nthree\n");
+        assertEquals(List.of("a.txt"), GitCommits.overwrittenBy(root, first, () -> false));
+        git("add", "a.txt");
+        assertEquals(List.of("a.txt"), GitCommits.overwrittenBy(root, first, () -> false));
+        GitClient.Result refused = GitCommits.checkout(root, first);
+        assertNotEquals(refused.output(), 0, refused.exitCode());
+        assertTrue(refused.output(), refused.output().contains("a.txt"));
+        git("reset", "--quiet", "--hard");
+
+        // A file git does not keep, where the commit has one and the one checked out has none.
+        git("checkout", "--quiet", "-b", "kept", first.id());
+        Files.createDirectories(root.resolve("docs"));
+        write("docs/made.txt", "as the commit has it\n");
+        write("other.txt", "kept too\n");
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "keep made.txt");
+        Commit keeps = GitLog.read(root, Criteria.of(List.of())).commits().get(0);
+        git("checkout", "--quiet", "main");
+        assertEquals(List.of(), GitCommits.overwrittenBy(root, keeps, () -> false));
+        Files.createDirectories(root.resolve("docs"));
+        write("docs/made.txt", "made here\n");
+        write("unrelated.txt", "in nobody's way\n");
+        write("a.txt", "one\ntwo\nmine\n");
+        // In their order, and no other.
+        assertEquals(List.of("a.txt", "docs/made.txt"), GitCommits.overwrittenBy(root, keeps, () -> false));
+        GitClient.Result both = GitCommits.checkout(root, keeps);
+        assertNotEquals(both.output(), 0, both.exitCode());
+        // One that git is told to ignore is in the way as well.
+        Files.createDirectories(root.resolve(".git/info"));
+        Files.writeString(root.resolve(".git/info/exclude"), "docs/made.txt\n");
+        assertEquals(List.of("a.txt", "docs/made.txt"), GitCommits.overwrittenBy(root, keeps, () -> false));
+        // Where git cannot tell, none.
+        assertEquals(List.of(), GitCommits.overwrittenBy(temp.newFolder("plain2").toPath().resolve("nowhere"), first,
+                () -> false));
+    }
+
+    @Test
+    public void theDialogOfACheckoutNamesTheFilesInItsWayOrSaysOnlyThatThereAreChanges() throws Exception {
+        GitCommitActions actions = new GitCommitActions(root, () -> { }, () -> { });
+        // A change that is carried along: said as before, with no file named.
+        Commit side = GitLog.read(root, Criteria.of(List.of())).commits().stream()
+                .filter(commit -> commit.summary().equals("side")).findFirst().orElseThrow();
+        write("side.txt", "side\nmore\n");
+        assertEquals(List.of(), inTheWayAsAsked(actions, side));
+        // One in the way: named, in place of that.
+        write("a.txt", "one\ntwo\nthree\n");
+        assertEquals(List.of("a.txt", "side.txt"), inTheWayAsAsked(actions, first));
+        actions.dispose();
+    }
+
+    /**
+     * Asks {@code actions} to check {@code commit} out, and cancels its dialog: the files it
+     * names as in the way, none when it only says that there are changes.
+     */
+    private List<String> inTheWayAsAsked(GitCommitActions actions, Commit commit) throws Exception {
+        List<String> named = new java.util.concurrent.CopyOnWriteArrayList<>();
+        List<String> said = new java.util.concurrent.CopyOnWriteArrayList<>();
+        CountDownLatch answered = new CountDownLatch(1);
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        Runnable[] look = new Runnable[1];
+        look[0] = () -> {
+            for (javafx.stage.Window window : List.copyOf(javafx.stage.Window.getWindows())) {
+                if (window.isShowing() && window.getScene() != null
+                        && window.getScene().getRoot() instanceof javafx.scene.control.DialogPane dialog) {
+                    dialog.lookupAll(".git-dialog-warning").forEach(
+                            label -> said.add(((javafx.scene.control.Label) label).getText()));
+                    if (dialog.lookup(".git-checkout-lost") instanceof javafx.scene.control.ListView<?> files) {
+                        files.getItems().forEach(file -> named.add((String) file));
+                    }
+                    ((javafx.scene.control.Button) dialog.lookupButton(javafx.scene.control.ButtonType.CANCEL)).fire();
+                    answered.countDown();
+                    return;
+                }
+            }
+            if (System.nanoTime() < until) {
+                javafx.application.Platform.runLater(look[0]);
+            }
+        };
+        JavaFxTestSupport.onFx(() -> {
+            javafx.application.Platform.runLater(look[0]);
+            actions.checkout(commit);
+        });
+        assertTrue("no dialog", answered.await(10, TimeUnit.SECONDS));
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(1, said.size());
+        assertEquals(said.toString(), named.isEmpty(), said.get(0).startsWith("Files that git keeps have changes"));
+        assertEquals(said.toString(), !named.isEmpty(), said.get(0).startsWith("The checkout would write over these files"));
+        return List.copyOf(named);
+    }
+
+    @Test
     public void aCherryPickOrARevertThatStopsHalfWayIsToldAndGivenUpOrGoneOnWith() throws Exception {
         assertEquals(null, GitCommits.unfinished(root));
         Commit clash = clash();

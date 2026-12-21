@@ -18,10 +18,15 @@
  */
 package org.netbeans.modules.nbfx.ide.vcs;
 
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Commit;
 import org.openide.util.NbBundle;
@@ -104,6 +109,46 @@ final class GitCommits {
         GitClient.Result result = GitClient.result(root, ENVIRONMENT, cancelled, "status", "--porcelain",
                 "--untracked-files=no");
         return result.exitCode() == 0 && !result.output().isBlank();
+    }
+
+    /**
+     * The files a checkout of {@code commit} would write over and lose something of, which is
+     * what git refuses it for: those it keeps that have changes not committed, staged or not,
+     * and that {@code commit} has otherwise than the commit checked out; and those on disk that
+     * it does not keep - ignored or not - where {@code commit} has a file and the commit checked
+     * out has none. By their paths in the repository, in their order. A change git would carry
+     * along - of a file the two commits have the same - is not among them. None where git
+     * cannot tell. Runs git and asks the disk: not for the FX thread.
+     */
+    static List<String> overwrittenBy(Path root, Commit commit, BooleanSupplier cancelled) {
+        GitClient.Result changed = GitClient.result(root, ENVIRONMENT, cancelled, "diff", "--name-only", "-z",
+                "--no-renames", "HEAD", "--");
+        GitClient.Result between = GitClient.result(root, ENVIRONMENT, cancelled, "diff", "--name-status", "-z",
+                "--no-renames", "HEAD", commit.id(), "--");
+        if (changed.exitCode() != 0 || between.exitCode() != 0) {
+            return List.of();
+        }
+        Set<String> notCommitted = new HashSet<>(List.of(changed.output().split("\0")));
+        Set<String> lost = new TreeSet<>();
+        String[] fields = between.output().split("\0");
+        for (int i = 0; i + 1 < fields.length; i += 2) {
+            String path = fields[i + 1];
+            if (notCommitted.contains(path)) {
+                lost.add(path);
+            } else if (fields[i].startsWith("A") && onDisk(root, path)) {
+                // Not kept, or it would be told as changed: one the commit would put its own over.
+                lost.add(path);
+            }
+        }
+        return List.copyOf(lost);
+    }
+
+    private static boolean onDisk(Path root, String path) {
+        try {
+            return Files.exists(root.resolve(path), LinkOption.NOFOLLOW_LINKS);
+        } catch (RuntimeException notAPath) {
+            return false;
+        }
     }
 
     /** Checks {@code commit} out, on no branch. */
