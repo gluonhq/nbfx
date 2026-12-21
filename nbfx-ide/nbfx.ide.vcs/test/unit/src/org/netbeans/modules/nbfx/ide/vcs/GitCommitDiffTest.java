@@ -173,6 +173,46 @@ public class GitCommitDiffTest {
     }
 
     @Test
+    public void twoCommitsWhicheverTheyAreAreComparedInAFileEachWhereItHasIt() throws Exception {
+        // Not one and the one before it: the merge and the first, with two commits between them.
+        DiffPair changed = GitCommitDiff.between(root, first, "a.txt", merge, "a.txt", () -> false);
+        assertEquals("a.txt (" + first.shortId() + ")", changed.left().title());
+        assertEquals("a.txt (" + merge.shortId() + ")", changed.right().title());
+        assertEquals("one\ntwo\nthree\n", changed.left().text());
+        assertEquals("one\n2\nthree\nfour\n", changed.right().text());
+        assertFalse(changed.left().isEditable() || changed.right().isEditable());
+        assertNull(changed.note());
+
+        // The newer on the left, if that is what is asked for.
+        DiffPair back = GitCommitDiff.between(root, merge, "a.txt", first, "a.txt", () -> false);
+        assertEquals("one\n2\nthree\nfour\n", back.left().text());
+        assertEquals("one\ntwo\nthree\n", back.right().text());
+
+        // A file moved between them, each where it has it; and one that a side has none of.
+        DiffPair moved = GitCommitDiff.between(root, first, "b.txt", merge, "docs/moved.txt", () -> false);
+        assertEquals("b.txt (" + first.shortId() + ")", moved.left().title());
+        assertEquals("moved.txt (" + merge.shortId() + ")", moved.right().title());
+        assertEquals(moved.left().text(), moved.right().text());
+        assertEquals("b.txt", moved.left().path());
+        assertEquals("docs/moved.txt", moved.right().path());
+        DiffPair since = GitCommitDiff.between(root, first, "side.txt", merge, "side.txt", () -> false);
+        assertTrue(since.left().isMissing());
+        assertEquals("side.txt", since.left().title());
+        assertEquals("side\n", since.right().text());
+        DiffPair gone = GitCommitDiff.between(root, first, "gone.txt", merge, "gone.txt", () -> false);
+        assertEquals("not for long\n", gone.left().text());
+        assertTrue(gone.right().isMissing());
+
+        // Given up: nothing is read.
+        try {
+            GitCommitDiff.between(root, first, "a.txt", merge, "a.txt", () -> true);
+            org.junit.Assert.fail("read all the same");
+        } catch (CancellationException expected) {
+            // As asked.
+        }
+    }
+
+    @Test
     public void aFileAddedHasNothingBeforeAndOneDeletedNothingAfter() throws Exception {
         Change added = change(second, "new.txt");
         assertEquals(VcsChangeKind.ADDED, added.kind());

@@ -38,6 +38,8 @@ import org.openide.util.NbBundle;
  * file it moved or copied is compared with what it was moved or copied from. The first commit of
  * a repository follows none: every file of it is one added. Each side is headed by the name of
  * the file and the commit it is of.
+ * <p>
+ * And the two sides of what differs between two commits, whichever they are ({@link #between}).
  *
  * @since 1.9
  */
@@ -130,6 +132,32 @@ final class GitCommitDiff {
         DiffSource right = GitDiff.workingTree(NbBundle.getMessage(GitCommitDiff.class, "Git.history.diff.current"),
                 root, name(current), current, to);
         return new DiffPair(left, right, GitDiff.modeNote(root, from, to, true, cancelled));
+    }
+
+    /**
+     * The two sides of what differs between two commits in a file: as {@code from} has it at
+     * {@code fromPath} on the left, and as {@code to} has it at {@code toPath} on the right,
+     * whichever commits they are. A side the commit has no such file on has nothing. Reads the
+     * disk and runs git: not for the FX thread.
+     *
+     * @param fromPath the path of the file in {@code from}, relative to {@code root}
+     * @param toPath the path of the file in {@code to}
+     * @throws CancellationException when {@code cancelled} answered {@code true}
+     */
+    static DiffPair between(Path root, Commit from, String fromPath, Commit to, String toPath,
+            BooleanSupplier cancelled) {
+        giveUpIf(cancelled);
+        Charset now = GitDiff.workingCharset(root.resolve(toPath));
+        Charset then = fromPath.equals(toPath) ? now : GitDiff.workingCharset(root.resolve(fromPath));
+        giveUpIf(cancelled);
+        GitContent before = read(root, from.id(), fromPath, then, cancelled);
+        giveUpIf(cancelled);
+        GitContent after = read(root, to.id(), toPath, now, cancelled);
+        DiffSource left = GitDiff.source(title(fromPath, before instanceof GitContent.Missing ? null : from.id()),
+                name(fromPath), before).withPath(fromPath);
+        DiffSource right = GitDiff.source(title(toPath, after instanceof GitContent.Missing ? null : to.id()),
+                name(toPath), after).withPath(toPath);
+        return new DiffPair(left, right, GitDiff.modeNote(root, before, after, false, cancelled));
     }
 
     private static void giveUpIf(BooleanSupplier cancelled) {

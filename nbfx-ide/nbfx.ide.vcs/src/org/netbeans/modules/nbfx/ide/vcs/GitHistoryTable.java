@@ -22,7 +22,9 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -37,6 +39,7 @@ import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.Tooltip;
+import javafx.scene.control.SelectionMode;
 import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeTableCell;
 import javafx.scene.control.TreeTableColumn;
@@ -63,8 +66,9 @@ import org.openide.util.NbBundle;
  * The commits of the History view as its Diff mode lists them, as NetBeans does: a table with a
  * row for each commit - its id, when and by whom it was made, the first line of its message -
  * and below a commit that is opened a row for each file it changed, by its name. The columns are
- * chosen, moved and sized by the user; that of the id is always there. It shows what it is given
- * and reads nothing: what is opened, selected or asked for is told to its {@link Host}.
+ * chosen, moved and sized by the user; that of the id is always there. Several rows can be
+ * selected, as in NetBeans: two of them are compared by who shows the table. It shows what it is
+ * given and reads nothing: what is opened, selected or asked for is told to its {@link Host}.
  *
  * @since 1.10
  */
@@ -78,7 +82,9 @@ final class GitHistoryTable {
 
         /**
          * The user selected {@code row}; {@code null} for none. Told again for the row that is
-         * selected already when the user chooses it again, with the mouse or with Enter.
+         * selected already when the user chooses it again, with the mouse or with Enter, and
+         * when another row is selected with it or no longer is: all of them are
+         * {@link GitHistoryTable#selectedRows()}.
          */
         void selected(Row row);
 
@@ -157,9 +163,16 @@ final class GitHistoryTable {
         column(PATH).setVisible(false);
         view.setTreeColumn(column(REVISION));
         view.getColumns().addListener((ListChangeListener<TreeTableColumn<Row, ?>>) change -> layoutChanged());
+        view.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
         view.getSelectionModel().selectedItemProperty().addListener((observable, was, now) -> {
             if (!filling) {
                 host.selected(now == null ? null : now.getValue());
+            }
+        });
+        // One more selected, or one less, with the last one chosen still the same.
+        view.getSelectionModel().getSelectedItems().addListener((ListChangeListener<TreeItem<Row>>) change -> {
+            if (!filling) {
+                host.selected(selected());
             }
         });
         // The actions of a commit, for the keyboard too: the menu of its row, or of one of its files.
@@ -233,11 +246,17 @@ final class GitHistoryTable {
      *
      * @param rows the rows in their order, with the files of every commit, opened or not
      * @param expanded the ids of the commits that are opened
-     * @param selected the row to select, by what it is of; {@code null} for none
+     * @param selected the row to select, by what it is of; {@code null} for none. Those selected
+     *        with it stay so, while they are there
      */
     void show(List<Row> rows, Set<String> expanded, Row selected) {
         filling = true;
         try {
+            // Those selected with the one to select: not those of a selection that is replaced.
+            List<Row> with = selectedRows();
+            if (selected == null || !with.contains(selected)) {
+                with = List.of();
+            }
             Map<String, TreeItem<Row>> known = new HashMap<>();
             for (TreeItem<Row> item : view.getRoot().getChildren()) {
                 if (item.getValue() instanceof CommitRow row) {
@@ -283,9 +302,24 @@ final class GitHistoryTable {
             TreeItem<Row> again = selected == null ? null : find(selected);
             if (again == null) {
                 view.getSelectionModel().clearSelection();
-            } else if (again != view.getSelectionModel().getSelectedItem()) {
-                view.getSelectionModel().select(again);
-                reveal(again);
+            } else {
+                Set<TreeItem<Row>> wanted = new LinkedHashSet<>();
+                for (Row other : with) {
+                    TreeItem<Row> item = find(other);
+                    if (item != null && item != again) {
+                        wanted.add(item);
+                    }
+                }
+                // The one to select last: it is the one the table tells as selected.
+                wanted.add(again);
+                boolean moved = again != view.getSelectionModel().getSelectedItem();
+                if (moved || !wanted.equals(selectedItems())) {
+                    view.getSelectionModel().clearSelection();
+                    wanted.forEach(view.getSelectionModel()::select);
+                }
+                if (moved) {
+                    reveal(again);
+                }
             }
             // The row that asks for more says how many commits it is alone after.
             view.refresh();
@@ -294,10 +328,34 @@ final class GitHistoryTable {
         }
     }
 
-    /** The row selected, or {@code null}. */
+    /** The row selected - the last one chosen, of several - or {@code null}. */
     Row selected() {
         TreeItem<Row> item = view.getSelectionModel().getSelectedItem();
         return item == null ? null : item.getValue();
+    }
+
+    /** The rows selected, from the top: the newest commit first. */
+    List<Row> selectedRows() {
+        return selectedItems().stream().sorted(Comparator.comparingInt(view::getRow)).map(TreeItem::getValue)
+                .filter(Objects::nonNull).toList();
+    }
+
+    private Set<TreeItem<Row>> selectedItems() {
+        Set<TreeItem<Row>> items = new LinkedHashSet<>(view.getSelectionModel().getSelectedItems());
+        // The table may tell of a row that is gone as of none.
+        items.remove(null);
+        return items;
+    }
+
+    /** Selects the rows of what {@code rows} are of, and no other, as the user would: its host is told. */
+    void select(List<Row> rows) {
+        view.getSelectionModel().clearSelection();
+        for (Row row : rows) {
+            TreeItem<Row> item = find(row);
+            if (item != null) {
+                view.getSelectionModel().select(item);
+            }
+        }
     }
 
     /** Selects the row of what {@code row} is of, as the user would: its host is told. */
@@ -306,7 +364,8 @@ final class GitHistoryTable {
         if (item == null) {
             view.getSelectionModel().clearSelection();
         } else {
-            view.getSelectionModel().select(item);
+            // That one alone: selected with those that are, it would be one more of them.
+            view.getSelectionModel().clearAndSelect(view.getRow(item));
             reveal(item);
         }
     }

@@ -104,7 +104,8 @@ import org.openide.util.RequestProcessor;
  * It shows the commits in one of two ways, as NetBeans does: the <em>Summary</em>, a list with
  * the message of each, or the <em>Diff</em>, a table of them ({@link GitHistoryTable}) over the
  * diff of the file selected - what the commit did to it - or beside it. What is found, opened
- * and selected is the same in both.
+ * and selected is the same in both. With two rows of the table selected, of two commits, the
+ * diff is of what differs between them, the older on the left: whichever commits they are.
  * <p>
  * It is made for some paths of a repository - a project, a folder, a file - and searches the
  * commits that changed them; Show All Files lists, for those commits, the files outside those
@@ -150,6 +151,20 @@ final class GitHistoryPane extends BorderPane {
                 throws IOException {
             return diff(commit, change, cancelled);
         }
+
+        /**
+         * A file as two commits have it: in {@code from} at {@code fromPath} on the left, in
+         * {@code to} at {@code toPath} on the right. Gives up as {@link #read} does.
+         */
+        default DiffPair between(Commit from, String fromPath, Commit to, String toPath, BooleanSupplier cancelled)
+                throws IOException {
+            throw new IOException(new UnsupportedOperationException("between"));
+        }
+    }
+
+    /** Reads the two sides of a diff, off the FX thread. */
+    private interface Sides {
+        DiffPair read(BooleanSupplier cancelled) throws IOException;
     }
 
     /** What the diff of the history of a file compares the file of the commit selected with. */
@@ -330,6 +345,12 @@ final class GitHistoryPane extends BorderPane {
             }
 
             @Override
+            public DiffPair between(Commit from, String fromPath, Commit to, String toPath,
+                    BooleanSupplier cancelled) {
+                return GitCommitDiff.between(root, from, fromPath, to, toPath, cancelled);
+            }
+
+            @Override
             public DiffPair diff(Commit commit, Change change, BooleanSupplier cancelled) {
                 return GitCommitDiff.pair(root, commit, change, cancelled);
             }
@@ -499,7 +520,8 @@ final class GitHistoryPane extends BorderPane {
      * file as it is now is read again. Must run on the JavaFX Application Thread.
      */
     void currentChanged() {
-        if (ofFile && !closed && compare.getValue() == Compare.CURRENT && isDiffMode() && !diffEdits) {
+        if (ofFile && !closed && compare.getValue() == Compare.CURRENT && isDiffMode() && !diffEdits
+                && table.selectedRows().size() < 2) {
             diffOf = null;
             diffFailed = null;
             showDiffOf(currentRow());
@@ -741,15 +763,15 @@ final class GitHistoryPane extends BorderPane {
         if (!isDiffMode() || closed) {
             return;
         }
-        Commit commit = switch (row) {
-            case CommitRow of -> of.commit();
-            case ActionsRow of -> of.commit();
-            case FileRow of -> of.commit();
-            case MoreRow more -> null;
-            case null -> null;
-        };
-        Change change = row instanceof FileRow file ? file.change()
-                : commit == null || changesOf(commit).isEmpty() ? null : changesOf(commit).get(0);
+        List<Row> together = table.selectedRows();
+        // What the commit selected is compared with is not asked while two are compared.
+        compare.setDisable(together.size() > 1);
+        if (together.size() > 1) {
+            showDiffBetween(together, chosen);
+            return;
+        }
+        Commit commit = commitOf(row);
+        Change change = changeOf(row);
         if (change == null) {
             diffs.incrementAndGet();
             diffOf = null;
@@ -765,6 +787,66 @@ final class GitHistoryPane extends BorderPane {
             // again for many a reason, and none of them is the user asking for it again.
             return;
         }
+        readDiff(wanted, cancelled -> toCurrent ? reader.diffToCurrent(commit, change, paths.get(0), cancelled)
+                : reader.diff(commit, change, cancelled));
+    }
+
+    private static Commit commitOf(Row row) {
+        return switch (row) {
+            case CommitRow of -> of.commit();
+            case ActionsRow of -> of.commit();
+            case FileRow of -> of.commit();
+            case MoreRow more -> null;
+            case null -> null;
+        };
+    }
+
+    /** The file {@code row} is of: its own, or the first of its commit; {@code null} for none. */
+    private Change changeOf(Row row) {
+        Commit commit = commitOf(row);
+        return row instanceof FileRow file ? file.change()
+                : commit == null || changesOf(commit).isEmpty() ? null : changesOf(commit).get(0);
+    }
+
+    /**
+     * Shows what differs between the two rows selected, the older - the lower - on the left: in
+     * the file a row names, each in its own where both name one, as the commits of the history
+     * of a file do; or in the first file of the newer commit. More than two rows, or two of one
+     * commit, are not compared, and that is said.
+     */
+    private void showDiffBetween(List<Row> rows, boolean chosen) {
+        Commit to = commitOf(rows.get(0));
+        Commit from = commitOf(rows.get(1));
+        if (rows.size() != 2 || to == null || from == null || to.id().equals(from.id())) {
+            diffs.incrementAndGet();
+            diffOf = null;
+            diffFailed = null;
+            showDiffNote(message("Git.history.diff.two"));
+            return;
+        }
+        boolean ownOfNewer = ofFile || rows.get(0) instanceof FileRow;
+        boolean ownOfOlder = ofFile || rows.get(1) instanceof FileRow;
+        Change ofNewer = changeOf(rows.get(0));
+        Change ofOlder = changeOf(rows.get(1));
+        String toPath = ownOfNewer && ofNewer != null ? ofNewer.path()
+                : ownOfOlder && ofOlder != null ? ofOlder.path() : ofNewer == null ? null : ofNewer.path();
+        String fromPath = ownOfOlder && ofOlder != null ? ofOlder.path() : toPath;
+        if (toPath == null) {
+            diffs.incrementAndGet();
+            diffOf = null;
+            diffFailed = null;
+            showDiffNote(message("Git.history.diff.noFiles"));
+            return;
+        }
+        String wanted = from.id() + "\n" + fromPath + "\n" + to.id() + "\n" + toPath;
+        if (wanted.equals(diffOf) || !chosen && wanted.equals(diffFailed)) {
+            return;
+        }
+        readDiff(wanted, cancelled -> reader.between(from, fromPath, to, toPath, cancelled));
+    }
+
+    /** Reads the diff told apart by {@code wanted} off the FX thread, and shows it if it is still the one wanted. */
+    private void readDiff(String wanted, Sides sides) {
         diffOf = wanted;
         diffFailed = null;
         long asked = diffs.incrementAndGet();
@@ -774,8 +856,7 @@ final class GitHistoryPane extends BorderPane {
             DiffPair found = null;
             String said = null;
             try {
-                found = toCurrent ? reader.diffToCurrent(commit, change, paths.get(0), cancelled)
-                        : reader.diff(commit, change, cancelled);
+                found = sides.read(cancelled);
             } catch (CancellationException ex) {
                 if (cancelled.getAsBoolean()) {
                     return;
