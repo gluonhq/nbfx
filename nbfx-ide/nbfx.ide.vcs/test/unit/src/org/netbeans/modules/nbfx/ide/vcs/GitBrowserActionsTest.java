@@ -208,6 +208,40 @@ public class GitBrowserActionsTest {
     }
 
     @Test
+    public void anActionRunsAndTheHistoryIsFreeAgainWhenTheRealPathCannotBeAsked() throws Exception {
+        java.util.function.UnaryOperator<java.nio.file.Path> real = GitTurns.real;
+        CountDownLatch first = new CountDownLatch(1);
+        CountDownLatch second = new CountDownLatch(1);
+        GitTurns.real = path -> {
+            throw new IllegalStateException("no disk");
+        };
+        try {
+            GitCommitActions history = new GitCommitActions(root, () -> { }, () -> { },
+                    (title, said) -> failures.add(title + ": " + said));
+            JavaFxTestSupport.onFx(() -> assertTrue(history.run("Git.commit.revert.title", false, () -> {
+                first.countDown();
+                return new GitClient.Result(0, "");
+            })));
+            assertTrue("the action was lost", first.await(10, TimeUnit.SECONDS));
+            // Its last step, on the FX thread, gives the repository back: not refused after it.
+            long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            boolean taken = false;
+            while (!taken && System.nanoTime() < until) {
+                taken = JavaFxTestSupport.onFx(() -> history.run("Git.commit.revert.title", false, () -> {
+                    second.countDown();
+                    return new GitClient.Result(0, "");
+                }));
+            }
+            assertTrue("the repository was not given back", taken);
+            assertTrue(second.await(10, TimeUnit.SECONDS));
+        } finally {
+            GitTurns.real = real;
+        }
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+    }
+
+    @Test
     public void aCommandThatSucceedsSaysNothingAndTheBrowserReadsAgain() throws Exception {
         GitRepositoryInfo repository = GitRefs.read(root);
 

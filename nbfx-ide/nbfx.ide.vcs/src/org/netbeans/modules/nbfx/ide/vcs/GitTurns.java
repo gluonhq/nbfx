@@ -31,7 +31,9 @@ import org.openide.util.RequestProcessor;
  * and those of the History ({@link GitCommitActions}) each know only of their own. Here they
  * have one queue for each repository, off the FX thread: a Pull and a Revert Commit do not run
  * together, each runs in the order it was asked for, and those of another repository do not
- * wait for them.
+ * wait for them. What only reads - the status, the history, what a repository is in the middle
+ * of - is not queued: it may see a repository half way through a command, and is read again
+ * when that ends.
  * <p>
  * A repository is told by the real path of its working tree: reached by a link, it is the same.
  * The disk is asked for it off the FX thread, as the action is queued.
@@ -64,11 +66,21 @@ final class GitTurns {
     /**
      * What the repository with the working tree at {@code root} is told apart by: its real path,
      * or, when the disk does not give it, the path as it is written, in full. Asks the disk: not
-     * for the FX thread.
+     * for the FX thread. Whatever asking fails with, there is a key: an action that is asked for
+     * is queued, and who waits for it is not left waiting.
      */
     static Path key(Path root) {
-        Path led = real.apply(root);
-        return led != null ? led : root.toAbsolutePath().normalize();
+        Path led;
+        try {
+            led = real.apply(root);
+        } catch (RuntimeException | Error failed) {
+            led = null;
+        }
+        try {
+            return led != null ? led : root.toAbsolutePath().normalize();
+        } catch (RuntimeException | Error failed) {
+            return root;
+        }
     }
 
     /**

@@ -224,7 +224,10 @@ final class GitCommitActions {
         onUnfinished = Objects.requireNonNull(listener);
     }
 
-    /** Looks, off the FX thread, at what the repository is in the middle of, and tells who listens. */
+    /**
+     * Looks, off the FX thread, at what the repository is in the middle of, and tells who listens.
+     * It only reads, and does not wait for its turn: asked again after each action.
+     */
     void refreshUnfinished() {
         if (closed) {
             return;

@@ -168,6 +168,7 @@ public class GitHistoryEditTest {
                     source.textVersionProperty().getValue().longValue() != before);
             assertTrue("the tab is dirty", source.isModified());
             assertTrue(inTheDiff.isModified());
+            assertTrue("among the files not saved: what Git asks about", open.modifiedFiles().contains(file));
             assertEquals(COMMITTED, read());
         });
         // Compared again as it is typed: there is something to put back now.
@@ -188,6 +189,7 @@ public class GitHistoryEditTest {
             assertEquals("one\nTWO\nthree\n", read());
             assertFalse(source.isModified());
             assertFalse(inTheDiff.isModified());
+            assertFalse(open.modifiedFiles().contains(file));
         });
         // Saved or not, the file differs from the commit still.
         until(() -> !pane.revertAllButton().isDisabled());
