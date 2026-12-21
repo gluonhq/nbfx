@@ -247,6 +247,30 @@ public class GitUnsavedTest {
     }
 
     @Test
+    public void anActionOfTheHistoryThatFailsBeforeItStartsLeavesTheRepositoryFree() throws Exception {
+        // In no tab that is known: there is nothing to save it with, and who is told of it fails.
+        JavaFxTestSupport.onFx(Context.OPEN::clear);
+        GitCommitActions history = new GitCommitActions(root, () -> { }, () -> { }, (title, said) -> {
+            throw new IllegalStateException("told: " + said);
+        });
+        CountDownLatch ran = new CountDownLatch(1);
+        JavaFxTestSupport.onFx(() -> {
+            answer("Save");
+            try {
+                history.run("Git.commit.revert.title", true, () -> new GitClient.Result(0, ""));
+                org.junit.Assert.fail();
+            } catch (IllegalStateException expected) {
+                assertTrue(expected.getMessage(), expected.getMessage().startsWith("told: "));
+            }
+            assertTrue("free again", history.run("Git.commit.tag.title", false, () -> {
+                ran.countDown();
+                return new GitClient.Result(0, "");
+            }));
+        });
+        assertTrue(ran.await(10, TimeUnit.SECONDS));
+    }
+
+    @Test
     public void whatIsTypedIsStashedWithTheRest() throws Exception {
         GitRepositoryInfo repository = GitRefs.read(root);
         JavaFxTestSupport.onFx(() -> {

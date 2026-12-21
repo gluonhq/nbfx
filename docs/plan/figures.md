@@ -7,7 +7,7 @@ Every number the plan states is derived here from the tree. Regenerate with
 | Figure | Value |
 |---|---|
 | nbfx modules | 74 |
-| nbfx source files | 1017 |
+| nbfx source files | 1018 |
 | modules exporting packages (`<public-packages>`) | 52 |
 | of those, subtree exports (`<subpackages>`) | 15 |
 | modules with `arch.xml` | 26 |

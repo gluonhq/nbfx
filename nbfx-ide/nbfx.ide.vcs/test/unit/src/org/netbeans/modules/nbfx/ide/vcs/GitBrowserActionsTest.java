@@ -109,6 +109,45 @@ public class GitBrowserActionsTest {
     }
 
     @Test
+    public void anActionOfTheBrowserAndOneOfTheHistoryHaveTheRepositoryInTurnAlsoWhenItIsReachedByALink()
+            throws Exception {
+        java.nio.file.Path link = temp.getRoot().toPath().resolve("link");
+        try {
+            Files.createSymbolicLink(link, root);
+        } catch (java.io.IOException | UnsupportedOperationException noLinks) {
+            Assume.assumeNoException(noLinks);
+        }
+        assertEquals(GitTurns.key(root), GitTurns.key(link));
+        GitRepositoryInfo repository = GitRefs.read(root);
+        List<String> order = new java.util.concurrent.CopyOnWriteArrayList<>();
+        CountDownLatch began = new CountDownLatch(1);
+        CountDownLatch goOn = new CountDownLatch(1);
+        CountDownLatch ran = new CountDownLatch(1);
+        JavaFxTestSupport.onFx(() -> actions.run("Git.branch.merge.title", repository, false, () -> {
+            order.add("of the browser");
+            began.countDown();
+            await(goOn);
+            order.add("and its end");
+            return new GitClient.Result(0, "");
+        }));
+        assertTrue(began.await(10, TimeUnit.SECONDS));
+        GitCommitActions history = new GitCommitActions(link, () -> { }, () -> { },
+                (title, said) -> failures.add(title + ": " + said));
+        JavaFxTestSupport.onFx(() -> assertTrue(history.run("Git.commit.revert.title", false, () -> {
+            order.add("of the History");
+            ran.countDown();
+            return new GitClient.Result(0, "");
+        })));
+        assertFalse("not while the other runs", ran.await(400, TimeUnit.MILLISECONDS));
+        goOn.countDown();
+        assertTrue(ran.await(10, TimeUnit.SECONDS));
+        assertEquals(List.of("of the browser", "and its end", "of the History"), order);
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(failures.toString(), failures.isEmpty());
+    }
+
+    @Test
     public void aCommandThatSucceedsSaysNothingAndTheBrowserReadsAgain() throws Exception {
         GitRepositoryInfo repository = GitRefs.read(root);
 

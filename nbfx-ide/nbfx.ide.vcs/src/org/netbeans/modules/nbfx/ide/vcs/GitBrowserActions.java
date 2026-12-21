@@ -147,8 +147,15 @@ final class GitBrowserActions {
 
     /** Runs {@code action} off the FX thread, after those of {@code repository} asked for before, and beside those of others. */
     private static void act(GitRepositoryInfo repository, Runnable action) {
-        ACTIONS.computeIfAbsent(repository.root().toAbsolutePath().normalize(),
-                root -> new RequestProcessor("nbfx-git-actions " + root.getFileName(), 1)).post(action);
+        // By its real path: reached by a link, it is the same repository. And in its turn with
+        // the actions of the History, which are not in this queue.
+        Path root = repository.root();
+        ACTIONS.computeIfAbsent(GitTurns.key(root),
+                real -> new RequestProcessor("nbfx-git-actions " + real.getFileName(), 1))
+                .post(() -> GitTurns.inTurn(root, () -> {
+                    action.run();
+                    return null;
+                }));
     }
 
     /**

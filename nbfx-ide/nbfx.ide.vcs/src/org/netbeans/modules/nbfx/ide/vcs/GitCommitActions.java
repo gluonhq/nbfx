@@ -121,7 +121,7 @@ final class GitCommitActions {
         this.historyChanged = Objects.requireNonNull(historyChanged);
         this.failed = Objects.requireNonNull(failed);
         this.asks = Objects.requireNonNull(asks);
-        this.repository = root.toAbsolutePath().normalize();
+        this.repository = GitTurns.key(root);
     }
 
     /** The root, as the repositories an action is running in are told apart by. */
@@ -170,7 +170,8 @@ final class GitCommitActions {
             RP.post(() -> {
                 boolean queued = false;
                 try {
-                    Platform.runLater(work.get());
+                    // In its turn with the actions of the browser, of the menus and of the tool bar.
+                    Platform.runLater(GitTurns.inTurn(root, work));
                     queued = true;
                 } finally {
                     if (!queued) {
@@ -546,7 +547,13 @@ final class GitCommitActions {
         if (!reserve()) {
             return false;
         }
-        return execute(titleKey, title, changesFiles, changesHistory, command);
+        try {
+            return execute(titleKey, title, changesFiles, changesHistory, command);
+        } catch (RuntimeException | Error failure) {
+            // Not begun: the repository is not left taken by what never ran.
+            release();
+            throw failure;
+        }
     }
 
     /**
