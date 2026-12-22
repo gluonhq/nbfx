@@ -106,6 +106,22 @@
             </description>
             <class package="org.netbeans.api.nbfx.theme" name="ThemeManager"/>
         </change>
+        <change id="theme.registration">
+            <api name="netbeansfx_theme"/>
+            <summary>Declarative theme registration annotations.</summary>
+            <version major="1" minor="4"/>
+            <date day="22" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>@ThemeRegistration</code> and <code>ThemeRegistrations</code> so modules
+                can register concrete CSS themes with an id, display name, concrete mode and a
+                class-relative stylesheet resource. The annotation processor lives with the
+                annotations in <code>api.theme</code> and writes <code>NbFx/Themes/&lt;id&gt;</code>.
+            </description>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemeRegistration"/>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemeRegistrations"/>
+        </change>
     </changes>
     <htmlcontents>
         <head><title>Change History for the NetBeansFX Theme API</title></head>
