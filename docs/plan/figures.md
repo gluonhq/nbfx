@@ -7,7 +7,7 @@ Every number the plan states is derived here from the tree. Regenerate with
 | Figure | Value |
 |---|---|
 | nbfx modules | 76 |
-| nbfx source files | 1027 |
+| nbfx source files | 1032 |
 | modules exporting packages (`<public-packages>`) | 53 |
 | of those, subtree exports (`<subpackages>`) | 15 |
 | modules with `arch.xml` | 27 |
@@ -17,14 +17,14 @@ Every number the plan states is derived here from the tree. Regenerate with
 | public `Fx*` types in exporting modules | 0 |
 | files constructing TreeView/TreeTableView/TableView/ListView | 31 |
 | files mentioning a TreeView/TreeTableView/TableView/ListView | 42 |
-| `.subscribe(` call sites | 217 |
-| files mentioning `dispose()` | 81 |
+| `.subscribe(` call sites | 218 |
+| files mentioning `dispose()` | 82 |
 | modules importing `org.netbeans.api.java.source` | 5: nbfx.java.editor, nbfx.java.model, nbfx.java.navigation, nbfx.java.navigation.structure, nbfx.java.usages |
 | files importing `org.netbeans.api.java.source` | 47 |
 | files touching the Java semantic surface (`java.source`, `api.java.*`, `com.sun.source`, `libs.javacapi`) | 63 |
-| files using `NbBundle` | 221 |
+| files using `NbBundle` | 223 |
 | `Bundle.properties` files | 78 |
-| test files | 256 |
+| test files | 257 |
 | modules with tests | 53 of 76 |
 | upstream editor/Java modules (ide/editor*, java/java.source*, java.java.hints*) | 50 |
 | of their source files, Swing/AWT-touching | 847 of 1647 |
