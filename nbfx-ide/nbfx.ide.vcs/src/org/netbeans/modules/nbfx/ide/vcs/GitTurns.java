@@ -44,7 +44,10 @@ import org.openide.util.RequestProcessor;
  * An action that takes long is seen to: it is a task of the progress bar of the status bar
  * ({@link Progress}), by its name and its repository, from when it is asked for - waiting for
  * its turn too - until it ends, however it ends. With no end known before it comes, and nothing
- * to cancel it with: git is not stopped half way through what it writes.
+ * to cancel it with: git is not stopped half way through what it writes. Only what is queued
+ * here is such a task - what changes a repository, and what is read before it to ask the user.
+ * What only reads, which is not queued, is not: a search of the History, a diff, the status. A
+ * task that ends within the half second the bar waits before it shows one is never seen.
  *
  * @since 1.11
  */
@@ -144,8 +147,10 @@ final class GitTurns {
                 return null;
             }
             String repository = GitRepositoryInfo.nameOf(root);
-            // As a menu entry has it, less the dots that say it asks first.
-            String name = what == null ? null : what.endsWith("...") ? what.substring(0, what.length() - 3) : what;
+            // As a menu entry has it, less the dots that say it asks first: three, or the one
+            // letter another language may write them as.
+            String name = what == null ? null : what.endsWith("...") ? what.substring(0, what.length() - 3)
+                    : what.endsWith("\u2026") ? what.substring(0, what.length() - 1) : what;
             return progress.start(name == null || name.isBlank()
                     ? NbBundle.getMessage(GitTurns.class, "Git.progress.plain", repository)
                     : NbBundle.getMessage(GitTurns.class, "Git.progress", name.strip(), repository), null);

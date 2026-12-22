@@ -312,7 +312,8 @@ final class GitCommitActions {
         if (!reserve()) {
             return;
         }
-        offFx(() -> {
+        // By the name the checkout itself has, after its dialog: one task for the user, in two parts.
+        offFx(NbBundle.getMessage(GitCommitActions.class, "Git.commit.checkout.title", commit.shortId()), () -> {
             boolean[] changes = new boolean[1];
             List<List<String>> lost = new ArrayList<>(List.of(List.of()));
             GitBrowserActions.attempt(() -> {

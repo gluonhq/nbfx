@@ -249,6 +249,8 @@ public class GitBrowserActionsTest {
         static volatile boolean cancellable;
         /** While set, a bar that fails to begin a task. */
         static volatile boolean broken;
+        /** While set, a bar whose tasks fail to end. */
+        static volatile boolean endless;
 
         @Override
         public Handle start(String message, Runnable onCancel) {
@@ -270,6 +272,9 @@ public class GitBrowserActionsTest {
 
                 @Override
                 public void finish() {
+                    if (endless) {
+                        throw new IllegalStateException("no end");
+                    }
                     TOLD.add("ended: " + message);
                 }
             };
@@ -327,6 +332,12 @@ public class GitBrowserActionsTest {
             }
             assertEquals(List.of("begun: Git (repository)", "begun: Add (repository)", "ended: Git (repository)",
                     "ended: Add (repository)"), List.copyOf(Shown.TOLD));
+            // Also where they are written as one letter, as another language may have them.
+            Shown.TOLD.clear();
+            CountDownLatch oneLetter = new CountDownLatch(1);
+            GitTurns.post(root, "Commit\u2026", oneLetter::countDown);
+            assertTrue(oneLetter.await(10, TimeUnit.SECONDS));
+            assertEquals("begun: Commit (repository)", Shown.TOLD.get(0));
 
             // One that throws, past all that would catch it: its task ends all the same.
             Shown.TOLD.clear();
@@ -346,9 +357,28 @@ public class GitBrowserActionsTest {
             GitTurns.post(root, "Add", unseen::countDown);
             assertTrue(unseen.await(10, TimeUnit.SECONDS));
             assertEquals(List.of(), List.copyOf(Shown.TOLD));
+            Shown.broken = false;
+
+            // A bar that fails to end a task: the repository is free for the next action all the same.
+            Shown.endless = true;
+            CountDownLatch first = new CountDownLatch(1);
+            CountDownLatch next = new CountDownLatch(1);
+            GitTurns.post(root, "Add", first::countDown);
+            GitTurns.post(root, "Commit", next::countDown);
+            assertTrue(first.await(10, TimeUnit.SECONDS));
+            assertTrue(next.await(10, TimeUnit.SECONDS));
+            Shown.endless = false;
+
+            // And with no bar at all the actions run as they did before there was one.
+            MockServices.setServices(Status.class);
+            CountDownLatch noBar = new CountDownLatch(2);
+            GitTurns.post(root, "Add", noBar::countDown);
+            GitTurns.post(root, noBar::countDown);
+            assertTrue(noBar.await(10, TimeUnit.SECONDS));
         } finally {
             goOn.countDown();
             Shown.broken = false;
+            Shown.endless = false;
             MockServices.setServices(Status.class);
         }
         JavaFxTestSupport.onFx(() -> { });
