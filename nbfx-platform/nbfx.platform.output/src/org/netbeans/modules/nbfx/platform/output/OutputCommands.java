@@ -33,7 +33,7 @@ import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
 
 /**
- * The commands of the Output window that have a shortcut: Wrap Text, Larger / Smaller Font, Save
+ * The commands of the Output window that have a shortcut: Filter, Wrap Text, Larger / Smaller Font, Save
  * As, Clear and Close, under their stable {@link ActionIds}. They are registered commands, so
  * Tools ▸ Options ▸ Keymap lists them and the user can change their shortcuts, but they are in no
  * menu of the main window: they act on the <em>active</em> console - the one with the keyboard
@@ -49,6 +49,7 @@ final class OutputCommands {
     /** The active console, or {@code null}; declared first, as the commands bind to it. Used on the JavaFX Application Thread. */
     private static final ObjectProperty<ConsolePane> ACTIVE = new SimpleObjectProperty<>();
 
+    static final ConsoleCommand FILTER = new ConsoleCommand(ActionIds.OUTPUT_FILTER, KeyCode.G, ConsolePane::filter);
     static final ConsoleCommand WRAP_TEXT = new ConsoleCommand(ActionIds.OUTPUT_WRAP_TEXT, KeyCode.R, ConsolePane::toggleWrapText);
     static final ConsoleCommand LARGER_FONT = new ConsoleCommand(ActionIds.OUTPUT_LARGER_FONT, KeyCode.UP, ConsolePane::largerFont);
     static final ConsoleCommand SMALLER_FONT = new ConsoleCommand(ActionIds.OUTPUT_SMALLER_FONT, KeyCode.DOWN, ConsolePane::smallerFont);
@@ -56,7 +57,7 @@ final class OutputCommands {
     static final ConsoleCommand CLEAR = new ConsoleCommand(ActionIds.OUTPUT_CLEAR, KeyCode.L, ConsolePane::clear);
     static final ConsoleCommand CLOSE = new ConsoleCommand(ActionIds.OUTPUT_CLOSE, KeyCode.F4, ConsolePane::close);
 
-    private static final List<ConsoleCommand> ALL = List.of(WRAP_TEXT, LARGER_FONT, SMALLER_FONT, SAVE_AS, CLEAR, CLOSE);
+    private static final List<ConsoleCommand> ALL = List.of(FILTER, WRAP_TEXT, LARGER_FONT, SMALLER_FONT, SAVE_AS, CLEAR, CLOSE);
 
     private OutputCommands() {
     }

@@ -393,7 +393,7 @@ final class ConsoleFindBar extends HBox {
         return button;
     }
 
-    private static ToggleButton toggle(String icon, String tooltipKey) {
+    static ToggleButton toggle(String icon, String tooltipKey) {
         ToggleButton button = new ToggleButton();
         decorate(button, icon, tooltipKey);
         return button;
