@@ -23,8 +23,12 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javafx.beans.value.ChangeListener;
 import javafx.collections.MapChangeListener;
+import javafx.scene.Cursor;
+import javafx.scene.Node;
 import javafx.scene.control.CheckMenuItem;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Menu;
@@ -35,14 +39,17 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.text.Text;
 import javafx.stage.FileChooser;
 import jfx.incubator.scene.control.richtext.RichTextArea;
 import jfx.incubator.scene.control.richtext.TextPos;
 import org.netbeans.api.nbfx.output.OutputKind;
+import org.netbeans.api.nbfx.output.OutputLink;
 import org.netbeans.api.nbfx.dialogs.ErrorReporter;
 import org.netbeans.modules.nbfx.platform.output.OutputCommands.ConsoleCommand;
 import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
@@ -52,7 +59,8 @@ import org.openide.util.RequestProcessor;
 /**
  * The content of a console tab: the console text in a read-only {@link RichTextArea} over a
  * {@link ConsoleTextModel}, with the context menu and the keys of NetBeans' Output window, and a
- * {@linkplain ConsoleFindBar find bar} under it. New text scrolls into view as long as the caret
+ * {@linkplain ConsoleFindBar find bar} under it. Text that is a {@linkplain OutputLink link} is
+ * opened with a click on it, or with Enter while the caret is in it. New text scrolls into view as long as the caret
  * sits at the end, so moving the caret up to read - or to a match of what is looked for - stops
  * the view from following the output.
  */
@@ -112,6 +120,8 @@ final class ConsolePane extends StackPane {
         });
         installContextMenu();
         area.addEventFilter(KeyEvent.KEY_PRESSED, this::keyPressed);
+        area.addEventFilter(MouseEvent.MOUSE_CLICKED, this::mouseClicked);
+        area.addEventFilter(MouseEvent.MOUSE_MOVED, this::mouseMoved);
         focusWithinProperty().subscribe(within -> {
             if (within) {
                 OutputCommands.activate(this);
@@ -170,14 +180,14 @@ final class ConsolePane extends StackPane {
     }
 
     /** A stretch of a delivery of the console: the first one tells whether the caret is at the end, to follow. */
-    private void append(String delta, OutputKind kind, AnsiStyle style) {
+    private void append(String delta, OutputKind kind, AnsiStyle style, OutputLink link) {
         if (!delivering) {
             delivering = true;
             TextPos caret = area.getCaretPosition();
             follow = caret == null || caret.isSameInsertionIndex(text.end());
             text.beginAppend();
         }
-        text.append(delta, kind, style);
+        text.append(delta, kind, style, link);
     }
 
     /**
@@ -194,6 +204,66 @@ final class ConsolePane extends StackPane {
         text.limitLines(settings.lineLimitProperty().get());
         if (toEnd) {
             area.select(text.end());
+        }
+    }
+
+    // --- links ---
+
+    /**
+     * The link under the mouse, or {@code null}. Only over the text itself: the position the
+     * area gives for a place past the end of a line is the end of that line, where a link may end.
+     */
+    private OutputLink linkUnder(MouseEvent event) {
+        if (!(event.getPickResult().getIntersectedNode() instanceof Text)) {
+            return null;
+        }
+        TextPos position = area.getTextPosition(event.getScreenX(), event.getScreenY());
+        return position == null ? null : text.linkAt(position.index(), position.charIndex());
+    }
+
+    /** The link the caret is in or right after, or {@code null}. */
+    OutputLink linkAtCaret() {
+        TextPos caret = area.getCaretPosition();
+        if (caret == null) {
+            return null;
+        }
+        OutputLink link = text.linkAt(caret.index(), caret.offset());
+        return link != null ? link : text.linkAt(caret.index(), caret.offset() - 1);
+    }
+
+    /** A click on a link opens it: one click of the main button that selects nothing. */
+    private void mouseClicked(MouseEvent event) {
+        if (event.getButton() != MouseButton.PRIMARY || event.getClickCount() != 1
+                || !event.isStillSincePress() || event.isShiftDown() || area.hasNonEmptySelection()) {
+            return;
+        }
+        OutputLink link = linkUnder(event);
+        if (link != null) {
+            open(link);
+            event.consume();
+        }
+    }
+
+    /**
+     * Over a link the mouse is a hand. The cursor is set on the text node of the link - the
+     * area has its own for the text, which one set on the area would not replace -; a paragraph
+     * that is built again has new nodes.
+     */
+    private void mouseMoved(MouseEvent event) {
+        if (event.getPickResult().getIntersectedNode() instanceof Text node) {
+            Cursor cursor = linkUnder(event) == null ? null : Cursor.HAND;
+            if (node.getCursor() != cursor) {
+                ((Node) node).setCursor(cursor);
+            }
+        }
+    }
+
+    /** Opens {@code link}; one that fails is logged and the console goes on. */
+    private static void open(OutputLink link) {
+        try {
+            link.open();
+        } catch (RuntimeException ex) {
+            Logger.getLogger(ConsolePane.class.getName()).log(Level.WARNING, "An output link failed to open", ex);
         }
     }
 
@@ -286,6 +356,14 @@ final class ConsolePane extends StackPane {
             find.run();
             event.consume();
             return;
+        }
+        if (event.getCode() == KeyCode.ENTER && !event.isShiftDown() && !event.isShortcutDown() && !event.isAltDown()) {
+            OutputLink link = linkAtCaret();
+            if (link != null) {
+                open(link);
+                event.consume();
+                return;
+            }
         }
         for (ConsoleCommand command : OutputCommands.all()) {
             KeyCombination shortcut = command.shortcut();

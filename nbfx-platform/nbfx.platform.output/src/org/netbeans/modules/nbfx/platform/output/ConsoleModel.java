@@ -25,6 +25,7 @@ import java.util.function.Consumer;
 import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.ConsoleRun;
 import org.netbeans.api.nbfx.output.OutputKind;
+import org.netbeans.api.nbfx.output.OutputLink;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.SimpleObjectProperty;
 
@@ -47,27 +48,32 @@ import javafx.beans.property.SimpleObjectProperty;
  */
 final class ConsoleModel implements ConsolePanel {
 
-    /** Receives the text of a console, a stretch of one kind and style at a time. */
+    /** Receives the text of a console, a stretch of one kind and style at a time; {@code link} is what it leads to, or {@code null}. */
     @FunctionalInterface
     interface Appender {
-        void append(String text, OutputKind kind, AnsiStyle style);
+        void append(String text, OutputKind kind, AnsiStyle style, OutputLink link);
     }
 
-    /** The stretch of the text that follows the one before it, appended as {@code kind} in {@code style}. */
+    /**
+     * The stretch of the text that follows the one before it, appended as {@code kind} in
+     * {@code style}, leading to {@code link} when it is one.
+     */
     private static final class Stretch {
         private int length;
         private final OutputKind kind;
         private final AnsiStyle style;
+        private final OutputLink link;
 
-        Stretch(int length, OutputKind kind, AnsiStyle style) {
+        Stretch(int length, OutputKind kind, AnsiStyle style, OutputLink link) {
             this.length = length;
             this.kind = kind;
             this.style = style;
+            this.link = link;
         }
     }
 
     /** A stretch on its way to the view, with its text. */
-    private record Piece(String text, OutputKind kind, AnsiStyle style) {
+    private record Piece(String text, OutputKind kind, AnsiStyle style, OutputLink link) {
     }
 
     /**
@@ -177,6 +183,11 @@ final class ConsoleModel implements ConsolePanel {
 
     @Override
     public void append(String delta, OutputKind kind) {
+        append(delta, kind, null);
+    }
+
+    @Override
+    public void append(String delta, OutputKind kind, OutputLink link) {
         if (delta == null || delta.isEmpty()) {
             return;
         }
@@ -187,10 +198,10 @@ final class ConsoleModel implements ConsolePanel {
             ansi.feed(delta, (shown, style) -> {
                 text.append(shown);
                 Stretch last = stretches.isEmpty() ? null : stretches.get(stretches.size() - 1);
-                if (last != null && last.kind == as && last.style.equals(style)) {
+                if (last != null && last.kind == as && last.link == link && last.style.equals(style)) {
                     last.length += shown.length();
                 } else {
-                    stretches.add(new Stretch(shown.length(), as, style));
+                    stretches.add(new Stretch(shown.length(), as, style, link));
                 }
                 for (int i = 0; i < shown.length(); i++) {
                     if (shown.charAt(i) == '\n') {
@@ -309,7 +320,7 @@ final class ConsoleModel implements ConsolePanel {
             Stretch stretch = stretches.get(deliveredStretch);
             int more = stretch.length - deliveredInStretch;
             if (more > 0) {
-                pieces.add(new Piece(text.substring(at, at + more), stretch.kind, stretch.style));
+                pieces.add(new Piece(text.substring(at, at + more), stretch.kind, stretch.style, stretch.link));
                 at += more;
                 deliveredInStretch = stretch.length;
             }
@@ -357,7 +368,7 @@ final class ConsoleModel implements ConsolePanel {
             clear.run();
         }
         for (Piece piece : pieces) {
-            target.append(piece.text(), piece.kind(), piece.style());
+            target.append(piece.text(), piece.kind(), piece.style(), piece.link());
         }
         if (reset || !pieces.isEmpty()) {
             after.run();
@@ -449,7 +460,7 @@ final class ConsoleModel implements ConsolePanel {
             deliveredStretch = 0;
             deliveredInStretch = 0;
             for (Piece piece : undelivered()) {
-                appender.append(piece.text(), piece.kind(), piece.style());
+                appender.append(piece.text(), piece.kind(), piece.style(), piece.link());
             }
             delivery.run();
         } finally {

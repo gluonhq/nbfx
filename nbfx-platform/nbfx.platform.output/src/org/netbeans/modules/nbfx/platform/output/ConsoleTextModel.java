@@ -34,6 +34,7 @@ import jfx.incubator.scene.control.richtext.model.RichParagraph;
 import jfx.incubator.scene.control.richtext.model.StyleAttributeMap;
 import jfx.incubator.scene.control.richtext.model.StyledTextModelViewOnlyBase;
 import org.netbeans.api.nbfx.output.OutputKind;
+import org.netbeans.api.nbfx.output.OutputLink;
 
 /**
  * The read-only text model the Output view renders a console with: one paragraph per
@@ -43,8 +44,9 @@ import org.netbeans.api.nbfx.output.OutputKind;
  * asked for a {@linkplain AnsiStyle style} of its own.
  * <p>
  * The model owning the paragraphs is what makes the rest of the Output window possible without
- * touching the control: linked segments, and folds - a fold hides lines here and
- * draws its handle in the area's left side decorator.
+ * touching the control: a stretch that is a {@linkplain OutputLink link} is drawn as one here
+ * and found again by its place in the text, and folds - a fold hides lines here and draws its
+ * handle in the area's left side decorator.
  */
 final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
 
@@ -94,9 +96,12 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
     private int appendLine;
     private int appendOffset;
 
-    /** A kind of text in a style. */
-    private record Look(OutputKind kind, AnsiStyle style) {
+    /** A kind of text in a style, a link or not. */
+    private record Look(OutputKind kind, AnsiStyle style, boolean link) {
     }
+
+    /** The theme token holding the colour of a link. */
+    static final String LINK_TOKEN = "-nbfx-output-link";
 
     /** More looks than this were never meant to be kept: text of a colour for each character. */
     private static final int MAX_LOOKS = 512;
@@ -151,7 +156,7 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
             paragraph.addWithInlineStyle("", style(OutputKind.NORMAL));
         }
         for (ConsoleLines.Segment segment : segments) {
-            paragraph.addWithInlineStyle(segment.text(), style(segment.kind(), segment.style()));
+            paragraph.addWithInlineStyle(segment.text(), style(segment.kind(), segment.style(), segment.link() != null));
         }
         int offset = 0;
         for (ConsoleLines.Segment segment : segments) {
@@ -189,7 +194,19 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
     /** The inline style stretch {@code segment} of line {@code index} is drawn with, for tests. */
     String inlineStyle(int index, int segment) {
         ConsoleLines.Segment stretch = lines.segments(index).get(segment);
-        return style(stretch.kind(), stretch.style());
+        return style(stretch.kind(), stretch.style(), stretch.link() != null);
+    }
+
+    /**
+     * What the character at {@code offset} of paragraph {@code paragraph} leads to, or
+     * {@code null}: a place with no link, or with no text.
+     */
+    OutputLink linkAt(int paragraph, int offset) {
+        if (paragraph < 0 || paragraph >= size()) {
+            return null;
+        }
+        int line = lineOf(paragraph);
+        return line < 0 ? null : lines.linkAt(line, offset);
     }
 
     /** The position after the last character. */
@@ -205,11 +222,16 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
 
     /** Appends {@code text} at the end, as {@code kind} in {@code style}: by itself, or as part of {@linkplain #beginAppend() more}. */
     void append(String text, OutputKind kind, AnsiStyle style) {
+        append(text, kind, style, null);
+    }
+
+    /** {@link #append(String, OutputKind, AnsiStyle)}, with what the text leads to, or {@code null}. */
+    void append(String text, OutputKind kind, AnsiStyle style, OutputLink link) {
         boolean alone = !appending;
         if (alone) {
             beginAppend();
         }
-        lines.append(text, kind, style);
+        lines.append(text, kind, style, link);
         if (alone) {
             endAppend();
         }
@@ -555,7 +577,7 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
      * would not override. The colours are theme tokens, with their defaults in the theme module.
      */
     private String style(OutputKind kind) {
-        return style(kind, AnsiStyle.NONE);
+        return style(kind, AnsiStyle.NONE, false);
     }
 
     /**
@@ -563,22 +585,26 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
      * A colour asked for takes the place of the colour of the kind; faint text with no colour of
      * its own is in the muted one, which reads on the console in every theme, and not in a
      * lighter shade of its colour, which may not. See {@link #fill} for the colour.
+     * <p>
+     * A link is underlined, in the colour of links: what tells it from the text around it,
+     * whatever that is. With a colour asked for behind it, it keeps the colour that reads on that.
      */
-    private String style(OutputKind kind, AnsiStyle style) {
+    private String style(OutputKind kind, AnsiStyle style, boolean link) {
         if (styles.size() >= MAX_LOOKS) {
             styles.clear();
         }
-        return styles.computeIfAbsent(new Look(kind, style), look -> {
+        return styles.computeIfAbsent(new Look(kind, style, link), look -> {
             StringBuilder css = new StringBuilder(String.format(Locale.ROOT,
                     "-fx-font-family: \"Monospaced\"; -fx-font-size: %.1fpx; -fx-fill: %s;",
-                    fontSize, fill(look.kind(), look.style())));
+                    fontSize, link && !style.hasBackground() && !style.inverse()
+                            ? LINK_TOKEN : fill(look.kind(), look.style())));
             if (style.bold()) {
                 css.append(" -fx-font-weight: bold;");
             }
             if (style.italic()) {
                 css.append(" -fx-font-style: italic;");
             }
-            if (style.underline()) {
+            if (style.underline() || link) {
                 css.append(" -fx-underline: true;");
             }
             if (style.strikethrough()) {

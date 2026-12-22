@@ -90,7 +90,7 @@ public final class BuildRunner {
         Reruns.set(console, dir, () -> run(dir, consoleName, starter));
         Progress progress = Lookup.getDefault().lookup(Progress.class);
         try {
-            if (starter.start(output(console), progress(progress, consoleName, console)) == null) {
+            if (starter.start(output(console, dir), progress(progress, consoleName, console)) == null) {
                 console.append(NbBundle.getMessage(BuildRunner.class, "BuildCommand.noTool") + "\n");
             }
         } catch (RuntimeException | LinkageError t) {
@@ -121,7 +121,7 @@ public final class BuildRunner {
         if (provider != null) {
             try {
                 BuildExecution execution = provider.start(dir, command,
-                        output(console), progress(progress, consoleName, console));
+                        output(console, dir), progress(progress, consoleName, console));
                 if (execution != null) {
                     return;
                 }
@@ -163,7 +163,7 @@ public final class BuildRunner {
         ConsoleRun run = console.startRun(control::stop);
         // The project type knows how its tool names its steps and reports its result.
         Function<String, BuildOutput.Kind> kinds = provider == null ? text -> BuildOutput.Kind.NORMAL : provider::lineKind;
-        ProcessRunner.run(() -> processes(dir, command, provider), output(console), kinds, control, () -> {
+        ProcessRunner.run(() -> processes(dir, command, provider), output(console, dir), kinds, control, () -> {
             run.finish();
             if (handle != null) {
                 handle.finish();
@@ -195,7 +195,11 @@ public final class BuildRunner {
         };
     }
 
-    private static BuildOutput output(ConsolePanel console) {
+    /**
+     * The output of a build in {@code dir}, into {@code console}: the places in source files it
+     * names - a compiler error, the frame of a stack trace - are {@linkplain SourceLinks links}.
+     */
+    private static BuildOutput output(ConsolePanel console, Path dir) {
         return new BuildOutput() {
             @Override
             public void clear() {
@@ -209,12 +213,12 @@ public final class BuildRunner {
 
             @Override
             public void append(String text) {
-                console.append(text);
+                SourceLinks.append(console, dir, text, OutputKind.NORMAL);
             }
 
             @Override
             public void append(String text, Kind kind) {
-                console.append(text, outputKind(kind));
+                SourceLinks.append(console, dir, text, outputKind(kind));
             }
         };
     }

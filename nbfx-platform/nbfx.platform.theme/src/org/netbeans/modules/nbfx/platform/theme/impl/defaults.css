@@ -141,6 +141,8 @@
     -nbfx-output-warning: -nbfx-editor-squiggle-warning;
     -nbfx-output-success: #1A7F3E;
     -nbfx-output-muted: -nbfx-text-faint;
+    /* Text of the Output window that leads somewhere: a link, as the code editor draws one. */
+    -nbfx-output-link: -nbfx-code-hyperlink;
 
     /*
      * The 16 colours a program writing to the Output window asks for by name, with an escape

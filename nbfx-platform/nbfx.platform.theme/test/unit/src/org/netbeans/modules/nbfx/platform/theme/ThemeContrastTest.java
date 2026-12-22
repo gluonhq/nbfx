@@ -90,6 +90,8 @@ public class ThemeContrastTest {
             // The header of a column.
             new Pair("-nbfx-text", "-nbfx-canvas"),
             new Pair("-nbfx-editor-text-error", "-nbfx-editor-bg"),
+            // A link in the Output window: text of the console too.
+            new Pair("-nbfx-output-link", "-nbfx-editor-bg"),
             // The colours a program writing to the Output window asks for by name: text of the
             // console, which is drawn on the background of the editor.
             new Pair("-nbfx-output-ansi-black", "-nbfx-editor-bg"),

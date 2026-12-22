@@ -26,6 +26,24 @@
         <apidef name="netbeansfx_output">NetBeansFX Output API</apidef>
     </apidefs>
     <changes>
+        <change id="output.link">
+            <api name="netbeansfx_output"/>
+            <summary>Console text can be a link, which its writer gives with it.</summary>
+            <version major="1" minor="2"/>
+            <date day="22" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>OutputLink</code> and
+                <code>ConsolePanel.append(String, OutputKind, OutputLink)</code>, a default method
+                appending the text without the link. The Output window draws the text of a link
+                underlined, in the colour of the theme token <code>-nbfx-output-link</code>, and
+                opens the link on a click or with Enter. It does not look for links in the text:
+                who writes a compiler error or a stack trace says where it leads.
+            </description>
+            <class package="org.netbeans.api.nbfx.output" name="OutputLink"/>
+            <class package="org.netbeans.api.nbfx.output" name="ConsolePanel"/>
+        </change>
         <change id="output.kind">
             <api name="netbeansfx_output"/>
             <summary>Console text has a kind, which gives it its colour.</summary>

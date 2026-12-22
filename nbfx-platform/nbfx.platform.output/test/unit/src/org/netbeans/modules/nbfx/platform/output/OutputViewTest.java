@@ -67,6 +67,7 @@ import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.ConsoleRun;
 import org.netbeans.api.nbfx.output.OutputConsole;
 import org.netbeans.api.nbfx.output.OutputKind;
+import org.netbeans.api.nbfx.output.OutputLink;
 import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
 import org.openide.util.RequestProcessor;
 import org.openide.util.test.MockLookup;
@@ -571,6 +572,161 @@ public class OutputViewTest {
             }
             return null;
         });
+    }
+
+    /** The text model draws a link underlined, in the colour of links, and finds it by its place: with a filter and as lines go, too. */
+    @Test
+    public void theModelDrawsALinkAndFindsItByItsPlace() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleTextModel model = new ConsoleTextModel();
+            OutputLink first = () -> {
+            };
+            OutputLink second = () -> {
+            };
+            model.append("plain\n", OutputKind.NORMAL);
+            model.append("at ", OutputKind.ERROR);
+            model.append("Foo.java:3", OutputKind.ERROR, AnsiStyle.NONE, first);
+            model.append(" and ", OutputKind.ERROR);
+            model.append("Bar.java:5", OutputKind.ERROR, AnsiStyle.NONE, second);
+            model.append("\nlast\n", OutputKind.NORMAL);
+
+            assertEquals("at Foo.java:3 and Bar.java:5", model.getPlainText(1));
+            List<ConsoleLines.Segment> segments = model.segments(1);
+            assertEquals(4, segments.size());
+            assertNull(segments.get(0).link());
+            assertSame(first, segments.get(1).link());
+            assertEquals("Foo.java:3", segments.get(1).text());
+            assertSame(second, segments.get(3).link());
+
+            String link = model.inlineStyle(1, 1);
+            assertTrue(link, link.contains("-fx-fill: -nbfx-output-link;"));
+            assertTrue(link, link.contains("-fx-underline: true;"));
+            String text = model.inlineStyle(1, 0);
+            assertTrue(text, text.contains("-fx-fill: -nbfx-output-error;"));
+            assertFalse(text, text.contains("-fx-underline"));
+
+            assertNull(model.linkAt(1, 2));
+            assertSame(first, model.linkAt(1, 3));
+            assertSame(first, model.linkAt(1, 12));
+            assertNull(model.linkAt(1, 13));
+            assertSame(second, model.linkAt(1, 18));
+            assertSame(second, model.linkAt(1, 27));
+            assertNull("past the end of the line", model.linkAt(1, 28));
+            assertNull(model.linkAt(1, -1));
+            assertNull(model.linkAt(0, 2));
+            assertNull(model.linkAt(9, 0));
+
+            // A paragraph is the line a filter shows there.
+            model.setFilter(Pattern.compile("java"));
+            assertSame(first, model.linkAt(0, 3));
+            model.setFilter(Pattern.compile("nothing has this"));
+            assertNull(model.linkAt(0, 3));
+            model.setFilter(null);
+
+            // The lines above go: the link is where its text is.
+            for (int i = 0; i < 30; i++) {
+                model.append("more " + i + "\n", OutputKind.NORMAL);
+            }
+            model.append("see ", OutputKind.NORMAL);
+            model.append("Baz.java:7", OutputKind.NORMAL, AnsiStyle.NONE, second);
+            model.limitLines(10);
+            int last = model.size() - 1;
+            assertEquals("see Baz.java:7", model.getPlainText(last));
+            assertSame(second, model.linkAt(last, 4));
+            assertNull(model.linkAt(last, 3));
+            return null;
+        });
+    }
+
+    /** A link is opened with Enter while the caret is in it or right after it, and with a click on its text; not from the text around it. */
+    @Test
+    public void aLinkOpensWithEnterAndWithAClick() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleRegistry output = new ConsoleRegistry();
+            OutputView view = new OutputView(output, new OutputSettings());
+            Stage stage = new Stage();
+            stage.setScene(themed(new Scene(view, 600, 300)));
+            stage.show();
+            try {
+                ConsolePanel run = output.console("Run");
+                ConsolePane pane = (ConsolePane) view.tabs().getTabs().get(0).getContent();
+                RichTextArea area = pane.textArea();
+                AtomicInteger opened = new AtomicInteger();
+                run.append("Compiling\n");
+                run.append("error at ", OutputKind.ERROR);
+                run.append("Foo.java:3", OutputKind.ERROR, opened::incrementAndGet);
+                run.append(": missing\n", OutputKind.ERROR);
+                assertEquals("Compiling\nerror at Foo.java:3: missing\n", run.text());
+                assertEquals("error at Foo.java:3: missing", area.getPlainText(1));
+
+                // At the end of the output, where the caret follows it: no link.
+                enter(area);
+                assertEquals(0, opened.get());
+                area.select(TextPos.ofLeading(1, 4));
+                enter(area);
+                assertEquals(0, opened.get());
+                area.select(TextPos.ofLeading(1, 9));
+                enter(area);
+                assertEquals(1, opened.get());
+                area.select(TextPos.ofLeading(1, 19));
+                enter(area);
+                assertEquals("right after the link", 2, opened.get());
+                area.select(TextPos.ofLeading(1, 20));
+                enter(area);
+                assertEquals(2, opened.get());
+
+                // A link that fails does not take the console with it.
+                run.append("broken", OutputKind.NORMAL, () -> {
+                    throw new IllegalStateException("gone");
+                });
+                area.select(TextPos.ofLeading(2, 1));
+                java.util.logging.Logger logger = java.util.logging.Logger.getLogger(ConsolePane.class.getName());
+                java.util.logging.Level level = logger.getLevel();
+                logger.setLevel(java.util.logging.Level.OFF);
+                try {
+                    enter(area);
+                } finally {
+                    logger.setLevel(level);
+                }
+
+                // A click on the text of the link, and one on the text before it.
+                view.applyCss();
+                view.layout();
+                javafx.scene.text.Text link = null;
+                javafx.scene.text.Text before = null;
+                for (Node node : area.lookupAll("Text")) {
+                    if (node instanceof javafx.scene.text.Text shown && "Foo.java:3".equals(shown.getText())) {
+                        link = shown;
+                    } else if (node instanceof javafx.scene.text.Text shown && "error at ".equals(shown.getText())) {
+                        before = shown;
+                    }
+                }
+                assertNotNull("the link has a text node of its own", link);
+                assertNotNull(before);
+                click(area, before);
+                assertEquals(2, opened.get());
+                click(area, link);
+                assertEquals(3, opened.get());
+            } finally {
+                stage.hide();
+            }
+            return null;
+        });
+    }
+
+    private static void enter(RichTextArea area) {
+        Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ENTER, false, false, false, false));
+    }
+
+    /** Clicks in the middle of {@code text}, a node of the text of {@code area}. */
+    private static void click(RichTextArea area, javafx.scene.text.Text text) {
+        javafx.geometry.Bounds bounds = text.localToScreen(text.getBoundsInLocal());
+        javafx.geometry.Point2D scene = text.localToScene(text.getBoundsInLocal().getCenterX(), text.getBoundsInLocal().getCenterY());
+        double x = bounds.getCenterX();
+        double y = bounds.getCenterY();
+        Event.fireEvent(area, new MouseEvent(MouseEvent.MOUSE_CLICKED, scene.getX(), scene.getY(), x, y,
+                MouseButton.PRIMARY, 1, false, false, false, false, false, false, false, false, false, true,
+                new javafx.scene.input.PickResult(text, scene.getX(), scene.getY())));
     }
 
     /** The style sheet of the view has a rule for every colour the model draws behind text by its class. */
