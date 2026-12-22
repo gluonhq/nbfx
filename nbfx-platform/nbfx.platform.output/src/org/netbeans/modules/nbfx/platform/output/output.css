@@ -163,6 +163,7 @@
 .output-console .output-ansi-bg-warning { -fx-fill: -nbfx-output-warning; -fx-stroke: -nbfx-output-warning; }
 .output-console .output-ansi-bg-success { -fx-fill: -nbfx-output-success; -fx-stroke: -nbfx-output-success; }
 .output-console .output-ansi-bg-muted { -fx-fill: -nbfx-output-muted; -fx-stroke: -nbfx-output-muted; }
+.output-console .output-ansi-bg-input { -fx-fill: -nbfx-output-input; -fx-stroke: -nbfx-output-input; }
 
 .output-console > .vflow > .scroll-bar:vertical,
 .output-console > .vflow > .scroll-bar:horizontal {

@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
+import org.netbeans.api.nbfx.output.ConsoleInput;
 import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.ConsoleRun;
 import org.netbeans.api.nbfx.output.OutputKind;
@@ -121,9 +122,16 @@ final class ConsoleModel implements ConsolePanel {
     final class Run implements ConsoleRun {
 
         private final Runnable stop;
+        private final ConsoleInput input;
 
-        private Run(Runnable stop) {
+        private Run(Runnable stop, ConsoleInput input) {
             this.stop = stop;
+            this.input = input;
+        }
+
+        /** What takes the user's input for the activity, or {@code null} when it reads none. */
+        ConsoleInput input() {
+            return input;
         }
 
         /** Whether the run can be stopped. */
@@ -410,7 +418,12 @@ final class ConsoleModel implements ConsolePanel {
 
     @Override
     public ConsoleRun startRun(Runnable stop) {
-        Run started = new Run(stop);
+        return startRun(stop, null);
+    }
+
+    @Override
+    public ConsoleRun startRun(Runnable stop, ConsoleInput input) {
+        Run started = new Run(stop, input);
         FxThread.run(() -> run.set(started));
         return started;
     }

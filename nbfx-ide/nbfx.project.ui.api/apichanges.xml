@@ -26,6 +26,22 @@
         <apidef name="nbfx_project_ui_api">NetBeansFX Project UI API</apidef>
     </apidefs>
     <changes>
+        <change id="buildinput">
+            <api name="nbfx_project_ui_api"/>
+            <summary>A build can read what the user types in its output.</summary>
+            <version major="1" minor="2"/>
+            <date day="22" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>BuildInput</code> and
+                <code>BuildProgress.start(String, Runnable, BuildInput)</code>, a default method
+                starting the progress without input, so a build executor can read the standard
+                input of what it runs from the user without depending on the output module.
+            </description>
+            <class package="org.netbeans.modules.nbfx.project.ui.api" name="BuildInput"/>
+            <class package="org.netbeans.modules.nbfx.project.ui.api" name="BuildProgress"/>
+        </change>
         <change id="buildoutput.kind">
             <api name="nbfx_project_ui_api"/>
             <summary>Build output has a kind, which gives it its colour.</summary>

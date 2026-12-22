@@ -95,4 +95,19 @@ public interface ConsolePanel {
      * @return the run, to finish when the activity ends
      */
     ConsoleRun startRun(Runnable stop);
+
+    /**
+     * {@link #startRun(Runnable)}, for an activity that reads what its user types: until the
+     * returned run is finished, the Output window lets the user type and paste into this
+     * console, and gives {@code input} each line entered. The default implementation starts the
+     * run without input.
+     *
+     * @param stop  stops the activity; {@code null} for an activity that cannot be stopped
+     * @param input takes what the user enters; {@code null} for an activity that reads nothing
+     * @return the run, to finish when the activity ends
+     * @since 1.3
+     */
+    default ConsoleRun startRun(Runnable stop, ConsoleInput input) {
+        return startRun(stop);
+    }
 }

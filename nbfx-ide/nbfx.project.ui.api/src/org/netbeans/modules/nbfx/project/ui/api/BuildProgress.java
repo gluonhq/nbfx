@@ -34,6 +34,20 @@ public interface BuildProgress {
      */
     void start(String name, Runnable cancel);
 
+    /**
+     * {@link #start(String, Runnable)}, for a build that reads what its user types: the output
+     * of the build takes input for it while it runs. The default implementation starts the
+     * progress without input.
+     *
+     * @param name   the build's display name
+     * @param cancel invoked when the user cancels the build
+     * @param input  takes what the user enters; {@code null} for a build that reads nothing
+     * @since 1.2
+     */
+    default void start(String name, Runnable cancel, BuildInput input) {
+        start(name, cancel);
+    }
+
     /** Hides the progress. */
     void finish();
 }

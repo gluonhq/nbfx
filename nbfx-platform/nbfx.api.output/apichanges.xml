@@ -26,6 +26,26 @@
         <apidef name="netbeansfx_output">NetBeansFX Output API</apidef>
     </apidefs>
     <changes>
+        <change id="output.input">
+            <api name="netbeansfx_output"/>
+            <summary>A run can read what the user types in its console.</summary>
+            <version major="1" minor="3"/>
+            <date day="22" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ConsoleInput</code> and
+                <code>ConsolePanel.startRun(Runnable, ConsoleInput)</code>, a default method
+                starting the run without input. While such a run goes on, what the user types in
+                the console is shown at the end of its text: Enter gives the line to the
+                <code>ConsoleInput</code> and appends it to the console as the new
+                <code>OutputKind.INPUT</code>, in the colour of the theme token
+                <code>-nbfx-output-input</code>.
+            </description>
+            <class package="org.netbeans.api.nbfx.output" name="ConsoleInput"/>
+            <class package="org.netbeans.api.nbfx.output" name="ConsolePanel"/>
+            <class package="org.netbeans.api.nbfx.output" name="OutputKind"/>
+        </change>
         <change id="output.link">
             <api name="netbeansfx_output"/>
             <summary>Console text can be a link, which its writer gives with it.</summary>
