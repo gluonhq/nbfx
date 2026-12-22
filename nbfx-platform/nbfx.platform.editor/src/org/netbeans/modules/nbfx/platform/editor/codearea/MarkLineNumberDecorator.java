@@ -134,15 +134,21 @@ public class MarkLineNumberDecorator implements SideDecorator {
     public void setNotes(CodeTextModel model, List<LineNote> newNotes) {
         notes.clear();
         noteChars = 0;
+        // The first of two for one line is the one shown: the other does not widen the column.
+        java.util.Set<Integer> lines = new java.util.HashSet<>();
         for (LineNote note : newNotes) {
-            if (note.line() < model.size()) {
+            if (note.line() < model.size() && lines.add(note.line())) {
                 notes.add(new PlacedNote(model.getMarker(TextPos.ofLeading(note.line(), 0)), note));
                 noteChars = Math.clamp(note.text().length(), noteChars, NOTE_CHARS);
             }
         }
     }
 
-    /** The note of the line at {@code index}: the first, of two that edits brought to one line. */
+    /**
+     * The note of the line at {@code index}: the first, of two that edits brought to one line.
+     * Looked for among all of them, for each line that is drawn: a marker moves with its line,
+     * and where it is now is for it to say.
+     */
     private LineNote noteAt(int index) {
         for (PlacedNote placed : notes) {
             if (placed.marker().getIndex() == index) {

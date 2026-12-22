@@ -600,6 +600,11 @@ final class GitClient {
                     throw new CancellationException();
                 }
             }
+            if (fed != null && process.exitValue() == 0) {
+                // Ended well without having been given all it was to read: what it says is not
+                // of that, and is not taken for it. One that failed says why itself.
+                await(fed, process, cancelled);
+            }
             return new Output(process.exitValue(), written, said);
         } catch (IOException ex) {
             return new Output(1, new byte[0], NbBundle.getMessage(GitClient.class, "Git.output.unread",

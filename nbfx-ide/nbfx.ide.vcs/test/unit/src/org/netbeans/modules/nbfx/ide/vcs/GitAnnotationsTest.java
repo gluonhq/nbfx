@@ -53,6 +53,7 @@ import org.openide.util.lookup.Lookups;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -109,6 +110,10 @@ public class GitAnnotationsTest {
         static volatile boolean elements = true;
         /** What a tab does as it comes to show an element; nothing by default. */
         static volatile Consumer<String> showing = id -> { };
+        /** While set, a tab that answers before its element is told that it is shown. */
+        static volatile boolean answersFirst;
+        /** The editor of the tab a file asked for with no element is opened in, a step later; or {@code null}. */
+        static volatile EditorDocument arriving;
 
         @Override
         public EditorDocument documentForFile(FileObject file) {
@@ -118,6 +123,11 @@ public class GitAnnotationsTest {
         @Override
         public void openElement(FileObject file, String elementId, Consumer<Boolean> shown) {
             ELEMENTS.add(file.getNameExt() + " " + elementId);
+            if (elements && answersFirst) {
+                shown.accept(true);
+                showing.accept(elementId);
+                return;
+            }
             if (elements) {
                 showing.accept(elementId);
             }
@@ -127,7 +137,217 @@ public class GitAnnotationsTest {
         @Override
         public void openFile(FileObject file, Node graphic) {
             FILES.add(file.getNameExt());
+            EditorDocument editor = arriving;
+            if (editor != null) {
+                // As the editor area does: the tab is there in a later step, and told of then.
+                javafx.application.Platform.runLater(() -> {
+                    OPEN.put(file, editor);
+                    Open.DOCUMENTS.add(editor);
+                });
+            }
         }
+    }
+
+    /** The documents of the tabs of the editor area, as a test has them. */
+    public static final class Open implements org.netbeans.api.nbfx.editor.EditorContext {
+
+        static final javafx.collections.ObservableList<EditorDocument> DOCUMENTS =
+                javafx.collections.FXCollections.observableArrayList();
+        private final javafx.beans.property.ObjectProperty<EditorDocument> active =
+                new javafx.beans.property.SimpleObjectProperty<>();
+
+        @Override
+        public javafx.collections.ObservableList<EditorDocument> getDocuments() {
+            return DOCUMENTS;
+        }
+
+        @Override
+        public javafx.beans.property.ReadOnlyObjectProperty<EditorDocument> activeDocumentProperty() {
+            return active;
+        }
+
+        @Override
+        public EditorDocument getActiveDocument() {
+            return active.get();
+        }
+
+        @Override
+        public void setActiveDocument(EditorDocument document) {
+            active.set(document);
+        }
+
+        @Override
+        public void register(EditorDocument document) {
+            DOCUMENTS.add(document);
+        }
+
+        @Override
+        public void unregister(EditorDocument document) {
+            DOCUMENTS.remove(document);
+        }
+    }
+
+    @Test
+    public void theEditorOfATabThatIsClosedShowsThemNoLongerAndNothingIsFollowedForIt() throws Exception {
+        EditorDocument editor = show("a.txt");
+        JavaFxTestSupport.onFx(() -> {
+            assertFalse(GitAnnotations.following());
+            Open.DOCUMENTS.add(editor);
+            GitAnnotations.setShown(editor, true);
+            assertTrue(GitAnnotations.following());
+            assertTrue(GitStatusCache.getDefault().tellsOfRepositories(GitAnnotations.CHANGED));
+        });
+        until(() -> notes(editor).size() == 4 && !notes(editor).get(0).isEmpty());
+
+        // Another tab closed: nothing to it.
+        EditorDocument other = show("a.txt");
+        JavaFxTestSupport.onFx(() -> {
+            Open.DOCUMENTS.add(other);
+            Open.DOCUMENTS.remove(other);
+            assertTrue(GitAnnotations.isShown(editor));
+            assertTrue(GitAnnotations.following());
+        });
+
+        // Its own, with the annotations still on: they are off, and neither the repositories
+        // nor the tabs are listened to for it.
+        JavaFxTestSupport.onFx(() -> {
+            Open.DOCUMENTS.remove(editor);
+            assertFalse(GitAnnotations.isShown(editor));
+            assertFalse(GitAnnotations.following());
+            assertFalse(GitStatusCache.getDefault().tellsOfRepositories(GitAnnotations.CHANGED));
+        });
+        until(() -> labels(editor).isEmpty());
+        // And is not read for what is typed in it afterwards.
+        JavaFxTestSupport.onFx(() -> editor.replaceRange(0, 0, "typed\n"));
+        Thread.sleep(GitAnnotations.DELAY_MILLIS + 300);
+        assertTrue(JavaFxTestSupport.onFx(() -> labels(editor).isEmpty()));
+
+        // Asked for again, they are followed again.
+        JavaFxTestSupport.onFx(() -> {
+            GitAnnotations.setShown(editor, true);
+            assertTrue(GitStatusCache.getDefault().tellsOfRepositories(GitAnnotations.CHANGED));
+            GitAnnotations.setShown(editor, false);
+            assertFalse(GitStatusCache.getDefault().tellsOfRepositories(GitAnnotations.CHANGED));
+        });
+    }
+
+    /** How many times the notes of an editor that is none of the editor module were set. */
+    private static final java.util.concurrent.atomic.AtomicInteger NOTED = new java.util.concurrent.atomic.AtomicInteger();
+
+    /**
+     * An editor of {@code file} that is in no window, with the annotations asked for: what keeps
+     * it is its own, as an editor's is - the count of its text has it for its bean.
+     */
+    private static java.lang.ref.WeakReference<EditorDocument> annotatedAndLetGoOf(FileObject file) throws Exception {
+        return JavaFxTestSupport.onFx(() -> {
+            EditorDocument[] self = new EditorDocument[1];
+            Object[] version = new Object[1];
+            javafx.beans.property.SimpleStringProperty separator = new javafx.beans.property.SimpleStringProperty("\n");
+            EditorDocument editor = (EditorDocument) java.lang.reflect.Proxy.newProxyInstance(
+                    EditorDocument.class.getClassLoader(), new Class<?>[] {EditorDocument.class}, (proxy, method, args) -> {
+                        switch (method.getName()) {
+                            case "getFileObject": return file;
+                            case "textVersionProperty": return version[0];
+                            case "lineSeparatorProperty": return separator;
+                            case "isModified": return false;
+                            case "setLineNotes": NOTED.incrementAndGet(); return null;
+                            case "hashCode": return System.identityHashCode(proxy);
+                            case "equals": return proxy == args[0];
+                            case "toString": return "an editor";
+                            default: return method.isDefault()
+                                    ? java.lang.reflect.InvocationHandler.invokeDefault(proxy, method, args) : null;
+                        }
+                    });
+            self[0] = editor;
+            version[0] = new javafx.beans.property.SimpleLongProperty(self[0], "textVersion", 0);
+            GitAnnotations.setShown(editor, true);
+            assertTrue(GitAnnotations.isShown(editor));
+            return new java.lang.ref.WeakReference<>(editor);
+        });
+    }
+
+    @Test
+    public void anEditorThatIsLetGoOfWithItsAnnotationsOnIsNotKeptForThem() throws Exception {
+        // Of no editor area: no tab is closed for it, and nobody takes the annotations away.
+        MockServices.setServices(Said.class, Tabs.class, GitToolBarTest.Selected.class);
+        NOTED.set(0);
+        java.lang.ref.WeakReference<EditorDocument> editor =
+                annotatedAndLetGoOf(FileUtil.toFileObject(root.resolve("a.txt").toFile()));
+        long end = System.currentTimeMillis() + 10_000;
+        while (NOTED.get() == 0 && System.currentTimeMillis() < end) {
+            Thread.sleep(30);
+        }
+        assertEquals(1, NOTED.get());
+        settle();
+        end = System.currentTimeMillis() + 20_000;
+        while (editor.get() != null && System.currentTimeMillis() < end) {
+            System.gc();
+            Thread.sleep(50);
+        }
+        assertNull("kept by its annotations", editor.get());
+        // Found gone when the repositories are next told of: they are listened to no longer.
+        GitAnnotations.CHANGED.accept(root);
+        settle();
+        assertFalse(JavaFxTestSupport.onFx(GitAnnotations::following));
+    }
+
+    @Test
+    public void aFileThatIsOpenedAsItIsShowsThemOnceItsTabIsThereUnlessAskedNotToMeanwhile() throws Exception {
+        FileObject file = FileUtil.toFileObject(root.resolve("a.txt").toFile());
+        EditorDocument editor = show("a.txt");
+        // An editor area whose tabs have no elements, and makes the tab of a file in a later step.
+        Tabs.elements = false;
+        Tabs.arriving = editor;
+        List<String> told = new CopyOnWriteArrayList<>();
+        Runnable listener = () -> told.add(String.valueOf(GitAnnotations.isShown(file)));
+        GitAnnotations.addListener(listener);
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                GitAnnotations.toggle(file);
+                assertEquals(List.of("a.txt"), Tabs.FILES);
+                // Not there yet, and about to show them: the entry of the menu is checked.
+                assertNull(Tabs.OPEN.get(file));
+                assertTrue(GitAnnotations.isShown(file));
+                assertFalse(GitAnnotations.isShown(editor));
+                assertTrue(GitAnnotations.following());
+                assertEquals(List.of("true"), told);
+            });
+            until(() -> notes(editor).size() == 4 && !notes(editor).get(0).isEmpty());
+            assertTrue(JavaFxTestSupport.onFx(() -> GitAnnotations.isShown(editor)));
+
+            // Asked for and asked not to before the tab is there: it comes without them.
+            JavaFxTestSupport.onFx(() -> {
+                GitAnnotations.setShown(editor, false);
+                Open.DOCUMENTS.clear();
+                Tabs.OPEN.clear();
+                told.clear();
+                GitAnnotations.toggle(file);
+                GitAnnotations.toggle(file);
+                assertFalse(GitAnnotations.isShown(file));
+                assertFalse(GitAnnotations.following());
+                assertEquals(List.of("true", "false"), told);
+            });
+            until(() -> Open.DOCUMENTS.contains(editor));
+            settle();
+            Thread.sleep(300);
+            JavaFxTestSupport.onFx(() -> {
+                assertFalse(GitAnnotations.isShown(editor));
+                assertTrue(labels(editor).isEmpty());
+            });
+        } finally {
+            GitAnnotations.removeListener(listener);
+        }
+        assertEquals(List.of(), List.copyOf(Said.TEXTS));
+    }
+
+    @Test
+    public void whatGitDidNotReadAllOfIsNotTakenForItsAnswer() throws Exception {
+        // Much more than is kept for a command that does not read: it ends well, and was not given it.
+        byte[] much = new byte[8 * 1024 * 1024];
+        assertNotEquals(0, GitClient.run(root, Map.of(), () -> false, much, "--version").exitCode());
+        // One that reads it all is answered as it was.
+        assertEquals(0, GitClient.run(root, Map.of(), () -> false, "one\n2\nthree\n".getBytes(StandardCharsets.UTF_8),
+                "blame", "--porcelain", "--contents", "-", "--", "a.txt").exitCode());
     }
 
     private final BiConsumer<FileObject, String> showsCommits = GitAnnotations.onCommit;
@@ -135,7 +355,10 @@ public class GitAnnotationsTest {
     @Before
     public void createRepository() throws Exception {
         Assume.assumeTrue("git is not installed", GitRefsTest.gitAvailable());
-        MockServices.setServices(Said.class, Tabs.class, GitToolBarTest.Selected.class);
+        MockServices.setServices(Said.class, Tabs.class, GitToolBarTest.Selected.class, Open.class);
+        JavaFxTestSupport.onFx(Open.DOCUMENTS::clear);
+        Tabs.answersFirst = false;
+        Tabs.arriving = null;
         GitToolBarTest.Selected.CONTENT.set(List.of(), null);
         Said.TEXTS.clear();
         Tabs.OPEN.clear();
@@ -270,6 +493,13 @@ public class GitAnnotationsTest {
         File windows = root.resolve("w.txt").toFile();
         Files.write(windows.toPath(), "one\r\ntwo\r\n".getBytes(StandardCharsets.UTF_8));
         assertArrayEquals("uno\r\ntwo\r\n".getBytes(StandardCharsets.UTF_8), GitAnnotations.asSaved("uno\ntwo\n", windows));
+        // By what the editor says the line breaks are, where it does: of a file too large to be
+        // read for them, and of one the user has changed them in.
+        File unix = root.resolve("a.txt").toFile();
+        assertArrayEquals("uno\r\ntwo\r\n".getBytes(StandardCharsets.UTF_8), GitAnnotations.asSaved("uno\ntwo\n", unix, "\r\n"));
+        assertArrayEquals("uno\rtwo\r".getBytes(StandardCharsets.UTF_8), GitAnnotations.asSaved("uno\ntwo\n", unix, "\r"));
+        assertArrayEquals("uno\ntwo\n".getBytes(StandardCharsets.UTF_8), GitAnnotations.asSaved("uno\ntwo\n", windows, "\n"));
+        assertArrayEquals("uno\r\ntwo\r\n".getBytes(StandardCharsets.UTF_8), GitAnnotations.asSaved("uno\ntwo\n", windows, null));
         assertArrayEquals("uno\ntwo\n".getBytes(StandardCharsets.UTF_8),
                 GitAnnotations.asSaved("uno\ntwo\n", root.resolve("a.txt").toFile()));
     }
@@ -414,6 +644,8 @@ public class GitAnnotationsTest {
             JavaFxTestSupport.onFx(() -> GitHistoryElement.show(file, "f".repeat(40)));
             settle();
             assertEquals(second, JavaFxTestSupport.onFx(() -> selectedIn(history)));
+            // And who asked is told why nothing came of it.
+            assertEquals(List.of("Commit fffffff is not among the commits found: search for more"), List.copyOf(Said.TEXTS));
 
             // Where the tab cannot show it, the History opens in a tab of its own.
             Tabs.elements = false;
@@ -426,6 +658,38 @@ public class GitAnnotationsTest {
                 List.copyOf(GitHistoryViewTest.Content.OPENED).forEach(EditorDocument::dispose);
                 GitHistoryViewTest.Content.OPENED.clear();
             });
+        }
+    }
+
+    @Test
+    public void theCommitAskedForIsSelectedAlsoWhereTheTabAnswersBeforeItsHistoryIsRead() throws Exception {
+        FileObject file = FileUtil.toFileObject(root.resolve("a.txt").toFile());
+        GitHistoryElement history = JavaFxTestSupport.onFx(() -> {
+            GitHistoryElement element = new GitHistoryElement(Lookups.fixed(file));
+            Stage stage = new Stage();
+            stage.setScene(new Scene((javafx.scene.Parent) element.getNode(), 800, 500));
+            stage.show();
+            return element;
+        });
+        Tabs.answersFirst = true;
+        Tabs.showing = id -> {
+            if (history.pane() == null) {
+                history.componentOpened();
+                history.componentShowing();
+            }
+        };
+        try {
+            JavaFxTestSupport.onFx(() -> GitHistoryElement.show(file, first));
+            until(() -> first.equals(selectedIn(history)));
+            // Asked once: a History that is come back to is left as the user has it.
+            JavaFxTestSupport.onFx(() -> {
+                history.pane().table().select(history.pane().table().view().getRoot().getChildren().get(0).getValue());
+                history.componentShowing();
+            });
+            settle();
+            assertEquals(second, JavaFxTestSupport.onFx(() -> selectedIn(history)));
+        } finally {
+            JavaFxTestSupport.onFx(history::componentClosed);
         }
     }
 

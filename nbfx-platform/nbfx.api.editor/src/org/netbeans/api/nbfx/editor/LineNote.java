@@ -27,16 +27,20 @@ import java.util.Objects;
  * without one has that room empty.
  *
  * @param line the line it is of, the first being 0
- * @param text what it says, in one line; cut where the column ends
+ * @param text what it says, in one line: a line break in it is made a space. Cut where the
+ *        column ends, which is as many letters of the font of the text wide as the longest
+ *        note has, so that letters wider than those are cut sooner
  * @param tooltip what it says to who points at it, at more length; or {@code null}
  * @param action what a click on it does, run on the JavaFX Application Thread; or {@code null}
- *        for a note that is only read
+ *        for a note that is only read. The gutter takes no keys: what a note does is to be
+ *        had some other way too
  * @since 1.15
  */
 public record LineNote(int line, String text, String tooltip, Runnable action) {
 
     public LineNote {
         Objects.requireNonNull(text, "text");
+        text = text.replaceAll("\\R", " ");
         if (line < 0) {
             throw new IllegalArgumentException("line out of bounds: " + line);
         }

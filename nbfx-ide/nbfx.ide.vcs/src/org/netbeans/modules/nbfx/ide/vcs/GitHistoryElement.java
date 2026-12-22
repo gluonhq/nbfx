@@ -65,6 +65,8 @@ public final class GitHistoryElement implements MultiViewElement {
     private final Label none = new Label(NbBundle.getMessage(GitHistoryElement.class, "Git.history.element.none"));
     private GitHistoryView.History history;
     private boolean closed;
+    /** Whether the file was looked for in a working tree: until then a History may still come of it. */
+    private boolean looked;
     private Node toolBar;
     /** When the file was last changed on disk, as the History last saw it. */
     private long seen;
@@ -96,8 +98,13 @@ public final class GitHistoryElement implements MultiViewElement {
             if (shown) {
                 // One that was shown already is not told that it is: asked here.
                 List.copyOf(LIVE).forEach(GitHistoryElement::selectWanted);
-                // Of a file in no working tree there is no History to select it in.
-                WANTED.remove(file);
+                // Kept for a History that is not read yet, which selects it as it is: a tab may
+                // answer before its element is told that it is shown. Of a file in no working
+                // tree there is no History to select it in, and it is not kept for one.
+                if (LIVE.stream().noneMatch(element -> file.equals(element.file) && !element.looked
+                        && !element.closed)) {
+                    WANTED.remove(file);
+                }
             } else {
                 WANTED.remove(file);
                 GitHistoryView.show(file);
@@ -188,14 +195,19 @@ public final class GitHistoryElement implements MultiViewElement {
         if (closed || history != null) {
             return;
         }
+        looked = true;
         File onDisk = file == null ? null : FileUtil.toFile(file);
         GitHistoryView.Scope scope = onDisk == null ? null : GitHistoryView.scopeOf(onDisk, null);
         if (scope == null) {
+            // No History to select a commit in.
+            WANTED.remove(file);
             return;
         }
         seen = stamp();
         history = GitHistoryView.history(scope, true);
         toolBar = history.pane().takeToolBar();
         holder.getChildren().setAll(history.pane());
+        // Asked for before this was there to be asked.
+        selectWanted();
     }
 }

@@ -283,7 +283,8 @@ public class GutterGlyphsTest {
                     new LineNote(0, "ada 1a2b3c4", "Ada Lovelace, 1a2b3c4: first", () -> done.add("first")),
                     new LineNote(1, "grace_h 5d6e7f8", null, null),
                     // Of two for one line, the first; and one past the end of the text is left out.
-                    new LineNote(0, "another", null, null),
+                    // which is longer than any that is shown, and does not widen the column.
+                    new LineNote(0, "another, of the same line", null, null),
                     new LineNote(40, "nowhere, and longer than any other of them", null, null)));
 
             // Beside the number, at its left, and beside the glyph of a line that has one.
@@ -329,6 +330,9 @@ public class GutterGlyphsTest {
             assertEquals(2, ((Pane) gutter.getNode(0)).getChildren().size());
             assertEquals("8".repeat(15), note(gutter.getMeasurementNode(0)).getText());
             gutter.setShowLineNumbers(true);
+
+            // What a note says is one line, however it was given.
+            assertEquals("two lines or three", new LineNote(0, "two\r\nlines\nor\rthree", null, null).text());
 
             // A note longer than the column has room for does not widen it past that.
             gutter.setNotes(model, List.of(new LineNote(0, "x".repeat(60), null, null)));

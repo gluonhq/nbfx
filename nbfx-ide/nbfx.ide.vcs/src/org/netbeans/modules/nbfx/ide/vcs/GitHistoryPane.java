@@ -1497,7 +1497,8 @@ final class GitHistoryPane extends BorderPane {
 
     /**
      * Selects the commit {@code id}: now, or once the search that is on its way ends. One that
-     * is not among those found - an older one, not read yet - leaves what is selected as it is.
+     * is not among those found - an older one, not read yet - leaves what is selected as it is,
+     * and the status line says so: who asked sees why nothing came of it.
      */
     void select(String id) {
         wanted = id;
@@ -1519,8 +1520,17 @@ final class GitHistoryPane extends BorderPane {
             // Asked for by its id, and found or not: asked once.
             String id = wanted;
             wanted = null;
-            selected = commits.stream().filter(commit -> commit.id().equals(id)).findFirst()
-                    .<Row>map(commit -> new CommitRow(commit, false)).orElse(was);
+            Row found = commits.stream().filter(commit -> commit.id().equals(id)).findFirst()
+                    .<Row>map(commit -> new CommitRow(commit, false)).orElse(null);
+            if (found == null) {
+                org.netbeans.api.nbfx.status.StatusMessageService status = org.openide.util.Lookup.getDefault()
+                        .lookup(org.netbeans.api.nbfx.status.StatusMessageService.class);
+                if (status != null) {
+                    status.setMessage(NbBundle.getMessage(GitHistoryPane.class, "Git.history.select.none",
+                            GitHistory.shortId(id)));
+                }
+            }
+            selected = found == null ? was : found;
         }
         if (searching) {
             placeholder.setText(message("Git.history.searching"));

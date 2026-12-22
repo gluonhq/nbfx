@@ -38,8 +38,11 @@ import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import javafx.application.Platform;
-import javafx.util.Subscription;
+import javafx.beans.value.ChangeListener;
+import javafx.collections.ListChangeListener;
+import javafx.collections.ObservableList;
 import org.netbeans.api.nbfx.editor.ContentManager;
+import org.netbeans.api.nbfx.editor.EditorContext;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.editor.LineNote;
 import org.netbeans.api.nbfx.editor.OpenSources;
@@ -79,7 +82,32 @@ final class GitAnnotations {
     private static final Map<EditorDocument, Shown> SHOWN = new WeakHashMap<>();
     /** Told, on the FX thread, when a view begins to show them or stops. */
     private static final List<Runnable> LISTENERS = new java.util.concurrent.CopyOnWriteArrayList<>();
-    private static boolean followingRepositories;
+    /** Whether the repositories and the documents of the editor area are followed: while a view shows them, or one is awaited. */
+    private static boolean following;
+    /** The documents of the editor area while they are followed, or {@code null}: kept, for the listener to be taken from. */
+    private static ObservableList<EditorDocument> followed;
+    /** The file whose editor shows them once its tab is there: asked for, and on its way. Or {@code null}. */
+    private static FileObject awaited;
+    /**
+     * Told of the tabs of the editor area: the editor of one that is closed shows them no
+     * longer, and lets go of what it had for them; that of the file awaited begins to.
+     */
+    private static final ListChangeListener<EditorDocument> DOCUMENTS = change -> {
+        while (change.next()) {
+            for (EditorDocument gone : change.getRemoved()) {
+                if (!change.getList().contains(gone)) {
+                    setShown(gone, false);
+                }
+            }
+            for (EditorDocument come : change.getAddedSubList()) {
+                if (awaited != null && awaited.equals(come.getFileObject())) {
+                    awaited = null;
+                    setShown(come, true);
+                }
+            }
+        }
+        follow();
+    };
     /**
      * What a click on the annotation of a line does with the file and the id of the commit;
      * {@code null} for nothing, and the annotations are then only read.
@@ -104,7 +132,7 @@ final class GitAnnotations {
     /** Whether the editor of {@code file} shows them, or is about to; not that of a file that is not open. */
     static boolean isShown(FileObject file) {
         ContentManager content = Lookup.getDefault().lookup(ContentManager.class);
-        return content != null && file != null && isShown(content.documentForFile(file));
+        return content != null && file != null && (file.equals(awaited) || isShown(content.documentForFile(file)));
     }
 
     /**
@@ -117,9 +145,16 @@ final class GitAnnotations {
         if (content == null || !canShow(file)) {
             return;
         }
+        // Asked again before its tab came: not wanted after all. And only one is awaited.
+        boolean onItsWay = file.equals(awaited);
+        awaited = null;
         EditorDocument open = content.documentForFile(file);
-        if (isShown(open)) {
+        if (onItsWay || isShown(open)) {
             setShown(open, false);
+            follow();
+            if (onItsWay) {
+                LISTENERS.forEach(Runnable::run);
+            }
             return;
         }
         // Where they are seen: the Source, also of a tab that shows its History.
@@ -130,8 +165,45 @@ final class GitAnnotations {
             EditorDocument editor = content.documentForFile(file);
             if (editor != null) {
                 setShown(editor, true);
+            } else {
+                // Opened as it is, in a tab that is made in a later step: shown once it is there.
+                awaited = file;
+                LISTENERS.forEach(Runnable::run);
             }
+            follow();
         });
+    }
+
+    /**
+     * Follows the repositories and the tabs of the editor area while there is something to
+     * follow them for - a view that shows the annotations, or a file whose tab is awaited -
+     * and no longer than that.
+     */
+    private static void follow() {
+        boolean wanted = !SHOWN.isEmpty() || awaited != null;
+        if (wanted == following) {
+            return;
+        }
+        following = wanted;
+        if (wanted) {
+            GitStatusCache.getDefault().addRepositoryListener(CHANGED);
+            EditorContext context = Lookup.getDefault().lookup(EditorContext.class);
+            followed = context == null ? null : context.getDocuments();
+            if (followed != null) {
+                followed.addListener(DOCUMENTS);
+            }
+        } else {
+            GitStatusCache.getDefault().removeRepositoryListener(CHANGED);
+            if (followed != null) {
+                followed.removeListener(DOCUMENTS);
+            }
+            followed = null;
+        }
+    }
+
+    /** Whether anything is followed for them; for tests. */
+    static boolean following() {
+        return following;
     }
 
     /** Whether {@code document} shows them, or is about to. */
@@ -147,16 +219,15 @@ final class GitAnnotations {
         if (shown) {
             Shown made = new Shown(document);
             SHOWN.put(document, made);
-            if (!followingRepositories) {
-                followingRepositories = true;
-                GitStatusCache.getDefault().addRepositoryListener(CHANGED);
-            }
-            made.following = document.textVersionProperty().subscribe((was, now) -> made.readSoon());
+            document.textVersionProperty().addListener(made.typed);
             made.read();
         } else {
-            SHOWN.remove(document).close();
+            Shown was = SHOWN.remove(document);
+            was.close();
+            document.textVersionProperty().removeListener(was.typed);
             document.setLineNotes(List.of());
         }
+        follow();
         LISTENERS.forEach(Runnable::run);
     }
 
@@ -171,6 +242,8 @@ final class GitAnnotations {
 
     /** Told off the FX thread, when the state of the files of a repository is read and has changed. */
     static final Consumer<Path> CHANGED = root -> Platform.runLater(() -> {
+        // A document that was let go of with no tab closed for it - of no editor area - is not waited for.
+        follow();
         for (Shown shown : List.copyOf(SHOWN.values())) {
             // Of that repository; of any, when which folder is in which was found to be otherwise.
             if (root == null || root.equals(shown.root)) {
@@ -203,7 +276,19 @@ final class GitAnnotations {
      * on disk, so that git tells a line that was not touched as the same.
      */
     static byte[] asSaved(String text, File onDisk) {
+        return asSaved(text, onDisk, null);
+    }
+
+    /**
+     * As {@link #asSaved(String, File)}, with the line break the editor says the file has -
+     * which it knows of a file of any size, and after the user changed it - or {@code null}
+     * where it does not say: the file is then read for it, unless it is too large to be.
+     */
+    static byte[] asSaved(String text, File onDisk, String separator) {
         Charset charset = GitDiff.workingCharset(onDisk.toPath());
+        if (separator != null && !separator.isEmpty()) {
+            return (separator.equals("\n") ? text : text.replace("\n", separator)).getBytes(charset);
+        }
         boolean windows = false;
         try {
             if (onDisk.isFile() && onDisk.length() <= GitDiff.MOST_BYTES) {
@@ -224,7 +309,11 @@ final class GitAnnotations {
         /** Counts what is asked: what an earlier read finds is no longer wanted. */
         private final AtomicLong asked = new AtomicLong();
         private final RequestProcessor.Task soon = RP.create(() -> Platform.runLater(this::read));
-        private Subscription following = Subscription.EMPTY;
+        /**
+         * Told when the text changes. Kept here, and not what takes it from the document: that
+         * would keep the document, which is what keeps this.
+         */
+        private final ChangeListener<Object> typed = (text, was, now) -> readSoon();
         /** The working tree of the file, once it is read; {@code null} until then. */
         private volatile Path root;
         private volatile boolean closed;
@@ -250,6 +339,7 @@ final class GitAnnotations {
             // As it is typed, where that is not what is on disk.
             OpenSources open = Lookup.getDefault().lookup(OpenSources.class);
             String typed = view.isModified() && open != null ? open.textOf(file) : null;
+            String separator = view.lineSeparatorProperty().getValue();
             BooleanSupplier cancelled = () -> closed || asked.get() != request;
             RP.post(() -> {
                 List<GitBlame.Line> lines = null;
@@ -261,7 +351,7 @@ final class GitAnnotations {
                         failure = NbBundle.getMessage(GitAnnotations.class, "Git.annotations.noRepository");
                     } else {
                         root = scope.root();
-                        lines = GitBlame.read(scope.root(), scope.path(), typed == null ? null : asSaved(typed, onDisk),
+                        lines = GitBlame.read(scope.root(), scope.path(), typed == null ? null : asSaved(typed, onDisk, separator),
                                 cancelled);
                     }
                 } catch (CancellationException ex) {
@@ -291,7 +381,6 @@ final class GitAnnotations {
             closed = true;
             asked.incrementAndGet();
             soon.cancel();
-            following.unsubscribe();
         }
     }
 
