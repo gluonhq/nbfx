@@ -20,6 +20,7 @@ package org.netbeans.modules.nbfx.project.ui.api;
 
 import java.nio.file.Path;
 import java.util.List;
+import org.openide.util.Lookup;
 
 /**
  * Service provider interface for the build/run commands of a project type, mirroring the original
@@ -78,5 +79,50 @@ public interface BuildActionProvider {
      */
     default BuildOutput.Kind lineKind(String line) {
         return BuildOutput.Kind.NORMAL;
+    }
+
+    /**
+     * What the tool is given to run {@code command} in {@code dir}, as the user would type it
+     * after the tool's name - goals, tasks or targets, with their options -: what
+     * <em>Re-run with Different Parameters</em> offers to change, and {@link #startWith} takes
+     * back. Defaults to the {@linkplain #commandLine command line} of the command without its
+     * first word, the tool. The runner calls this off the user interface thread: it may read the
+     * project.
+     *
+     * @return the arguments, or {@code null} when the command has none to change
+     * @since 1.3
+     */
+    default List<String> arguments(Path dir, String command) {
+        List<String> commandLine = commandLine(dir, command);
+        return commandLine == null || commandLine.isEmpty() ? null : List.copyOf(commandLine.subList(1, commandLine.size()));
+    }
+
+    /**
+     * Starts the tool in {@code dir} with {@code arguments}, what the user made of the
+     * {@linkplain #arguments arguments} of a command, streaming output to {@code output} and
+     * reporting progress to {@code progress}, as {@link #start} does for a command. Returns a
+     * handle to cancel the running build, or {@code null} - the default - for the runner to run
+     * the tool as a process: the first word of the command line of
+     * {@link BuildCommands#BUILD}, followed by the arguments.
+     *
+     * @since 1.3
+     */
+    default BuildExecution startWith(Path dir, List<String> arguments, BuildOutput output, BuildProgress progress) {
+        return null;
+    }
+
+    /**
+     * How to show the settings of the tool for the project at {@code dir}: what the
+     * <em>Build Tool Settings</em> action of the build's console runs, on the user interface
+     * thread. Defaults to the properties of the project, where a project type has the panels of
+     * its tool, shown by the {@link ProjectPropertiesDisplayer} of the default lookup; a tool with
+     * settings of its own returns how to show those.
+     *
+     * @return what shows the settings, or {@code null} when there is nothing to show them
+     * @since 1.3
+     */
+    default Runnable settings(Path dir) {
+        ProjectPropertiesDisplayer displayer = Lookup.getDefault().lookup(ProjectPropertiesDisplayer.class);
+        return displayer == null || dir == null ? null : () -> displayer.show(dir);
     }
 }

@@ -167,6 +167,27 @@ public class MavenActionsTest {
         assertEquals(List.of("compile", "exec:java"), goalsOf(MavenActions.forCommand(managed, BuildCommands.RUN)));
     }
 
+    /** The arguments of a command are those of its process without what every process gets, which a run with arguments gets again. */
+    @Test
+    public void theArgumentsOfACommandRunAsTheCommandDoes() throws Exception {
+        Path dir = project(null, pomWith("", ""));
+
+        List<String> arguments = MavenActions.argumentsFor(dir, BuildCommands.REBUILD);
+        assertEquals(List.of("clean", "package"), arguments);
+        assertNull(MavenActions.argumentsFor(dir, "no-such-command"));
+        List<String> command = MavenActions.forCommand(dir, BuildCommands.REBUILD).get(0).commandLine();
+        assertEquals(command, MavenActions.forArguments(dir, arguments).commandLine());
+        assertEquals(MavenActions.forCommand(dir, BuildCommands.REBUILD).get(0).environment(),
+                MavenActions.forArguments(dir, arguments).environment());
+
+        List<String> changed = MavenActions.forArguments(dir, List.of("-Pfast", "verify", "-DskipTests")).commandLine();
+        assertEquals(List.of("-Dstyle.color=always", "--batch-mode", "-Pfast", "verify", "-DskipTests"),
+                changed.subList(1, changed.size()));
+        List<String> own = MavenActions.forArguments(dir, List.of("-B", "-Dstyle.color=never", "verify")).commandLine();
+        assertEquals("what the user says about them stands",
+                List.of("-B", "-Dstyle.color=never", "verify"), own.subList(1, own.size()));
+    }
+
     /** A parent or an aggregator has nothing to run; its other commands are untouched. */
     @Test
     public void aPomProjectHasNothingToRun() throws Exception {

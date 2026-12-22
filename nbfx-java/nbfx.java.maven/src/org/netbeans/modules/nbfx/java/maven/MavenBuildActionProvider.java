@@ -73,6 +73,21 @@ public final class MavenBuildActionProvider implements BuildActionProvider {
                 MavenGoals::lineKind);
     }
 
+    /**
+     * The arguments of the command itself, as the project maps it or by default: the action a
+     * mapping asks to run first, and the environment variables and the folder it may name, are
+     * not arguments, and a run with other arguments goes without them.
+     */
+    @Override
+    public List<String> arguments(Path dir, String command) {
+        return MavenActions.argumentsFor(dir, command);
+    }
+
+    @Override
+    public BuildExecution startWith(Path dir, List<String> arguments, BuildOutput output, BuildProgress progress) {
+        return MavenGoals.start(dir, arguments, output, progress);
+    }
+
     @Override
     public BuildOutput.Kind lineKind(String line) {
         return MavenGoals.lineKind(line);

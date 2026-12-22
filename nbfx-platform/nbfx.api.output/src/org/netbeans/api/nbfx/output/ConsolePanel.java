@@ -86,6 +86,36 @@ public interface ConsolePanel {
     void setRerun(Runnable rerun);
 
     /**
+     * Tells the Output window how to run again what fills this console with other parameters: its
+     * <em>Re-run with Different Parameters</em> action calls {@code rerunWith} on the user
+     * interface thread - it asks the user for them, in the way of the tool behind the console,
+     * and starts the activity -, and is disabled without one or while a {@linkplain #startRun run}
+     * is going on. Kept as {@link #setRerun} keeps its action, so it should hold no more.
+     * <p>
+     * The default implementation does nothing: a console without the action.
+     *
+     * @param rerunWith asks for the parameters and starts the activity, or {@code null} when it
+     *                  cannot be
+     * @since 1.4
+     */
+    default void setRerunWith(Runnable rerunWith) {
+    }
+
+    /**
+     * Tells the Output window how to show the settings of the tool behind this console - the
+     * build tool of the build that fills it -: its <em>Build Tool Settings</em> action calls
+     * {@code settings} on the user interface thread, and is disabled without one. Kept as
+     * {@link #setRerun} keeps its action, so it should hold no more.
+     * <p>
+     * The default implementation does nothing: a console without the action.
+     *
+     * @param settings shows the settings of the tool, or {@code null} when it has none
+     * @since 1.4
+     */
+    default void setToolSettings(Runnable settings) {
+    }
+
+    /**
      * Tells the Output window that an activity started filling this console and how to stop it:
      * its <em>Stop</em> action calls {@code stop} on the user interface thread until the returned
      * run is {@linkplain ConsoleRun#finish() finished}. A run starting while another is going on

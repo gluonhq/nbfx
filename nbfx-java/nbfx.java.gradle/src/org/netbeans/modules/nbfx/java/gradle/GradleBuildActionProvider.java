@@ -70,6 +70,12 @@ public final class GradleBuildActionProvider implements BuildActionProvider {
         return GradleTasks.start(dir, List.of(tasks), output, progress);
     }
 
+    /** The tasks and options the user made of those of a command: run as the tasks of a command are. */
+    @Override
+    public BuildExecution startWith(Path dir, List<String> arguments, BuildOutput output, BuildProgress progress) {
+        return GradleTasks.start(dir, arguments, output, progress);
+    }
+
     private static String[] tasks(String command) {
         return switch (command) {
             case BuildCommands.BUILD -> new String[] {"build"};

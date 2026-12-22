@@ -37,7 +37,9 @@ public final class GradleTasks {
 
     /**
      * Starts {@code tasks} in the project at {@code dir}, streaming the build's log to
-     * {@code output} and reporting to {@code progress}.
+     * {@code output} and reporting to {@code progress}. Since 1.2 the tasks may come with options,
+     * as on the command line of {@code gradle} ({@code test --tests Name}, {@code --info},
+     * {@code -Pname=value}).
      *
      * @return the running build, to cancel it
      */

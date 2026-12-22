@@ -55,6 +55,20 @@ public final class MavenGoals {
     }
 
     /**
+     * Starts {@code mvn} in the project at {@code dir} with {@code arguments} - goals, properties,
+     * options, as on its command line -, streaming the build's output to {@code output} and
+     * reporting to {@code progress}.
+     *
+     * @return the running build, to cancel it
+     * @since 1.2
+     */
+    public static BuildExecution start(Path dir, List<String> arguments, BuildOutput output, BuildProgress progress) {
+        List<String> with = List.copyOf(arguments);
+        return BuildProcesses.start("maven", () -> List.of(MavenActions.forArguments(dir, with)),
+                output, progress, MavenGoals::lineKind);
+    }
+
+    /**
      * What a line of the {@code mvn} process is, for the colour the Output window gives it: its
      * {@code [ERROR]} or {@code [WARNING]} prefix, the line announcing a plugin goal, the result.
      *

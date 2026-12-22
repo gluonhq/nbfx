@@ -79,7 +79,12 @@ final class GradleBuild implements BuildExecution {
             try (ProjectConnection connection = connector.connect()) {
                 output.append("Connected. Running: " + String.join(" ", tasks) + "\n", Kind.MUTED);
                 BuildLauncher launcher = connection.newBuild();
-                launcher.forTasks(tasks);
+                if (java.util.Arrays.stream(tasks).anyMatch(argument -> argument.startsWith("-"))) {
+                    // A command line with options: Gradle reads the tasks among them.
+                    launcher.withArguments(tasks);
+                } else {
+                    launcher.forTasks(tasks);
+                }
                 launcher.setStandardOutput(outputStream(GradleOutput::lineKind));
                 launcher.setStandardError(outputStream(line -> Kind.ERROR));
                 // Not coloured: through the Tooling API, colours come with Gradle's rich console, which

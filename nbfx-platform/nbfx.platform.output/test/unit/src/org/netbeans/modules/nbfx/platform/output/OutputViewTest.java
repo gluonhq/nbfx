@@ -1010,6 +1010,51 @@ public class OutputViewTest {
         });
     }
 
+    /** The actions of the tool behind a console: each enabled once the console has it, Re-run With not while it runs. */
+    @Test
+    public void theToolOfAConsoleGivesItsActions() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleRegistry output = new ConsoleRegistry();
+            OutputView view = new OutputView(output, new OutputSettings());
+            assertTrue(view.rerunWithButton().isDisable());
+            assertTrue(view.toolSettingsButton().isDisable());
+
+            AtomicInteger asked = new AtomicInteger();
+            AtomicInteger shown = new AtomicInteger();
+            ConsoleModel build = output.console("Build");
+            assertTrue(view.rerunWithButton().isDisable());
+            assertTrue(view.toolSettingsButton().isDisable());
+            build.setRerunWith(asked::incrementAndGet);
+            build.setToolSettings(shown::incrementAndGet);
+            assertFalse(view.rerunWithButton().isDisable());
+            assertFalse(view.toolSettingsButton().isDisable());
+            view.rerunWithButton().fire();
+            view.toolSettingsButton().fire();
+            assertEquals(1, asked.get());
+            assertEquals(1, shown.get());
+
+            // Running: the settings can be seen, the build not started again.
+            ConsoleRun run = build.startRun(null);
+            assertTrue(view.rerunWithButton().isDisable());
+            assertFalse(view.toolSettingsButton().isDisable());
+            run.finish();
+            assertFalse(view.rerunWithButton().isDisable());
+
+            // Another console has no tool behind it.
+            output.console("Debug");
+            assertTrue(view.rerunWithButton().isDisable());
+            assertTrue(view.toolSettingsButton().isDisable());
+            view.tabs().getSelectionModel().select(0);
+            assertFalse(view.rerunWithButton().isDisable());
+
+            // A closed console forgets them, with what they hold.
+            output.close(build);
+            assertNull(build.rerunWithProperty().get());
+            assertNull(build.toolSettingsProperty().get());
+            return null;
+        });
+    }
+
     @Test
     public void closingATabForgetsItsConsole() throws Exception {
         JavaFxTestSupport.onFx(() -> {

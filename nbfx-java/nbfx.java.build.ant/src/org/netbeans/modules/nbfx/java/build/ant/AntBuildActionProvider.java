@@ -73,6 +73,17 @@ public final class AntBuildActionProvider implements BuildActionProvider {
         return build;
     }
 
+    /**
+     * The targets the user made of those of a command, run in-process as they are; of the options
+     * of the {@code ant} command, {@code -Dname=value} sets a property and the others are ignored.
+     */
+    @Override
+    public BuildExecution startWith(Path dir, List<String> arguments, BuildOutput output, BuildProgress progress) {
+        AntBuild build = new AntBuild(dir, arguments.toArray(String[]::new), output, progress);
+        build.start();
+        return build;
+    }
+
     private static String[] targets(Path dir, String command) {
         boolean netbeansModule = Files.isRegularFile(dir.resolve("nbproject").resolve("project.xml"));
         if (netbeansModule) {

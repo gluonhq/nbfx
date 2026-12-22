@@ -143,6 +143,14 @@ final class OutputView extends BorderPane {
         return rerun;
     }
 
+    Button rerunWithButton() {
+        return rerunWith;
+    }
+
+    Button toolSettingsButton() {
+        return toolSettings;
+    }
+
     /** The tool bar buttons, in order, for tests. */
     List<Button> toolBarButtons() {
         return List.of(rerun, rerunWith, stop, toolSettings);
@@ -210,10 +218,18 @@ final class OutputView extends BorderPane {
                 run.stop();
             }
         });
-        // TODO needs the "run with parameters" dialog of the build tool behind the console
-        rerunWith.setDisable(true);
-        // TODO needs the options dialog page of the build tool behind the console
-        toolSettings.setDisable(true);
+        rerunWith.setOnAction(e -> {
+            Runnable action = selected == null ? null : selected.rerunWithProperty().get();
+            if (action != null) {
+                action.run();
+            }
+        });
+        toolSettings.setOnAction(e -> {
+            Runnable action = selected == null ? null : selected.toolSettingsProperty().get();
+            if (action != null) {
+                action.run();
+            }
+        });
         ToolBar bar = new ToolBar(rerun, rerunWith, stop, toolSettings);
         bar.setOrientation(Orientation.VERTICAL);
         bar.getStyleClass().add("output-toolbar");
@@ -226,21 +242,30 @@ final class OutputView extends BorderPane {
     private void select(ConsoleModel console) {
         if (selected != null) {
             selected.rerunProperty().removeListener(controlsListener);
+            selected.rerunWithProperty().removeListener(controlsListener);
+            selected.toolSettingsProperty().removeListener(controlsListener);
             selected.runProperty().removeListener(controlsListener);
         }
         selected = console;
         if (selected != null) {
             selected.rerunProperty().addListener(controlsListener);
+            selected.rerunWithProperty().addListener(controlsListener);
+            selected.toolSettingsProperty().addListener(controlsListener);
             selected.runProperty().addListener(controlsListener);
         }
         updateToolBar();
     }
 
-    /** Re-run needs a console that can run again and is not running; Stop one whose run can be stopped. */
+    /**
+     * Re-run and Re-run With need a console that can run again, each in its way, and is not
+     * running; Stop one whose run can be stopped; the tool's settings a console that has them.
+     */
     private void updateToolBar() {
         ConsoleModel.Run run = selected == null ? null : selected.runProperty().get();
         rerun.setDisable(selected == null || run != null || selected.rerunProperty().get() == null);
+        rerunWith.setDisable(selected == null || run != null || selected.rerunWithProperty().get() == null);
         stop.setDisable(run == null || !run.canStop());
+        toolSettings.setDisable(selected == null || selected.toolSettingsProperty().get() == null);
     }
 
     /**

@@ -111,6 +111,8 @@ final class ConsoleModel implements ConsolePanel {
     private Runnable shower;
     private Runnable delivery;
     private final ObjectProperty<Runnable> rerun = new SimpleObjectProperty<>(this, "rerun");
+    private final ObjectProperty<Runnable> rerunWith = new SimpleObjectProperty<>(this, "rerunWith");
+    private final ObjectProperty<Runnable> toolSettings = new SimpleObjectProperty<>(this, "toolSettings");
     private final ObjectProperty<Run> run = new SimpleObjectProperty<>(this, "run");
     /** Brings the Output window on screen; see {@link #show()}. */
     private final Consumer<ConsoleModel> revealer;
@@ -417,6 +419,16 @@ final class ConsoleModel implements ConsolePanel {
     }
 
     @Override
+    public void setRerunWith(Runnable action) {
+        FxThread.run(() -> rerunWith.set(action));
+    }
+
+    @Override
+    public void setToolSettings(Runnable action) {
+        FxThread.run(() -> toolSettings.set(action));
+    }
+
+    @Override
     public ConsoleRun startRun(Runnable stop) {
         return startRun(stop, null);
     }
@@ -433,6 +445,16 @@ final class ConsoleModel implements ConsolePanel {
         return rerun;
     }
 
+    /** How to run the activity again with other parameters, or {@code null}. Read on the JavaFX Application Thread. */
+    ObjectProperty<Runnable> rerunWithProperty() {
+        return rerunWith;
+    }
+
+    /** How to show the settings of the tool behind the console, or {@code null}. Read on the JavaFX Application Thread. */
+    ObjectProperty<Runnable> toolSettingsProperty() {
+        return toolSettings;
+    }
+
     /** The run filling the console, {@code null} when nothing runs. Read on the JavaFX Application Thread. */
     ObjectProperty<Run> runProperty() {
         return run;
@@ -441,6 +463,8 @@ final class ConsoleModel implements ConsolePanel {
     /** Forgets how to run again and what runs: the console was closed. Called on the JavaFX Application Thread. */
     void release() {
         rerun.set(null);
+        rerunWith.set(null);
+        toolSettings.set(null);
         run.set(null);
     }
 

@@ -26,6 +26,23 @@
         <apidef name="netbeansfx_output">NetBeansFX Output API</apidef>
     </apidefs>
     <changes>
+        <change id="output.toolactions">
+            <api name="netbeansfx_output"/>
+            <summary>The tool behind a console gives its Re-run With and its settings actions.</summary>
+            <version major="1" minor="4"/>
+            <date day="22" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ConsolePanel.setRerunWith(Runnable)</code> and
+                <code>ConsolePanel.setToolSettings(Runnable)</code>, default methods doing
+                nothing: what the <em>Re-run with Different Parameters</em> and the
+                <em>Build Tool Settings</em> actions of the Output window do for the console,
+                in its tool bar and its context menu. Each is disabled without its action, and
+                the first one while a run is going on, as <em>Re-run</em>.
+            </description>
+            <class package="org.netbeans.api.nbfx.output" name="ConsolePanel"/>
+        </change>
         <change id="output.input">
             <api name="netbeansfx_output"/>
             <summary>A run can read what the user types in its console.</summary>

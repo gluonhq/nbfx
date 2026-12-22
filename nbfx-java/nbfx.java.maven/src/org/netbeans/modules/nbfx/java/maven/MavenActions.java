@@ -234,6 +234,44 @@ public final class MavenActions {
         return Invocation.plain(dir, goals, properties).process(executable(dir));
     }
 
+    /**
+     * What {@code mvn} is given to run {@code command} in the project at {@code dir}, for the user
+     * to change: the arguments of the last of its {@linkplain #forCommand processes}, the command
+     * itself, without what every process here gets and {@link #forArguments} adds again.
+     * {@code null} when there is nothing to run.
+     */
+    public static List<String> argumentsFor(Path dir, String command) {
+        List<BuildProcess> processes = forCommand(dir, command);
+        if (processes == null || processes.isEmpty()) {
+            return null;
+        }
+        List<String> commandLine = processes.get(processes.size() - 1).commandLine();
+        List<String> arguments = new ArrayList<>(commandLine.subList(1, commandLine.size()));
+        arguments.remove("-D" + COLOR_PROPERTY + "=always");
+        arguments.remove("--batch-mode");
+        return arguments;
+    }
+
+    /**
+     * The process that runs {@code mvn} with {@code arguments}, as the user wrote them, in the
+     * project at {@code dir}: coloured and in batch mode as every process here, unless they say
+     * otherwise, and with the JDK of the IDE.
+     */
+    public static BuildProcess forArguments(Path dir, List<String> arguments) {
+        List<String> commandLine = new ArrayList<>();
+        commandLine.add(executable(dir));
+        boolean coloured = arguments.stream().anyMatch(a -> a.startsWith("-D" + COLOR_PROPERTY + "=")
+                || a.equals("--" + COLOR_OPTION) || a.startsWith("--" + COLOR_OPTION + "="));
+        if (!coloured) {
+            commandLine.add("-D" + COLOR_PROPERTY + "=always");
+        }
+        if (!arguments.contains("--batch-mode") && !arguments.contains("-B")) {
+            commandLine.add("--batch-mode");
+        }
+        commandLine.addAll(arguments);
+        return new BuildProcess(commandLine, dir, Invocation.plain(dir, List.of(), Map.of()).environment());
+    }
+
     /** The processes of {@code config}: the action it asks to run first, then itself. */
     private static List<BuildProcess> processes(Path dir, RunConfig config, String executable) {
         List<BuildProcess> processes = new ArrayList<>();

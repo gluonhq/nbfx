@@ -24,6 +24,8 @@ import org.netbeans.modules.nbfx.project.ui.api.BuildOutput.Kind;
 import org.netbeans.modules.nbfx.project.ui.api.BuildProgress;
 import java.io.File;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.tools.ant.BuildEvent;
 import org.apache.tools.ant.BuildException;
@@ -73,8 +75,26 @@ final class AntBuild implements BuildExecution {
             project.addBuildListener(new Listener(output, cancelled));
             ProjectHelper helper = ProjectHelper.getProjectHelper();
             project.addReference(ProjectHelper.PROJECTHELPER_REFERENCE, helper);
+            // What is not a target, when the user wrote the arguments: a property of the build
+            // is set before the build file is read, as ant does; no other option of the ant
+            // command means anything to a build that runs here and not as that command.
+            List<String> names = new ArrayList<>();
+            for (String argument : targets) {
+                int equals = argument.indexOf('=');
+                if (argument.startsWith("-D") && equals > 2) {
+                    project.setUserProperty(argument.substring(2, equals), argument.substring(equals + 1));
+                } else if (argument.startsWith("-")) {
+                    output.append("Ignored: " + argument + " (the build runs inside the IDE, not as the ant command)\n",
+                            Kind.WARNING);
+                } else {
+                    names.add(argument);
+                }
+            }
             helper.parse(project, buildFile);
-            for (String target : targets) {
+            if (names.isEmpty() && project.getDefaultTarget() != null) {
+                names.add(project.getDefaultTarget());
+            }
+            for (String target : names) {
                 if (cancelled.get()) {
                     break;
                 }

@@ -92,7 +92,31 @@ public class AntBuildTest {
     }
 
     /** Runs {@code target} and returns its output, each piece as {@code KIND[text]}, once {@code until} shows. */
+    /** With the arguments the user wrote: a property is set, the targets run, and another option of the ant command is ignored, aloud. */
+    @Test
+    public void runsTheTargetsAndPropertiesOfItsArguments() throws Exception {
+        Path dir = Files.createTempDirectory("nbfx-ant");
+        Files.writeString(dir.resolve("build.xml"),
+                "<project default='hello'>"
+                + "<property name='who' value='nobody'/>"
+                + "<target name='hello'><echo message='HELLO ${who}'/></target>"
+                + "<target name='bye'><echo message='BYE ${who}'/></target>"
+                + "</project>");
+
+        String both = run(dir, "BUILD SUCCESSFUL", "-Dwho=Duke=1", "-verbose", "hello", "bye");
+        assertTrue(both, both.contains("NORMAL[HELLO Duke=1]"));
+        assertTrue(both, both.contains("NORMAL[BYE Duke=1]"));
+        assertTrue(both, both.contains("WARNING[Ignored: -verbose"));
+
+        String none = run(dir, "BUILD SUCCESSFUL", new String[] {"-Dwho=Duke"});
+        assertTrue("without a target, the default one: " + none, none.contains("NORMAL[HELLO Duke]"));
+    }
+
     private static String run(Path dir, String target, String until) throws Exception {
+        return run(dir, until, new String[] {target});
+    }
+
+    private static String run(Path dir, String until, String... arguments) throws Exception {
         StringBuffer out = new StringBuffer();
         BuildOutput output = new BuildOutput() {
             @Override
@@ -122,7 +146,7 @@ public class AntBuildTest {
             public void finish() {
             }
         };
-        new AntBuild(dir, new String[] {target}, output, progress).start();
+        new AntBuild(dir, arguments, output, progress).start();
         long deadline = System.currentTimeMillis() + 30_000;
         while (System.currentTimeMillis() < deadline && out.indexOf(until) < 0) {
             Thread.sleep(50);
