@@ -116,7 +116,8 @@ final class GitCommits {
      * what git refuses it for: those it keeps that have changes not committed, staged or not,
      * and that {@code commit} has otherwise than the commit checked out; and those on disk that
      * it does not keep - ignored or not - where {@code commit} has a file and the commit checked
-     * out has none. By their paths in the repository, in their order. A change git would carry
+     * out has none - or has a file where {@code commit} has a folder: then that file, which is
+     * in the way of all the folder holds. By their paths in the repository, in their order. A change git would carry
      * along - of a file the two commits have the same - is not among them. None where git
      * cannot tell. Runs git and asks the disk: not for the FX thread.
      */
@@ -131,23 +132,55 @@ final class GitCommits {
         Set<String> notCommitted = new HashSet<>(List.of(changed.output().split("\0")));
         Set<String> lost = new TreeSet<>();
         String[] fields = between.output().split("\0");
+        // What the commit checked out keeps and the other has not: not in the way, git takes it away.
+        Set<String> leaves = new HashSet<>();
+        for (int i = 0; i + 1 < fields.length; i += 2) {
+            if (fields[i].startsWith("D")) {
+                leaves.add(fields[i + 1]);
+            }
+        }
         for (int i = 0; i + 1 < fields.length; i += 2) {
             String path = fields[i + 1];
             if (notCommitted.contains(path)) {
                 lost.add(path);
-            } else if (fields[i].startsWith("A") && onDisk(root, path)) {
+            } else if (fields[i].startsWith("A")) {
                 // Not kept, or it would be told as changed: one the commit would put its own over.
-                lost.add(path);
+                String inTheWay = inTheWay(root, path, leaves);
+                if (inTheWay != null) {
+                    lost.add(inTheWay);
+                }
             }
         }
         return List.copyOf(lost);
     }
 
-    private static boolean onDisk(Path root, String path) {
+    /**
+     * What is on disk where {@code path} is to be, and is not of {@code leaves}: the path
+     * itself, or the file that is where one of its folders is to be; {@code null} for nothing.
+     */
+    private static String inTheWay(Path root, String path, Set<String> leaves) {
         try {
-            return Files.exists(root.resolve(path), LinkOption.NOFOLLOW_LINKS);
+            String[] names = path.split("/");
+            String at = "";
+            for (int i = 0; i < names.length; i++) {
+                at = at.isEmpty() ? names[i] : at + "/" + names[i];
+                Path onDisk = root.resolve(at);
+                boolean last = i == names.length - 1;
+                if (!Files.exists(onDisk, LinkOption.NOFOLLOW_LINKS)) {
+                    return null;
+                }
+                if (last) {
+                    // A folder of files that leave is taken away with them.
+                    String within = at + "/";
+                    return leaves.stream().anyMatch(leaving -> leaving.startsWith(within)) ? null : at;
+                }
+                if (!Files.isDirectory(onDisk, LinkOption.NOFOLLOW_LINKS)) {
+                    return leaves.contains(at) ? null : at;
+                }
+            }
+            return null;
         } catch (RuntimeException notAPath) {
-            return false;
+            return null;
         }
     }
 

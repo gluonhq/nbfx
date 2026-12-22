@@ -349,12 +349,12 @@ final class GitHistoryTable {
 
     /** Selects the rows of what {@code rows} are of, and no other, as the user would: its host is told. */
     void select(List<Row> rows) {
+        // All at once: the host is not told of each on its way, to read what nobody waits for.
+        int[] found = rows.stream().map(this::find).filter(Objects::nonNull).mapToInt(view::getRow)
+                .filter(index -> index >= 0).distinct().toArray();
         view.getSelectionModel().clearSelection();
-        for (Row row : rows) {
-            TreeItem<Row> item = find(row);
-            if (item != null) {
-                view.getSelectionModel().select(item);
-            }
+        if (found.length > 0) {
+            view.getSelectionModel().selectIndices(found[0], java.util.Arrays.copyOfRange(found, 1, found.length));
         }
     }
 
