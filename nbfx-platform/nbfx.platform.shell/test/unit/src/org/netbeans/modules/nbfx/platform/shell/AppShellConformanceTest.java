@@ -45,7 +45,12 @@ import org.netbeans.api.nbfx.nodes.PropertiesProvider;
 import org.netbeans.api.nbfx.nodes.PropertySetModel;
 import org.netbeans.api.nbfx.nodes.SimplePropertyModel;
 import org.netbeans.api.nbfx.nodes.SimplePropertySetModel;
+import org.netbeans.api.nbfx.output.ConsoleInput;
+import org.netbeans.api.nbfx.output.ConsolePanel;
+import org.netbeans.api.nbfx.output.ConsoleRun;
 import org.netbeans.api.nbfx.output.OutputConsole;
+import org.netbeans.api.nbfx.output.OutputKind;
+import org.netbeans.api.nbfx.output.OutputWriter;
 import org.netbeans.api.nbfx.views.ViewAreaRegistry;
 import org.netbeans.api.nbfx.wizard.WizardDisplayer;
 import org.netbeans.api.nbfx.wizard.WizardRegistry;
@@ -219,6 +224,65 @@ public class AppShellConformanceTest {
             assertNotNull("the platform provides the wizard displayer", WizardDisplayer.getDefault());
             return null;
         });
+    }
+
+    /**
+     * The output contract, as a downstream product uses it: with imports of the API only, and
+     * from a thread of its own, as an activity that fills a console is on one.
+     */
+    @Test
+    public void theOutputContractWorksWithItsApiAlone() throws Exception {
+        OutputConsole output = Lookup.getDefault().lookup(OutputConsole.class);
+        assertNotNull("the platform provides the output consoles", output);
+        ConsolePanel console = output.console("conformance.contract", "Conformance");
+        assertEquals("Conformance", console.getName());
+        assertSame("a console by its id", console, output.console("conformance.contract", "Conformance"));
+        assertNotSame("the name is not what makes a console", console,
+                output.console("conformance.other", "Conformance"));
+
+        AtomicBoolean followed = new AtomicBoolean();
+        Thread activity = new Thread(() -> {
+            // What a run is: it can be stopped and reads what is typed, until it is finished.
+            ConsoleRun run = console.startRun(() -> {
+            }, new ConsoleInput() {
+                @Override
+                public void write(String text) {
+                }
+            });
+            console.setRerun(() -> {
+            });
+            console.setRerunWith(() -> {
+            });
+            console.setToolSettings(() -> {
+            });
+            // Text by kind, with the escape sequences of a terminal read and not shown.
+            console.append("plain\n");
+            console.append("warned\n", OutputKind.WARNING);
+            console.append("\u001B[1;32mgreen\u001B[0m\n", OutputKind.SUCCESS);
+            // A link, given with its text.
+            console.append("at ", OutputKind.ERROR);
+            console.append("Main.java:3", OutputKind.ERROR, () -> followed.set(true));
+            console.append("\n", OutputKind.ERROR);
+            // What prints to a writer and knows nothing of consoles.
+            OutputWriter out = console.writer();
+            OutputWriter err = console.writer(OutputKind.ERROR);
+            out.println("printed");
+            out.printf("%d of %d%n", 1, 2);
+            err.println("Other.java:5", () -> followed.set(true));
+            out.close();
+            run.finish();
+            run.finish();
+        }, "conformance-output");
+        activity.start();
+        activity.join(10_000);
+        assertFalse("the activity ended", activity.isAlive());
+        assertEquals("plain\nwarned\ngreen\nat Main.java:3\nprinted\n1 of 2\nOther.java:5\n", console.text());
+
+        console.clear();
+        assertEquals("", console.text());
+        // With nothing left to do on the JavaFX thread: what the console was told arrived there.
+        JavaFxTestSupport.onFx(() -> null);
+        assertFalse("a link opens when followed, not when written", followed.get());
     }
 
     /** The API-only property fixture a downstream product can write. */

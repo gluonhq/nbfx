@@ -60,6 +60,30 @@ public interface ConsolePanel {
         append(text, kind);
     }
 
+    /**
+     * A writer onto this console, for what prints to a writer and not to a console: its text is
+     * appended as {@link OutputKind#NORMAL}. Each call gives a new writer.
+     *
+     * @return the writer, never {@code null}
+     * @since 1.5
+     */
+    default OutputWriter writer() {
+        return writer(OutputKind.NORMAL);
+    }
+
+    /**
+     * A writer onto this console whose text is appended as {@code kind}: one for the output of
+     * an activity and one, of {@link OutputKind#ERROR}, for its errors. Each call gives a new
+     * writer, and the writers of a console can be used at once.
+     *
+     * @param kind what the text of the writer is; {@code null} is {@link OutputKind#NORMAL}
+     * @return the writer, never {@code null}
+     * @since 1.5
+     */
+    default OutputWriter writer(OutputKind kind) {
+        return new OutputWriter(this, kind);
+    }
+
     /** Clears the console. */
     void clear();
 

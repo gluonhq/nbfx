@@ -34,8 +34,12 @@
     <p>
       The <b>nbfx Output API</b> is the contract of the output consoles: the
       <a href="@TOP@/org/netbeans/api/nbfx/output/OutputConsole.html">OutputConsole</a> service, the
-      <a href="@TOP@/org/netbeans/api/nbfx/output/ConsolePanel.html">ConsolePanel</a> handles it gives out and the
-      <a href="@TOP@/org/netbeans/api/nbfx/output/ConsoleRun.html">ConsoleRun</a> of an activity writing to one.
+      <a href="@TOP@/org/netbeans/api/nbfx/output/ConsolePanel.html">ConsolePanel</a> handles it gives out, the
+      <a href="@TOP@/org/netbeans/api/nbfx/output/OutputWriter.html">OutputWriter</a> onto one, the
+      <a href="@TOP@/org/netbeans/api/nbfx/output/OutputKind.html">OutputKind</a> and the
+      <a href="@TOP@/org/netbeans/api/nbfx/output/OutputLink.html">OutputLink</a> of its text, and the
+      <a href="@TOP@/org/netbeans/api/nbfx/output/ConsoleRun.html">ConsoleRun</a> and the
+      <a href="@TOP@/org/netbeans/api/nbfx/output/ConsoleInput.html">ConsoleInput</a> of an activity writing to one.
     </p>
   </answer>
 
@@ -46,8 +50,14 @@
       from any thread, and an activity tells its console how to run it again and, from its start to
       its end, how to stop it. The platform's Output window (<code>platform.output</code>, an
       implementation module that publishes nothing) provides the service and shows the consoles.
-      Text is appended as a kind - normal, error, warning, success, muted - which the theme
-      colours. Writers, hyperlinks and folds are not part of the contract yet.
+      Text is appended as a kind - normal, error, warning, success, muted, input - which the theme
+      colours, and its writer may say that a stretch of it is a link and where it leads: the
+      Output window looks for none. What prints to a writer gets an <code>OutputWriter</code>
+      of a kind from its console. An activity that reads what its user types gives a
+      <code>ConsoleInput</code> with its run, and the tool behind a console gives it the actions
+      to run again with other parameters and to show its settings. The escape sequences that
+      colour the text of a terminal are read by the Output window, with nothing in the contract
+      for them. Folds are not part of the contract.
     </p>
   </answer>
 
@@ -56,11 +66,19 @@
       <li>Build and Run commands stream the tool output into a console and show it.</li>
       <li>A build tells its console how to run it again and how to stop it.</li>
       <li>A build marks its errors, its warnings and its result, which the Output window colours by theme.</li>
+      <li>A build makes the file and line of a compiler error a link that opens the editor there.</li>
+      <li>A program run from the application reads what the user types in its console.</li>
+      <li>The logger of a tool, or the pump of a process, prints to the writer of a console.</li>
+      <li>A build tool gives its console the actions to run again with other arguments and to show its settings.</li>
     </ul>
   </answer>
 
   <answer id="arch-quality">
-    <p>The contract is exercised by the tests of its implementation and of the build runner. The API is under development.</p>
+    <p>
+      The defaults of the contract and its writer have unit tests here; the contract is exercised by the tests of
+      its implementation and of the build runner, and by the AppShell conformance fixture, with imports of the
+      API only.
+    </p>
   </answer>
 
   <answer id="dep-jrejdk">
@@ -92,7 +110,11 @@
   </answer>
 
   <answer id="exec-threading">
-    <p>Every method of the contract is safe to call from any thread.</p>
+    <p>
+      Every method of the consoles and of their writers is safe to call from any thread. What a client gives a
+      console - the actions to run again and to stop, a link, the input of a run - is called on the user
+      interface thread, and must not wait.
+    </p>
   </answer>
 
   <answer id="perf-startup">

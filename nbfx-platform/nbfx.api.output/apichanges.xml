@@ -26,6 +26,28 @@
         <apidef name="netbeansfx_output">NetBeansFX Output API</apidef>
     </apidefs>
     <changes>
+        <change id="output.writer">
+            <api name="netbeansfx_output"/>
+            <summary>A console gives writers, for what prints to a writer and not to a console.</summary>
+            <version major="1" minor="5"/>
+            <date day="23" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>OutputWriter</code>, a <code>PrintWriter</code> that appends what is
+                printed to its console as text of one <code>OutputKind</code>, and
+                <code>ConsolePanel.writer()</code> and
+                <code>ConsolePanel.writer(OutputKind)</code>, default methods that give one.
+                <code>OutputWriter.print(String, OutputLink)</code> and
+                <code>println(String, OutputLink)</code> print a link. A line ends with a line
+                feed on every platform, nothing is kept back until a flush, and closing the
+                writer leaves the console as it is. With it the contract of the consoles is
+                whole: text by kind, links, input, the runs and the actions of the tool of a
+                console.
+            </description>
+            <class package="org.netbeans.api.nbfx.output" name="OutputWriter"/>
+            <class package="org.netbeans.api.nbfx.output" name="ConsolePanel"/>
+        </change>
         <change id="output.toolactions">
             <api name="netbeansfx_output"/>
             <summary>The tool behind a console gives its Re-run With and its settings actions.</summary>
