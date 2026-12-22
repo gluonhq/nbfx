@@ -36,7 +36,9 @@ import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseEvent;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 import jfx.incubator.scene.control.richtext.RichTextArea;
 import jfx.incubator.scene.control.richtext.TextPos;
@@ -49,9 +51,10 @@ import org.openide.util.RequestProcessor;
 
 /**
  * The content of a console tab: the console text in a read-only {@link RichTextArea} over a
- * {@link ConsoleTextModel}, with the context menu and the keys of NetBeans' Output window. New
- * text scrolls into view as long as the caret sits at the end, so moving the caret up to read
- * stops the view from following the output.
+ * {@link ConsoleTextModel}, with the context menu and the keys of NetBeans' Output window, and a
+ * {@linkplain ConsoleFindBar find bar} under it. New text scrolls into view as long as the caret
+ * sits at the end, so moving the caret up to read - or to a match of what is looked for - stops
+ * the view from following the output.
  */
 final class ConsolePane extends StackPane {
 
@@ -60,10 +63,6 @@ final class ConsolePane extends StackPane {
 
     private static final KeyCombination COPY = shortcut(KeyCode.C);
     private static final KeyCombination PASTE = shortcut(KeyCode.V);
-    private static final KeyCombination FIND = shortcut(KeyCode.F);
-    private static final KeyCombination FIND_NEXT = shortcut(KeyCode.G);
-    private static final KeyCombination FIND_PREVIOUS =
-            new KeyCodeCombination(KeyCode.G, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN);
     private static final KeyCombination FILTER = new KeyCodeCombination(KeyCode.G, KeyCombination.CONTROL_DOWN);
 
     private final ConsoleModel console;
@@ -71,6 +70,7 @@ final class ConsolePane extends StackPane {
     private final Runnable close;
     private final ConsoleTextModel text = new ConsoleTextModel();
     private final RichTextArea area = new RichTextArea(text);
+    private final ConsoleFindBar findBar = new ConsoleFindBar(area, text);
     /** Kept in a field so that {@link #dispose} can remove it from the shared settings. */
     private final ChangeListener<Number> fontSizeListener = (obs, was, now) -> text.setFontSize(now.doubleValue());
 
@@ -96,7 +96,8 @@ final class ConsolePane extends StackPane {
         area.wrapTextProperty().bind(settings.wrapTextProperty());
         text.setFontSize(settings.fontSizeProperty().get());
         settings.fontSizeProperty().addListener(fontSizeListener);
-        getChildren().add(area);
+        VBox.setVgrow(area, Priority.ALWAYS);
+        getChildren().add(new VBox(area, findBar));
         sceneProperty().addListener((obs, oldScene, scene) -> {
             if (oldScene != null) {
                 oldScene.getProperties().removeListener(themeListener);
@@ -133,6 +134,11 @@ final class ConsolePane extends StackPane {
     /** The text area, for tests. */
     RichTextArea textArea() {
         return area;
+    }
+
+    /** The find bar, for tests. */
+    ConsoleFindBar findBar() {
+        return findBar;
     }
 
     /** The text model, for tests. */
@@ -223,8 +229,20 @@ final class ConsolePane extends StackPane {
         });
     }
 
-    /** Runs the {@linkplain OutputCommands command} whose shortcut, as the keymap has it, was pressed. */
+    /**
+     * Runs the {@linkplain OutputCommands command} whose shortcut, as the keymap has it, was
+     * pressed, or finds: the keys of Find, Find Next and Find Previous are the find bar's.
+     */
     private void keyPressed(KeyEvent event) {
+        Runnable find = ConsoleFindBar.findShortcut().match(event) ? findBar::open
+                : ConsoleFindBar.findNextShortcut().match(event) ? findBar::findNext
+                : ConsoleFindBar.findPreviousShortcut().match(event) ? findBar::findPrevious
+                : event.getCode() == KeyCode.ESCAPE && findBar.isOpen() ? findBar::close : null;
+        if (find != null) {
+            find.run();
+            event.consume();
+            return;
+        }
         for (ConsoleCommand command : OutputCommands.all()) {
             KeyCombination shortcut = command.shortcut();
             if (shortcut != null && shortcut.match(event)) {
@@ -262,10 +280,10 @@ final class ConsolePane extends StackPane {
         // TODO needs console input (the process's stdin)
         MenuItem paste = todo("CTX_Paste", PASTE);
 
-        // TODO Find and Filter need the output find bar / filter dialog
-        MenuItem find = todo("CTX_Find", FIND);
-        MenuItem findNext = todo("CTX_FindNext", FIND_NEXT);
-        MenuItem findPrevious = todo("CTX_FindPrevious", FIND_PREVIOUS);
+        MenuItem find = item("CTX_Find", null, findBar::open);
+        MenuItem findNext = item("CTX_FindNext", null, findBar::findNext);
+        MenuItem findPrevious = item("CTX_FindPrevious", null, findBar::findPrevious);
+        // TODO Filter needs the filter of the lines shown
         MenuItem filter = todo("CTX_Filter", FILTER);
 
         CheckMenuItem wrap = new CheckMenuItem(message("CTX_WrapText"));
@@ -292,6 +310,9 @@ final class ConsolePane extends StackPane {
                 new SeparatorMenuItem(), folds);
         menu.setOnShowing(e -> {
             // The shortcuts as the keymap has them now.
+            find.setAccelerator(ConsoleFindBar.findShortcut());
+            findNext.setAccelerator(ConsoleFindBar.findNextShortcut());
+            findPrevious.setAccelerator(ConsoleFindBar.findPreviousShortcut());
             wrap.setAccelerator(OutputCommands.WRAP_TEXT.shortcut());
             larger.setAccelerator(OutputCommands.LARGER_FONT.shortcut());
             smaller.setAccelerator(OutputCommands.SMALLER_FONT.shortcut());

@@ -125,6 +125,19 @@
     -fx-fill: -nbfx-editor-selection;
 }
 
+/* A match of what the find bar looks for, as in the code editor. */
+.output-console .output-find-match {
+    -fx-fill: -nbfx-editor-search-match;
+    -fx-stroke: -nbfx-editor-search-match;
+}
+
+/* The match the search is at: in the colour of the selection, which is on it and is not drawn
+   while the keyboard is in the find bar. */
+.output-console .output-find-current {
+    -fx-fill: -nbfx-editor-selection;
+    -fx-stroke: -nbfx-editor-selection;
+}
+
 /* What is behind text a writer asked to be drawn with its colours swapped, with an escape
    sequence: the colour of the text - one of the 16 of the theme, by its index, or that of its
    kind -, with the text in the colour of the console. A colour asked for behind the text is a
@@ -212,4 +225,74 @@
 .output-console > .vflow > .scroll-bar:horizontal:pressed > .thumb,
 .output-console > .vflow > .scroll-bar:vertical:pressed > .thumb {
     -fx-background-color: transparent, -nbfx-thumb-pressed;
+}
+
+/* The find bar under a console: the one of the code editor. */
+.output-find-bar {
+    -fx-background-color: -nbfx-track;
+    -fx-border-color: -nbfx-editor-bar-border transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+    -fx-padding: 2 2 2 6;
+    -fx-spacing: 2;
+}
+
+.output-find-bar > .find-label {
+    -fx-font-size: 0.9em;
+    -fx-text-fill: -nbfx-editor-text;
+    -fx-padding: 0 4 0 0;
+}
+
+.output-find-bar:not-found > .find-field {
+    -fx-text-fill: -nbfx-editor-text-error;
+}
+
+.output-find-bar > .find-tool-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 3;
+    -fx-padding: 2;
+}
+
+.output-find-bar > .find-tool-button:hover {
+    -fx-background-color: -nbfx-hover;
+}
+
+.output-find-bar > .find-tool-button:armed,
+.output-find-bar > .find-tool-button:selected {
+    -fx-background-color: -nbfx-pressed;
+}
+
+.output-find-bar > .find-tool-button:selected:hover {
+    -fx-background-color: -nbfx-editor-button-selected-hover;
+}
+
+.output-find-bar > .separator {
+    -fx-padding: 0 3 0 3;
+}
+
+.output-find-bar > .find-counter {
+    -fx-font-size: 0.85em;
+    -fx-text-fill: -nbfx-text-muted;
+    -fx-padding: 0 4 0 8;
+}
+
+.output-find-bar:not-found > .find-counter {
+    -fx-text-fill: -nbfx-editor-text-error;
+}
+
+.output-find-bar > .find-close {
+    -fx-background-color: transparent;
+    -fx-background-radius: 3;
+    -fx-font-size: 0.9em;
+    -fx-text-fill: -nbfx-text-muted;
+    -fx-padding: 1 5 1 5;
+}
+
+.output-find-bar > .find-close:hover {
+    -fx-background-color: -nbfx-danger-soft;
+    -fx-text-fill: -nbfx-on-accent;
+}
+
+.output-find-bar > .find-close:armed {
+    -fx-background-color: -nbfx-danger-pressed;
+    -fx-text-fill: -nbfx-on-accent;
 }

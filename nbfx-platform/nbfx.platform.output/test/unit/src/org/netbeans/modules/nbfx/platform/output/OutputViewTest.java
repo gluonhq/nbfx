@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
 import javafx.css.PseudoClass;
 import javafx.event.Event;
 import javafx.event.EventType;
@@ -56,6 +57,8 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
+import jfx.incubator.scene.control.richtext.RichTextArea;
+import jfx.incubator.scene.control.richtext.TextPos;
 import org.junit.Test;
 import org.netbeans.api.nbfx.actions.KeyMap;
 import org.netbeans.api.nbfx.icons.ThemedImageView;
@@ -182,6 +185,146 @@ public class OutputViewTest {
             assertTrue(faint, faint.contains("-fx-fill: -nbfx-output-muted;"));
             String green = model.inlineStyle(2, 1);
             assertTrue(green, green.contains("-fx-fill: -nbfx-output-ansi-green;"));
+            return null;
+        });
+    }
+
+    /** What is looked for is found in every line, as the model has it and as text is appended to it. */
+    @Test
+    public void theModelFindsInTheTextAndInWhatIsAppended() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleTextModel model = new ConsoleTextModel();
+            AtomicInteger changes = new AtomicInteger();
+            model.setOnMatchesChanged(changes::incrementAndGet);
+            model.append("error: an Error\nno match\nerr", OutputKind.NORMAL);
+
+            model.setFind(Pattern.compile(Pattern.quote("error"), Pattern.CASE_INSENSITIVE));
+            assertEquals(List.of(new ConsoleTextModel.Match(0, 0, 5), new ConsoleTextModel.Match(0, 10, 15)),
+                    model.matches());
+            assertEquals(0, changes.get());
+
+            // The last line is looked in again, with what was appended to it, and so are the new ones.
+            model.append("or\nplain\nERROR error", OutputKind.ERROR);
+            assertEquals(List.of(new ConsoleTextModel.Match(0, 0, 5), new ConsoleTextModel.Match(0, 10, 15),
+                    new ConsoleTextModel.Match(2, 0, 5), new ConsoleTextModel.Match(4, 0, 5),
+                    new ConsoleTextModel.Match(4, 6, 11)), model.matches());
+            assertEquals(1, changes.get());
+            model.append(" and nothing more\n", OutputKind.NORMAL);
+            assertEquals("text without a match changes none", 1, changes.get());
+            assertEquals(5, model.matches().size());
+
+            model.setFind(Pattern.compile("error"));
+            assertEquals(3, model.matches().size());
+            // A match is not empty, and is within a line.
+            model.setFind(Pattern.compile("x*"));
+            assertEquals(List.of(), model.matches());
+            model.setFind(Pattern.compile("more\\s+"));
+            assertEquals(List.of(), model.matches());
+
+            model.setFind(Pattern.compile("o+"));
+            int found = model.matches().size();
+            assertTrue(found > 0);
+            model.clear();
+            assertEquals(List.of(), model.matches());
+            assertEquals(2, changes.get());
+            model.append("foo", OutputKind.NORMAL);
+            assertEquals(List.of(new ConsoleTextModel.Match(0, 1, 3)), model.matches());
+            model.setFind(null);
+            assertEquals(List.of(), model.matches());
+            return null;
+        });
+    }
+
+    /**
+     * The find bar of a console: the key of Find opens it, what is typed is selected where it is
+     * found, the keys go from match to match around the ends, and Esc closes it.
+     */
+    @Test
+    public void theFindBarGoesFromMatchToMatch() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleRegistry output = new ConsoleRegistry();
+            OutputView view = new OutputView(output, new OutputSettings());
+            Stage stage = new Stage();
+            stage.setScene(themed(new Scene(view, 600, 300)));
+            stage.show();
+            try {
+                ConsolePanel run = output.console("Run");
+                run.append("\u001B[1mCompiling\u001B[m 3 files\nwarning: one\nWarning: two\n");
+                ConsolePane pane = (ConsolePane) view.tabs().getTabs().get(0).getContent();
+                ConsoleFindBar bar = pane.findBar();
+                RichTextArea area = pane.textArea();
+                area.select(TextPos.ZERO);
+                assertFalse(bar.isOpen());
+
+                press(pane, KeyCode.F);
+                assertTrue(bar.isOpen());
+                assertEquals("", bar.counterText());
+
+                bar.field().setText("warning");
+                assertEquals("the first match from the caret is selected", TextPos.ofLeading(1, 0), area.getSelection().getMin());
+                assertEquals(TextPos.ofLeading(1, 7), area.getSelection().getMax());
+                assertEquals("1 of 2 matches", bar.counterText());
+                assertEquals("the match the search is at is marked apart",
+                        new ConsoleTextModel.Match(1, 0, 7), pane.textModel().currentMatch());
+
+                bar.findNext();
+                assertEquals(TextPos.ofLeading(2, 0), area.getSelection().getMin());
+                assertEquals("2 of 2 matches", bar.counterText());
+                bar.findNext();
+                assertEquals("around the end", TextPos.ofLeading(1, 0), area.getSelection().getMin());
+                bar.findPrevious();
+                assertEquals("around the start", TextPos.ofLeading(2, 0), area.getSelection().getMin());
+                Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.F3, true, false, false, false));
+                assertEquals("Shift+F3 in the text", TextPos.ofLeading(1, 0), area.getSelection().getMin());
+                Event.fireEvent(bar.field(), new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ENTER, false, false, false, false));
+                assertEquals("Enter in the field", TextPos.ofLeading(2, 0), area.getSelection().getMin());
+
+                // The text is looked in without its escape sequences.
+                bar.field().setText("compiling 3");
+                assertEquals(TextPos.ofLeading(0, 0), area.getSelection().getMin());
+                assertEquals(TextPos.ofLeading(0, 11), area.getSelection().getMax());
+                assertEquals("1 of 1 matches", bar.counterText());
+
+                bar.matchCaseToggle().setSelected(true);
+                assertEquals("No matches", bar.counterText());
+                assertTrue(bar.getPseudoClassStates().contains(PseudoClass.getPseudoClass("not-found")));
+                bar.matchCaseToggle().setSelected(false);
+                bar.regexToggle().setSelected(true);
+                bar.field().setText("[wW]arning: (");
+                assertEquals("Invalid regular expression", bar.counterText());
+                bar.field().setText("^[wW]arning: \\w+$");
+                assertEquals(2, pane.textModel().matches().size());
+
+                // Output that comes while the bar is open is looked in, and the selection stays.
+                TextPos selected = area.getSelection().getMin();
+                run.append("warning: three\n");
+                assertEquals(3, pane.textModel().matches().size());
+                assertEquals(selected, area.getSelection().getMin());
+                assertTrue(bar.counterText(), bar.counterText().endsWith("of 3 matches"));
+
+                // The caret off a match: the count alone.
+                area.select(TextPos.ZERO);
+                assertEquals("3 matches", bar.counterText());
+                assertNull(pane.textModel().currentMatch());
+
+                Event.fireEvent(bar.field(), new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ESCAPE, false, false, false, false));
+                assertFalse(bar.isOpen());
+                assertEquals("the marks go with the bar", List.of(), pane.textModel().matches());
+
+                // Find Next with the bar closed opens it on what was looked for last.
+                Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.F3, false, false, false, false));
+                assertTrue(bar.isOpen());
+                assertEquals(3, pane.textModel().matches().size());
+
+                // Find on a selection of one line looks for it.
+                area.select(TextPos.ofLeading(0, 0), TextPos.ofLeading(0, 9));
+                bar.regexToggle().setSelected(false);
+                press(pane, KeyCode.F);
+                assertEquals("Compiling", bar.field().getText());
+                assertEquals("1 of 1 matches", bar.counterText());
+            } finally {
+                stage.hide();
+            }
             return null;
         });
     }
