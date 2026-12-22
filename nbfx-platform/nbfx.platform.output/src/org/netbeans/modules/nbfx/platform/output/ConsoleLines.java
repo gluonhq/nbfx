@@ -24,7 +24,8 @@ import org.netbeans.api.nbfx.output.OutputKind;
 
 /**
  * The lines of a console, as the Output view shows them: the appended text cut at its line breaks,
- * each line keeping the {@linkplain OutputKind kind} its stretches of text were appended as.
+ * each line keeping the {@linkplain OutputKind kind} its stretches of text were appended as and
+ * the {@linkplain AnsiStyle style} their writer asked for.
  * There is always a last line, empty after a line break, which the next append continues. Not
  * thread-safe: the view owns it on the JavaFX Application Thread.
  */
@@ -38,26 +39,36 @@ final class ConsoleLines {
     record Change(int line, int offset, int charsOnFirstLine, int linesAdded, int charsOnLastLine) {
     }
 
-    /** A stretch of a line appended as one kind. */
-    record Segment(String text, OutputKind kind) {
+    /** A stretch of a line appended as one kind, in one style. */
+    record Segment(String text, OutputKind kind, AnsiStyle style) {
+
+        /** A stretch in no style of its own. */
+        Segment(String text, OutputKind kind) {
+            this(text, kind, AnsiStyle.NONE);
+        }
     }
 
-    /** A line: its text, and where each kind ends in it. */
+    /** A line: its text, and where each kind and style ends in it. */
     private static final class Line {
 
         private final StringBuilder text = new StringBuilder();
-        /** The end offset of each stretch, with its kind at the same index of {@link #kinds}. */
+        /**
+         * The end offset of each stretch, with its kind and its style at the same index of
+         * {@link #kinds} and {@link #styles}.
+         */
         private final List<Integer> ends = new ArrayList<>(1);
         private final List<OutputKind> kinds = new ArrayList<>(1);
+        private final List<AnsiStyle> styles = new ArrayList<>(1);
 
-        void append(char c, OutputKind kind) {
+        void append(char c, OutputKind kind, AnsiStyle style) {
             text.append(c);
             int last = kinds.size() - 1;
-            if (last >= 0 && kinds.get(last) == kind) {
+            if (last >= 0 && kinds.get(last) == kind && styles.get(last).equals(style)) {
                 ends.set(last, text.length());
             } else {
                 ends.add(text.length());
                 kinds.add(kind);
+                styles.add(style);
             }
         }
 
@@ -65,7 +76,7 @@ final class ConsoleLines {
             List<Segment> segments = new ArrayList<>(kinds.size());
             int from = 0;
             for (int i = 0; i < kinds.size(); i++) {
-                segments.add(new Segment(text.substring(from, ends.get(i)), kinds.get(i)));
+                segments.add(new Segment(text.substring(from, ends.get(i)), kinds.get(i), styles.get(i)));
                 from = ends.get(i);
             }
             return segments;
@@ -88,7 +99,7 @@ final class ConsoleLines {
         return lines.get(index).text.toString();
     }
 
-    /** Line {@code index} as its stretches of one kind, in order; empty for an empty line. */
+    /** Line {@code index} as its stretches of one kind and style, in order; empty for an empty line. */
     List<Segment> segments(int index) {
         return lines.get(index).segments();
     }
@@ -103,13 +114,19 @@ final class ConsoleLines {
         return append(text, OutputKind.NORMAL);
     }
 
+    /** Appends {@code text} as {@code kind} in no style of its own; see {@link #append(String, OutputKind, AnsiStyle)}. */
+    Change append(String text, OutputKind kind) {
+        return append(text, kind, AnsiStyle.NONE);
+    }
+
     /**
-     * Appends {@code text} as {@code kind}, starting a line at each {@code \n}. Carriage returns
-     * are dropped, so {@code \r\n} breaks a line once.
+     * Appends {@code text} as {@code kind} in {@code style}, starting a line at each {@code \n}.
+     * Carriage returns are dropped, so {@code \r\n} breaks a line once. The text is shown as it
+     * is: its escape sequences are read before, by an {@link AnsiParser}.
      *
      * @return what changed, or {@code null} when nothing was added
      */
-    Change append(String text, OutputKind kind) {
+    Change append(String text, OutputKind kind, AnsiStyle style) {
         if (text == null || text.isEmpty()) {
             return null;
         }
@@ -125,7 +142,7 @@ final class ConsoleLines {
                 lines.add(current);
                 linesAdded++;
             } else if (c != '\r') {
-                current.append(c, kind);
+                current.append(c, kind, style);
                 if (linesAdded == 0) {
                     charsOnFirstLine++;
                 }

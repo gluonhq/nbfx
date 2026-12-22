@@ -73,6 +73,29 @@ public class ConsoleLinesTest {
     }
 
     @Test
+    public void linesKeepTheStylesOfTheirText() {
+        ConsoleLines lines = new ConsoleLines();
+        AnsiStyle bold = new AnsiStyle(AnsiStyle.DEFAULT, AnsiStyle.DEFAULT, true, false, false, false, false, false);
+        AnsiStyle red = new AnsiStyle(1, AnsiStyle.DEFAULT, false, false, false, false, false, false);
+
+        lines.append("[", OutputKind.NORMAL, AnsiStyle.NONE);
+        lines.append("IN", OutputKind.NORMAL, bold);
+        // The same style, made again: one stretch.
+        lines.append("FO", OutputKind.NORMAL,
+                new AnsiStyle(AnsiStyle.DEFAULT, AnsiStyle.DEFAULT, true, false, false, false, false, false));
+        lines.append("] ", OutputKind.NORMAL);
+        lines.append("failed\nagain", OutputKind.ERROR, red);
+        lines.append("!", OutputKind.ERROR);
+
+        assertEquals(List.of(new ConsoleLines.Segment("[", OutputKind.NORMAL),
+                new ConsoleLines.Segment("INFO", OutputKind.NORMAL, bold),
+                new ConsoleLines.Segment("] ", OutputKind.NORMAL),
+                new ConsoleLines.Segment("failed", OutputKind.ERROR, red)), lines.segments(0));
+        assertEquals(List.of(new ConsoleLines.Segment("again", OutputKind.ERROR, red),
+                new ConsoleLines.Segment("!", OutputKind.ERROR)), lines.segments(1));
+    }
+
+    @Test
     public void linesKeepTheKindsOfTheirText() {
         ConsoleLines lines = new ConsoleLines();
 

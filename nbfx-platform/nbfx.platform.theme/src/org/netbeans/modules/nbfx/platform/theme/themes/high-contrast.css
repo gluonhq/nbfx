@@ -91,6 +91,24 @@
     /* Output window: the result of a build that passed; the other kinds follow the tokens above */
     -nbfx-output-success: #66FF66;
 
+    /* Output window: the 16 colours a program asks for by name, each to read on -nbfx-editor-bg */
+    -nbfx-output-ansi-black: #C0C0C0;
+    -nbfx-output-ansi-red: #FF5555;
+    -nbfx-output-ansi-green: #66FF66;
+    -nbfx-output-ansi-yellow: #FFFF00;
+    -nbfx-output-ansi-blue: #6699FF;
+    -nbfx-output-ansi-magenta: #FF77FF;
+    -nbfx-output-ansi-cyan: #66FFFF;
+    -nbfx-output-ansi-white: #FFFFFF;
+    -nbfx-output-ansi-bright-black: #D0D0D0;
+    -nbfx-output-ansi-bright-red: #FF8080;
+    -nbfx-output-ansi-bright-green: #99FF99;
+    -nbfx-output-ansi-bright-yellow: #FFFF80;
+    -nbfx-output-ansi-bright-blue: #99BBFF;
+    -nbfx-output-ansi-bright-magenta: #FFAAFF;
+    -nbfx-output-ansi-bright-cyan: #99FFFF;
+    -nbfx-output-ansi-bright-white: #FFFFFF;
+
     /* Diff: the fill of a block, its outline colour let through; the outlines follow the tokens above */
     -nbfx-diff-added-bg: #66FF6659;
     -nbfx-diff-deleted-bg: #FF555559;

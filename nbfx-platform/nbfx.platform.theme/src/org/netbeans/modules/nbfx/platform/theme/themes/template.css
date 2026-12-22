@@ -32,7 +32,7 @@
  * -nbfx-output-success on -nbfx-surface, -nbfx-on-accent on -nbfx-accent and on
  * -nbfx-accent-hover, -nbfx-text and -nbfx-text-strong on -nbfx-hover, -nbfx-text-strong on
  * -nbfx-neutral, on -nbfx-canvas, on -nbfx-chrome-active, on -nbfx-chrome-hover and on
- * -nbfx-pressed, and -nbfx-editor-text-error on -nbfx-editor-bg. So do the colours of a changed
+ * -nbfx-pressed, and -nbfx-editor-text-error and the -nbfx-output-ansi-* on -nbfx-editor-bg. So do the colours of a changed
  * file (-nbfx-neutral-added, -modified, -deleted, -conflicted) on -nbfx-neutral, the row
  * selected in a view that does not have the focus. The bundled themes are tested for it.
  *
@@ -49,6 +49,11 @@
  *   -nbfx-output-*                  optional: Output window text by kind (text, error, warning,
  *                                   success, muted); they default to the tokens above, except
  *                                   -nbfx-output-success, a green a dark theme should set
+ *   -nbfx-output-ansi-*             optional: the 16 colours a program writing to the Output
+ *                                   window asks for by name (black, red, green, yellow, blue,
+ *                                   magenta, cyan, white, and -bright- of each); they are text
+ *                                   on -nbfx-editor-bg and default to values for a light one,
+ *                                   so a dark theme should set them
  *   -nbfx-neutral-*                 optional: the name of a changed file (added, modified,
  *                                   deleted, conflicted) on -nbfx-neutral; they default to the
  *                                   colours it has on the surface, which a theme sets apart

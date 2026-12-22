@@ -79,7 +79,7 @@ public class FxOutputTest {
             ConsoleModel console = new ConsoleRegistry().console("Run");
             StringBuilder sink = new StringBuilder();
 
-            console.attach((text, kind) -> sink.append(text), () -> sink.setLength(0), () -> {
+            console.attach((text, kind, style) -> sink.append(text), () -> sink.setLength(0), () -> {
             });
             console.append("hello");
             console.append(" world");
@@ -104,7 +104,7 @@ public class FxOutputTest {
             console.append("output");
             assertEquals(0, reveals.get());
 
-            console.attach((text, kind) -> {
+            console.attach((text, kind, style) -> {
             }, () -> {
             }, selections::incrementAndGet);
             console.show();
@@ -212,12 +212,48 @@ public class FxOutputTest {
             console.append("no kind\n", null);
             StringBuilder sink = new StringBuilder();
 
-            console.attach((text, kind) -> sink.append(kind).append('[').append(text.strip()).append(']'), () -> {
+            console.attach((text, kind, style) -> sink.append(kind).append('[').append(text.strip()).append(']'), () -> {
             }, () -> {
             });
 
             assertEquals("MUTED[run:]NORMAL[hello]SUCCESS[BUILD SUCCESSFUL]NORMAL[no kind]", sink.toString());
             assertEquals("run:\nhello\nBUILD SUCCESSFUL\nno kind\n", console.text());
+            return null;
+        });
+    }
+
+    /**
+     * The escape sequences of what is appended are read into the style of each stretch: the text
+     * of the console is without them, for the view, for one attaching late and for a file.
+     */
+    @Test
+    public void escapeSequencesBecomeTheStyleOfTheText() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleModel console = new ConsoleModel("Run");
+            StringBuilder live = new StringBuilder();
+            console.attach((text, kind, style) -> live.append(kind).append(style.bold() ? "*" : "")
+                    .append('[').append(text).append(']'), () -> live.setLength(0), () -> {
+            });
+            // The sequence is cut between two appends, and the style lasts into text of another kind.
+            console.append("[\u001B[1mINFO\u001B");
+            console.append("[m] done\n\u001B[1m");
+            console.append("failed", OutputKind.ERROR);
+            console.append("\u001B[0m\u001B[2K");
+
+            assertEquals("NORMAL[[]NORMAL*[INFO]NORMAL[] done\n]ERROR*[failed]", live.toString());
+            assertEquals("[INFO] done\nfailed", console.text());
+
+            StringBuilder late = new StringBuilder();
+            console.attach((text, kind, style) -> late.append(kind).append(style.bold() ? "*" : "")
+                    .append('[').append(text).append(']'), () -> late.setLength(0), () -> {
+            });
+            assertEquals(live.toString(), late.toString());
+
+            // A cleared console starts without the style of what was cleared.
+            console.append("\u001B[1m");
+            console.clear();
+            console.append("plain");
+            assertEquals("NORMAL[plain]", late.toString());
             return null;
         });
     }
@@ -240,7 +276,7 @@ public class FxOutputTest {
             } catch (InterruptedException ex) {
                 throw new AssertionError(ex);
             }
-            console.attach((text, kind) -> sink.append(text), () -> sink.setLength(0), () -> {
+            console.attach((text, kind, style) -> sink.append(text), () -> sink.setLength(0), () -> {
             });
             assertEquals("pending", sink.toString());
             return null;

@@ -26,6 +26,8 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -125,6 +127,82 @@ public class OutputViewTest {
             assertEquals("failed", model.getParagraph(1).getSegment(1).getText());
             return null;
         });
+    }
+
+    /**
+     * What a program asks for with escape sequences is how its text is drawn: the colour asked for
+     * in the place of the colour of its kind, the weight and the lines, and a colour behind it.
+     */
+    @Test
+    public void textIsDrawnAsItsEscapeSequencesAsk() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleRegistry output = new ConsoleRegistry();
+            OutputView view = new OutputView(output, new OutputSettings());
+            ConsolePanel run = output.console("Run");
+            run.append("[\u001B[1;34mINFO\u001B[m] \u001B[4;9;3;38;5;196mgone\u001B[0m\n");
+            run.append("\u001B[41mon red\u001B[97;103mwhite on yellow\u001B[0;7mswapped\u001B[31mred\u001B[0m\n", OutputKind.ERROR);
+            run.append("\u001B[2mfaint\u001B[32mgreen\u001B[0m");
+            ConsolePane pane = (ConsolePane) view.tabs().getTabs().get(0).getContent();
+            ConsoleTextModel model = pane.textModel();
+
+            assertEquals("[INFO] gone\non redwhite on yellowswappedred\nfaintgreen", pane.shownText());
+            assertEquals(4, model.getParagraph(0).getSegmentCount());
+            String info = model.inlineStyle(0, 1);
+            assertTrue(info, info.contains("-fx-fill: -nbfx-output-ansi-blue;"));
+            assertTrue(info, info.contains("-fx-font-weight: bold;"));
+            String plain = model.inlineStyle(0, 2);
+            assertTrue(plain, plain.contains("-fx-fill: -nbfx-output-text;"));
+            assertFalse(plain, plain.contains("bold"));
+            String gone = model.inlineStyle(0, 3);
+            assertTrue(gone, gone.contains("-fx-fill: #FF0000;"));
+            assertTrue(gone, gone.contains("-fx-underline: true;"));
+            assertTrue(gone, gone.contains("-fx-strikethrough: true;"));
+            assertTrue(gone, gone.contains("-fx-font-style: italic;"));
+
+            // With a colour behind it, the text is in the values of a terminal, not of the theme:
+            // black or white, whichever reads, when it has no colour of its own. With its colours
+            // swapped on the console, it is in the colour of the console.
+            assertEquals(4, model.getParagraph(1).getSegmentCount());
+            String onRed = model.inlineStyle(1, 0);
+            assertTrue(onRed, onRed.contains("-fx-fill: #FFFFFF;"));
+            String onYellow = model.inlineStyle(1, 1);
+            assertTrue(onYellow, onYellow.contains("-fx-fill: #FFFFFF;"));
+            String swapped = model.inlineStyle(1, 2);
+            assertTrue(swapped, swapped.contains("-fx-fill: " + ConsoleTextModel.CONSOLE_TOKEN + ";"));
+            String swappedRed = model.inlineStyle(1, 3);
+            assertTrue(swappedRed, swappedRed.contains("-fx-fill: " + ConsoleTextModel.CONSOLE_TOKEN + ";"));
+            assertEquals("#000000", ConsoleTextModel.fill(OutputKind.NORMAL,
+                    new AnsiStyle(AnsiStyle.DEFAULT, 11, false, false, false, false, false, false)));
+            // Swapped with both colours: each in the place of the other.
+            assertEquals("#0000EE", ConsoleTextModel.fill(OutputKind.NORMAL,
+                    new AnsiStyle(7, 4, false, false, false, false, false, true)));
+
+            // Faint text is muted, unless it has a colour of its own.
+            String faint = model.inlineStyle(2, 0);
+            assertTrue(faint, faint.contains("-fx-fill: -nbfx-output-muted;"));
+            String green = model.inlineStyle(2, 1);
+            assertTrue(green, green.contains("-fx-fill: -nbfx-output-ansi-green;"));
+            return null;
+        });
+    }
+
+    /** The style sheet of the view has a rule for every colour the model draws behind text by its class. */
+    @Test
+    public void everyColourBehindTextHasARule() throws Exception {
+        String css;
+        try (InputStream in = ConsoleTextModel.class.getResourceAsStream("output.css")) {
+            css = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        for (int index = 0; index < 16; index++) {
+            String rule = ".output-console ." + ConsoleTextModel.backgroundClass(index)
+                    + " { -fx-fill: " + AnsiStyle.token(index) + ";";
+            assertTrue(rule, css.contains(rule));
+        }
+        for (OutputKind kind : OutputKind.values()) {
+            String rule = ".output-console ." + ConsoleTextModel.backgroundClass(kind)
+                    + " { -fx-fill: " + ConsoleTextModel.token(kind) + ";";
+            assertTrue(rule, css.contains(rule));
+        }
     }
 
     /** Every kind has its own theme token; the theme module's test checks that each has a default. */

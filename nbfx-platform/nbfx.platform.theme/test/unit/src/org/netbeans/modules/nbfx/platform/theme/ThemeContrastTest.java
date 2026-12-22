@@ -89,7 +89,25 @@ public class ThemeContrastTest {
             new Pair("-nbfx-text-strong", "-nbfx-pressed"),
             // The header of a column.
             new Pair("-nbfx-text", "-nbfx-canvas"),
-            new Pair("-nbfx-editor-text-error", "-nbfx-editor-bg"));
+            new Pair("-nbfx-editor-text-error", "-nbfx-editor-bg"),
+            // The colours a program writing to the Output window asks for by name: text of the
+            // console, which is drawn on the background of the editor.
+            new Pair("-nbfx-output-ansi-black", "-nbfx-editor-bg"),
+            new Pair("-nbfx-output-ansi-red", "-nbfx-editor-bg"),
+            new Pair("-nbfx-output-ansi-green", "-nbfx-editor-bg"),
+            new Pair("-nbfx-output-ansi-yellow", "-nbfx-editor-bg"),
+            new Pair("-nbfx-output-ansi-blue", "-nbfx-editor-bg"),
+            new Pair("-nbfx-output-ansi-magenta", "-nbfx-editor-bg"),
+            new Pair("-nbfx-output-ansi-cyan", "-nbfx-editor-bg"),
+            new Pair("-nbfx-output-ansi-white", "-nbfx-editor-bg"),
+            new Pair("-nbfx-output-ansi-bright-black", "-nbfx-editor-bg"),
+            new Pair("-nbfx-output-ansi-bright-red", "-nbfx-editor-bg"),
+            new Pair("-nbfx-output-ansi-bright-green", "-nbfx-editor-bg"),
+            new Pair("-nbfx-output-ansi-bright-yellow", "-nbfx-editor-bg"),
+            new Pair("-nbfx-output-ansi-bright-blue", "-nbfx-editor-bg"),
+            new Pair("-nbfx-output-ansi-bright-magenta", "-nbfx-editor-bg"),
+            new Pair("-nbfx-output-ansi-bright-cyan", "-nbfx-editor-bg"),
+            new Pair("-nbfx-output-ansi-bright-white", "-nbfx-editor-bg"));
 
     @Test
     public void theTextOfEveryBundledThemeReadsAtAA() throws IOException {
