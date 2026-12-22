@@ -287,4 +287,108 @@ public class FxOutputTest {
         console.append(" more");
         assertEquals("pending more", JavaFxTestSupport.onFx(sink::toString));
     }
+
+    /** A console keeps the last lines of what is appended, as many as its limit and a tenth more at most; a view attaching late gets those. */
+    @Test
+    public void theOldestLinesGoPastTheLimit() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleModel console = new ConsoleModel("Run");
+            console.setLineLimit(20);
+            for (int i = 0; i < 100; i++) {
+                console.append("line ", OutputKind.MUTED);
+                console.append(i + "\n", i % 2 == 0 ? OutputKind.NORMAL : OutputKind.ERROR);
+            }
+            String[] lines = console.text().split("\n");
+            assertTrue(lines.length + " lines", lines.length >= 20 && lines.length <= 22);
+            assertEquals("line 99", lines[lines.length - 1]);
+            assertEquals("whole lines go", "line " + (100 - lines.length), lines[0]);
+
+            // The kinds of what is kept are kept, for a view that attaches now.
+            StringBuilder late = new StringBuilder();
+            console.attach((text, kind, style) -> late.append(kind).append('[').append(text.strip()).append(']'), () -> {
+            }, () -> {
+            });
+            assertTrue(late.toString(), late.toString().startsWith("MUTED[line]"));
+            assertTrue(late.toString(), late.toString().endsWith("MUTED[line]ERROR[99]"));
+
+            // A lower limit drops lines at once.
+            console.setLineLimit(5);
+            assertEquals("line 95\nline 96\nline 97\nline 98\nline 99\n", console.text());
+            console.clear();
+            console.append("after\n");
+            assertEquals("after\n", console.text());
+            return null;
+        });
+    }
+
+    /**
+     * What is appended while the JavaFX thread is busy reaches the view in one delivery, and a
+     * view that did not get lines that were dropped meanwhile is cleared and gets those kept.
+     */
+    @Test
+    public void aFastWriterMakesOneDelivery() throws Exception {
+        ConsoleModel console = new ConsoleModel("Run");
+        console.setLineLimit(10);
+        StringBuilder sink = new StringBuilder();
+        AtomicInteger stretches = new AtomicInteger();
+        AtomicInteger deliveries = new AtomicInteger();
+        AtomicInteger clears = new AtomicInteger();
+        JavaFxTestSupport.onFx(() -> {
+            console.attach((text, kind, style) -> {
+                sink.append(text);
+                stretches.incrementAndGet();
+            }, () -> {
+                sink.setLength(0);
+                clears.incrementAndGet();
+            }, () -> {
+            }, deliveries::incrementAndGet);
+            console.append("first\n");
+            deliveries.set(0);
+            stretches.set(0);
+            writeFromAnotherThread(() -> {
+                for (int i = 0; i < 5; i++) {
+                    console.append("a" + i);
+                    console.append("\n");
+                }
+            });
+            return null;
+        });
+        assertEquals("first\na0\na1\na2\na3\na4\n", JavaFxTestSupport.onFx(sink::toString));
+        assertEquals("ten appends of a kind and style", 1, stretches.get());
+        assertEquals(1, deliveries.get());
+        assertEquals(0, clears.get());
+
+        // More lines than are kept, before the view gets any.
+        JavaFxTestSupport.onFx(() -> writeFromAnotherThread(() -> {
+            for (int i = 0; i < 1000; i++) {
+                console.append("b" + i + "\n");
+            }
+        }));
+        String shown = JavaFxTestSupport.onFx(sink::toString);
+        assertEquals(console.text(), shown);
+        assertTrue(shown, shown.endsWith("b998\nb999\n"));
+        assertTrue(shown, shown.startsWith("b99"));
+        assertEquals(2, deliveries.get());
+        assertEquals("the view starts again from what is kept", 1, clears.get());
+
+        // A clear and what follows it, in one delivery too.
+        JavaFxTestSupport.onFx(() -> writeFromAnotherThread(() -> {
+            console.append("gone\n");
+            console.clear();
+            console.append("new\n");
+        }));
+        assertEquals("new\n", JavaFxTestSupport.onFx(sink::toString));
+        assertEquals(3, deliveries.get());
+    }
+
+    /** Runs {@code writer} on another thread and waits for it: called on the JavaFX thread, which is busy meanwhile. */
+    private static void writeFromAnotherThread(Runnable writer) {
+        Thread thread = new Thread(writer);
+        thread.start();
+        try {
+            thread.join();
+        } catch (InterruptedException ex) {
+            throw new AssertionError(ex);
+        }
+    }
 }

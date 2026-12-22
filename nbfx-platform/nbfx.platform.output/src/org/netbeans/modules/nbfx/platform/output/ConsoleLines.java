@@ -154,6 +154,11 @@ final class ConsoleLines {
         return new Change(line, offset, charsOnFirstLine, linesAdded, linesAdded == 0 ? 0 : current.text.length());
     }
 
+    /** Drops the first {@code count} lines, fewer than there are. */
+    void removeFirst(int count) {
+        lines.subList(0, count).clear();
+    }
+
     /** Drops every line, leaving the one empty line of a new console. */
     void clear() {
         lines.clear();
