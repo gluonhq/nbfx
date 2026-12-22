@@ -54,6 +54,7 @@ import org.netbeans.api.nbfx.output.OutputKind;
 import org.netbeans.api.nbfx.output.OutputLink;
 import org.netbeans.api.nbfx.dialogs.ErrorReporter;
 import org.netbeans.modules.nbfx.platform.output.OutputCommands.ConsoleCommand;
+import org.netbeans.api.nbfx.options.OptionsDisplayer;
 import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
 import org.openide.util.NbBundle;
 import org.openide.util.RequestProcessor;
@@ -90,6 +91,8 @@ final class ConsolePane extends StackPane {
     /** Kept in a field so that {@link #dispose} can remove it from the shared settings. */
     private final ChangeListener<Number> fontSizeListener = (obs, was, now) -> text.setFontSize(now.doubleValue());
     private final ChangeListener<Number> lineLimitListener = (obs, was, now) -> limitLines(now.intValue());
+    private final ChangeListener<String> fontFamilyListener = (obs, was, now) -> text.setFontFamily(now);
+    private final ChangeListener<Object> coloursListener = (obs, was, now) -> showColours();
 
     /** Recolours the text when the scene's theme changes, as the code editor does. */
     private final MapChangeListener<Object, Object> themeListener = change -> {
@@ -113,6 +116,10 @@ final class ConsolePane extends StackPane {
         area.wrapTextProperty().bind(settings.wrapTextProperty());
         text.setFontSize(settings.fontSizeProperty().get());
         settings.fontSizeProperty().addListener(fontSizeListener);
+        text.setFontFamily(settings.fontFamilyProperty().get());
+        settings.fontFamilyProperty().addListener(fontFamilyListener);
+        area.setStyle(settings.colourStyle());
+        settings.coloursProperty().addListener(coloursListener);
         VBox.setVgrow(area, Priority.ALWAYS);
         getChildren().add(new VBox(area, filterBar, findBar));
         // What was being typed for a run that ended goes with it.
@@ -153,6 +160,25 @@ final class ConsolePane extends StackPane {
         area.wrapTextProperty().unbind();
         settings.fontSizeProperty().removeListener(fontSizeListener);
         settings.lineLimitProperty().removeListener(lineLimitListener);
+        settings.fontFamilyProperty().removeListener(fontFamilyListener);
+        settings.coloursProperty().removeListener(coloursListener);
+    }
+
+    /**
+     * Gives the text the colours the user picked in place of the theme's: they are the values of
+     * the theme tokens for the area, and the paragraphs are built again, as with a new theme.
+     */
+    private void showColours() {
+        area.setStyle(settings.colourStyle());
+        text.refreshStyles();
+    }
+
+    /** The Output page of the Options window, where the look of the consoles is set. */
+    private static void outputSettings() {
+        OptionsDisplayer options = OptionsDisplayer.getDefault();
+        if (options != null) {
+            options.open(OutputOptionsPanel.ID);
+        }
     }
 
     /** Moves the keyboard focus to the text. */
@@ -576,8 +602,7 @@ final class ConsolePane extends StackPane {
         wrap.setOnAction(e -> run(OutputCommands.WRAP_TEXT));
         MenuItem larger = item("CTX_LargerFont", null, () -> run(OutputCommands.LARGER_FONT));
         MenuItem smaller = item("CTX_SmallerFont", null, () -> run(OutputCommands.SMALLER_FONT));
-        // TODO needs the Output page of the Options window
-        MenuItem outputSettings = todo("CTX_Settings", null);
+        MenuItem outputSettings = item("CTX_Settings", null, ConsolePane::outputSettings);
 
         MenuItem saveAs = item("CTX_SaveAs", null, () -> run(OutputCommands.SAVE_AS));
         MenuItem clear = item("CTX_Clear", null, () -> run(OutputCommands.CLEAR));
@@ -614,6 +639,7 @@ final class ConsolePane extends StackPane {
             wrap.setSelected(settings.wrapTextProperty().get());
             copy.setDisable(!area.hasNonEmptySelection());
             paste.setDisable(input() == null);
+            outputSettings.setDisable(OptionsDisplayer.getDefault() == null);
             larger.setDisable(settings.fontSizeProperty().get() >= OutputSettings.MAX_FONT_SIZE);
             smaller.setDisable(settings.fontSizeProperty().get() <= OutputSettings.MIN_FONT_SIZE);
         });
@@ -632,14 +658,6 @@ final class ConsolePane extends StackPane {
         MenuItem item = new MenuItem(message(key));
         item.setAccelerator(accelerator);
         item.setOnAction(e -> action.run());
-        return item;
-    }
-
-    /** An item NetBeans has and nbfx does not yet: listed in its place, disabled. */
-    private static MenuItem todo(String key, KeyCombination accelerator) {
-        MenuItem item = new MenuItem(message(key));
-        item.setAccelerator(accelerator);
-        item.setDisable(true);
         return item;
     }
 

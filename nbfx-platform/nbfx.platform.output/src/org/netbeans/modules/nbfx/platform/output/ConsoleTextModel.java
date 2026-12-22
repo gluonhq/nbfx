@@ -39,8 +39,8 @@ import org.netbeans.api.nbfx.output.OutputLink;
 /**
  * The read-only text model the Output view renders a console with: one paragraph per
  * {@linkplain ConsoleLines console line}, built when the rich text area asks for it, so only the
- * lines on screen cost anything. The text is monospaced, at the size the user picked (Larger /
- * Smaller Font), each stretch in the theme's colour of its {@link OutputKind} unless its writer
+ * lines on screen cost anything. The text is in the font and at the size the user picked (the
+ * Options window; Larger / Smaller Font), monospaced unless they say otherwise, each stretch in the theme's colour of its {@link OutputKind} unless its writer
  * asked for a {@linkplain AnsiStyle style} of its own.
  * <p>
  * The model owning the paragraphs is what makes the rest of the Output window possible without
@@ -54,6 +54,7 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
     /** What the user is typing; see {@link #input()}. */
     private String input = "";
     private double fontSize = OutputSettings.DEFAULT_FONT_SIZE;
+    private String fontFamily = OutputSettings.DEFAULT_FONT_FAMILY;
     /**
      * A stretch of paragraph {@code line} - a line as the text shows it, which with a filter is
      * not the line of that index -, from {@code start} to before {@code end}, that is what is
@@ -636,6 +637,16 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
         }
     }
 
+    /** Shows the text in the font of {@code family}. */
+    void setFontFamily(String family) {
+        String name = OutputSettings.family(family);
+        if (!name.equals(fontFamily)) {
+            fontFamily = name;
+            styles.clear();
+            fireStyleChangeEvent(TextPos.ZERO, end());
+        }
+    }
+
     /**
      * Builds the paragraphs again. The area keeps the colour each segment resolved, so a new theme
      * shows in the text only once its paragraphs are rebuilt.
@@ -668,8 +679,8 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
         }
         return styles.computeIfAbsent(new Look(kind, style, link), look -> {
             StringBuilder css = new StringBuilder(String.format(Locale.ROOT,
-                    "-fx-font-family: \"Monospaced\"; -fx-font-size: %.1fpx; -fx-fill: %s;",
-                    fontSize, link && !style.hasBackground() && !style.inverse()
+                    "-fx-font-family: \"%s\"; -fx-font-size: %.1fpx; -fx-fill: %s;",
+                    fontFamily, fontSize, link && !style.hasBackground() && !style.inverse()
                             ? LINK_TOKEN : fill(look.kind(), look.style())));
             if (style.bold()) {
                 css.append(" -fx-font-weight: bold;");
