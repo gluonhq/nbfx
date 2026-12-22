@@ -137,6 +137,17 @@ public class BuildRunnerTest {
         MockLookup.setInstances();
     }
 
+    /** The kind of a line is asked for by what the line says, not by how its tool coloured it. */
+    @Test
+    public void aLineIsReadWithoutItsEscapeSequences() {
+        assertEquals("[INFO] BUILD SUCCESS",
+                ProcessRunner.plain("[\u001B[1;34mINFO\u001B[m] \u001B[1;32mBUILD SUCCESS\u001B[m"));
+        assertEquals("> Task :run", ProcessRunner.plain("\u001B[1m> Task :run\u001B[m\u001B[0K"));
+        // A hyperlink around its text, ended either way, and a sequence of two characters.
+        assertEquals("a link b", ProcessRunner.plain("a \u001B]8;;http://localhost/\u001B\\link\u001B]8;;\u0007 b\u001B7"));
+        assertEquals("plain", ProcessRunner.plain("plain"));
+    }
+
     @Test
     public void aBuildIsARunOfItsConsoleFromStartToFinish() {
         List<BuildProgress> progress = new ArrayList<>();

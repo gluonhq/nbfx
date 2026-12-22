@@ -81,6 +81,10 @@ public final class MavenActions {
     private static final String ENV_PREFIX = "Env.";
     /** Properties NetBeans keeps for itself in a run configuration, not for Maven. */
     private static final String INTERNAL_PREFIX = "NbIde.";
+    /** The user property, of Maven 3.5 or later, that says whether its output is coloured; an earlier one ignores it. */
+    private static final String COLOR_PROPERTY = "style.color";
+    /** The command line option that says the same. */
+    private static final String COLOR_OPTION = "color";
 
     /**
      * One {@code mvn} invocation, in the terms of NetBeans' run configuration: where, what, and
@@ -124,6 +128,11 @@ public final class MavenActions {
                     arguments.add("-D" + name + "=" + value);
                 }
             });
+            // Maven colours its output only for a terminal, and not in batch mode, unless told to:
+            // the Output window draws the colours. What the mapping says about it stands.
+            if (!properties.containsKey(COLOR_PROPERTY) && !options.containsKey(COLOR_OPTION)) {
+                arguments.add("-D" + COLOR_PROPERTY + "=always");
+            }
             if (offline) {
                 arguments.add("--offline");
             }

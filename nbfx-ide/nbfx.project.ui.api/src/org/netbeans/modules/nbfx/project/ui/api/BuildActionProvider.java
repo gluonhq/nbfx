@@ -71,7 +71,8 @@ public interface BuildActionProvider {
      * lines of the error stream are errors without asking. Defaults to
      * {@link BuildOutput.Kind#NORMAL}. Called on the thread reading the process.
      *
-     * @param line a line of the tool's output, without its line break
+     * @param line a line of the tool's output, without its line break and without the escape
+     *             sequences of a tool that colours its output
      * @return the kind of the line, never {@code null}
      * @since 1.1
      */

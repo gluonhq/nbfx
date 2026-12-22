@@ -68,7 +68,7 @@ public class MavenActionsTest {
         BuildProcess process = Invocation.plain(dir, List.of("clean", "package"), Map.of("skipTests", "true"))
                 .process("mvn");
 
-        assertEquals(List.of("mvn", "-DskipTests=true", "--batch-mode", "clean", "package"), process.commandLine());
+        assertEquals(List.of("mvn", "-DskipTests=true", "-Dstyle.color=always", "--batch-mode", "clean", "package"), process.commandLine());
         assertEquals(dir, process.directory());
         assertEquals("Maven runs on the JDK of the IDE", System.getProperty("java.home"),
                 process.environment().get("JAVA_HOME"));
@@ -89,7 +89,8 @@ public class MavenActionsTest {
         Invocation invocation = new Invocation(dir, List.of("install"), properties, List.of("ide", "fast"), options,
                 false, true, true, true, true, "also-make", "app");
 
-        assertEquals(List.of("--fail-at-end", "--threads", "2", "-Dexec.args=-Xmx1g", "--offline", "--batch-mode",
+        assertEquals(List.of("--fail-at-end", "--threads", "2", "-Dexec.args=-Xmx1g", "-Dstyle.color=always",
+                "--offline", "--batch-mode",
                 "--non-recursive", "--debug", "--errors", "--update-snapshots", "--also-make", "--projects", "app",
                 "-Pide,fast", "install"), invocation.arguments());
         assertEquals(":1", invocation.environment().get("DISPLAY"));
@@ -102,7 +103,19 @@ public class MavenActionsTest {
         Invocation invocation = new Invocation(Path.of("p").toAbsolutePath(), List.of("install"), Map.of(), List.of(),
                 Map.of(), true, false, false, false, false, "also-make", ".");
 
-        assertEquals(List.of("--batch-mode", "install"), invocation.arguments());
+        assertEquals(List.of("-Dstyle.color=always", "--batch-mode", "install"), invocation.arguments());
+    }
+
+    /** Maven is told to colour its output, unless the mapping of the project says how it is to be. */
+    @Test
+    public void whatAMappingSaysOfTheColoursStands() {
+        Path dir = Path.of("p").toAbsolutePath();
+
+        assertEquals(List.of("-Dstyle.color=never", "--batch-mode", "install"),
+                Invocation.plain(dir, List.of("install"), Map.of("style.color", "never")).arguments());
+        Invocation withOption = new Invocation(dir, List.of("install"), Map.of(), List.of(),
+                Map.of("color", "never"), true, false, false, false, false, null, null);
+        assertEquals(List.of("--color", "never", "--batch-mode", "install"), withOption.arguments());
     }
 
     @Test
