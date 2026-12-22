@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.value.ObservableValue;
@@ -77,6 +78,16 @@ final class MergePane extends BorderPane implements DiffContent {
     private List<LineBand> leftBands = List.of();
     private List<LineBand> rightBands = List.of();
     private List<LineBand> resultBands = List.of();
+    /** Where the conflicts are in the result as it is shown: asked of the source once for each result. */
+    private List<MergeRange> resultRanges = List.of();
+    /** What the tab says above its texts - the file changed, or what failed after a save - and is hidden without. */
+    private final Label noticeText = new Label();
+    private final Button readAgain = new Button(message("Merge.readAgain"));
+    private final HBox notice = new HBox(noticeText, readAgain);
+    /** The file as it was read again, while it waits to be shown in place of what is; or {@code null}. */
+    private MergeSource newer;
+    /** Whether there is nothing left to merge: the file has no conflict any more. */
+    private boolean over;
     private final VBox resultSide = new VBox();
     private final Label summary = new Label();
     private final Label counter = DiffPane.heading("");
@@ -105,7 +116,27 @@ final class MergePane extends BorderPane implements DiffContent {
         HBox bar = new HBox(previous, next, counter, new Separator(Orientation.VERTICAL), summary);
         bar.getStyleClass().add("diff-bar");
         bar.setAlignment(Pos.CENTER_LEFT);
-        setTop(bar);
+        notice.getStyleClass().add("merge-notice");
+        notice.setAlignment(Pos.CENTER_LEFT);
+        noticeText.setWrapText(true);
+        noticeText.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(noticeText, Priority.ALWAYS);
+        readAgain.setTooltip(new Tooltip(message("Merge.readAgain.tip")));
+        readAgain.setOnAction(event -> {
+            if (newer != null && !disposed) {
+                setSource(newer);
+            }
+        });
+        say(null, null);
+        setTop(new VBox(bar, notice));
+        resultSide.getStyleClass().addAll("diff-side", "merge-result");
+        // Told once, of whichever editor the result is in by then: each choice makes a new one,
+        // and one told for each would keep them all.
+        resultSide.focusWithinProperty().subscribe(focused -> {
+            if (focused && result != null) {
+                activeEditor.set(result);
+            }
+        });
         // The keys of the diff, wherever in the merge the keyboard is.
         addEventFilter(KeyEvent.KEY_PRESSED, event -> {
             if (DiffPane.NEXT_KEY.match(event)) {
@@ -129,6 +160,8 @@ final class MergePane extends BorderPane implements DiffContent {
         }
         choices = new ArrayList<>(Collections.nCopies(conflicts, MergeChoice.NONE));
         modified.set(false);
+        over = false;
+        say(null, null);
         disposeEditors();
         EditorService editors = Lookup.getDefault().lookup(EditorService.class);
         try {
@@ -151,7 +184,6 @@ final class MergePane extends BorderPane implements DiffContent {
         right.getNode().setAccessibleText(source.rightTitle());
         HBox sides = new HBox(side(source.leftTitle(), acceptLeft, left, true), side(source.rightTitle(), acceptRight, right, false));
         sides.getStyleClass().add("diff-sides");
-        resultSide.getStyleClass().addAll("diff-side", "merge-result");
         SplitPane parts = new SplitPane(sides, resultSide);
         parts.setOrientation(Orientation.VERTICAL);
         parts.getStyleClass().add("merge-parts");
@@ -181,13 +213,64 @@ final class MergePane extends BorderPane implements DiffContent {
         return side;
     }
 
-    /** The editor the keyboard goes into is the one Copy and Find are of. */
+    /** The editor the keyboard goes into is the one Copy and Find are of; a side is let go of with its editor. */
     private void follow(Node side, EditorDocument editor) {
         side.focusWithinProperty().subscribe(focused -> {
-            if (focused && (editor == left || editor == right || editor == result)) {
+            if (focused && (editor == left || editor == right)) {
                 activeEditor.set(editor);
             }
         });
+    }
+
+    /** Says {@code text} above the texts, with the file to read again where there is one; nothing for {@code null}. */
+    private void say(String text, MergeSource again) {
+        newer = again;
+        noticeText.setText(text == null ? "" : text);
+        readAgain.setVisible(again != null);
+        readAgain.setManaged(again != null);
+        notice.setVisible(text != null);
+        notice.setManaged(text != null);
+    }
+
+    /**
+     * The file is no longer what the choices here were made on, and {@code newer} is what it is
+     * now: said, with what was chosen kept to be looked at until it is read again.
+     */
+    void outdated(MergeSource newer) {
+        if (!disposed) {
+            say(NbBundle.getMessage(MergePane.class, "Merge.outdated", source.fileName()), Objects.requireNonNull(newer));
+        }
+    }
+
+    /** Nothing is left to merge, for {@code why}: said, with no more choices taken and nothing to save. */
+    void over(String why) {
+        if (disposed) {
+            return;
+        }
+        over = true;
+        modified.set(false);
+        say(why, null);
+        select(-1);
+    }
+
+    /** What followed a save failed, for {@code why}: said, and as not saved again, to be tried again. */
+    private void failedLater(MergeSource saved, String why) {
+        if (!disposed && !over && saved == source) {
+            say(why, null);
+            modified.set(true);
+        }
+    }
+
+    MergeSource source() {
+        return source;
+    }
+
+    String notice() {
+        return notice.isVisible() ? noticeText.getText() : null;
+    }
+
+    Button readAgainButton() {
+        return readAgain;
     }
 
     /** A heading with the button that takes the conflict the view is at as this text has it. */
@@ -215,7 +298,7 @@ final class MergePane extends BorderPane implements DiffContent {
 
     /** Takes the conflict at {@code index} as {@code choice}: the result has it so at once. */
     void take(int index, MergeChoice choice) {
-        if (disposed || choices.get(index) == choice) {
+        if (disposed || over || choices.get(index) == choice) {
             return;
         }
         choices.set(index, choice);
@@ -240,11 +323,11 @@ final class MergePane extends BorderPane implements DiffContent {
         Node shown;
         try {
             result = preview(Objects.requireNonNull(editors), source.fileName(), source.result(choices));
-            resultBands = bands(source.resultRanges(choices), true);
+            resultRanges = source.resultRanges(choices);
+            resultBands = bands(resultRanges, true);
             result.setLineBands(resultBands);
             result.getNode().setAccessibleText(message("Merge.result"));
             shown = result.getNode();
-            follow(resultSide, result);
         } catch (IOException | RuntimeException ex) {
             LOG.log(Level.INFO, "Cannot show the result of " + source.fileName(), ex);
             shown = DiffPane.notice(message("Merge.failed"));
@@ -290,7 +373,7 @@ final class MergePane extends BorderPane implements DiffContent {
 
     /** Makes the conflict at {@code index} the one the view is at, and brings it into view in the three texts. */
     void select(int index) {
-        current = index < 0 || index >= choices.size() ? -1 : index;
+        current = over || index < 0 || index >= choices.size() ? -1 : index;
         counter.setText(current < 0 ? ""
                 : NbBundle.getMessage(MergePane.class, "Diff.counter", current + 1, choices.size()));
         previous.setDisable(current <= 0);
@@ -301,9 +384,9 @@ final class MergePane extends BorderPane implements DiffContent {
         if (current < 0 || source == null || left == null) {
             return;
         }
-        String leftTip = NbBundle.getMessage(MergePane.class, "Merge.accept.left", current + 1, choices.size(),
+        String leftTip = NbBundle.getMessage(MergePane.class, "Merge.accept.tip", current + 1, choices.size(),
                 source.leftTitle());
-        String rightTip = NbBundle.getMessage(MergePane.class, "Merge.accept.left", current + 1, choices.size(),
+        String rightTip = NbBundle.getMessage(MergePane.class, "Merge.accept.tip", current + 1, choices.size(),
                 source.rightTitle());
         String bothTip = NbBundle.getMessage(MergePane.class, "Merge.accept.both.tip", current + 1, choices.size(),
                 source.leftTitle(), source.rightTitle());
@@ -313,7 +396,7 @@ final class MergePane extends BorderPane implements DiffContent {
         left.scrollToParagraph(Math.max(0, source.leftRanges().get(current).line() - CONTEXT_LINES));
         right.scrollToParagraph(Math.max(0, source.rightRanges().get(current).line() - CONTEXT_LINES));
         if (result != null) {
-            result.scrollToParagraph(Math.max(0, source.resultRanges(choices).get(current).line() - CONTEXT_LINES));
+            result.scrollToParagraph(Math.max(0, resultRanges.get(current).line() - CONTEXT_LINES));
         }
     }
 
@@ -330,8 +413,26 @@ final class MergePane extends BorderPane implements DiffContent {
     /** Writes the result as it is chosen by now; with a conflict left, as one that is not resolved yet. */
     @Override
     public void save() throws IOException {
-        source.save(source.result(choices), !choices.contains(MergeChoice.NONE));
+        if (over) {
+            return;
+        }
+        MergeSource saved = source;
+        saved.save(saved.result(choices), !choices.contains(MergeChoice.NONE),
+                why -> Platform.runLater(() -> failedLater(saved, why)));
         modified.set(false);
+        // What was said of a save that failed half way is said no longer of one that was asked again.
+        if (newer == null) {
+            say(null, null);
+        }
+    }
+
+    /**
+     * What is chosen here is saved though nothing is typed here: who closes the tab offers to.
+     * Not once nothing is left to merge.
+     */
+    @Override
+    public boolean isSaveable() {
+        return !over && !disposed;
     }
 
     @Override

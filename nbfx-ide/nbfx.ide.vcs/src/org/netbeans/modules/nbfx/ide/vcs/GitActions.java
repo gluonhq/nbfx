@@ -219,7 +219,7 @@ final class GitActions {
     void resolveConflicts() {
         FileObject file = resolvable(chosen.get());
         if (file != null) {
-            GitResolveConflicts.open(file);
+            GitResolveConflicts.open(file, root.get());
         }
     }
 

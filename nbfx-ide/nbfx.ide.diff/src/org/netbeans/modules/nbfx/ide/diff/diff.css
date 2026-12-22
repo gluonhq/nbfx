@@ -411,6 +411,13 @@
     -fx-border-color: transparent;
 }
 
+/* What the merge says above its texts: the file changed under it, or what failed after a save. */
+.merge-pane .merge-notice {
+    -fx-padding: 3 6 3 6;
+    -fx-spacing: 8;
+    -fx-border-color: transparent transparent -nbfx-border transparent;
+}
+
 .merge-pane .merge-accept {
     -fx-padding: 1 8 1 8;
 }

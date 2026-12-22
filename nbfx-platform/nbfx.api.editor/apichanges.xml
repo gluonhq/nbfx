@@ -26,6 +26,25 @@
         <apidef name="netbeansfx_editor">NetBeansFX Editor API</apidef>
     </apidefs>
     <changes>
+        <change id="editor.document.saveable">
+            <api name="netbeansfx_editor"/>
+            <summary>Whether what is not saved in a document can be saved, told apart from whether it takes edits.</summary>
+            <version major="1" minor="16"/>
+            <date day="22" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>EditorDocument.isSaveable()</code>. Who closes a document with changes
+                that are not saved offers to save them only where they can be, and asked
+                <code>editableProperty()</code> for that: right for a text that is typed in, and
+                locked when it cannot be written, and wrong for a document that is changed
+                without being typed in - the merge of a file in conflict, changed by the choice
+                of a side - which was offered to be discarded only. It is a default method that
+                answers what <code>editableProperty()</code> has, so an implementation needs no
+                change.
+            </description>
+            <class package="org.netbeans.api.nbfx.editor" name="EditorDocument"/>
+        </change>
         <change id="editor.settings.indentation">
             <api name="netbeansfx_editor"/>
             <summary>A setting for the indentation of a text that does not tell its own.</summary>

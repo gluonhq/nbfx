@@ -41,7 +41,15 @@ import java.util.function.Function;
  * writing it half way.
  * <p>
  * The line breaks are kept as they are. A mark that opens a conflict that is never closed is
- * text like any other, and so is one inside a conflict.
+ * text like any other, and so is one that opens a conflict inside another. The other marks are
+ * taken for what they say wherever they are: inside a side, a line of seven {@code =} goes on
+ * to the other side, and one that begins with seven {@code >} ends the conflict - a text that
+ * has such lines of its own in a conflict is not told apart rightly, and is better resolved by
+ * hand.
+ * <p>
+ * The marks are those of seven characters, which git writes unless told otherwise: of a file
+ * whose marks are longer ({@code merge.conflictMarkerSize}, or the {@code conflict-marker-size}
+ * attribute, for texts that have such lines of their own) no conflict is found here.
  *
  * @since 1.13
  */
@@ -155,17 +163,12 @@ final class GitConflicts {
             if (takes.size() != conflicts.size()) {
                 throw new IllegalArgumentException(takes.size() + " for " + conflicts.size() + " conflicts");
             }
-            return conflict -> conflict.taken(takes.get(indexOf(conflicts, conflict)));
-        }
-
-        /** By what it is, not by what it says: two conflicts may say the same. */
-        private static int indexOf(List<Conflict> conflicts, Conflict conflict) {
+            // By what it is, not by what it says: two conflicts may say the same. Found once for all.
+            java.util.Map<Conflict, Take> of = new java.util.IdentityHashMap<>();
             for (int i = 0; i < conflicts.size(); i++) {
-                if (conflicts.get(i) == conflict) {
-                    return i;
-                }
+                of.put(conflicts.get(i), takes.get(i));
             }
-            throw new IllegalStateException();
+            return conflict -> conflict.taken(of.get(conflict));
         }
 
         private String text(Function<Conflict, String> of) {

@@ -25,6 +25,7 @@ import java.nio.charset.Charset;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import javafx.application.Platform;
 import javafx.scene.Node;
 import org.netbeans.api.nbfx.editor.ContentManager;
@@ -71,16 +72,37 @@ final class GitResolveConflicts {
                 .map(VcsFileStatus::conflicted).orElse(false);
     }
 
-    /** Opens the merge editor on {@code file}, or says why not. Must run on the JavaFX Application Thread. */
+    /** As {@link #open(FileObject, Path)}, of a file whose working tree is not known here. */
     static void open(FileObject file) {
+        open(file, null);
+    }
+
+    /**
+     * Opens the merge editor on {@code file}, or says why not. The conflicts are read from the
+     * file: one with edits that are not saved is asked to be saved first, as before any other
+     * action of git on it, and nothing is opened unless it is. Must run on the JavaFX
+     * Application Thread.
+     *
+     * @param root the root of the working tree of the file, or {@code null} where it is not
+     *        known: a file that is not saved is then only said to be
+     */
+    static void open(FileObject file, Path root) {
         File onDisk = file == null || !file.isData() ? null : FileUtil.toFile(file);
         if (onDisk == null) {
             return;
         }
-        OpenSources sources = Lookup.getDefault().lookup(OpenSources.class);
-        if (sources != null && sources.modifiedFiles().contains(file)) {
-            say("Git.resolve.unsaved", file.getNameExt());
-            return;
+        if (root != null) {
+            // Through the repository: by whatever path the file was opened, and typed in a diff too.
+            if (!GitUnsaved.saved(message("Git.resolve.menu"), "Git.unsaved.resolve", root, List.of(onDisk.toPath()),
+                    (title, why) -> say("Git.resolve.failed", file.getNameExt(), why))) {
+                return;
+            }
+        } else {
+            OpenSources sources = Lookup.getDefault().lookup(OpenSources.class);
+            if (sources != null && sources.modifiedFiles().contains(file)) {
+                say("Git.resolve.unsaved", file.getNameExt());
+                return;
+            }
         }
         ContentManager content = Lookup.getDefault().lookup(ContentManager.class);
         Node icon = content != null && content.opensDocuments() ? GitIcons.view(GitIcons.RESOLVE_CONFLICTS) : null;
@@ -93,10 +115,17 @@ final class GitResolveConflicts {
                 return;
             }
             if (source == null) {
+                String none = NbBundle.getMessage(GitResolveConflicts.class, "Git.resolve.none", file.getNameExt());
                 say("Git.resolve.none", file.getNameExt());
+                // A merge of it that is open shows conflicts the file has no more: told so.
+                Platform.runLater(() -> MergeView.over(onDisk.toPath(), none));
                 return;
             }
-            Platform.runLater(() -> MergeView.open(onDisk.toPath(), file.getNameExt(), icon, source));
+            Platform.runLater(() -> {
+                if (!MergeView.open(onDisk.toPath(), file.getNameExt(), icon, source)) {
+                    say("Git.resolve.failed", file.getNameExt(), message("Git.resolve.noArea"));
+                }
+            });
         });
     }
 
@@ -122,8 +151,17 @@ final class GitResolveConflicts {
         if (content instanceof GitContent.Text read) {
             return read.text();
         }
-        throw new IOException(content instanceof GitContent.Failed failed ? failed.message()
-                : message("Git.resolve.noText"));
+        // Each for what it is: who reads it knows what to do about it.
+        throw new IOException(switch (content) {
+            case GitContent.Failed failed -> failed.message();
+            case GitContent.TooLarge large -> NbBundle.getMessage(GitResolveConflicts.class, "Git.resolve.tooLarge",
+                    large.limit() / (1024 * 1024));
+            case GitContent.Missing missing -> message("Git.resolve.missing");
+            case GitContent.Binary binary -> message("Git.resolve.binary");
+            case GitContent.Malformed malformed -> NbBundle.getMessage(GitResolveConflicts.class,
+                    "Git.resolve.malformed", malformed.charset());
+            default -> message("Git.resolve.noText");
+        });
     }
 
     /** A file in conflict, as the merge editor asks of it. */
@@ -203,7 +241,7 @@ final class GitResolveConflicts {
          * it was read: what was written there would be lost unsaid.
          */
         @Override
-        public void save(String result, boolean resolved) throws IOException {
+        public void save(String result, boolean resolved, Consumer<String> later) throws IOException {
             if (!text(onDisk, charset).equals(known)) {
                 throw new IOException(NbBundle.getMessage(GitResolveConflicts.class, "Git.resolve.changed",
                         file.getNameExt()));
@@ -217,7 +255,11 @@ final class GitResolveConflicts {
                 if (resolved) {
                     GitClient.Result added = GitClient.result(root, Map.of(), "--literal-pathspecs", "add", "--", path);
                     if (added.exitCode() != 0) {
-                        say("Git.resolve.failed", file.getNameExt(), added.output().strip());
+                        // Written, and not marked as resolved: said as that, where it was saved from too.
+                        String why = NbBundle.getMessage(GitResolveConflicts.class, "Git.resolve.notAdded",
+                                file.getNameExt(), added.output().strip());
+                        sayText(why);
+                        later.accept(why);
                     }
                 }
                 // In conflict no more, or changed all the same: what marks the file is told.
@@ -228,6 +270,12 @@ final class GitResolveConflicts {
         @Override
         public FileObject subject() {
             return file;
+        }
+
+        /** Whether the file is, as {@code newer} read it, what this read or wrote last. */
+        @Override
+        public boolean upToDateWith(MergeSource newer) {
+            return newer instanceof Source other && other.known.equals(known);
         }
 
         private static List<MergeRange> ranges(List<GitConflicts.Range> ranges) {
@@ -246,9 +294,13 @@ final class GitResolveConflicts {
     }
 
     private static void say(String key, Object... told) {
+        sayText(NbBundle.getMessage(GitResolveConflicts.class, key, told));
+    }
+
+    private static void sayText(String text) {
         StatusMessageService status = Lookup.getDefault().lookup(StatusMessageService.class);
         if (status != null) {
-            status.setMessage(NbBundle.getMessage(GitResolveConflicts.class, key, told));
+            status.setMessage(text);
         }
     }
 

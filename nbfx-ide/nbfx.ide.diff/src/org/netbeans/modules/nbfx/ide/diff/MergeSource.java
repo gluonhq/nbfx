@@ -20,6 +20,7 @@ package org.netbeans.modules.nbfx.ide.diff;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.function.Consumer;
 import org.openide.filesystems.FileObject;
 
 /**
@@ -70,9 +71,21 @@ public interface MergeSource {
      *
      * @param result what {@link #result(List)} gave for what the user chose
      * @param resolved whether every conflict was taken one way or another: the file has none left
+     * @param later told, from any thread and after this has returned, what failed of what
+     *        follows the writing - the file is written, and is not marked as resolved: the merge
+     *        tab says it, and is as not saved again, for it to be tried again by saving
      * @throws IOException when it could not be written; the merge tab says so, and keeps what was chosen
      */
-    void save(String result, boolean resolved) throws IOException;
+    void save(String result, boolean resolved, Consumer<String> later) throws IOException;
+
+    /**
+     * Whether this still stands for the file as {@code newer} read it just now: what was chosen
+     * here can be written over it. Where it does not, the merge tab offers to read the file
+     * again in place of what it shows, which loses what was chosen. The default is that it does.
+     */
+    default boolean upToDateWith(MergeSource newer) {
+        return true;
+    }
 
     /**
      * The file on disk this merge is of, or {@code null}: with its tab active, the project of

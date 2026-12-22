@@ -35,7 +35,9 @@ public final class MergeView {
     /**
      * Opens the merge of {@code source}, or brings its tab to the front when one with the same
      * {@code key} is open: that one shows {@code source} from then on, unless something was
-     * chosen in it and not saved, which is kept. Must run on the JavaFX Application Thread.
+     * chosen in it and not saved, which is kept - and where the file is no longer what those
+     * choices were made on ({@link MergeSource#upToDateWith}), the tab says so and offers to
+     * read it again. Must run on the JavaFX Application Thread.
      *
      * @param key what the merge is of: a file
      * @param name what the tab is called by, as "name [ Merge ]"
@@ -51,9 +53,32 @@ public final class MergeView {
                 onDispose -> new DiffDocument(ofMerge, NbBundle.getMessage(MergeView.class, "Merge.title", name),
                         new MergePane(source), onDispose),
                 open -> {
-                    if (open.content() instanceof MergePane pane && !pane.modifiedProperty().getValue()) {
-                        pane.setSource(source);
+                    if (open.content() instanceof MergePane pane) {
+                        if (!pane.modifiedProperty().getValue()) {
+                            pane.setSource(source);
+                        } else if (!pane.source().upToDateWith(source)) {
+                            // What was chosen cannot be written over what the file is by now:
+                            // kept to be looked at, with the file as it is one click away.
+                            pane.outdated(source);
+                        }
                     }
                 });
+    }
+
+    /**
+     * Tells the merge with {@code key}, if its tab is open, that there is nothing left to
+     * merge - the file has no conflict any more, resolved elsewhere: it says {@code why}, takes
+     * no more choices and has nothing to save, so that it closes without asking. Must run on
+     * the JavaFX Application Thread.
+     *
+     * @return whether there was such a tab
+     */
+    public static boolean over(Object key, String why) {
+        DiffDocument open = DiffView.openFor(List.of(MergeView.class, Objects.requireNonNull(key, "key")));
+        if (open != null && open.content() instanceof MergePane pane) {
+            pane.over(why);
+            return true;
+        }
+        return false;
     }
 }

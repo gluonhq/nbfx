@@ -59,6 +59,15 @@ public class MergePaneTest {
                 new String[] {"three\n"}, new String[] {"", "right 4\n"}, new String[] {"five\n"});
         final List<String> saved = new CopyOnWriteArrayList<>();
         volatile IOException failure;
+        /** What is told of what fails after a save, as the last save was given it. */
+        volatile java.util.function.Consumer<String> later;
+        /** Whether the file is still what this was read from. */
+        volatile boolean upToDate = true;
+
+        @Override
+        public boolean upToDateWith(MergeSource newer) {
+            return upToDate;
+        }
 
         @Override
         public String fileName() {
@@ -106,10 +115,11 @@ public class MergePaneTest {
         }
 
         @Override
-        public void save(String result, boolean resolved) throws IOException {
+        public void save(String result, boolean resolved, java.util.function.Consumer<String> later) throws IOException {
             if (failure != null) {
                 throw failure;
             }
+            this.later = later;
             saved.add(resolved + " " + result);
         }
 
@@ -315,6 +325,193 @@ public class MergePaneTest {
         } finally {
             Tabs.OPENED.clear();
         }
+    }
+
+    @Test
+    public void whatIsChosenCanBeSavedByWhoClosesTheTabThoughNothingIsTypedInIt() throws Exception {
+        MockServices.setServices(Tabs.class);
+        Tabs.OPENED.clear();
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                MergeView.open("Saved.txt", "Saved.txt", null, new Source());
+                EditorDocument tab = Tabs.OPENED.get(0);
+                MergePane pane = (MergePane) tab.getNode();
+                panes.add(pane);
+                pane.take(0, MergeChoice.LEFT);
+                assertTrue(tab.isModified());
+                // No text of it takes what is typed or pasted, and it is saved all the same:
+                // what who closes it asks, to offer Save and not only to discard.
+                assertFalse(tab.editableProperty().get());
+                assertTrue(tab.isSaveable());
+                tab.dispose();
+            });
+        } finally {
+            Tabs.OPENED.clear();
+        }
+    }
+
+    /**
+     * Editors that are nothing but what the merge asks of them, and are kept by nothing but who
+     * asked for them: whether the merge lets go of one is then for the merge alone to say.
+     */
+    public static final class Light implements org.netbeans.api.nbfx.editor.EditorService {
+
+        @Override
+        public EditorDocument createDocument(org.openide.filesystems.FileObject file) {
+            javafx.scene.layout.Region node = new javafx.scene.layout.Region();
+            java.util.Map<String, Object> properties = new java.util.HashMap<>();
+            return (EditorDocument) java.lang.reflect.Proxy.newProxyInstance(EditorDocument.class.getClassLoader(),
+                    new Class<?>[] {EditorDocument.class}, (proxy, method, args) -> {
+                        Class<?> type = method.getReturnType();
+                        switch (method.getName()) {
+                            case "getNode": return node;
+                            case "getFileObject": return file;
+                            case "hashCode": return System.identityHashCode(proxy);
+                            case "equals": return proxy == args[0];
+                            case "toString": return "a light editor";
+                            default:
+                        }
+                        if (method.isDefault()) {
+                            return java.lang.reflect.InvocationHandler.invokeDefault(proxy, method, args);
+                        }
+                        if (type.isAssignableFrom(javafx.beans.property.SimpleBooleanProperty.class)) {
+                            return properties.computeIfAbsent(method.getName(),
+                                    name -> new javafx.beans.property.SimpleBooleanProperty());
+                        }
+                        if (type.isAssignableFrom(javafx.beans.property.SimpleObjectProperty.class)) {
+                            return properties.computeIfAbsent(method.getName(),
+                                    name -> new javafx.beans.property.SimpleObjectProperty<>());
+                        }
+                        return type == boolean.class ? (Object) false : type == int.class ? (Object) 0 : null;
+                    });
+        }
+    }
+
+    @Test
+    public void theResultOfEachChoiceIsInAnEditorOfItsOwnAndThoseBeforeItAreLetGoOf() throws Exception {
+        MockServices.setServices(Light.class);
+        MergePane pane = pane(new Source());
+        java.lang.ref.WeakReference<EditorDocument> first = JavaFxTestSupport.onFx(
+                () -> new java.lang.ref.WeakReference<>(pane.resultEditor()));
+        assertNotNull(first.get());
+        JavaFxTestSupport.onFx(() -> {
+            pane.take(0, MergeChoice.LEFT);
+            pane.take(0, MergeChoice.RIGHT);
+            pane.take(1, MergeChoice.BOTH);
+            pane.take(0, MergeChoice.BOTH);
+            assertNotSame(first.get(), pane.resultEditor());
+        });
+        for (int i = 0; i < 3; i++) {
+            JavaFxTestSupport.onFx(() -> { });
+        }
+        long end = System.currentTimeMillis() + 20_000;
+        while (first.get() != null && System.currentTimeMillis() < end) {
+            System.gc();
+            Thread.sleep(50);
+            JavaFxTestSupport.onFx(() -> { });
+        }
+        assertEquals("kept by the merge after its result was made again", null, first.get());
+    }
+
+    @Test
+    public void aMergeWhoseFileChangedUnderItsChoicesOffersToReadItAgainAndOneWithNothingLeftSaysSo() throws Exception {
+        MockServices.setServices(Tabs.class);
+        Tabs.OPENED.clear();
+        Source source = new Source();
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                MergeView.open("Changed.txt", "Changed.txt", null, source);
+                EditorDocument tab = Tabs.OPENED.get(0);
+                MergePane pane = (MergePane) tab.getNode();
+                panes.add(pane);
+                assertEquals(null, pane.notice());
+                pane.take(0, MergeChoice.LEFT);
+
+                // Asked for again with the file as it was: nothing to say.
+                MergeView.open("Changed.txt", "Changed.txt", null, new Source());
+                assertEquals(null, pane.notice());
+                assertSame(source, pane.source());
+
+                // And with the file changed since: what was chosen is kept to be looked at, and
+                // the file as it is now is one click away.
+                source.upToDate = false;
+                Source newer = new Source();
+                MergeView.open("Changed.txt", "Changed.txt", null, newer);
+                assertEquals("App.txt was changed since its conflicts were read: what is chosen here cannot be saved over it.",
+                        pane.notice());
+                assertTrue(pane.readAgainButton().isVisible());
+                assertEquals("Show the file as it is now; what was chosen here is lost",
+                        pane.readAgainButton().getTooltip().getText());
+                assertEquals(List.of(MergeChoice.LEFT, MergeChoice.NONE), pane.choices());
+                assertSame(source, pane.source());
+                assertTrue(tab.isModified());
+                pane.readAgainButton().fire();
+                assertSame(newer, pane.source());
+                assertEquals(List.of(MergeChoice.NONE, MergeChoice.NONE), pane.choices());
+                assertEquals(null, pane.notice());
+                assertFalse(tab.isModified());
+
+                // Nothing left to merge - resolved elsewhere: said, with no more to choose and
+                // nothing to save, so that the tab closes without asking.
+                pane.take(0, MergeChoice.RIGHT);
+                assertFalse(MergeView.over("Another.txt", "nothing"));
+                assertTrue(MergeView.over("Changed.txt", "Changed.txt has no conflict left"));
+                assertEquals("Changed.txt has no conflict left", pane.notice());
+                assertFalse(pane.readAgainButton().isVisible());
+                assertFalse(tab.isModified());
+                assertFalse(tab.isSaveable());
+                assertTrue(pane.acceptLeftButton().isDisable());
+                assertTrue(pane.nextButton().isDisable());
+                pane.take(1, MergeChoice.LEFT);
+                assertEquals(List.of(MergeChoice.RIGHT, MergeChoice.NONE), pane.choices());
+                save(pane);
+                assertEquals(List.of(), newer.saved);
+                // Asked for again with conflicts to show, it shows them.
+                Source again = new Source();
+                MergeView.open("Changed.txt", "Changed.txt", null, again);
+                assertSame(again, pane.source());
+                assertEquals(null, pane.notice());
+                assertFalse(pane.acceptLeftButton().isDisable());
+                assertTrue(tab.isSaveable());
+                tab.dispose();
+            });
+        } finally {
+            Tabs.OPENED.clear();
+        }
+    }
+
+    @Test
+    public void whatFailsAfterASaveIsSaidInTheTabWhichIsAsNotSavedAgain() throws Exception {
+        Source source = new Source();
+        MergePane pane = pane(source);
+        JavaFxTestSupport.onFx(() -> {
+            pane.take(0, MergeChoice.LEFT);
+            pane.take(1, MergeChoice.LEFT);
+            save(pane);
+            assertFalse(pane.modifiedProperty().getValue());
+        });
+        // From the thread that did what follows the writing.
+        source.later.accept("App.txt was saved, but could not be added: no index");
+        JavaFxTestSupport.onFx(() -> { });
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals("App.txt was saved, but could not be added: no index", pane.notice());
+            assertFalse(pane.readAgainButton().isVisible());
+            assertTrue(pane.modifiedProperty().getValue());
+            // Saved again, which is how it is tried again: said no longer.
+            save(pane);
+            assertEquals(2, source.saved.size());
+            assertEquals(null, pane.notice());
+            assertFalse(pane.modifiedProperty().getValue());
+        });
+        // Of a source that is shown no longer, nothing is said.
+        java.util.function.Consumer<String> old = source.later;
+        JavaFxTestSupport.onFx(() -> pane.setSource(new Source()));
+        old.accept("late");
+        JavaFxTestSupport.onFx(() -> { });
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals(null, pane.notice());
+            assertFalse(pane.modifiedProperty().getValue());
+        });
     }
 
     /** The editor area: keeps what it was asked to open. */
