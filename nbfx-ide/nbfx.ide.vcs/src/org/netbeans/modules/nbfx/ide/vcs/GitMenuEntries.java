@@ -29,10 +29,8 @@ import org.openide.util.NbBundle;
 /**
  * The entries of a Git menu, in the order NetBeans has them: those of the Team menu and of the
  * Git submenu of a file, a folder or a project, which differ in what they are of and in nothing
- * else - Add stages that, and Commit commits its changes and no other: what they do is of {@link GitActions}. What NetBeans has and is
- * not done yet is not in the menu until it is, as it is not on the Git tool bar: an entry that
- * cannot be chosen has nowhere to say why, and reads as what does not apply to the file. Each
- * comes back where NetBeans has it: Show Annotations after Revert Modifications; Resolve Conflicts after Show History, before Ignore. Those that need what a repository
+ * else - Add stages that, and Commit commits its changes and no other: what they do is of {@link GitActions}. Resolve
+ * Conflicts, after Show History, is of a file in conflict, and disabled for any other. Those that need what a repository
  * may not have - a branch checked out, a branch it tracks, a remote - are disabled in one that
  * has not, as in the Repository Browser, from one read of the repository for all of them
  * ({@link #lookAtTheRepository()}).
@@ -64,6 +62,8 @@ final class GitMenuEntries {
     final MenuItem revertCommit;
     final MenuItem reset;
     final MenuItem showHistory;
+    /** Of a file in conflict: told as the menu opens, see {@link #lookAtTheRepository()}. */
+    final MenuItem resolveConflicts;
     /** Ignore and Unignore, told apart by what git does with the file as the menu opens. */
     final Menu ignore;
     final MenuItem ignoreIt;
@@ -121,8 +121,9 @@ final class GitMenuEntries {
         // TODO(#275): Show Annotations, next - a toggle: who changed each line and in which
         // commit, beside the line numbers of the Source. Icon: GitIcons.ANNOTATE.
         this.showHistory = item("Git.history.menu", icon.apply(GitIcons.SHOW_HISTORY), actions::showHistory);
-        // TODO(#276): Resolve Conflicts, here - the merge editor on a file in conflict.
-        // Icon: GitIcons.RESOLVE_CONFLICTS.
+        // The merge editor, on a file in conflict only.
+        this.resolveConflicts = item("Git.resolve.menu", icon.apply(GitIcons.RESOLVE_CONFLICTS),
+                actions::resolveConflicts);
         this.ignoreIt = item("Git.ignore", icon.apply(GitIcons.IGNORE), actions::ignore);
         this.unignoreIt = item("Git.unignore", icon.apply(GitIcons.UNIGNORE), actions::unignore);
         this.ignore = new Menu(message("Git.ignore.menu"), null, ignoreIt, unignoreIt);
@@ -146,7 +147,8 @@ final class GitMenuEntries {
                 item("Git.config.open", icon.apply(GitIcons.CONFIGURATION), actions::openConfiguration));
         this.shelve = new Menu(message("Git.menu.shelve"), null,
                 item("Git.stash.save", icon.apply(GitIcons.STASH), actions::stash));
-        this.all = List.of(this.showChanges, diff, add, commit, checkout, recover, this.showHistory, ignore, patches,
+        this.all = List.of(this.showChanges, diff, add, commit, checkout, recover, this.showHistory,
+                this.resolveConflicts, ignore, patches,
                 new SeparatorMenuItem(), branches, remote, new SeparatorMenuItem(), repository,
                 new SeparatorMenuItem(), shelve);
     }
@@ -166,7 +168,8 @@ final class GitMenuEntries {
      * changes them or what git has of them. Without any there is nothing for them to be of.
      */
     void setOfFilesVisible(boolean visible) {
-        for (MenuItem entry : List.of(diff, add, commit, checkoutFiles, revert, recoverFiles, ignore, exportChanges)) {
+        for (MenuItem entry : List.of(diff, add, commit, checkoutFiles, revert, recoverFiles, ignore, exportChanges,
+                resolveConflicts)) {
             entry.setVisible(visible);
         }
     }
@@ -202,6 +205,8 @@ final class GitMenuEntries {
     void lookAtTheRepository() {
         tell(actions.able());
         actions.read(this::tell);
+        // As the files of the repository were last read to be.
+        resolveConflicts.setDisable(!actions.canResolveConflicts());
         // Until it is read both can be chosen, and say why not when they cannot be done.
         ignoreIt.setDisable(false);
         unignoreIt.setDisable(false);
