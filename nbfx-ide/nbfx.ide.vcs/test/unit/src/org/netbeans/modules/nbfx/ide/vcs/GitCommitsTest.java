@@ -421,7 +421,11 @@ public class GitCommitsTest {
             write("a.txt", "one\ntwo\nthree\n");
             assertEquals(List.of("a.txt"), inTheWayAsAsked(actions, first));
             String task = "Checkout " + first.shortId() + " (repo)";
-            // Begun when it was asked for, and ended before the dialog came: cancelled, nothing else ran.
+            // Begun when it was asked for, and ended as the dialog came: cancelled, nothing else ran.
+            long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+            while (GitBrowserActionsTest.Shown.TOLD.size() < 2 && System.nanoTime() < until) {
+                Thread.sleep(10);
+            }
             assertEquals(List.of("begun: " + task, "ended: " + task), List.copyOf(GitBrowserActionsTest.Shown.TOLD));
         } finally {
             actions.dispose();

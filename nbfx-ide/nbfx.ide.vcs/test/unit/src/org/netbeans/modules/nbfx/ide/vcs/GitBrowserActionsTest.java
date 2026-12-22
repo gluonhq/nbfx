@@ -323,8 +323,14 @@ public class GitBrowserActionsTest {
             // What has no name of its own is Git, and a name loses the dots that say it asks first.
             Shown.TOLD.clear();
             CountDownLatch plain = new CountDownLatch(2);
-            GitTurns.post(root, plain::countDown);
+            // The first waits until the second is asked for: both are told of before either ends.
+            CountDownLatch both = new CountDownLatch(1);
+            GitTurns.post(root, () -> {
+                await(both);
+                plain.countDown();
+            });
             GitTurns.post(root, "Add...", plain::countDown);
+            both.countDown();
             assertTrue(plain.await(10, TimeUnit.SECONDS));
             until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
             while (Shown.TOLD.size() < 4 && System.nanoTime() < until) {
@@ -337,7 +343,12 @@ public class GitBrowserActionsTest {
             CountDownLatch oneLetter = new CountDownLatch(1);
             GitTurns.post(root, "Commit\u2026", oneLetter::countDown);
             assertTrue(oneLetter.await(10, TimeUnit.SECONDS));
-            assertEquals("begun: Commit (repository)", Shown.TOLD.get(0));
+            // Until it is ended too: what comes next is not told of this one.
+            until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (Shown.TOLD.size() < 2 && System.nanoTime() < until) {
+                Thread.sleep(10);
+            }
+            assertEquals(List.of("begun: Commit (repository)", "ended: Commit (repository)"), List.copyOf(Shown.TOLD));
 
             // One that throws, past all that would catch it: its task ends all the same.
             Shown.TOLD.clear();
