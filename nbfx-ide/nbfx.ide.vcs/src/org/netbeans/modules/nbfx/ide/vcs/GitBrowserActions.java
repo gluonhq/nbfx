@@ -182,7 +182,16 @@ final class GitBrowserActions {
         return List.of(item("Git.branch.checkout", () -> checkout(repository, branch)),
                 item("Git.branch.create", () -> create(repository, branch)),
                 item("Git.branch.tag", () -> tag(repository, branch)),
-                merge, rename, delete);
+                merge, rename, delete, new SeparatorMenuItem(),
+                item("Git.branch.history", () -> history(repository, branch.name())));
+    }
+
+    /**
+     * Show History: the history of {@code repository} as {@code revision} has it - a branch, a
+     * remote branch, a tag - in its tab, with nothing checked out.
+     */
+    void history(GitRepositoryInfo repository, String revision) {
+        GitHistoryView.openOf(repository.root(), revision);
     }
 
     /** The entries of the context menu of {@code tag}, a tag of {@code repository}. */
@@ -191,7 +200,8 @@ final class GitBrowserActions {
                 item("Git.branch.checkout", () -> checkout(repository, tag)),
                 item("Git.branch.create", () -> create(repository, tag)),
                 item("Git.branch.merge", () -> merge(repository, tag)),
-                item("Git.tag.delete", () -> delete(repository, tag)));
+                item("Git.tag.delete", () -> delete(repository, tag)), new SeparatorMenuItem(),
+                item("Git.branch.history", () -> history(repository, tag.name())));
     }
 
     /** The entries of the context menu of the stashes of {@code repository}. */

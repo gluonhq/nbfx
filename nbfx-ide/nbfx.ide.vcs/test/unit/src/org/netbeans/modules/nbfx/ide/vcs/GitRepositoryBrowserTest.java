@@ -108,7 +108,8 @@ public class GitRepositoryBrowserTest {
         assertEquals(List.of(Kind.ACTIVE_BRANCH), JavaFxTestSupport.onFx(() -> kinds(local)));
         // A branch has its actions; a row that only holds others has none.
         JavaFxTestSupport.onFx(() -> {
-            assertEquals(6, browser.actions(local.getChildren().get(0)).size());
+            // Six that change the repository, a line, and Show History.
+            assertEquals(8, browser.actions(local.getChildren().get(0)).size());
             assertTrue(browser.actions(local).isEmpty());
             assertEquals(12, browser.actions(repositories(browser).get(1)).size());
             assertTrue(browser.actions(null).isEmpty());
@@ -133,8 +134,8 @@ public class GitRepositoryBrowserTest {
             assertEquals(1, browser.actions(repository.getChildren().get(2)).size());
             // And the remotes, with none added yet.
             assertEquals(1, browser.actions(repository.getChildren().get(3)).size());
-            // The tag has its actions too.
-            assertEquals(5, browser.actions(repository.getChildren().get(1).getChildren().get(0)).size());
+            // The tag has its actions too, with a line and Show History.
+            assertEquals(7, browser.actions(repository.getChildren().get(1).getChildren().get(0)).size());
         });
 
         // A repository that is no longer among them goes, the other stays as it is.
