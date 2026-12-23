@@ -20,16 +20,21 @@ package org.netbeans.modules.nbfx.platform.shell;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import javafx.beans.binding.Bindings;
+import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.value.ObservableValue;
+import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.input.KeyCombination;
+import javafx.util.Subscription;
+import org.netbeans.api.nbfx.actions.AbstractCommand;
 import org.netbeans.api.nbfx.actions.ActionIds;
 import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.actions.CommandsProvider;
@@ -43,6 +48,7 @@ import org.netbeans.api.nbfx.shell.WindowKind;
 import org.netbeans.api.nbfx.shell.WindowManager;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.openide.util.Lookup;
+import org.openide.util.LookupListener;
 import org.openide.util.NbBundle;
 import org.openide.util.lookup.ServiceProvider;
 
@@ -59,7 +65,7 @@ public final class ShellCommandsProvider implements CommandsProvider {
     public Collection<Command> createCommands() {
         ObservableList<EditorDocument> documents = EditorContexts.openDocuments();
         ObservableValue<Boolean> empty = Bindings.isEmpty(documents);
-        ObservableValue<Boolean> fewerThanTwo = Bindings.size(documents).lessThan(2);
+        ObservableValue<EditorDocument> activeDocument = EditorContexts.activeDocument();
         ObservableValue<TabPane> focused = FocusState.FOCUSED_PANE;
         ObservableValue<Boolean> noMaximizable = Bindings.createBooleanBinding(() -> {
             TabPane pane = focused.getValue();
@@ -94,14 +100,11 @@ public final class ShellCommandsProvider implements CommandsProvider {
                 new RunnableCommand(ActionIds.SELECT_EDITOR, message("CTL_SelectEditorCommand"),
                         new KeyCodeCombination(KeyCode.DIGIT0, KeyCombination.SHORTCUT_DOWN),
                         ShellCommandsProvider::selectEditor),
-                new RunnableCommand(ActionIds.CLOSE_DOCUMENT, message("CTL_CloseDocumentCommand"),
-                        new KeyCodeCombination(KeyCode.W, KeyCombination.SHORTCUT_DOWN),
-                        () -> DocumentCloser.closeDocument(activeDocument()), empty),
+                new DocumentCommand(DocumentCommand.Kind.CLOSE, activeDocument, null),
                 new RunnableCommand(ActionIds.CLOSE_ALL_DOCUMENTS, message("CTL_CloseAllDocumentsCommand"),
                         new KeyCodeCombination(KeyCode.W, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN),
                         DocumentCloser::closeAllDocuments, empty),
-                new RunnableCommand(ActionIds.CLOSE_OTHER_DOCUMENTS, message("CTL_CloseOtherDocumentsCommand"),
-                        null, () -> DocumentCloser.closeOtherDocuments(activeDocument()), fewerThanTwo),
+                new DocumentCommand(DocumentCommand.Kind.CLOSE_OTHERS, activeDocument, null),
                 new RunnableCommand(ActionIds.MAXIMIZE_PANE, message("CTL_MaximizePaneCommand"),
                         new KeyCodeCombination(KeyCode.M, KeyCombination.SHORTCUT_DOWN,
                                 KeyCombination.SHIFT_DOWN), ShellCommandsProvider::maximizePane,
@@ -131,29 +134,6 @@ public final class ShellCommandsProvider implements CommandsProvider {
                         ShellCommandsProvider::closeOtherWindows, noOtherWindows));
     }
 
-    @Override
-    public Optional<Command> createScoped(String id, ObservableValue<EditorDocument> activeDocument) {
-        if (activeDocument == null) {
-            return Optional.empty();
-        }
-        ObservableList<EditorDocument> documents = EditorContexts.openDocuments();
-        ObservableValue<Boolean> noDocument = Bindings.createBooleanBinding(
-                () -> activeDocument.getValue() == null, activeDocument);
-        ObservableValue<Boolean> noOtherDocument = Bindings.createBooleanBinding(
-                () -> activeDocument.getValue() == null || documents.size() < 2,
-                activeDocument, documents);
-        return switch (id) {
-            case ActionIds.CLOSE_DOCUMENT -> Optional.of(new RunnableCommand(
-                    ActionIds.CLOSE_DOCUMENT, message("CTL_CloseDocumentCommand"),
-                    new KeyCodeCombination(KeyCode.W, KeyCombination.SHORTCUT_DOWN),
-                    () -> DocumentCloser.closeDocument(activeDocument.getValue()), noDocument));
-            case ActionIds.CLOSE_OTHER_DOCUMENTS -> Optional.of(new RunnableCommand(
-                    ActionIds.CLOSE_OTHER_DOCUMENTS, message("CTL_CloseOtherDocumentsCommand"),
-                    null, () -> DocumentCloser.closeOtherDocuments(activeDocument.getValue()),
-                    noOtherDocument));
-            default -> Optional.empty();
-        };
-    }
 
     private static void maximizePane() {
         SlidingArea slides = Docking.slides();
@@ -255,9 +235,108 @@ public final class ShellCommandsProvider implements CommandsProvider {
         }
     }
 
-    private static EditorDocument activeDocument() {
-        ObservableValue<EditorDocument> active = EditorContexts.activeDocument();
-        return active == null ? null : active.getValue();
+    /** Close Document / Close Other Documents, bound to the document of a lookup context. */
+    private static final class DocumentCommand extends AbstractCommand {
+
+        enum Kind { CLOSE, CLOSE_OTHERS }
+
+        private final Kind kind;
+        private final ObservableValue<EditorDocument> activeDocument;
+        private final ObservableList<EditorDocument> documents = EditorContexts.openDocuments();
+        private final ListChangeListener<EditorDocument> documentsListener = change -> updateDisabled();
+        private final Subscription subscription;
+        private final Runnable onDispose;
+        private boolean disposed;
+
+        DocumentCommand(Kind kind, ObservableValue<EditorDocument> activeDocument, Runnable onDispose) {
+            super(idOf(kind), message(keyOf(kind)), acceleratorOf(kind));
+            this.kind = kind;
+            this.activeDocument = activeDocument;
+            this.onDispose = onDispose;
+            documents.addListener(documentsListener);
+            subscription = activeDocument == null
+                    ? null : activeDocument.subscribe(document -> updateDisabled());
+            updateDisabled();
+        }
+
+        private static String idOf(Kind kind) {
+            return kind == Kind.CLOSE ? ActionIds.CLOSE_DOCUMENT : ActionIds.CLOSE_OTHER_DOCUMENTS;
+        }
+
+        private static String keyOf(Kind kind) {
+            return kind == Kind.CLOSE ? "CTL_CloseDocumentCommand" : "CTL_CloseOtherDocumentsCommand";
+        }
+
+        private static KeyCombination acceleratorOf(Kind kind) {
+            return kind == Kind.CLOSE
+                    ? new KeyCodeCombination(KeyCode.W, KeyCombination.SHORTCUT_DOWN) : null;
+        }
+
+        private void updateDisabled() {
+            EditorDocument document = activeDocument == null ? null : activeDocument.getValue();
+            setDisabled(document == null
+                    || (kind == Kind.CLOSE_OTHERS && documents.size() < 2));
+        }
+
+        @Override
+        public void run() {
+            if (isDisabled()) {
+                return;
+            }
+            EditorDocument document = activeDocument == null ? null : activeDocument.getValue();
+            if (document == null) {
+                return;
+            }
+            if (kind == Kind.CLOSE) {
+                DocumentCloser.closeDocument(document);
+            } else {
+                DocumentCloser.closeOtherDocuments(document);
+            }
+        }
+
+        @Override
+        public boolean scopesToActiveDocument() {
+            return true;
+        }
+
+        @Override
+        public Command forContext(Lookup context) {
+            Objects.requireNonNull(context, "context");
+            Lookup.Result<EditorDocument> result = context.lookupResult(EditorDocument.class);
+            ReadOnlyObjectWrapper<EditorDocument> current = new ReadOnlyObjectWrapper<>();
+            LookupListener listener = event -> current.set(firstDocument(result));
+            result.addLookupListener(listener);
+            try {
+                current.set(firstDocument(result));
+                return new DocumentCommand(kind, current.getReadOnlyProperty(),
+                        () -> result.removeLookupListener(listener));
+            } catch (RuntimeException | Error ex) {
+                result.removeLookupListener(listener);
+                throw ex;
+            }
+        }
+
+        @Override
+        public void dispose() {
+            if (disposed) {
+                return;
+            }
+            disposed = true;
+            if (subscription != null) {
+                subscription.unsubscribe();
+            }
+            documents.removeListener(documentsListener);
+            if (onDispose != null) {
+                onDispose.run();
+            }
+        }
+
+        private static EditorDocument firstDocument(Lookup.Result<EditorDocument> result) {
+            for (EditorDocument document : result.allInstances()) {
+                return document;
+            }
+            return null;
+        }
     }
 
     private static String message(String key) {

@@ -26,8 +26,15 @@ import javafx.scene.image.Image;
 import org.openide.util.Lookup;
 
 /**
- * The product's application identity: name, window title and optional icon. A product registers an
- * implementation to replace the neutral default.
+ * Legacy application identity and behavioral shell hooks. A product registers an implementation
+ * to replace the neutral default.
+ * <p>
+ * When a {@link org.netbeans.api.nbfx.product.Product} is resolved, the product owns the static
+ * identity: base window title, window icons, stylesheets and root style classes. The selected
+ * branding still supplies the behavioral hooks {@link #titleProperty(ShellContext)},
+ * {@link #minimumWidth()}, {@link #minimumHeight()}, {@link #emptyEditorText()} and
+ * {@link #dispose()}; changes of a non-null live title override the base title, and a null change
+ * restores it. Without a product the branding supplies the identity as well.
  *
  * @since 1.0
  */
@@ -56,7 +63,9 @@ public interface ShellBranding {
 
     /**
      * A live title for {@code context}, or {@code null} when the title does not change. The shell
-     * follows it after the initial {@link #title(ShellContext) title}.
+     * sets the initial title from the product name or {@link #title(ShellContext)} and then follows
+     * later changes of this property: a non-null change overrides the base title, and a null change
+     * restores it. The property's initial value is not applied as a startup override.
      *
      * @param context the shell context
      * @return the observable title, or {@code null}

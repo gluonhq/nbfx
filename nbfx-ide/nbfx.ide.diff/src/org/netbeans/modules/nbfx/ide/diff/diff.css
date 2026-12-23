@@ -399,3 +399,29 @@
 .diff-browser .diff-bar > .diff-tool-button > .diff-icon {
     -fx-background-color: -nbfx-icon;
 }
+
+/* The merge of a file in conflict: the two sides above the result, each under its heading with the button that takes from it. */
+.merge-pane .merge-heading {
+    -fx-padding: 0 6 0 0;
+    -fx-spacing: 6;
+    -fx-border-color: transparent transparent -nbfx-border transparent;
+}
+
+.merge-pane .merge-heading > .diff-heading {
+    -fx-border-color: transparent;
+}
+
+/* What the merge says above its texts: the file changed under it, or what failed after a save. */
+.merge-pane .merge-notice {
+    -fx-padding: 3 6 3 6;
+    -fx-spacing: 8;
+    -fx-border-color: transparent transparent -nbfx-border transparent;
+}
+
+.merge-pane .merge-accept {
+    -fx-padding: 1 8 1 8;
+}
+
+.merge-pane .merge-side-left {
+    -fx-border-color: transparent -nbfx-border transparent transparent;
+}

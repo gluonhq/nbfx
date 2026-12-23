@@ -15,6 +15,7 @@
 # nbfx-platform/nbfx.api.resources
 # nbfx-platform/nbfx.api.shell
 # nbfx-platform/nbfx.api.status
+# nbfx-platform/nbfx.api.theme
 # nbfx-platform/nbfx.api.views
 # nbfx-platform/nbfx.api.wizard
 # nbfx-platform/nbfx.platform.theme
@@ -53,6 +54,7 @@ org.netbeans.api.nbfx.content.ContentId
 org.netbeans.api.nbfx.content.ContentKind
 org.netbeans.api.nbfx.content.ContentManager
 org.netbeans.api.nbfx.content.ContentRequirements
+org.netbeans.api.nbfx.content.ContentSource
 org.netbeans.api.nbfx.content.ContentState
 org.netbeans.api.nbfx.content.DockPlacement
 org.netbeans.api.nbfx.content.DropDecision
@@ -62,6 +64,7 @@ org.netbeans.api.nbfx.content.DropRegistrations
 org.netbeans.api.nbfx.content.DropRequest
 org.netbeans.api.nbfx.content.DropTarget
 org.netbeans.api.nbfx.content.DropTargetKind
+org.netbeans.api.nbfx.content.SourceHandler
 org.netbeans.api.nbfx.content.TransferKind
 org.netbeans.api.nbfx.content.TransferMode
 org.netbeans.api.nbfx.content.TransferSource
@@ -96,6 +99,7 @@ org.netbeans.api.nbfx.editor.HyperlinkProvider
 org.netbeans.api.nbfx.editor.InMemorySourceFactory
 org.netbeans.api.nbfx.editor.LineBand
 org.netbeans.api.nbfx.editor.LineDecoration
+org.netbeans.api.nbfx.editor.LineNote
 org.netbeans.api.nbfx.editor.MarkedDecoration
 org.netbeans.api.nbfx.editor.OpenSources
 org.netbeans.api.nbfx.editor.SavedDocument
@@ -138,11 +142,17 @@ org.netbeans.api.nbfx.layout.ViewAreaRegistration
 org.netbeans.api.nbfx.layout.ViewAreaRegistrations
 org.netbeans.api.nbfx.layout.ViewAreaVisibility
 org.netbeans.api.nbfx.multiview.MultiViews
+org.netbeans.api.nbfx.nodes.ChildFactory
+org.netbeans.api.nbfx.nodes.ChildrenModel
+org.netbeans.api.nbfx.nodes.ExplorerContext
+org.netbeans.api.nbfx.nodes.NodeModel
 org.netbeans.api.nbfx.nodes.PropertiesProvider
 org.netbeans.api.nbfx.nodes.PropertyListener
 org.netbeans.api.nbfx.nodes.PropertyModel
 org.netbeans.api.nbfx.nodes.PropertySetModel
 org.netbeans.api.nbfx.nodes.PropertySubscription
+org.netbeans.api.nbfx.nodes.SimpleChildrenModel
+org.netbeans.api.nbfx.nodes.SimpleNodeModel
 org.netbeans.api.nbfx.nodes.SimplePropertyModel
 org.netbeans.api.nbfx.nodes.SimplePropertySetModel
 org.netbeans.api.nbfx.options.OptionsContainerRegistration
@@ -202,6 +212,7 @@ org.netbeans.api.nbfx.shell.ShellContributionRegistration
 org.netbeans.api.nbfx.shell.ShellContributionRegistrations
 org.netbeans.api.nbfx.shell.ShellContributionRegistry
 org.netbeans.api.nbfx.shell.ShellContributionSpec
+org.netbeans.api.nbfx.shell.ShellEmbedding
 org.netbeans.api.nbfx.shell.ShellFrame
 org.netbeans.api.nbfx.shell.ShellIconProvider
 org.netbeans.api.nbfx.shell.ShellProfileHint
@@ -249,12 +260,21 @@ org.netbeans.api.nbfx.status.StatusElementRegistry
 org.netbeans.api.nbfx.status.StatusElementSpec
 org.netbeans.api.nbfx.status.StatusMessageService
 org.netbeans.api.nbfx.status.StatusRegistration
+org.netbeans.api.nbfx.theme.HostTheme
+org.netbeans.api.nbfx.theme.Theme
+org.netbeans.api.nbfx.theme.ThemeManager
 org.netbeans.api.nbfx.theme.ThemeMode
+org.netbeans.api.nbfx.theme.ThemePolicy
+org.netbeans.api.nbfx.theme.ThemePolicyProvider
+org.netbeans.api.nbfx.theme.ThemeRegistration
+org.netbeans.api.nbfx.theme.ThemeRegistrations
+org.netbeans.api.nbfx.theme.ThemeScope
 org.netbeans.api.nbfx.theme.ThemeToken
 org.netbeans.api.nbfx.theme.ThemeTokenProvider
 org.netbeans.api.nbfx.theme.ThemeTokenRegistration
 org.netbeans.api.nbfx.theme.ThemeTokenRegistrations
 org.netbeans.api.nbfx.theme.ThemeTokenType
+org.netbeans.api.nbfx.theme.ThemeTokens
 org.netbeans.api.nbfx.vcs.VcsAnnotator
 org.netbeans.api.nbfx.vcs.VcsFileState
 org.netbeans.api.nbfx.view.ActiveComponent
@@ -276,6 +296,9 @@ org.netbeans.api.nbfx.views.DynamicMenuRegistrations
 org.netbeans.api.nbfx.views.FileSelectionContext
 org.netbeans.api.nbfx.views.MenuRegistration
 org.netbeans.api.nbfx.views.MenuRegistrations
+org.netbeans.api.nbfx.views.NodeContextMenuBuilder
+org.netbeans.api.nbfx.views.NodeView
+org.netbeans.api.nbfx.views.NodeViewFactory
 org.netbeans.api.nbfx.views.PaneKind
 org.netbeans.api.nbfx.views.PaneRegistration
 org.netbeans.api.nbfx.views.PaneRegistrations
@@ -297,9 +320,6 @@ org.netbeans.api.nbfx.wizard.WizardEntry
 org.netbeans.api.nbfx.wizard.WizardPanel
 org.netbeans.api.nbfx.wizard.WizardRegistration
 org.netbeans.api.nbfx.wizard.WizardRegistry
-org.netbeans.modules.nbfx.platform.theme.NbfxTheme
-org.netbeans.modules.nbfx.platform.theme.ThemeMenuFactory
-org.netbeans.modules.nbfx.platform.theme.ThemeTokenRegistry
 org.netbeans.spi.nbfx.editor.BaseLexDecorationProcessor
 org.netbeans.spi.nbfx.editor.BaseSyntaxDecorator
 org.netbeans.spi.nbfx.editor.CachingBreadcrumbsProvider
@@ -310,6 +330,7 @@ org.netbeans.spi.nbfx.multiview.MultiViewDescription
 org.netbeans.spi.nbfx.multiview.MultiViewElement
 org.netbeans.spi.nbfx.multiview.MultiViewElementCallback
 org.netbeans.spi.nbfx.multiview.MultiViewElementRegistration
+org.netbeans.spi.nbfx.shell.ShellEmbeddingProvider
 org.netbeans.spi.nbfx.shell.WindowPane
 org.netbeans.spi.nbfx.shell.WindowPaneContext
 org.netbeans.spi.nbfx.shell.WindowPaneFactory

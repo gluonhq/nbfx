@@ -55,6 +55,7 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.Region;
+import javafx.scene.paint.Color;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
@@ -67,7 +68,8 @@ import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.ConsoleRun;
 import org.netbeans.api.nbfx.output.OutputConsole;
 import org.netbeans.api.nbfx.output.OutputKind;
-import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
+import org.netbeans.api.nbfx.theme.ThemeManager;
+import org.openide.util.Lookup;
 import org.openide.util.RequestProcessor;
 import org.openide.util.test.MockLookup;
 
@@ -180,6 +182,31 @@ public class OutputViewTest {
             // Swapped with both colours: each in the place of the other.
             assertEquals("#0000EE", ConsoleTextModel.fill(OutputKind.NORMAL,
                     new AnsiStyle(7, 4, false, false, false, false, false, true)));
+
+            // Swapped on the console in a colour that is not the theme's - one of the 256, a
+            // red, green and blue -: that colour is behind the text, as a value, and the text
+            // is black or white on it.
+            AnsiStyle swapped196 = new AnsiStyle(196, AnsiStyle.DEFAULT, false, false, false, false, false, true);
+            assertEquals(Color.rgb(255, 0, 0), ConsoleTextModel.colourBehind(swapped196));
+            assertEquals("#000000", ConsoleTextModel.fill(OutputKind.NORMAL, swapped196));
+            AnsiStyle swappedRgb = new AnsiStyle(AnsiStyle.rgb(0, 0, 128), AnsiStyle.DEFAULT,
+                    false, false, false, false, false, true);
+            assertEquals(Color.rgb(0, 0, 128), ConsoleTextModel.colourBehind(swappedRgb));
+            assertEquals("#FFFFFF", ConsoleTextModel.fill(OutputKind.NORMAL, swappedRgb));
+            // In a colour of the theme, or in none, it is the theme's that is behind it: by a style class.
+            assertNull(ConsoleTextModel.colourBehind(
+                    new AnsiStyle(1, AnsiStyle.DEFAULT, false, false, false, false, false, true)));
+            assertNull(ConsoleTextModel.colourBehind(
+                    new AnsiStyle(AnsiStyle.DEFAULT, AnsiStyle.DEFAULT, false, false, false, false, false, true)));
+            assertNull(ConsoleTextModel.colourBehind(AnsiStyle.NONE));
+            assertEquals(Color.rgb(0xCD, 0, 0), ConsoleTextModel.colourBehind(
+                    new AnsiStyle(AnsiStyle.DEFAULT, 1, false, false, false, false, false, false)));
+            // As the parser reads them.
+            ConsolePanel high = output.console("High");
+            high.append("\u001B[38;5;196;7mindexed\u001B[0m \u001B[38;2;0;0;128;7mvalue\u001B[0m");
+            ConsoleTextModel highModel = ((ConsolePane) view.tabs().getTabs().get(1).getContent()).textModel();
+            assertTrue(highModel.inlineStyle(0, 0), highModel.inlineStyle(0, 0).contains("-fx-fill: #000000;"));
+            assertTrue(highModel.inlineStyle(0, 2), highModel.inlineStyle(0, 2).contains("-fx-fill: #FFFFFF;"));
 
             // Faint text is muted, unless it has a colour of its own.
             String faint = model.inlineStyle(2, 0);
@@ -708,7 +735,7 @@ public class OutputViewTest {
                 }
             });
             try {
-                scene.getProperties().put(NbfxTheme.THEME_URL_KEY, "file:/theme/dark.css");
+                scene.getProperties().put(ThemeManager.SCENE_THEME_PROPERTY, "file:/theme/dark.css");
                 assertEquals(1, restyles.get());
             } finally {
                 stage.hide();
@@ -902,7 +929,9 @@ public class OutputViewTest {
 
     /** Gives the scene the theme, as the application does: output.css only names theme tokens. */
     private static Scene themed(Scene scene) {
-        NbfxTheme.apply(scene);
+        ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+        assertNotNull("ThemeManager service", manager);
+        manager.attach(scene);
         return scene;
     }
 

@@ -21,23 +21,19 @@ package org.netbeans.modules.nbfx.platform.actions;
 import org.netbeans.api.nbfx.actions.ActionRegistry;
 import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.actions.CommandsProvider;
-import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.layer.LayerEntry;
 import org.netbeans.api.nbfx.layer.LayerInstances;
 import org.netbeans.api.nbfx.layer.LayerPaths;
 
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.logging.Logger;
 
-import javafx.beans.value.ObservableValue;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 import org.openide.util.Lookup;
@@ -54,7 +50,6 @@ public class ActionRegistryImpl implements ActionRegistry {
     private static final Logger LOG = Logger.getLogger(ActionRegistryImpl.class.getName());
 
     private final Map<String, Command> commands = new LinkedHashMap<>();
-    private final Set<String> layerCommandIds = new HashSet<>();
     private final List<CommandsProvider> providers;
 
     public ActionRegistryImpl() {
@@ -79,7 +74,6 @@ public class ActionRegistryImpl implements ActionRegistry {
                 continue;
             }
             register(command);
-            layerCommandIds.add(entry.id());
         }
         if (providers.isEmpty() && commands.isEmpty()) {
             LOG.warning("No CommandsProvider or NbFx/Actions registrations found");
@@ -100,22 +94,5 @@ public class ActionRegistryImpl implements ActionRegistry {
     @Override
     public Collection<Command> getCommands() {
         return Collections.unmodifiableCollection(commands.values());
-    }
-
-    @Override
-    public Optional<Command> createScoped(String id, ObservableValue<EditorDocument> activeDocument) {
-        if (activeDocument == null) {
-            return Optional.empty();
-        }
-        if (layerCommandIds.contains(id)) {
-            return find(id).map(command -> new ScopedLayerCommand(command, activeDocument));
-        }
-        for (CommandsProvider provider : providers) {
-            Optional<Command> scoped = provider.createScoped(id, activeDocument);
-            if (scoped.isPresent()) {
-                return scoped;
-            }
-        }
-        return Optional.empty();
     }
 }

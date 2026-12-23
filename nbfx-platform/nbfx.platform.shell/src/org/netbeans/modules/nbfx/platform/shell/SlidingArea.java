@@ -174,6 +174,11 @@ public final class SlidingArea extends StackPane {
         sceneProperty().subscribe(this::watchScene);
     }
 
+    /** Leaves component-stylesheet insertion and removal to an embedding that owns the host scene. */
+    void deferComponentStylesheetToOwner() {
+        panel.pane.deferComponentStylesheetToOwner();
+    }
+
     // --- Minimizing ----------------------------------------------------------------------------
 
     /**
@@ -260,6 +265,15 @@ public final class SlidingArea extends StackPane {
     /** Clears the process-wide availability when the active runtime is disposed. */
     static void clearMinimizedAvailable() {
         MINIMIZED_AVAILABLE.set(false);
+    }
+
+    /** Releases the slide panel's pane and scene subscription when the runtime is disposed. */
+    void dispose() {
+        sceneSubscription.unsubscribe();
+        sceneSubscription = Subscription.EMPTY;
+        slideInDelay.stop();
+        slideOutDelay.stop();
+        NbfxTabPane.unregister(panel.pane);
     }
 
     /**

@@ -31,7 +31,6 @@ import org.netbeans.api.nbfx.views.ViewAreaRegistry;
 import org.netbeans.modules.nbfx.platform.docking.DockTree;
 import org.netbeans.modules.nbfx.platform.docking.DockTrees;
 import org.netbeans.modules.nbfx.platform.docking.WindowLayoutRegistry;
-import org.netbeans.modules.nbfx.platform.product.ProductComposition;
 import org.netbeans.spi.nbfx.shell.WindowPane;
 import org.openide.util.Lookup;
 

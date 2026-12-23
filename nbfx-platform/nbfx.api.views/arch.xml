@@ -33,8 +33,9 @@
     <answer id="arch-what">
         <p>
             The <b>NBFX View API</b> defines the view/view-model contracts, the registration
-            annotations, the area and window-layout metadata, and the metadata-only view discovery
-            (<code>ViewSpec</code>, <code>ViewRegistry</code>, <code>ViewAreaRegistry</code>).
+            annotations, the area and window-layout metadata, metadata-only view discovery
+            (<code>ViewSpec</code>, <code>ViewRegistry</code>, <code>ViewAreaRegistry</code>) and the
+            public explorer <code>NodeView</code>/context-menu/factory contracts.
         </p>
     </answer>
     

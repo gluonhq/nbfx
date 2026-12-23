@@ -87,8 +87,8 @@
  <answer id="arch-quality">
         <p>Unit tests run on the nbfx module harness (nbjunit); processor tests reject non-Command,
             duplicate and method registrations, and registry tests prove layer loading, provider
-            override/fallback, id validation, observable scoped precedence, context metadata filtering
-            four-surface resolution and owned scoped-menu disposal. Profile-reader tests cover exact,
+            override/fallback, id validation, context-bound command resolution, context metadata
+            filtering, four-surface resolution and owned scoped-menu disposal. Profile-reader tests cover exact,
              null and blank ids plus the distinction between profile-only and full-context queries.
              The check-purity.xml guardrail
             fails on Swing/AWT imports and denylisted dependencies.</p>
