@@ -43,7 +43,7 @@ and focus/window commands. The remaining plan phases are:
 | T1 Pure layout and metadata | runtime bridge landed (model, builder, XML, validation, normalization, node snapshots; neutral `default` and product `layoutId` layouts drive `WindowComposition` with legacy fallback) | target-only cleanup of transient `PaneRole` values, final persistence boundaries, and richer split-group/slot mapping after the docking migration |
 | T2 Product, shell regions and chrome | partial (product metadata, build-time `platform.product` descriptor loader/provider generator with family/variant NBM cluster/kit selection plans, shell runtime composition/`ShellBranding` hooks, embedded shell mode via `ShellEmbedding`, regions, contributions, action references, provider/frame/context, profiles landed) | downstream cluster/kit build validation/template wiring (CJAP-7); overlays and final API-surface cleanup remain |
 | T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide; `api.docking` policy/request split and `platform.docking` rename landed) | public host/controller and presentation contracts, `NEW_WINDOW` semantics, remaining focus-within ordering |
-| T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router) | `ContentSource`/`SourceHandler`, `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, overlays/render-loop contract |
+| T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router, `ContentSource`/`SourceHandler` + `SourceRouter` + `ContentManager.open(ContentSource)`) | `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, editor/file-open source wiring, render-loop contract |
 | T5 Nodes and scoped actions | partial (property model/sheet landed; action resolve/context read and T5.3 lookup-scoped action resolution landed with `createScoped` provider APIs removed) | `NodeModel`/children/explorer context, `NodeView`, `NodeContextMenuBuilder`, scoped consumer migration, remove old context-menu contributor APIs |
 | T6 Theme, design, status and overlays | partial (`api.theme` module and contracts, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation landed; legacy theme engine retained behind the manager) | full legacy `NbfxTheme` call-site migration and removal of its public static surface, `@ThemeRegistration`, embedded `HostTheme` consumption, product theme-policy wiring, `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
 | T7 Services, extensions and build | not started | workspace/settings/dialogs/diagnostics/extensions modules, NBM/product packaging and templates |
@@ -61,8 +61,10 @@ is build-time tooling that loads/validates `product.yaml`, generates the API-onl
 resolves optional family/variant NBM cluster/kit selection plans; `platform.shell` owns the optional
 runtime product composition and publishes it for identity/style/icons and `ShellContext.product()`, with
 `ShellBranding` still supplying its behavioral hooks. Embedded mode is landed through `ShellEmbedding`:
-a host mounts the composed shell root in its own scene without owning a stage, theme or session. The T5.3
-lookup-scoped action slice landed: `api.actions` 2.9 removes editor-document-specific `createScoped`
+a host mounts the composed shell root in its own scene without owning a stage, theme or session. The
+first CJAP-4 source slice landed: `api.content` 1.7 `ContentSource`/`SourceHandler`,
+`ContentManager.open(ContentSource)` and `platform.content.SourceRouter`; editor/file-open source wiring
+and `Document`/`EditorProvider` integration remain. The T5.3 lookup-scoped action slice landed: `api.actions` 2.9 removes editor-document-specific `createScoped`
 provider methods; context-bound commands resolve through `Command.forContext(Lookup)`/`ActionRegistry.resolve(id, Lookup)`,
 with `SourceElement`/`IdeShellCommandResolver` building changing `ProxyLookup` contexts and shell close
 commands reading the lookup document. The resolved `LayoutSpec` is authoritative (including the neutral
@@ -579,6 +581,18 @@ Acceptance: code editor and non-code content coexist; no `FileObject` requiremen
 - Area/group/content drop policies.
 
 Acceptance: map/editor/explorer targets accept different sources; illegal drops explain why.
+
+Landed so far: `api.content` 1.7 adds `ContentSource` (`TransferKind` + data `Lookup`) and
+`SourceHandler` (source kinds, priority, `canHandle`, `open` returning a non-empty content list),
+and `ContentManager.open(ContentSource)`. `platform.content.SourceRouter` discovers handlers from
+the global lookup in deterministic priority/class order, routes files/URIs/text/content/nodes or
+product kinds, opens every content returned for multi-file results, and reports unknown/empty/
+invalid/failing sources with `ContentCreationException`. Runtime handler failures are wrapped with
+handler/source context and duplicate or null content results fail before any content opens. Tests
+cover the vocabulary, factory validation, routing/filtering/ordering, multi-file manager opening,
+failure isolation and lookup discovery. Drop
+vocabulary/router already landed; editor/file-open call-site wiring, area/group/content drop
+policies and richer async/cancellation semantics remain follow-up work.
 
 #### T4.5 — Dynamic content and persistence
 

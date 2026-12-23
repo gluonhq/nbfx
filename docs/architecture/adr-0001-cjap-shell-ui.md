@@ -916,6 +916,34 @@ split/minimize/maximize/drop behavior and tests are preserved.
   host-owned copy; repeated host open/close cycles do not leak; custom windows and dialogs follow
   the same theme-neutral policy as the host root.
 
+### 35. Review resolution: content sources and source routing
+
+- `api.content` 1.7 adds the neutral `ContentSource` record (`TransferKind` plus a data `Lookup`,
+  with `of(kind, Lookup)`/`of(kind, Object...)` factories) and `SourceHandler` (`sourceKinds()`,
+  default `priority()` and `canHandle()`, `open()` returning one or more `Content`s). Base content
+  remains file-optional: sources travel through lookup data (files, URIs, text, multi-file,
+  content/nodes or product-defined kinds) rather than requiring a `FileObject`.
+- `ContentManager.open(ContentSource)` is an additive default entry (source-compatible for custom
+  managers); `platform.content.DefaultContentManager` overrides it. `SourceRouter` in
+  `platform.content` discovers `SourceHandler` services from the global lookup, orders them by
+  priority then implementation class, filters by source kind and `canHandle`, and stops at the
+  first matching handler. The handler must return a non-empty, non-null list; null/empty results
+  and thrown `ContentCreationException`s fail deterministically without fallback. The manager opens
+  every returned content in order; no matching handler throws `ContentCreationException` naming the
+  source kind.
+- Review fixes: avoid type-specific file dependencies in the base API; make handler ordering
+  deterministic by priority then implementation class; validate returned lists/nulls/duplicate ids
+  so a bad handler cannot partially open content; wrap runtime handler failures in
+  `ContentCreationException` with handler/source context; reject null varargs source data; keep
+  existing custom `ContentManager` implementations compiling; and route multi-file/multi-result
+  sources through one contract instead of opening only the first content. The standalone slice
+  numbers `api.content` 1.7 from the current `main` floor.
+- Tests cover source factories/lookup data including null rejection, handler defaults,
+  file/URI/text/node/multi-file/system routing, priority/predicate/class-name ordering,
+  unknown/empty/invalid/runtime-failing handlers, multi-content opening and `MockLookup` service
+  discovery. Editor/file-open call-site migration and `Document`/`EditorProvider` integration remain
+  follow-up T4 work.
+
 
 ## Consequences
 

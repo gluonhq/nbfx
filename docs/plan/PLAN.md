@@ -348,7 +348,7 @@ plugin implements is not yet in its API/SPI packages.
 | `api.shell` | T2-FX | **landed; CJAP-2/CJAP-3/CJAP-5 windows landed** | `ShellWindow`, `WindowManager`, `PaneRole`, `ShellContext`, `ShellCommandResolver`, `ShellIconProvider`, `ShellWindowProvider`, `@OnUiReady`, window-environment capabilities, shutdown, and the window-system/session contracts; CJAP adds `ShellProvider`/`ShellFrame`, `ShellContribution`/registry, `ShellProfileSpec`/registry/resolver, `ChromeProfilePolicyProvider`, `ShellRegionHost`, `WindowKind`/`WindowDecoration`/`WindowOptions`, `WindowContent`/`WindowContentState`/`DockWindow`, `WindowClosePolicy`, `SessionState`/`SessionWindowState`, `ActiveWindowContext` (#248–#252), embedded composition (`ShellEmbedding`, `ShellEmbeddingProvider`) in 1.31. Docking request/policy types moved to `api.docking` in 1.29; `ShellContext.product()` added in 1.30. Legacy `ShellBranding`, `ShellChromeProvider` and `WindowPane*` remain compatibility adapters until C8 |
 | `api.product` | M | **landed — CJAP-2** | `Product`, `ProductProvider`, `ProductIdentity`, `ProductIcons`, `ProductStyle`, `DesktopAssociation`, `AboutInfo`; immutable metadata, string policy ids and exactly-one provider discovery; no feature-pack API |
 | `api.layout` | M | **landed — CJAP-1/CJAP-2** | `PaneRole`, `ViewAreaKind`, `ViewArea`, `DockGroupId`, `SlotId`, `PresentationId`, `DockGroupSpec`, `LayoutSpec`, `LayoutNode`, builder, XML reader/writer, registration/discovery, validation and normalization; `platform.shell` selects the neutral/product layout from `LayoutRegistry` into `WindowComposition` with legacy fallback; persistence follows CJAP-3 |
-| `api.content` | T2-FX | **partial — CJAP-4 foundation landed (#249/#252)** | Landed: `Content`, `ContentFactory`, `ContentState`, `ContentId`/`ContentIds`, `ContentKind`, `ContentRequirements`, `ContentManager`, `DockPlacement`, `TransferKind`/`TransferMode`, `TransferSource`, `DropRequest`/`DropDecision`/`DropTarget`/`DropHandler`/`@DropRegistration`; `ContentStateStore` and `DropRouter` in `platform.content`. Remaining: `ContentSource`/`SourceHandler`/file-open routing, Document/EditorProvider integration, dynamic content versioning and persistence integration, overlays/render-loop contract |
+| `api.content` | T2-FX | **partial — CJAP-4 foundation + T4.4 sources landed (#249/#252)** | Landed: `Content`, `ContentFactory`, `ContentState`, `ContentId`/`ContentIds`, `ContentKind`, `ContentRequirements`, `ContentManager` (including default `open(ContentSource)` in 1.7), `DockPlacement`, `TransferKind`/`TransferMode`, `TransferSource`, `DropRequest`/`DropDecision`/`DropTarget`/`DropHandler`/`@DropRegistration`; sources in 1.7 (`ContentSource`, `SourceHandler`); `ContentStateStore`, `DropRouter` and `SourceRouter` in `platform.content`. Remaining: editor/file-open source call-site wiring, `Document`/`EditorProvider` integration, dynamic content render-loop/versioning, persistence integration and overlays |
 | `api.docking` | T2-FX | **landed (1.0) — CJAP-1/CJAP-5** | `DockPolicy`, `DockPolicySpec`, `DockRequest`, `DockDecision`, `DockResult`, `DockModifier` over `api.layout.PaneRole`/content vocabulary; public `DockHost`/`DockController`, tab/group/focus and presentation contracts remain CJAP-5 |
 | `api.theme` | T2-FX | **landed foundation (1.0) — CJAP-3** | `Theme`, `ThemeManager`, `ThemeMode`, `ThemeTokens`, `ThemeScope`, `HostTheme`, `ThemePolicy`/`ThemePolicyProvider`, `ThemeToken*`/`@ThemeTokenRegistration` (with its annotation processor in `api.theme`) and typed Color/Length/Number/Font tokens; `@ThemeRegistration` and full call-site migration from legacy `NbfxTheme` remain |
 | `api.workspace` | M/T2 | **planned — CJAP-6** | product workspace lifecycle: open/close/recent/reload, roots, trust, dirty guard, watchers, workspace-scoped state and selection |
@@ -566,7 +566,7 @@ works), `partial` (the API/SPI is not yet the contract a plugin can implement), 
 | Layout/docking | `api.layout` + `api.docking` + `platform.docking` + `api.content` | `api.layout` and the `api.docking` policy/request split landed; `platform.docking` is renamed from `platform.workspace`; docking host/presentation and content runtime work follows CJAP-3/4/5; old `Docking`/`AppState` adapters remain |
 | Shell composition | `api.shell` (`ShellProvider`/`ShellFrame`/slots/`ShellEmbedding`) + `platform.shell` | landed — CJAP-2; custom frame is a visual adapter over the platform runtime; default shell is one product; embedded hosts mount the composed root in their own scene without stage, theme or session takeover, with single-runtime enforcement and full host/window cleanup on close |
 | Theme/brand/design | `api.theme` + `platform.theme` + `platform.design` + `api.status`/`api.theme` tokens | CJAP-3 foundation landed (`api.theme` contracts, `DefaultThemeManager`, mode+accent, typed tokens, scoped `ThemeScope`); legacy `NbfxTheme` migration, `HostTheme` wiring and the neutral replaceable design system remain |
-| Content/documents/sources | `api.content` + `api.editor` (`Document`/`EditorProvider`) + `api.views` + `api.nodes` | planned — CJAP-4; source→content, stable nodes, render/overlay and diagnostic tasks |
+| Content/documents/sources | `api.content` + `api.editor` (`Document`/`EditorProvider`) + `api.views` + `api.nodes` | partial — CJAP-4; `ContentSource`/`SourceHandler`, `ContentManager.open(ContentSource)` and `SourceRouter` landed; `Document`/`EditorProvider`, file-open wiring, dynamic views, render/overlays and diagnostic tasks remain |
 | Workspace/settings/dialogs/extensions | `api.workspace`/`platform.workspaces` + `api.settings`/`api.dialogs` + `api.extensions` | planned — CJAP-6; product workspace, scoped settings, notifications/About, contribution ownership |
 | CJAP conformance | reference product + four usage scenarios (§10.5.7) | planned — CJAP-8; platform-only distribution, no T0 imports, no platform feel |
 
@@ -1007,7 +1007,9 @@ the shell entirely. No `!important` hacks, no platform control classes in produc
 - `Document` capabilities + `DocumentType`/`EditorProvider`: optional file, text/navigable/preview/state
   capabilities, non-file/untitled/generated documents; `EditorDocument` becomes an adapter.
 - sources: `ContentSource`, `SourceHandler`/`FileOpenHandler`, `DropHandler`; file/URI/stream/text/multi-file,
-  async, cancellation, unknown-source fallback.
+  async, cancellation, unknown-source fallback. The source vocabulary and deterministic
+  `SourceRouter`/`DefaultContentManager.open(ContentSource)` landed; editor/file-open call-site
+  wiring and async cancellation semantics remain.
 - rendering/overlays: content may own an AnimationTimer/Canvas/SubScene/3D renderer, HUD/overlay nodes,
   suspend/resume; theme changes deliver tokens, not content rebuild.
 - `api.nodes`: `NodeModel`/children/explorer context + public `NodeView` tree/list/tree-table/table with
@@ -1063,7 +1065,7 @@ not get NBM kit/update semantics.
 | **CJAP-7** | downstream template, NBM wrapper generator, product metadata, packaging, cluster/kit validation, update center, compatibility matrix | product-only distribution builds; no post-processing; kit module groups a feature |
 | **CJAP-8** | UX/a11y/perf audit, reference product, four scenario gates, docs/playbooks | reference product hides platform feel; scenarios pass with zero T0/patches |
 
-**Current status (2026-12-18):** the shell/UI foundation is landed through CJAP-0/CJAP-1/CJAP-2 plus
+**Current status (2026-12-21):** the shell/UI foundation is landed through CJAP-0/CJAP-1/CJAP-2 plus
 parts of CJAP-4/CJAP-5 (layout/resource/product contracts, runtime product/neutral layout selection with legacy
 fallback, build-time product descriptor loading/provider generation plus shell runtime product composition and
 presentation with `ShellContext.product()`, product family/variant metadata and NBM cluster/kit selection
@@ -1074,9 +1076,11 @@ editor-specific `createScoped` provider methods, declarative regions/profiles/co
 references, DockRuntime/content/view/editor adapters, drop routing, window lifecycle/custom
 windows/policies/undo, multi-window session persistence and focus/window commands, the CJAP-3 theme
 foundation (`api.theme` contracts, `DefaultThemeManager`, mode+accent overlays, typed `ThemeTokens`,
-`ThemeScope`), and embedded shell mode (`ShellEmbedding` mounts the composed root in a host scene without
-stage/theme/session takeover)). Downstream cluster/kit build validation/template wiring (CJAP-7) remains;
-the rest of CJAP-3, CJAP-4/CJAP-5, CJAP-6, CJAP-7 and CJAP-8 remain; see
+`ThemeScope`), embedded shell mode (`ShellEmbedding` mounts the composed root in a host scene without
+stage/theme/session takeover), and the first CJAP-4 source slice (`ContentSource`/`SourceHandler`,
+`ContentManager.open(ContentSource)` and `platform.content.SourceRouter`)). Downstream cluster/kit build
+validation/template wiring (CJAP-7) remains; the rest of CJAP-3, CJAP-4/CJAP-5, CJAP-6, CJAP-7 and CJAP-8
+remain; see `cjap-shell-ui-implementation.md` §0 for the phase breakdown.
 `cjap-shell-ui-implementation.md` §0 for the phase breakdown.
 
 #### 10.5.10 M0 exit for CJAP
@@ -1307,10 +1311,12 @@ policy/request contracts and `platform.docking` is the renamed workspace runtime
 build-time descriptor loading/provider generation plus family/variant metadata and NBM cluster/kit
 selection plans, while `platform.shell` owns runtime `ProductComposition` and publishes `Product` for
 identity/style/icons and `ShellContext.product()`; `ShellEmbedding` mounts the composed shell root in a
-host-owned scene without stage, theme or session takeover. Downstream cluster/kit build validation/template
-wiring remains CJAP-7. CJAP-3 has started: `api.theme` owns the theme contracts and `platform.theme`
-implements `ThemeManager`, typed tokens, mode+accent and `ThemeScope`; legacy `NbfxTheme` migration,
-`HostTheme` wiring and `platform.design` follow.
+host-owned scene without stage, theme or session takeover. The first CJAP-4 source slice landed:
+`api.content` 1.7 `ContentSource`/`SourceHandler`, `ContentManager.open(ContentSource)` and
+`platform.content.SourceRouter`; editor/file-open wiring and `Document`/`EditorProvider` integration
+remain. Downstream cluster/kit build validation/template wiring remains CJAP-7. CJAP-3 has started:
+`api.theme` owns the theme contracts and `platform.theme` implements `ThemeManager`, typed tokens,
+mode+accent and `ThemeScope`; legacy `NbfxTheme` migration, `HostTheme` wiring and `platform.design` follow.
 
 **W3a — AppShell chrome (landed).** The `feature/shell` branches are on `main`:
 
