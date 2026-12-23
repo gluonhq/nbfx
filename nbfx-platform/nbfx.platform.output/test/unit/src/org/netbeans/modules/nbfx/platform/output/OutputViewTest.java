@@ -573,6 +573,57 @@ public class OutputViewTest {
         });
     }
 
+    /**
+     * The view is at the end of a long output, and the oldest lines go, more of them than it
+     * shows: the area, which lays its text out as soon as the caret is told to move with the
+     * lines, then asks for the paragraphs it was showing, which are past the end now. It gets
+     * empty ones, until it is told of the change itself.
+     */
+    @Test
+    public void theViewFollowsTheEndAsItsOldestLinesGo() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleRegistry output = new ConsoleRegistry();
+            OutputSettings settings = new OutputSettings();
+            settings.lineLimitProperty().set(500);
+            OutputView view = new OutputView(output, settings);
+            Stage stage = new Stage();
+            stage.setScene(themed(new Scene(view, 600, 300)));
+            stage.show();
+            try {
+                ConsolePanel run = output.console("Run");
+                ConsolePane pane = (ConsolePane) view.tabs().getTabs().get(0).getContent();
+                RichTextArea area = pane.textArea();
+                int line = 0;
+                for (int round = 0; round < 4; round++) {
+                    // Up to the slack of the limit, shown: the view is at the last lines.
+                    while (area.getParagraphCount() < 540) {
+                        run.append("line " + line++ + "\n");
+                    }
+                    view.applyCss();
+                    view.layout();
+                    // And over it: the first lines go, in the delivery that brings the last.
+                    StringBuilder more = new StringBuilder();
+                    for (int i = 0; i < 20; i++) {
+                        more.append("line ").append(line++).append('\n');
+                    }
+                    run.append(more.toString());
+                    view.applyCss();
+                    view.layout();
+                    assertEquals(501, area.getParagraphCount());
+                    assertEquals("line " + (line - 1), area.getPlainText(499));
+                    assertEquals(pane.textModel().end(), area.getCaretPosition());
+                    assertEquals(run.text(), pane.shownText());
+                }
+                // Past the end there is nothing, and nothing fails.
+                assertEquals("", pane.textModel().getPlainText(501));
+                assertEquals("", pane.textModel().getParagraph(900).getPlainText());
+            } finally {
+                stage.hide();
+            }
+            return null;
+        });
+    }
+
     /** The style sheet of the view has a rule for every colour the model draws behind text by its class. */
     @Test
     public void everyColourBehindTextHasARule() throws Exception {

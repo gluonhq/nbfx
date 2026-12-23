@@ -115,8 +115,19 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
         return line < 0 ? "" : lines.line(line);
     }
 
-    /** The line that paragraph {@code paragraph} shows; -1 for the one paragraph of a text that shows no line. */
+    /**
+     * The line that paragraph {@code paragraph} shows; -1 for the one paragraph of a text that
+     * shows no line, and for a paragraph past the end.
+     * <p>
+     * The area asks for those: lines going from the start of the text move the caret first, and
+     * the area, told of the caret, lays out what it was showing - paragraphs that may be past
+     * the end by then - before it is told of the lines. Such a paragraph is empty, for the
+     * moment until it is.
+     */
     int lineOf(int paragraph) {
+        if (paragraph >= size()) {
+            return -1;
+        }
         if (shown == null) {
             return paragraph;
         }
