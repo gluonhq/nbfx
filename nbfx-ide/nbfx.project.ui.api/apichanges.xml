@@ -37,7 +37,10 @@
                 Adds to <code>BuildActionProvider</code> the default methods
                 <code>arguments(Path, String)</code>, what the tool is given for a command;
                 <code>startWith(Path, List, BuildOutput, BuildProgress)</code>, which starts the
-                tool with the arguments the user made of them; and <code>settings(Path)</code>,
+                tool with the arguments the user made of them, and
+                <code>startWith(Path, String, List, BuildOutput, BuildProgress)</code>, which
+                starts a command with them and what else the command has - the steps before it,
+                its environment, its folder; and <code>settings(Path)</code>,
                 how to show the settings of the tool. They are what the
                 <em>Re-run with Different Parameters</em> and <em>Build Tool Settings</em>
                 actions of the console of a build do. The settings default to the properties of

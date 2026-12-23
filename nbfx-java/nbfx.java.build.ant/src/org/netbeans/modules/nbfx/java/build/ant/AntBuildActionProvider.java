@@ -74,8 +74,11 @@ public final class AntBuildActionProvider implements BuildActionProvider {
     }
 
     /**
-     * The targets the user made of those of a command, run in-process as they are; of the options
-     * of the {@code ant} command, {@code -Dname=value} sets a property and the others are ignored.
+     * The targets the user made of those of a command, run in-process as they are. Of the options
+     * of the {@code ant} command, {@code -Dname=value} sets a property and {@code -f file} names
+     * the build file; those that only say how much to log are ignored, with a warning; any other
+     * fails the build before it runs, since it cannot be honoured here and what follows it may be
+     * its value and no target.
      */
     @Override
     public BuildExecution startWith(Path dir, List<String> arguments, BuildOutput output, BuildProgress progress) {

@@ -240,11 +240,11 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
         for (ConsoleLines.Segment segment : segments) {
             int length = segment.text().length();
             AnsiStyle style = segment.style();
-            if (style.hasBackground()) {
-                int rgb = AnsiStyle.standardRgb(behind(style));
-                paragraph.addHighlight(offset, length, Color.rgb(rgb >> 16 & 0xFF, rgb >> 8 & 0xFF, rgb & 0xFF));
+            Color behind = colourBehind(style);
+            if (behind != null) {
+                paragraph.addHighlight(offset, length, behind);
             } else if (style.inverse()) {
-                // The colours swapped, on the console: the colour of the text is behind it.
+                // The colours swapped, on the console: the colour of the text, the theme's, is behind it.
                 paragraph.addHighlight(offset, length, style.foreground() == AnsiStyle.DEFAULT
                         ? backgroundClass(segment.kind()) : backgroundClass(style.foreground()));
             }
@@ -701,7 +701,8 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
     /**
      * The colour of the text of {@code kind} in {@code style}: a theme token or a value.
      * <p>
-     * On the console, a colour asked for by name is the theme's, made to read on it. With a
+     * On the console, a colour asked for by name is the theme's, made to read on it; swapped
+     * with the console, text in a colour that is not the theme's is black or white on it. With a
      * colour asked for behind the text, the theme has no say: its colours are not made to read on
      * each other, so both are the values a terminal has for them - what the writer chose them
      * by -, and text with no colour of its own is black or white, whichever reads on what is
@@ -716,6 +717,10 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
             return AnsiStyle.hex(AnsiStyle.standardRgb(colour));
         }
         if (style.inverse()) {
+            if (style.foreground() != AnsiStyle.DEFAULT && !AnsiStyle.isThemed(style.foreground())) {
+                // Behind the text is a value, which the colour of the console is not made to read on.
+                return AnsiStyle.hex(AnsiStyle.readableOn(AnsiStyle.rgbOf(style.foreground())));
+            }
             // The colours swapped, on the console: the text is in the colour of the console.
             return CONSOLE_TOKEN;
         }
@@ -731,6 +736,25 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
      */
     private static int behind(AnsiStyle style) {
         return style.inverse() && style.foreground() != AnsiStyle.DEFAULT ? style.foreground() : style.background();
+    }
+
+    /**
+     * The colour drawn behind text of {@code style} when it is a value, or {@code null} when it
+     * is none or the theme's, which a {@linkplain #backgroundClass(int) style class} gives. A
+     * value it is with a colour asked for behind the text - the theme has no say then, see
+     * {@link #fill} - and with the colours swapped, on the console, of text in a colour that is
+     * not one of the 16 of the theme: one of the 256, or a red, green and blue.
+     */
+    static Color colourBehind(AnsiStyle style) {
+        int rgb;
+        if (style.hasBackground()) {
+            rgb = AnsiStyle.standardRgb(behind(style));
+        } else if (style.inverse() && style.foreground() != AnsiStyle.DEFAULT && !AnsiStyle.isThemed(style.foreground())) {
+            rgb = AnsiStyle.rgbOf(style.foreground());
+        } else {
+            return null;
+        }
+        return Color.rgb(rgb >> 16 & 0xFF, rgb >> 8 & 0xFF, rgb & 0xFF);
     }
 
     /** The theme token of what a console is drawn on, as {@code output.css} has it. */

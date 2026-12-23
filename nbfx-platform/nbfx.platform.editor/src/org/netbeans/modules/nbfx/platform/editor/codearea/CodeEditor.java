@@ -19,15 +19,16 @@
 package org.netbeans.modules.nbfx.platform.editor.codearea;
 
 import org.netbeans.api.nbfx.editor.LineBand;
+import org.netbeans.api.nbfx.editor.LineNote;
 import java.util.List;
 import org.netbeans.api.nbfx.editor.CaretInfo;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.editor.EditorSettings;
+import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.modules.nbfx.platform.editor.breadcrumbs.BreadcrumbsBar;
 import org.netbeans.modules.nbfx.platform.editor.codearea.search.SearchSupport;
 import org.netbeans.modules.nbfx.platform.editor.breadcrumbs.BreadcrumbsSupport;
 import org.netbeans.modules.nbfx.platform.editor.completion.CompletionController;
-import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
 import com.sun.jfx.incubator.scene.control.richtext.RichTextAreaSkinHelper;
 import com.sun.jfx.incubator.scene.control.richtext.VFlow;
 import javafx.application.Platform;
@@ -128,7 +129,7 @@ public class CodeEditor implements EditorDocument {
      * the tokens until their paragraphs are built again.
      */
     private final MapChangeListener<Object, Object> themeListener = change -> {
-        if (NbfxTheme.THEME_URL_KEY.equals(change.getKey()) && change.wasAdded()) {
+        if (ThemeManager.SCENE_THEME_PROPERTY.equals(change.getKey()) && change.wasAdded()) {
             refreshStyles();
         }
     };
@@ -187,7 +188,10 @@ public class CodeEditor implements EditorDocument {
                 oldScene.getProperties().removeListener(themeListener);
             }
             if (scene != null) {
-                NbfxTheme.apply(scene);
+                ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+                if (manager != null) {
+                    manager.attachIfInstalled(scene);
+                }
                 scene.getProperties().addListener(themeListener);
             }
         });
@@ -584,6 +588,12 @@ public class CodeEditor implements EditorDocument {
     @Override
     public void setLineBands(List<LineBand> bands) {
         lineBands.setBands(bands);
+    }
+
+    @Override
+    public void setLineNotes(List<LineNote> notes) {
+        lineDecorator.setNotes(buffer.model, notes);
+        refreshLineDecorator();
     }
 
     @Override

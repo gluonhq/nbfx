@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.platform.output;
 
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -28,18 +29,24 @@ import javafx.beans.property.DoubleProperty;
 import javafx.beans.property.IntegerProperty;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
+import javafx.beans.property.ReadOnlyStringProperty;
 import javafx.beans.property.SimpleIntegerProperty;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleDoubleProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.beans.property.StringProperty;
 import javafx.scene.paint.Color;
+import org.netbeans.api.nbfx.theme.Theme;
+import org.netbeans.api.nbfx.theme.ThemeManager;
+import org.openide.util.Lookup;
 import org.openide.util.NbPreferences;
 
 /**
  * The look every console shares, as in NetBeans, where Wrap Text and Larger / Smaller Font apply to
  * the whole Output window: the font and its size, the line wrapping, the lines a console keeps and the
  * colours the user picked in place of those of the theme, kept in the {@code nbfx/output} preferences.
+ * The colours picked are those of one theme: each theme has its own, so that a colour picked to be
+ * read on a light theme is not the colour of the text on a dark one.
  * The Output page of the Options window is where all of them are set.
  * Used on the JavaFX Application Thread.
  */
@@ -69,7 +76,10 @@ final class OutputSettings {
     private static final String KEY_WRAP = "wrapText";
     private static final String KEY_LINE_LIMIT = "lineLimit";
     private static final String KEY_FONT_FAMILY = "fontFamily";
-    /** Before the name of a colour: {@code nbfx/output/colour.error}. */
+    /**
+     * Before the theme and the name of a colour: {@code nbfx/output/colour.dark.error}, the
+     * colour of errors picked for the theme {@code dark}.
+     */
     private static final String KEY_COLOUR = "colour.";
 
     private static OutputSettings instance;
@@ -80,9 +90,21 @@ final class OutputSettings {
     private final StringProperty fontFamily = new SimpleStringProperty(this, "fontFamily", DEFAULT_FONT_FAMILY);
     private final ReadOnlyObjectWrapper<Map<String, Color>> colours
             = new ReadOnlyObjectWrapper<>(this, "colours", Map.of());
+    /** The id of the theme the colours are of; empty with no theme. */
+    private final StringProperty theme = new SimpleStringProperty(this, "theme", "");
+    /** The colours picked for each theme that was the theme since the start, by its id. */
+    private final Map<String, Map<String, Color>> byTheme = new HashMap<>();
+    /** Where the colours are kept; {@code null} for settings that are not saved. */
+    private Preferences saved;
 
     /** Settings that are not saved, for tests. */
     OutputSettings() {
+    }
+
+    /** Settings whose colours, and nothing else, are kept in {@code saved}, for tests. */
+    OutputSettings(Preferences saved) {
+        this.saved = saved;
+        colours.set(coloursOf(""));
     }
 
     /** The settings of the Output window, read from the preferences and saved as they change. */
@@ -94,28 +116,19 @@ final class OutputSettings {
             settings.wrapText.set(prefs.getBoolean(KEY_WRAP, false));
             settings.lineLimit.set(clampLines(prefs.getInt(KEY_LINE_LIMIT, DEFAULT_LINE_LIMIT)));
             settings.fontFamily.set(family(prefs.get(KEY_FONT_FAMILY, DEFAULT_FONT_FAMILY)));
-            Map<String, Color> read = new LinkedHashMap<>();
-            for (String token : COLOUR_TOKENS) {
-                Color colour = colour(prefs.get(KEY_COLOUR + name(token), null));
-                if (colour != null) {
-                    read.put(token, colour);
-                }
+            settings.saved = prefs;
+            // The colours are those of the theme of the application, and follow it.
+            ThemeManager themes = Lookup.getDefault().lookup(ThemeManager.class);
+            if (themes != null) {
+                Theme active = themes.theme().getValue();
+                settings.theme.set(active == null ? "" : active.id());
+                themes.theme().addListener((obs, was, now) -> settings.setTheme(now == null ? "" : now.id()));
             }
-            settings.colours.set(Map.copyOf(read));
+            settings.colours.set(settings.coloursOf(settings.theme.get()));
             settings.fontSize.addListener((obs, was, now) -> prefs.putDouble(KEY_FONT_SIZE, now.doubleValue()));
             settings.wrapText.addListener((obs, was, now) -> prefs.putBoolean(KEY_WRAP, now));
             settings.lineLimit.addListener((obs, was, now) -> prefs.putInt(KEY_LINE_LIMIT, now.intValue()));
             settings.fontFamily.addListener((obs, was, now) -> prefs.put(KEY_FONT_FAMILY, family(now)));
-            settings.colours.addListener((obs, was, now) -> {
-                for (String token : COLOUR_TOKENS) {
-                    Color colour = now.get(token);
-                    if (colour == null) {
-                        prefs.remove(KEY_COLOUR + name(token));
-                    } else {
-                        prefs.put(KEY_COLOUR + name(token), hex(colour));
-                    }
-                }
-            });
             instance = settings;
         }
         return instance;
@@ -144,16 +157,60 @@ final class OutputSettings {
         return fontFamily;
     }
 
+    /** The id of the theme the {@linkplain #coloursProperty() colours} are of: the theme of the application; empty with none. */
+    ReadOnlyStringProperty themeProperty() {
+        return theme;
+    }
+
     /**
-     * The colours the user picked, by the theme token each takes the place of - one of
-     * {@link #COLOUR_TOKENS}. A colour that is not here is the theme's. The map is not modifiable:
-     * {@link #setColours} replaces it.
+     * The theme is now the one with the id {@code id}: the colours are those picked for it.
+     * The theme of the application is followed without this, which is for it and for tests.
+     */
+    void setTheme(String id) {
+        String now = id == null ? "" : id;
+        if (!now.equals(theme.get())) {
+            // The colours first: who is told of the theme finds its colours.
+            colours.set(coloursOf(now));
+            theme.set(now);
+        }
+    }
+
+    /** The colours picked for the theme {@code id}: as kept, the first time they are asked for. */
+    private Map<String, Color> coloursOf(String id) {
+        return byTheme.computeIfAbsent(id, key -> {
+            Map<String, Color> read = new LinkedHashMap<>();
+            if (saved != null) {
+                for (String token : COLOUR_TOKENS) {
+                    Color colour = colour(saved.get(key(key, token), null));
+                    if (colour != null) {
+                        read.put(token, colour);
+                    }
+                }
+            }
+            return Map.copyOf(read);
+        });
+    }
+
+    /** {@code colour.dark.error} for {@code -nbfx-output-error} in the theme {@code dark}; {@code colour.error} with no theme. */
+    private static String key(String theme, String token) {
+        return KEY_COLOUR + (theme.isEmpty() ? "" : theme + ".") + name(token);
+    }
+
+    /**
+     * The colours the user picked for the {@linkplain #themeProperty() theme}, by the theme token
+     * each takes the place of - one of {@link #COLOUR_TOKENS}. A colour that is not here is the
+     * theme's. The map is not modifiable: {@link #setColours} replaces it, and another theme
+     * brings its own.
      */
     ReadOnlyObjectProperty<Map<String, Color>> coloursProperty() {
         return colours.getReadOnlyProperty();
     }
 
-    /** Replaces the colours the user picked; what is not a colour of the text is left out. */
+    /**
+     * Replaces the colours the user picked for the {@linkplain #themeProperty() theme}; what is
+     * not a colour of the text is left out. The same colours again change nothing: no console is
+     * drawn again for them.
+     */
     void setColours(Map<String, Color> picked) {
         Map<String, Color> kept = new LinkedHashMap<>();
         for (String token : COLOUR_TOKENS) {
@@ -162,7 +219,23 @@ final class OutputSettings {
                 kept.put(token, colour);
             }
         }
-        colours.set(Map.copyOf(kept));
+        if (kept.equals(colours.get())) {
+            return;
+        }
+        Map<String, Color> now = Map.copyOf(kept);
+        String of = theme.get();
+        byTheme.put(of, now);
+        if (saved != null) {
+            for (String token : COLOUR_TOKENS) {
+                Color colour = now.get(token);
+                if (colour == null) {
+                    saved.remove(key(of, token));
+                } else {
+                    saved.put(key(of, token), hex(colour));
+                }
+            }
+        }
+        colours.set(now);
     }
 
     /**

@@ -23,15 +23,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.value.ObservableValue;
 import org.netbeans.api.nbfx.content.Content;
 import org.netbeans.api.nbfx.content.ContentId;
+import org.netbeans.api.nbfx.content.ContentCreationException;
 import org.netbeans.api.nbfx.content.ContentManager;
+import org.netbeans.api.nbfx.content.ContentSource;
+import org.netbeans.api.nbfx.content.SourceHandler;
 
 /**
  * The per-application content manager: keeps the open content by identity, owns close and dispose,
- * and publishes the active content. One manager belongs to one shell instance.
+ * publishes the active content and routes {@link ContentSource} opens through registered
+ * {@link SourceHandler}s. One manager belongs to one shell instance.
  * <p>
  * The mutation methods run on the JavaFX Application Thread in a shell; the class is synchronized so
  * a headless test may drive it from any thread. A second content with an identity that is already
@@ -44,6 +49,27 @@ public final class DefaultContentManager implements ContentManager {
     private final Object lock = new Object();
     private final Map<ContentId, Content> open = new LinkedHashMap<>();
     private final ReadOnlyObjectWrapper<Content> active = new ReadOnlyObjectWrapper<>();
+    private final Supplier<List<SourceHandler>> sourceHandlers;
+
+    /** Creates a manager whose source routing uses the global lookup on each open. */
+    public DefaultContentManager() {
+        this(SourceRouter::discover);
+    }
+
+    DefaultContentManager(Supplier<List<SourceHandler>> sourceHandlers) {
+        this.sourceHandlers = Objects.requireNonNull(sourceHandlers, "sourceHandlers");
+    }
+
+    @Override
+    public void open(ContentSource source) throws ContentCreationException {
+        Objects.requireNonNull(source, "source");
+        SourceRouter.ResolvedSource resolved = SourceRouter.open(source, sourceHandlers.get())
+                .orElseThrow(() -> new ContentCreationException(
+                        "No source handler for " + source.kind().value()));
+        for (Content content : resolved.contents()) {
+            open(content);
+        }
+    }
 
     @Override
     public void open(Content content) {

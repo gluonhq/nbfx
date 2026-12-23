@@ -25,18 +25,16 @@ import static org.netbeans.modules.nbfx.ide.actions.IdeActionIds.GO_TO_IMPLEMENT
 import static org.netbeans.modules.nbfx.ide.actions.IdeActionIds.GO_TO_SOURCE;
 import static org.netbeans.modules.nbfx.ide.actions.IdeActionIds.GO_TO_SUPER_IMPLEMENTATION;
 
+import org.netbeans.api.nbfx.actions.ActionContext;
 import org.netbeans.api.nbfx.actions.ActionReference;
+import org.netbeans.api.nbfx.actions.ContextSensitiveCommand;
 import org.netbeans.api.nbfx.views.MenuRegistration;
-import org.netbeans.api.nbfx.actions.AbstractCommand;
-import org.netbeans.api.nbfx.actions.ActionIds;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.modules.nbfx.java.navigation.structure.model.GoToResolver;
 import org.netbeans.modules.nbfx.java.navigation.structure.ui.GoToOpener;
-import javafx.beans.value.ObservableValue;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
-import javafx.util.Subscription;
 import org.openide.util.NbBundle;
 
 /**
@@ -59,7 +57,7 @@ import org.openide.util.NbBundle;
 @ActionReference(id = GO_TO_DECLARATION, path = "ContextMenus/Editor/Navigate", position = 20)
 @ActionReference(id = GO_TO_SUPER_IMPLEMENTATION, path = "ContextMenus/Editor/Navigate", position = 30)
 @ActionReference(id = GO_TO_IMPLEMENTATION, path = "ContextMenus/Editor/Navigate", position = 40)
-final class GoToCommand extends AbstractCommand {
+final class GoToCommand extends ContextSensitiveCommand {
 
     static final KeyCombination SOURCE_SHORTCUT =
             new KeyCodeCombination(KeyCode.B, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN);
@@ -71,14 +69,11 @@ final class GoToCommand extends AbstractCommand {
             new KeyCodeCombination(KeyCode.B, KeyCombination.SHORTCUT_DOWN, KeyCombination.ALT_DOWN);
 
     private final GoToResolver.Kind kind;
-    private final ObservableValue<EditorDocument> activeDocument;
-    private final Subscription subscription;
 
-    GoToCommand(GoToResolver.Kind kind, ObservableValue<EditorDocument> activeDocument) {
-        super(idOf(kind), NbBundle.getMessage(GoToCommand.class, textKeyOf(kind)), shortcutOf(kind));
+    GoToCommand(GoToResolver.Kind kind) {
+        super(idOf(kind), NbBundle.getMessage(GoToCommand.class, textKeyOf(kind)), shortcutOf(kind),
+                EditorDocument.class);
         this.kind = kind;
-        this.activeDocument = activeDocument;
-        this.subscription = activeDocument.subscribe(document -> setDisabled(!InspectMembersCommand.isJava(document)));
     }
 
     /** The command id of {@code kind}. */
@@ -110,8 +105,26 @@ final class GoToCommand extends AbstractCommand {
     }
 
     @Override
+    public boolean scopesToActiveDocument() {
+        return true;
+    }
+
+    @Override
+    protected boolean isEnabled(ActionContext context) {
+        return InspectMembersCommand.isJava(context.lookup(EditorDocument.class));
+    }
+
+    @Override
     public void run() {
-        EditorDocument document = activeDocument.getValue();
+        ActionContext context = context();
+        if (context != null) {
+            run(context);
+        }
+    }
+
+    @Override
+    protected void run(ActionContext context) {
+        EditorDocument document = context.lookup(EditorDocument.class);
         if (!InspectMembersCommand.isJava(document)) {
             return;
         }
@@ -121,10 +134,5 @@ final class GoToCommand extends AbstractCommand {
         } else {
             GoToOpener.goTo(kind, document.getFileObject(), document.getCaretOffset(), getText());
         }
-    }
-
-    @Override
-    public void dispose() {
-        subscription.unsubscribe();
     }
 }
