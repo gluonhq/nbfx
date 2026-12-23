@@ -34,6 +34,7 @@ import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.SeparatorMenuItem;
+import javafx.scene.input.Clipboard;
 import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
@@ -46,8 +47,10 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.text.Text;
 import javafx.stage.FileChooser;
+import javafx.util.Subscription;
 import jfx.incubator.scene.control.richtext.RichTextArea;
 import jfx.incubator.scene.control.richtext.TextPos;
+import org.netbeans.api.nbfx.output.ConsoleInput;
 import org.netbeans.api.nbfx.output.OutputKind;
 import org.netbeans.api.nbfx.output.OutputLink;
 import org.netbeans.api.nbfx.theme.ThemeManager;
@@ -59,7 +62,10 @@ import org.openide.util.RequestProcessor;
 /**
  * The content of a console tab: the console text in a read-only {@link RichTextArea} over a
  * {@link ConsoleTextModel}, with the context menu and the keys of NetBeans' Output window, and a
- * {@linkplain ConsoleFindBar find bar} under it. Text that is a {@linkplain OutputLink link} is
+ * {@linkplain ConsoleFindBar find bar} under it. While the run filling the console reads input,
+ * what is typed or pasted in the text is shown at its end, and Enter hands it to the run: the
+ * area is not editable, the keys are handled here and the {@linkplain ConsoleTextModel#input()
+ * text model} shows what is being typed. Text that is a {@linkplain OutputLink link} is
  * opened with a click on it, or with Enter while the caret is in it. New text scrolls into view as long as the caret
  * sits at the end, so moving the caret up to read - or to a match of what is looked for - stops
  * the view from following the output.
@@ -85,6 +91,8 @@ final class ConsolePane extends StackPane {
     /** Kept in a field so that {@link #dispose} can remove it from the shared settings. */
     private final ChangeListener<Number> fontSizeListener = (obs, was, now) -> text.setFontSize(now.doubleValue());
     private final ChangeListener<Number> lineLimitListener = (obs, was, now) -> limitLines(now.intValue());
+    /** Follows the runs of the console, which may outlive this pane: {@link #dispose} ends it. */
+    private final Subscription runSubscription;
 
     /** Recolours the text when the scene's theme changes, as the code editor does. */
     private final MapChangeListener<Object, Object> themeListener = change -> {
@@ -110,6 +118,12 @@ final class ConsolePane extends StackPane {
         settings.fontSizeProperty().addListener(fontSizeListener);
         VBox.setVgrow(area, Priority.ALWAYS);
         getChildren().add(new VBox(area, filterBar, findBar));
+        // What was being typed for a run goes with it: it is not for the run that takes its place.
+        runSubscription = console.runProperty().subscribe(run -> {
+            if (!text.input().isEmpty()) {
+                text.setInput("");
+            }
+        });
         sceneProperty().addListener((obs, oldScene, scene) -> {
             if (oldScene != null) {
                 oldScene.getProperties().removeListener(themeListener);
@@ -120,6 +134,7 @@ final class ConsolePane extends StackPane {
         });
         installContextMenu();
         area.addEventFilter(KeyEvent.KEY_PRESSED, this::keyPressed);
+        area.addEventFilter(KeyEvent.KEY_TYPED, this::keyTyped);
         area.addEventFilter(MouseEvent.MOUSE_CLICKED, this::mouseClicked);
         area.addEventFilter(MouseEvent.MOUSE_MOVED, this::mouseMoved);
         focusWithinProperty().subscribe(within -> {
@@ -138,6 +153,7 @@ final class ConsolePane extends StackPane {
     void dispose() {
         OutputCommands.deactivate(this);
         console.detach();
+        runSubscription.unsubscribe();
         area.wrapTextProperty().unbind();
         settings.fontSizeProperty().removeListener(fontSizeListener);
         settings.lineLimitProperty().removeListener(lineLimitListener);
@@ -204,6 +220,142 @@ final class ConsolePane extends StackPane {
         text.limitLines(settings.lineLimitProperty().get());
         if (toEnd) {
             area.select(text.end());
+        }
+    }
+
+    // --- input ---
+
+    /** What takes the user's input now: that of the run filling the console, or {@code null}. */
+    private ConsoleInput input() {
+        ConsoleModel.Run run = console.runProperty().get();
+        return run == null ? null : run.input();
+    }
+
+    /**
+     * Where the caret is in what is being typed, from 0 to its length; -1 when it is elsewhere
+     * in the text.
+     */
+    private int inputCaret() {
+        TextPos caret = area.getCaretPosition();
+        int start = text.inputStart();
+        if (caret == null || caret.index() != text.size() - 1 || caret.offset() < start) {
+            return -1;
+        }
+        return Math.min(caret.offset() - start, text.input().length());
+    }
+
+    /** Sets what is being typed, with the caret {@code caret} characters into it. */
+    private void setInput(String value, int caret) {
+        text.setInput(value);
+        area.select(TextPos.ofLeading(text.size() - 1, text.inputStart() + caret));
+    }
+
+    /**
+     * Puts {@code typed} in what is being typed, at the caret when it is there and at its end
+     * when the caret is elsewhere in the text. Each line of it that is whole is entered.
+     *
+     * @return whether the run reads input
+     */
+    boolean type(String typed) {
+        if (input() == null) {
+            return false;
+        }
+        String pending = text.input();
+        int at = inputCaret();
+        if (at < 0) {
+            at = pending.length();
+        }
+        String now = pending.substring(0, at) + typed.replace("\r\n", "\n").replace('\r', '\n');
+        String after = pending.substring(at);
+        int lineBreak;
+        while ((lineBreak = now.indexOf('\n')) >= 0) {
+            setInput(now.substring(0, lineBreak), lineBreak);
+            enter();
+            now = now.substring(lineBreak + 1);
+        }
+        setInput(now + after, now.length());
+        return true;
+    }
+
+    /**
+     * Enters what is being typed: the run gets it as a line, and the console has it from now
+     * on, as input - a process that is not on a terminal does not show what it reads.
+     */
+    private void enter() {
+        ConsoleInput input = input();
+        if (input == null) {
+            return;
+        }
+        String line = text.input() + "\n";
+        text.setInput("");
+        area.select(text.end());
+        console.append(line, OutputKind.INPUT);
+        input.write(line);
+    }
+
+    /**
+     * What is typed in the text, while the run reads input, is what the run will read: it is
+     * shown at the end of the text, where it can be edited until it is entered. Keys that are
+     * commands - with the shortcut key, Control or Alt - and those that type nothing are not
+     * input.
+     */
+    private void keyTyped(KeyEvent event) {
+        String typed = event.getCharacter();
+        if (typed == null || typed.isEmpty() || typed.charAt(0) < ' ' || typed.charAt(0) == 127
+                || event.isShortcutDown() || event.isControlDown() || event.isAltDown() || event.isMetaDown()) {
+            return;
+        }
+        if (type(typed)) {
+            event.consume();
+        }
+    }
+
+    /**
+     * The keys that edit and enter what is being typed, while the run reads input: Enter, the
+     * end of the input - Ctrl+D with nothing typed, as in a terminal -, paste, Tab, which
+     * types a tab and does not move the keyboard to the next control, and deleting a character
+     * on either side of the caret.
+     *
+     * @return whether {@code event} was one of them
+     */
+    private boolean inputKeyPressed(KeyEvent event) {
+        ConsoleInput input = input();
+        if (input == null) {
+            return false;
+        }
+        String pending = text.input();
+        int at = inputCaret();
+        if (PASTE.match(event)) {
+            paste();
+        } else if (event.getCode() == KeyCode.D && event.isControlDown() && !event.isAltDown() && !event.isMetaDown()
+                && !event.isShiftDown()) {
+            if (!pending.isEmpty()) {
+                return false;
+            }
+            input.end();
+        } else if (event.isShortcutDown() || event.isAltDown() || event.isMetaDown() || event.isControlDown()) {
+            return false;
+        } else if (event.getCode() == KeyCode.ENTER) {
+            enter();
+        } else if (event.getCode() == KeyCode.TAB && !event.isShiftDown()) {
+            // A character of the input, as in a terminal, and not the way out of the text.
+            type("\t");
+        } else if (event.getCode() == KeyCode.BACK_SPACE && at > 0) {
+            int from = pending.offsetByCodePoints(at, -1);
+            setInput(pending.substring(0, from) + pending.substring(at), from);
+        } else if (event.getCode() == KeyCode.DELETE && at >= 0 && at < pending.length()) {
+            setInput(pending.substring(0, at) + pending.substring(pending.offsetByCodePoints(at, 1)), at);
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    /** Pastes the text of the clipboard into what is being typed, when the run reads input. */
+    void paste() {
+        String clip = Clipboard.getSystemClipboard().getString();
+        if (clip != null && !clip.isEmpty()) {
+            type(clip);
         }
     }
 
@@ -357,13 +509,19 @@ final class ConsolePane extends StackPane {
             event.consume();
             return;
         }
-        if (event.getCode() == KeyCode.ENTER && !event.isShiftDown() && !event.isShortcutDown() && !event.isAltDown()) {
+        // In what is being typed, Enter enters it: a link may end right where that starts.
+        if (event.getCode() == KeyCode.ENTER && !event.isShiftDown() && !event.isShortcutDown() && !event.isAltDown()
+                && (input() == null || inputCaret() < 0)) {
             OutputLink link = linkAtCaret();
             if (link != null) {
                 open(link);
                 event.consume();
                 return;
             }
+        }
+        if (inputKeyPressed(event)) {
+            event.consume();
+            return;
         }
         for (ConsoleCommand command : OutputCommands.all()) {
             KeyCombination shortcut = command.shortcut();
@@ -399,8 +557,7 @@ final class ConsolePane extends StackPane {
         MenuItem toolSettings = todo("CTX_ToolSettings", null);
 
         MenuItem copy = item("CTX_Copy", COPY, area::copy);
-        // TODO needs console input (the process's stdin)
-        MenuItem paste = todo("CTX_Paste", PASTE);
+        MenuItem paste = item("CTX_Paste", PASTE, this::paste);
 
         MenuItem find = item("CTX_Find", null, findBar::open);
         MenuItem findNext = item("CTX_FindNext", null, findBar::findNext);
@@ -446,6 +603,7 @@ final class ConsolePane extends StackPane {
             stop.setDisable(running == null || !running.canStop());
             wrap.setSelected(settings.wrapTextProperty().get());
             copy.setDisable(!area.hasNonEmptySelection());
+            paste.setDisable(input() == null);
             larger.setDisable(settings.fontSizeProperty().get() >= OutputSettings.MAX_FONT_SIZE);
             smaller.setDisable(settings.fontSizeProperty().get() <= OutputSettings.MIN_FONT_SIZE);
         });

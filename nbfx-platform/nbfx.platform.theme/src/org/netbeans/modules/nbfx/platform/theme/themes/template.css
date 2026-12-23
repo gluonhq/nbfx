@@ -33,7 +33,7 @@
  * -nbfx-output-success on -nbfx-surface, -nbfx-on-accent on -nbfx-accent and on
  * -nbfx-accent-hover, -nbfx-text and -nbfx-text-strong on -nbfx-hover, -nbfx-text-strong on
  * -nbfx-neutral, on -nbfx-canvas, on -nbfx-chrome-active, on -nbfx-chrome-hover and on
- * -nbfx-pressed, and -nbfx-editor-text-error, -nbfx-output-link and the -nbfx-output-ansi-* on -nbfx-editor-bg. So do the colours of a changed
+ * -nbfx-pressed, and -nbfx-editor-text-error, -nbfx-output-link, -nbfx-output-input and the -nbfx-output-ansi-* on -nbfx-editor-bg. So do the colours of a changed
  * file (-nbfx-neutral-added, -modified, -deleted, -conflicted) on -nbfx-neutral, the row
  * selected in a view that does not have the focus. The bundled themes are tested for it.
  *
@@ -48,7 +48,7 @@
  *   -nbfx-code-*                    syntax colors (Java, XML, CSS, and so on)
  *   -nbfx-popup-*                   completion and breadcrumb popups
  *   -nbfx-output-*                  optional: Output window text by kind (text, error, warning,
- *                                   success, muted); they default to the tokens above, except
+ *                                   success, muted, input); they default to the tokens above, except
  *                                   -nbfx-output-success, a green a dark theme should set,
  *                                   and -nbfx-output-link, a link, which is -nbfx-code-hyperlink
  *                                   unless that does not read on -nbfx-editor-bg

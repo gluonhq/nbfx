@@ -30,7 +30,8 @@ import org.netbeans.modules.nbfx.project.ui.api.BuildProgress;
  * {@code mvn} - starts its build commands with, instead of running the tool inside the IDE. The
  * processes run one after the other in the background, each only if the one before succeeded,
  * their output streamed line by line and their error stream shown as errors; cancelling the build
- * ends the running process and the processes it started.
+ * ends the running process and the processes it started. What the user types in the output of
+ * the build goes to the standard input of the running process.
  */
 public final class BuildProcesses {
 
@@ -51,7 +52,7 @@ public final class BuildProcesses {
     public static BuildExecution start(String name, Supplier<List<BuildProcess>> steps, BuildOutput output,
             BuildProgress progress, Function<String, BuildOutput.Kind> kinds) {
         ProcessRunner.Control control = new ProcessRunner.Control();
-        progress.start(name, control::stop);
+        progress.start(name, control::stop, control);
         ProcessRunner.run(steps, output, kinds, control, progress::finish);
         return control::stop;
     }

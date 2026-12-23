@@ -141,6 +141,8 @@
     -nbfx-output-warning: -nbfx-editor-squiggle-warning;
     -nbfx-output-success: #1A7F3E;
     -nbfx-output-muted: -nbfx-text-faint;
+    /* What the user typed into a console, for what runs there to read. */
+    -nbfx-output-input: -nbfx-accent-text;
     /* Text of the Output window that leads somewhere: a link, as the code editor draws one. */
     -nbfx-output-link: -nbfx-code-hyperlink;
 

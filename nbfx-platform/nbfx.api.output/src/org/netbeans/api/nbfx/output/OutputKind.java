@@ -39,5 +39,13 @@ public enum OutputKind {
     SUCCESS,
 
     /** Text of lesser weight than the output around it, such as the name of the step being run. */
-    MUTED
+    MUTED,
+
+    /**
+     * What the user typed into the console, for the activity to read: the Output window appends
+     * it as this kind when it hands it to the {@link ConsoleInput} of the run.
+     *
+     * @since 1.3
+     */
+    INPUT
 }

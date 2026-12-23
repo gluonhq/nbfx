@@ -22,9 +22,11 @@ import org.netbeans.api.nbfx.progress.Progress;
 import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.ConsoleRun;
 import org.netbeans.api.nbfx.output.OutputConsole;
+import org.netbeans.api.nbfx.output.ConsoleInput;
 import org.netbeans.api.nbfx.output.OutputKind;
 import org.netbeans.modules.nbfx.project.ui.api.BuildActionProvider;
 import org.netbeans.modules.nbfx.project.ui.api.BuildExecution;
+import org.netbeans.modules.nbfx.project.ui.api.BuildInput;
 import org.netbeans.modules.nbfx.project.ui.api.BuildOutput;
 import org.netbeans.modules.nbfx.project.ui.api.BuildProgress;
 import java.nio.file.Path;
@@ -160,7 +162,7 @@ public final class BuildRunner {
         BuildActionProvider provider = BuildActions.providerFor(dir);
         ProcessRunner.Control control = new ProcessRunner.Control();
         Progress.Handle handle = progress == null ? null : progress.start(consoleName, control::stop);
-        ConsoleRun run = console.startRun(control::stop);
+        ConsoleRun run = console.startRun(control::stop, input(control));
         // The project type knows how its tool names its steps and reports its result.
         Function<String, BuildOutput.Kind> kinds = provider == null ? text -> BuildOutput.Kind.NORMAL : provider::lineKind;
         ProcessRunner.run(() -> processes(dir, command, provider), output(console, dir), kinds, control, () -> {
@@ -183,6 +185,24 @@ public final class BuildRunner {
             commandLine = BuildTool.detect(dir).commandLine(dir, command);
         }
         return commandLine == null ? null : List.of(new BuildProcess(commandLine, dir));
+    }
+
+    /** What the console of a build gives the user's input to: {@code input}, or {@code null} for a build that reads none. */
+    private static ConsoleInput input(BuildInput input) {
+        if (input == null) {
+            return null;
+        }
+        return new ConsoleInput() {
+            @Override
+            public void write(String text) {
+                input.write(text);
+            }
+
+            @Override
+            public void end() {
+                input.end();
+            }
+        };
     }
 
     private static OutputKind outputKind(BuildOutput.Kind kind) {
@@ -236,14 +256,19 @@ public final class BuildRunner {
             private Progress.Handle handle;
 
             @Override
-            public synchronized void start(String displayName, Runnable cancel) {
+            public void start(String displayName, Runnable cancel) {
+                start(displayName, cancel, null);
+            }
+
+            @Override
+            public synchronized void start(String displayName, Runnable cancel, BuildInput input) {
                 if (run != null) {
                     if (handle != null) {
                         handle.setMessage(displayName);
                     }
                     return;
                 }
-                run = console.startRun(cancel);
+                run = console.startRun(cancel, input(input));
                 if (progress != null) {
                     handle = progress.start(displayName, cancel);
                 }

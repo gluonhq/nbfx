@@ -51,6 +51,8 @@ import org.netbeans.api.nbfx.output.OutputLink;
 final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
 
     private final ConsoleLines lines = new ConsoleLines();
+    /** What the user is typing; see {@link #input()}. */
+    private String input = "";
     private double fontSize = OutputSettings.DEFAULT_FONT_SIZE;
     /**
      * A stretch of paragraph {@code line} - a line as the text shows it, which with a filter is
@@ -117,7 +119,68 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
     @Override
     public String getPlainText(int index) {
         int line = lineOf(index);
-        return line < 0 ? "" : lines.line(line);
+        return line < 0 ? "" : line == lines.size() - 1 ? lines.line(line) + input : lines.line(line);
+    }
+
+    // --- input ---
+
+    /**
+     * What the user is typing for the run of the console to read, not entered yet: it is shown
+     * at the end of the last line, as {@link OutputKind#INPUT}, and is not text of the console -
+     * what is appended goes before it, and {@link #text()} does not have it. A filter shows the
+     * last line while there is some, whatever the line has.
+     */
+    String input() {
+        return input;
+    }
+
+    /** Sets {@linkplain #input() what the user is typing}; empty for nothing. */
+    void setInput(String value) {
+        if (value.equals(input)) {
+            return;
+        }
+        if (shown != null && value.isEmpty() != input.isEmpty()) {
+            // The last line comes or goes with it.
+            TextPos oldEnd = end();
+            input = value;
+            refilter();
+            current = null;
+            matches.clear();
+            if (find != null) {
+                findFrom(0);
+            }
+            fireReplaced(oldEnd);
+            onMatchesChanged.run();
+            onShownChanged.run();
+            return;
+        }
+        int last = size() - 1;
+        TextPos oldEnd = end();
+        TextPos start = TextPos.ofLeading(last, oldEnd.offset() - input.length());
+        input = value;
+        if (lineOf(last) == lines.size() - 1) {
+            fireChangeEvent(start, oldEnd, value.length(), 0, 0);
+        }
+    }
+
+    /** Where {@linkplain #input() what the user is typing} starts in the last paragraph. */
+    int inputStart() {
+        return end().offset() - (lineOf(size() - 1) == lines.size() - 1 ? input.length() : 0);
+    }
+
+    /** Whether line {@code line} is shown with the filter there is. */
+    private boolean passes(int line) {
+        return line == lines.size() - 1 && !input.isEmpty() || filter.matcher(lines.line(line)).find();
+    }
+
+    /** Looks at every line again for the filter there is. */
+    private void refilter() {
+        shown = new ArrayList<>();
+        for (int line = 0; line < lines.size(); line++) {
+            if (passes(line)) {
+                shown.add(line);
+            }
+        }
     }
 
     /**
@@ -162,12 +225,15 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
         RichParagraph.Builder paragraph = RichParagraph.builder();
         int line = lineOf(index);
         List<ConsoleLines.Segment> segments = line < 0 ? List.of() : lines.segments(line);
-        if (segments.isEmpty()) {
+        if (segments.isEmpty() && (input.isEmpty() || line != lines.size() - 1)) {
             // An empty line gets its segment too: the line is as tall as its font.
             paragraph.addWithInlineStyle("", style(OutputKind.NORMAL));
         }
         for (ConsoleLines.Segment segment : segments) {
             paragraph.addWithInlineStyle(segment.text(), style(segment.kind(), segment.style(), segment.link() != null));
+        }
+        if (line == lines.size() - 1 && !input.isEmpty()) {
+            paragraph.addWithInlineStyle(input, style(OutputKind.INPUT));
         }
         int offset = 0;
         for (ConsoleLines.Segment segment : segments) {
@@ -184,7 +250,7 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
             offset += length;
         }
         // The matches of what is looked for, over what is behind the text.
-        for (int i = firstMatchFrom(index); i < matches.size() && matches.get(i).line() == index; i++) {
+        for (int i = line < 0 ? matches.size() : firstMatchFrom(index); i < matches.size() && matches.get(i).line() == index; i++) {
             Match match = matches.get(i);
             paragraph.addHighlight(match.start(), match.end() - match.start(),
                     match.equals(current) ? CURRENT_MATCH_CLASS : MATCH_CLASS);
@@ -292,7 +358,7 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
         }
         int first = shown.size();
         for (int line = changed; line < lines.size(); line++) {
-            if (filter.matcher(lines.line(line)).find()) {
+            if (passes(line)) {
                 shown.add(line);
             }
         }
@@ -338,12 +404,7 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
         if (pattern == null) {
             shown = null;
         } else {
-            shown = new ArrayList<>();
-            for (int line = 0; line < lines.size(); line++) {
-                if (pattern.matcher(lines.line(line)).find()) {
-                    shown.add(line);
-                }
-            }
+            refilter();
         }
         current = null;
         matches.clear();
@@ -537,14 +598,15 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
         lines.clear();
         if (shown != null) {
             shown.clear();
-            if (filter.matcher("").find()) {
+            if (passes(0)) {
                 shown.add(0);
             }
         }
         boolean found = !matches.isEmpty();
         matches.clear();
         current = null;
-        fireChangeEvent(TextPos.ZERO, end, 0, 0, 0);
+        // What is being typed stays, in the one line there is.
+        fireChangeEvent(TextPos.ZERO, end, getPlainText(0).length(), 0, 0);
         if (found) {
             onMatchesChanged.run();
         }
@@ -705,6 +767,7 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
             case WARNING -> "-nbfx-output-warning";
             case SUCCESS -> "-nbfx-output-success";
             case MUTED -> "-nbfx-output-muted";
+            case INPUT -> "-nbfx-output-input";
         };
     }
 }

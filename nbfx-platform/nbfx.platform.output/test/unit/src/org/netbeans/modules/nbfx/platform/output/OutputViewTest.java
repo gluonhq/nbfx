@@ -64,6 +64,7 @@ import jfx.incubator.scene.control.richtext.TextPos;
 import org.junit.Test;
 import org.netbeans.api.nbfx.actions.KeyMap;
 import org.netbeans.api.nbfx.icons.ThemedImageView;
+import org.netbeans.api.nbfx.output.ConsoleInput;
 import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.ConsoleRun;
 import org.netbeans.api.nbfx.output.OutputConsole;
@@ -805,6 +806,204 @@ public class OutputViewTest {
         Event.fireEvent(area, new MouseEvent(MouseEvent.MOUSE_CLICKED, scene.getX(), scene.getY(), x, y,
                 MouseButton.PRIMARY, 1, false, false, false, false, false, false, false, false, false, true,
                 new javafx.scene.input.PickResult(text, scene.getX(), scene.getY())));
+    }
+
+    /**
+     * What is being typed is for the run going on: a run that takes its place does not get it,
+     * and a pane that is gone no longer follows the runs of its console, which may go on.
+     */
+    @Test
+    public void whatIsBeingTypedIsForTheRunGoingOn() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleRegistry output = new ConsoleRegistry();
+            OutputView view = new OutputView(output, new OutputSettings());
+            Stage stage = new Stage();
+            stage.setScene(themed(new Scene(view, 600, 300)));
+            stage.show();
+            try {
+                ConsolePanel run = output.console("Run");
+                ConsolePane pane = (ConsolePane) view.tabs().getTabs().get(0).getContent();
+                RichTextArea area = pane.textArea();
+                ConsoleTextModel model = pane.textModel();
+                List<String> first = new ArrayList<>();
+                List<String> second = new ArrayList<>();
+
+                run.startRun(null, first::add);
+                type(area, "o");
+                type(area, "l");
+                type(area, "d");
+                assertEquals("old", model.input());
+                // Another run that reads input takes the place of the first.
+                ConsoleRun next = run.startRun(null, second::add);
+                assertEquals("typed for the first, it goes with it", "", model.input());
+                type(area, "n");
+                Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ENTER, false, false, false, false));
+                assertEquals(List.of(), first);
+                assertEquals(List.of("n\n"), second);
+
+                // The pane goes, as with its tab, while the run goes on.
+                type(area, "k");
+                assertEquals("k", model.input());
+                pane.dispose();
+                next.finish();
+                run.startRun(null, first::add);
+                assertEquals("the pane is told of no run any more", "k", model.input());
+            } finally {
+                stage.hide();
+            }
+            return null;
+        });
+    }
+
+    /**
+     * While a run reads input, what is typed in the text of its console is shown at its end,
+     * where it is edited, and Enter gives it to the run and, as input, to the console. Without
+     * such a run the console takes no input.
+     */
+    @Test
+    public void aRunThatReadsInputGetsWhatIsTyped() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleRegistry output = new ConsoleRegistry();
+            OutputView view = new OutputView(output, new OutputSettings());
+            Stage stage = new Stage();
+            stage.setScene(themed(new Scene(view, 600, 300)));
+            stage.show();
+            try {
+                ConsolePanel run = output.console("Run");
+                ConsolePane pane = (ConsolePane) view.tabs().getTabs().get(0).getContent();
+                RichTextArea area = pane.textArea();
+                ConsoleTextModel model = pane.textModel();
+                List<String> read = new ArrayList<>();
+                ConsoleInput input = new ConsoleInput() {
+                    @Override
+                    public void write(String text) {
+                        read.add(text);
+                    }
+
+                    @Override
+                    public void end() {
+                        read.add("<end>");
+                    }
+                };
+
+                // Nothing runs, and then a run that reads nothing.
+                type(area, "x");
+                assertEquals("", model.input());
+                ConsoleRun silent = run.startRun(null);
+                type(area, "x");
+                assertFalse(pane.type("x"));
+                assertEquals("", model.input());
+                assertEquals("", area.getPlainText(0));
+                silent.finish();
+
+                ConsoleRun asking = run.startRun(null, input);
+                run.append("Name: ");
+                type(area, "D");
+                assertEquals("D", model.input());
+                assertEquals("Name: D", area.getPlainText(0));
+                assertEquals("it is not text of the console yet", "Name: ", run.text());
+                assertEquals(TextPos.ofLeading(0, 7), area.getCaretPosition());
+                // A command is not input.
+                Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_TYPED, "c", "", KeyCode.UNDEFINED, false, true, false, false));
+                assertEquals("D", model.input());
+                type(area, "k");
+                type(area, "e");
+                // Edited where the caret is: in what is typed, and at its end from anywhere else.
+                area.select(TextPos.ofLeading(0, 7));
+                type(area, "u");
+                assertEquals("Duke", model.input());
+                assertEquals(TextPos.ofLeading(0, 8), area.getCaretPosition());
+                area.select(TextPos.ofLeading(0, 2));
+                type(area, "s");
+                assertEquals("Dukes", model.input());
+                assertEquals(TextPos.ofLeading(0, 11), area.getCaretPosition());
+                key(area, KeyCode.BACK_SPACE);
+                assertEquals("Duke", model.input());
+                area.select(TextPos.ofLeading(0, 6));
+                key(area, KeyCode.BACK_SPACE);
+                assertEquals("the prompt is not what is typed", "Duke", model.input());
+                key(area, KeyCode.DELETE);
+                assertEquals("uke", model.input());
+                type(area, "D");
+                assertEquals("Duke", model.input());
+                assertEquals(TextPos.ofLeading(0, 7), area.getCaretPosition());
+                assertTrue(model.getParagraph(0).getPlainText().endsWith("Duke"));
+
+                // Tab types a tab, and the keyboard stays in the text.
+                area.requestFocus();
+                key(area, KeyCode.TAB);
+                assertEquals("D\tuke", model.input());
+                assertTrue(area.isFocused());
+                key(area, KeyCode.BACK_SPACE);
+                assertEquals("Duke", model.input());
+
+                // Output goes before what is being typed.
+                run.append("wait\nAgain: ");
+                assertEquals("Name: wait", area.getPlainText(0));
+                assertEquals("Again: Duke", area.getPlainText(1));
+                assertEquals(List.of(), read);
+
+                key(area, KeyCode.ENTER);
+                assertEquals(List.of("Duke\n"), read);
+                assertEquals("", model.input());
+                assertEquals("Name: wait\nAgain: Duke\n", run.text());
+                List<ConsoleLines.Segment> line = model.segments(1);
+                assertEquals(OutputKind.NORMAL, line.get(0).kind());
+                assertEquals("Duke", line.get(1).text());
+                assertEquals(OutputKind.INPUT, line.get(1).kind());
+                assertTrue(model.inlineStyle(1, 1).contains("-fx-fill: -nbfx-output-input;"));
+                assertEquals("the console follows what was entered", model.end(), area.getCaretPosition());
+
+                // An empty line is a line; a paste enters its whole lines and leaves the rest to edit.
+                key(area, KeyCode.ENTER);
+                assertEquals(List.of("Duke\n", "\n"), read);
+                assertTrue(pane.type("one\r\ntwo\nthr"));
+                assertEquals(List.of("Duke\n", "\n", "one\n", "two\n"), read);
+                assertEquals("thr", model.input());
+                assertTrue(run.text(), run.text().endsWith("\none\ntwo\n"));
+
+                // A filter shows the line being typed, whatever it has, and the count of lines is of the console's.
+                model.setFilter(Pattern.compile("Again"));
+                assertEquals(List.of("Again: Duke", "thr"), paragraphs(model));
+                type(area, "ee");
+                assertEquals(List.of("Again: Duke", "three"), paragraphs(model));
+                model.setFilter(null);
+
+                // Ctrl+D ends the input, with nothing typed only.
+                Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.D, false, true, false, false));
+                assertEquals(4, read.size());
+                key(area, KeyCode.ENTER);
+                Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.D, false, true, false, false));
+                assertEquals(List.of("Duke\n", "\n", "one\n", "two\n", "three\n", "<end>"), read);
+
+                // Clearing the console keeps what is being typed; the end of the run does not.
+                type(area, "y");
+                run.clear();
+                assertEquals("y", area.getPlainText(0));
+                assertEquals(1, area.getParagraphCount());
+                assertEquals("", run.text());
+                asking.finish();
+                assertEquals("", model.input());
+                assertEquals("", area.getPlainText(0));
+                type(area, "z");
+                key(area, KeyCode.ENTER);
+                assertEquals("", model.input());
+                assertEquals(6, read.size());
+            } finally {
+                stage.hide();
+            }
+            return null;
+        });
+    }
+
+    /** Presses {@code code} in {@code area}, with no modifier. */
+    private static void key(RichTextArea area, KeyCode code) {
+        Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code, false, false, false, false));
+    }
+
+    /** Types {@code character} in {@code area}. */
+    private static void type(RichTextArea area, String character) {
+        Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_TYPED, character, "", KeyCode.UNDEFINED, false, false, false, false));
     }
 
     /** The style sheet of the view has a rule for every colour the model draws behind text by its class. */
