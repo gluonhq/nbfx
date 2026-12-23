@@ -843,10 +843,10 @@ split/minimize/maximize/drop behavior and tests are preserved.
   than throwing; accent changes reapply through the engine and update observable themes/scopes
   live; scopes follow manager changes through a weak listener and are idempotent on close; the
   registration processor moved with its annotation; public API members carry `@since 1.0`.
-- Known follow-up kept explicit: `@ThemeRegistration` is contract-only and `platform.design` has
-  not started. C6-3 migrated production call sites off the legacy static facade and internalized
-  `NbfxTheme` (section 39); `HostTheme` wiring landed in section 38; product `themePolicyId` wiring
-  landed in section 40.
+- Known follow-up kept explicit: `platform.design` has not started. C6-3 migrated production call
+  sites off the legacy static facade and internalized `NbfxTheme` (section 39); `HostTheme` wiring
+  landed in section 38; product `themePolicyId` wiring landed in section 40; declarative
+  `@ThemeRegistration` themes landed in section 41.
 
 ### 33. Review resolution: product composition follow-ups
 
@@ -1104,6 +1104,48 @@ split/minimize/maximize/drop behavior and tests are preserved.
   and missing-provider determinism.
 - `api.theme` is 1.3 with `configure`/`policy` documented as `@since 1.3` in `apichanges.xml`;
   dependents requiring product policy configuration declare the 1.3 floor.
+
+
+### 41. Review resolution: declarative theme registration
+
+- `api.theme` 1.4 adds source-retained repeatable `@ThemeRegistration`/`ThemeRegistrations` on
+  types (`id`, optional literal `displayName`, concrete `mode` defaulting to `LIGHT`, and
+  class-relative `stylesheet`) and `api.layer` 1.13 adds `LayerPaths.THEMES`. The annotation
+  processor lives with the annotations in `api.theme` (not `platform.theme`), validates ids
+  (file-safe atomic tokens; slash, backslash, control, whitespace, comma and forbidden filename
+  characters rejected; `template` rejected as reserved), class-relative stylesheet paths
+  (trimmed, no leading slash, backslash, control/forbidden characters or empty/`.`/`..` segments)
+  and that the stylesheet exists on the compilation classpath, concrete `LIGHT`/`DARK` mode
+  (`SYSTEM` fails compilation), single-line literal display names (no bundle-key lookup) and
+  duplicate ids per compilation, and writes `NbFx/Themes/<id>` with `owner`, `stylesheet`, `mode`
+  and trimmed `displayName`. Duplicate ids across modules are not detected: the processor runs
+  per compilation and the merged layer keeps one `NbFx/Themes/<id>`, so layer order decides.
+- The internal `ThemeRegistry` reads layer entries, resolves the owner class and class-relative
+  stylesheet, caches results until `NbFx/Themes` changes, sorts by id, and skips malformed
+  metadata/wrong attribute types, invalid ids/paths/modes/display names, missing classes or
+  resources, reserved `template` and bundled-id collisions with warnings without breaking
+  startup or menus. `ThemeRegistrationSupport` mirrors the validation rules for runtime entries;
+  the `api.theme` processor keeps its own copy because it cannot depend on `platform.theme`.
+- Registered themes integrate at every engine boundary: `NbfxTheme.themes()` includes them;
+  `displayName()` uses registered or derived readable names; `colorScheme()` uses declared mode
+  after brand overrides (before user sidecars); `ThemeResources.themeRef/resolve/themeUrl`
+  resolve classpath and `nbfx.registered-themes` pseudo-module references; token snapshots read
+  registered CSS plus accent overlays; `isThemeSheet` recognizes registered sheets and the URL
+  previously recorded on the scene, so switching removes stale sheets and removing a selected
+  registered theme cleans its sheet on the next reapply/switch even after the registry forgets
+  it; `ThemeManager` selection/policies, `ThemeScope`, embedded host scopes and the View > Theme
+  menu work unchanged. A user overlay with the same id in `nbfx-themes` replaces only the
+  stylesheet while registered mode/name remain authoritative.
+- UX review: invalid, missing or colliding registrations cannot break discovery, menu rendering or
+  startup; blank display names derive readable labels; selecting a registered theme switches to
+  its declared concrete mode; fixed product policies disable menu controls and reject mutations
+  while accepting a registered default theme; deleting the selected registered theme's layer
+  entry and reapplying removes its stale sheet and applies the bundled fallback. Tests cover
+  annotation contract and defaults, processor output/discoverability/validation, runtime registry
+  defensive skipping and caching, cache invalidation, selected-theme removal recovery, and live
+  manager/token/scope/policy integration. `api.theme` is 1.4 with `@since 1.4` on the annotation
+  types and an `apichanges.xml` entry; `api.layer` is 1.13 with `THEMES` (`@since 1.13`) documented;
+  dependents requiring registered themes declare the 1.4/1.13 floors.
 
 
 ## Consequences
