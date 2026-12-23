@@ -25,6 +25,7 @@ import org.netbeans.api.nbfx.actions.Command;
 
 import javafx.beans.binding.Bindings;
 import javafx.beans.value.ObservableValue;
+import org.openide.util.Lookup;
 
 /**
  * A {@link Command} that dispatches to one of two delegate commands based on where keyboard focus
@@ -37,12 +38,21 @@ public final class DispatchingCommand extends AbstractCommand {
     private final Command editorCommand;
     private final Command fileCommand;
     private final ObservableValue<Boolean> preferFile;
+    private final boolean ownsEditor;
+    private final boolean ownsFile;
 
     public DispatchingCommand(Command editorCommand, Command fileCommand, ObservableValue<Boolean> preferFile) {
+        this(editorCommand, fileCommand, preferFile, false, false);
+    }
+
+    private DispatchingCommand(Command editorCommand, Command fileCommand,
+            ObservableValue<Boolean> preferFile, boolean ownsEditor, boolean ownsFile) {
         super(editorCommand.getId(), editorCommand.getText(), editorCommand.getAccelerator());
         this.editorCommand = Objects.requireNonNull(editorCommand);
         this.fileCommand = Objects.requireNonNull(fileCommand);
         this.preferFile = Objects.requireNonNull(preferFile);
+        this.ownsEditor = ownsEditor;
+        this.ownsFile = ownsFile;
         bindDisabled(Bindings.createBooleanBinding(
                 () -> active().isDisabled(),
                 preferFile, editorCommand.disabledProperty(), fileCommand.disabledProperty()));
@@ -55,5 +65,33 @@ public final class DispatchingCommand extends AbstractCommand {
     @Override
     public void run() {
         active().run();
+    }
+
+    @Override
+    public boolean scopesToActiveDocument() {
+        return editorCommand.scopesToActiveDocument() || fileCommand.scopesToActiveDocument();
+    }
+
+    @Override
+    public Command forContext(Lookup context) {
+        Objects.requireNonNull(context, "context");
+        Command editor = editorCommand.forContext(context);
+        Command file = fileCommand.forContext(context);
+        boolean ownEditor = editor != editorCommand;
+        boolean ownFile = file != fileCommand;
+        if (!ownEditor && !ownFile) {
+            return this;
+        }
+        return new DispatchingCommand(editor, file, preferFile, ownEditor, ownFile);
+    }
+
+    @Override
+    public void dispose() {
+        if (ownsEditor) {
+            editorCommand.dispose();
+        }
+        if (ownsFile) {
+            fileCommand.dispose();
+        }
     }
 }

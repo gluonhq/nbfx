@@ -34,6 +34,9 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import javafx.collections.FXCollections;
+import javafx.scene.control.ListView;
+import javafx.scene.layout.Region;
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.scene.control.CheckBox;
@@ -167,14 +170,16 @@ final class GitCommitActions {
      * the step it answers with: that one gives the repository back, or passes it on. Given back
      * here when there is no such step to do it: {@code work} ended in an error - an
      * {@link Error} too - or the step could not be queued.
+     *
+     * @param what what the progress bar of the status bar calls it meanwhile
      */
-    private void offFx(Supplier<Runnable> work) {
+    private void offFx(String what, Supplier<Runnable> work) {
         running(true);
         boolean posted = false;
         try {
             // In the queue of the repository, with the actions of the browser, of the menus and of
             // the tool bar: those of another repository do not wait for it.
-            GitTurns.post(root, () -> {
+            GitTurns.post(root, what, () -> {
                 boolean queued = false;
                 try {
                     Platform.runLater(work.get());
@@ -295,7 +300,7 @@ final class GitCommitActions {
     /**
      * Checkout: checks the commit out on no branch, or as a new branch if asked to. The working
      * tree is looked at first, off the FX thread: the dialog says when it has changes that are
-     * not committed.
+     * not committed, and names the files the checkout would write over, which git refuses it for.
      */
     void checkout(Commit commit) {
         // Taken from here on, not from when the dialog is agreed to: the working tree is read
@@ -304,29 +309,32 @@ final class GitCommitActions {
         if (!reserve()) {
             return;
         }
-        offFx(() -> {
+        // By the name the checkout itself has, after its dialog: one task for the user, in two parts.
+        offFx(NbBundle.getMessage(GitCommitActions.class, "Git.commit.checkout.title", commit.shortId()), () -> {
             boolean[] changes = new boolean[1];
+            List<List<String>> lost = new ArrayList<>(List.of(List.of()));
             GitBrowserActions.attempt(() -> {
                 changes[0] = GitCommits.hasChanges(root, () -> closed);
+                lost.set(0, GitCommits.overwrittenBy(root, commit, () -> closed));
                 return new GitClient.Result(0, "");
             });
             return () -> {
                 if (closed) {
                     release();
                 } else {
-                    checkout(commit, changes[0]);
+                    checkout(commit, changes[0], lost.get(0));
                 }
             };
         });
     }
 
     /** Asks how to check {@code commit} out, and does: with the repository taken, and given back if not. */
-    private void checkout(Commit commit, boolean changes) {
+    private void checkout(Commit commit, boolean changes, List<String> lost) {
         boolean begun = false;
         try {
             // Read: from here it asks.
             running(false);
-            begun = checkoutAsked(commit, changes);
+            begun = checkoutAsked(commit, changes, lost);
         } finally {
             if (!begun) {
                 release();
@@ -334,8 +342,11 @@ final class GitCommitActions {
         }
     }
 
+    /** How many of the files a checkout would write over show before they scroll. */
+    private static final int LOST_ROWS = 6;
+
     /** @return whether the checkout was begun */
-    private boolean checkoutAsked(Commit commit, boolean changes) {
+    private boolean checkoutAsked(Commit commit, boolean changes, List<String> lost) {
         CheckBox asNew = new CheckBox(message("Git.branch.checkout.asNew"));
         TextField name = GitBrowserActions.nameField("");
         name.disableProperty().bind(asNew.selectedProperty().not());
@@ -352,7 +363,25 @@ final class GitCommitActions {
         detached.visibleProperty().bind(asNew.selectedProperty().not());
         detached.managedProperty().bind(detached.visibleProperty());
         form.add(detached);
-        if (changes) {
+        if (!lost.isEmpty()) {
+            // Named before it is asked for: git would refuse, and say them then.
+            Label warning = note("Git.commit.checkout.lost");
+            warning.getStyleClass().add("git-dialog-warning");
+            form.add(warning);
+            ListView<String> files = new ListView<>(FXCollections.observableArrayList(lost));
+            files.getStyleClass().add("git-checkout-lost");
+            files.setAccessibleText(message("Git.commit.checkout.lost.files"));
+            // As many rows as it has, up to a few: the rest scroll. The height of a row goes by
+            // the font, in the style sheet: known once that is applied.
+            files.fixedCellSizeProperty().subscribe(size -> {
+                if (size.doubleValue() > 0) {
+                    files.setPrefHeight(Math.min(lost.size(), LOST_ROWS) * size.doubleValue() + 2);
+                }
+            });
+            files.setMinHeight(Region.USE_PREF_SIZE);
+            files.setMaxWidth(420);
+            form.add(files);
+        } else if (changes) {
             Label warning = note("Git.commit.checkout.changes");
             warning.getStyleClass().add("git-dialog-warning");
             form.add(warning);
@@ -479,7 +508,7 @@ final class GitCommitActions {
      * also when writing it ends in an error.
      */
     private void write(Commit commit, Path file) {
-        offFx(() -> {
+        offFx(message("Git.commit.export.title"), () -> {
             // What could not be run, or written, is a failure like what git refuses: said.
             GitClient.Result written = closed ? null : GitBrowserActions.attempt(() -> written(commit, file));
             return () -> {
@@ -578,7 +607,7 @@ final class GitCommitActions {
             release();
             return false;
         }
-        offFx(() -> {
+        offFx(title, () -> {
             // One that could not be run to its end is a failure like any other: said.
             Unfinished[] left = new Unfinished[1];
             GitClient.Result result = GitBrowserActions.attempt(() -> {

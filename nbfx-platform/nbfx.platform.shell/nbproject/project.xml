@@ -42,6 +42,12 @@
                     </run-dependency>
                 </dependency>
                 <dependency>
+                    <code-name-base>org.openide.modules</code-name-base>
+                    <build-prerequisite/>
+                    <compile-dependency/>
+                    <run-dependency><specification-version>7.82</specification-version></run-dependency>
+                </dependency>
+                <dependency>
                     <code-name-base>org.openide.util</code-name-base>
                     <build-prerequisite/>
                     <compile-dependency/>
@@ -82,6 +88,12 @@
                     <run-dependency><specification-version>1.0</specification-version></run-dependency>
                 </dependency>
                 <dependency>
+                    <code-name-base>org.netbeans.modules.nbfx.api.theme</code-name-base>
+                    <build-prerequisite/>
+                    <compile-dependency/>
+                    <run-dependency><specification-version>1.3</specification-version></run-dependency>
+                </dependency>
+                <dependency>
                     <code-name-base>org.netbeans.modules.nbfx.api.product</code-name-base>
                     <build-prerequisite/>
                     <compile-dependency/>
@@ -91,7 +103,7 @@
                     <code-name-base>org.netbeans.modules.nbfx.api.editor</code-name-base>
                     <build-prerequisite/>
                     <compile-dependency/>
-                    <run-dependency><specification-version>1.14</specification-version></run-dependency>
+                    <run-dependency><specification-version>1.16</specification-version></run-dependency>
                 </dependency>
                 <dependency>
                     <code-name-base>org.netbeans.modules.nbfx.api.views</code-name-base>
@@ -103,7 +115,7 @@
                     <code-name-base>org.netbeans.modules.nbfx.api.shell</code-name-base>
                     <build-prerequisite/>
                     <compile-dependency/>
-                    <run-dependency><specification-version>1.30</specification-version></run-dependency>
+                    <run-dependency><specification-version>1.31</specification-version></run-dependency>
                 </dependency>
                 <dependency>
                     <code-name-base>org.netbeans.modules.nbfx.api.docking</code-name-base>
@@ -113,12 +125,6 @@
                 </dependency>
                 <dependency>
                     <code-name-base>org.netbeans.modules.nbfx.platform.docking</code-name-base>
-                    <build-prerequisite/>
-                    <compile-dependency/>
-                    <run-dependency/>
-                </dependency>
-                <dependency>
-                    <code-name-base>org.netbeans.modules.nbfx.platform.product</code-name-base>
                     <build-prerequisite/>
                     <compile-dependency/>
                     <run-dependency/>
@@ -163,9 +169,7 @@
                 </dependency>
                 <dependency>
             <code-name-base>org.netbeans.modules.nbfx.platform.theme</code-name-base>
-            <build-prerequisite/>
-            <compile-dependency/>
-            <run-dependency><specification-version>1.0</specification-version></run-dependency>
+            <run-dependency><specification-version>1.2</specification-version></run-dependency>
         </dependency>
         <dependency>
             <code-name-base>org.netbeans.modules.nbfx.platform.content</code-name-base>

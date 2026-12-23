@@ -6,26 +6,26 @@ Every number the plan states is derived here from the tree. Regenerate with
 
 | Figure | Value |
 |---|---|
-| nbfx modules | 76 |
-| nbfx source files | 1038 |
+| nbfx modules | 77 |
+| nbfx source files | 1094 |
 | modules exporting packages (`<public-packages>`) | 53 |
 | of those, subtree exports (`<subpackages>`) | 15 |
-| modules with `arch.xml` | 27 |
-| modules with `apichanges.xml` | 22 |
-| distinct `OpenIDE-Module-Specification-Version` values | 12: 1.0, 1.1, 1.11, 1.12, 1.13, 1.14, 1.2, 1.3, 1.30, 1.4, 1.6, 2.8 |
+| modules with `arch.xml` | 28 |
+| modules with `apichanges.xml` | 23 |
+| distinct `OpenIDE-Module-Specification-Version` values | 11: 1.0, 1.1, 1.13, 1.14, 1.16, 1.2, 1.3, 1.31, 1.4, 1.7, 2.10 |
 | public `Fx*` types (total) | 4 |
 | public `Fx*` types in exporting modules | 0 |
-| files constructing TreeView/TreeTableView/TableView/ListView | 31 |
-| files mentioning a TreeView/TreeTableView/TableView/ListView | 42 |
-| `.subscribe(` call sites | 225 |
-| files mentioning `dispose()` | 81 |
+| files constructing TreeView/TreeTableView/TableView/ListView | 33 |
+| files mentioning a TreeView/TreeTableView/TableView/ListView | 44 |
+| `.subscribe(` call sites | 230 |
+| files mentioning `dispose()` | 86 |
 | modules importing `org.netbeans.api.java.source` | 5: nbfx.java.editor, nbfx.java.model, nbfx.java.navigation, nbfx.java.navigation.structure, nbfx.java.usages |
 | files importing `org.netbeans.api.java.source` | 47 |
 | files touching the Java semantic surface (`java.source`, `api.java.*`, `com.sun.source`, `libs.javacapi`) | 63 |
-| files using `NbBundle` | 224 |
-| `Bundle.properties` files | 78 |
-| test files | 260 |
-| modules with tests | 53 of 76 |
+| files using `NbBundle` | 230 |
+| `Bundle.properties` files | 79 |
+| test files | 285 |
+| modules with tests | 54 of 77 |
 | upstream editor/Java modules (ide/editor*, java/java.source*, java.java.hints*) | 50 |
 | of their source files, Swing/AWT-touching | 847 of 1647 |
 | upstream modules depending on `org.openide.nodes` | 388 |

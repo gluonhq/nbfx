@@ -48,19 +48,28 @@ import javafx.scene.Scene;
 import javafx.scene.control.DialogPane;
 import javafx.stage.Window;
 import javafx.util.Subscription;
+import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.api.nbfx.theme.ThemeMode;
+import org.netbeans.modules.nbfx.platform.theme.impl.AccentSchemes;
+import org.netbeans.modules.nbfx.platform.theme.impl.ThemeEvents;
+import org.netbeans.modules.nbfx.platform.theme.impl.ThemeResources;
 import org.openide.modules.Places;
 import org.openide.util.NbPreferences;
 
 /**
- * The shell's color theme. The bundled themes ship with this module, and a theme with the same id
- * in the optional {@code nbfx-themes} folder of the user directory overlays it. A theme file
- * defines every color on {@code .root}.
+ * The shell's color theme. The bundled themes ship with this module, themes declared with
+ * {@code @ThemeRegistration} contribute their class-relative stylesheets, and a theme with the
+ * same id in the optional {@code nbfx-themes} folder of the user directory overlays the bundled
+ * or registered stylesheet. A theme file defines every color on {@code .root}.
  * <p>
  * The mode follows the JavaFX platform color scheme, and every scene gets the theme's own
  * {@link ColorScheme} so the native title bar matches the application theme. Component token
  * defaults are added before the theme, so a theme that predates a component still gets a working
  * fallback and a missing theme file cannot leave the scene without colors.
+ * <p>
+ * Internal engine facade: {@code platform.theme} exports no package. Application and component
+ * code use the {@link ThemeManager} service, {@link org.netbeans.api.nbfx.theme.ThemeScope} and
+ * {@link org.netbeans.api.nbfx.theme.HostTheme} contracts in {@code api.theme}.
  *
  * @since 1.0
  */
@@ -74,16 +83,18 @@ public final class NbfxTheme {
     public static final String FOLDER = "nbfx-themes";
 
     private static final String EXTENSION = ".css";
-    private static final String TEMPLATE = "template";
+    static final String TEMPLATE = "template";
     private static final String PREFERENCE_KEY = "theme";
     private static final String MODE_KEY = "themeMode";
+    private static final String USER_THEME_KEY = "theme.userSelected";
+    private static final String USER_MODE_KEY = "themeMode.userSelected";
     private static final String SIDECAR_SUFFIX = ".properties";
     /**
      * Scene property holding the URL of the theme stylesheet applied to the scene. It changes
      * whenever the theme changes, so a component that caches resolved colors (the rich text
      * area's styled segments do) can listen to {@code scene.getProperties()} and rebuild.
      */
-    public static final String THEME_URL_KEY = "nbfx.theme.url";
+    public static final String THEME_URL_KEY = ThemeManager.SCENE_THEME_PROPERTY;
     private static final String THEMES_RESOURCE = "themes/";
 
     private static final Logger LOG = Logger.getLogger(NbfxTheme.class.getName());
@@ -106,6 +117,9 @@ public final class NbfxTheme {
                     "impl/controls.css").toExternalForm());
 
     private static final Map<Scene, Boolean> SCENES =
+            Collections.synchronizedMap(new WeakHashMap<>());
+    /** Dialog panes already listening for their future scene, with the listener to remove. */
+    private static final Map<DialogPane, ChangeListener<Scene>> DIALOG_PANES =
             Collections.synchronizedMap(new WeakHashMap<>());
     private static Subscription platformSubscription;
     /**
@@ -236,6 +250,11 @@ public final class NbfxTheme {
         }
     }
 
+    /** Whether application-wide theme listeners are currently installed. */
+    public static synchronized boolean isInstalled() {
+        return platformSubscription != null;
+    }
+
     /**
      * Disposes the listeners and forgets tracked scenes: also when a listener cannot be taken
      * back, which is then thrown once the rest is done.
@@ -245,6 +264,25 @@ public final class NbfxTheme {
             uninstall();
         } finally {
             SCENES.clear();
+            detachDialogPanes();
+        }
+    }
+
+    /** Stops listening to dialog panes attached through {@link #apply(DialogPane)}. */
+    private static void detachDialogPanes() {
+        List<DialogPane> panes = new ArrayList<>();
+        List<ChangeListener<Scene>> listeners = new ArrayList<>();
+        synchronized (DIALOG_PANES) {
+            for (Map.Entry<DialogPane, ChangeListener<Scene>> entry : DIALOG_PANES.entrySet()) {
+                if (entry.getKey() != null) {
+                    panes.add(entry.getKey());
+                    listeners.add(entry.getValue());
+                }
+            }
+            DIALOG_PANES.clear();
+        }
+        for (int i = 0; i < panes.size(); i++) {
+            panes.get(i).sceneProperty().removeListener(listeners.get(i));
         }
     }
 
@@ -288,11 +326,12 @@ public final class NbfxTheme {
         }
     }
 
-    /** Sets the mode and reapplies the theme to every known scene. */
+    /** Sets the user-chosen mode and reapplies the theme to every known scene. */
     public static void setMode(ThemeMode mode) {
         Objects.requireNonNull(mode);
         NbPreferences.forModule(NbfxTheme.class).put(MODE_KEY, mode.name());
-        applyToAll();
+        setUserSelectedMode(true);
+        reapply();
     }
 
     /** The theme id the user last chose, or the brand default. */
@@ -312,8 +351,12 @@ public final class NbfxTheme {
             try {
                 return ColorScheme.valueOf(brand.trim().toUpperCase());
             } catch (IllegalArgumentException ex) {
-                // Fall through to the sidecar/default.
+                // Fall through to the registered metadata/sidecar/default.
             }
+        }
+        ThemeRegistry.RegisteredTheme registered = ThemeRegistry.find(id).orElse(null);
+        if (registered != null) {
+            return registered.mode() == ThemeMode.DARK ? ColorScheme.DARK : ColorScheme.LIGHT;
         }
         Path folder = folder();
         Path sidecar = folder == null ? null : folder.resolve(id + SIDECAR_SUFFIX);
@@ -349,6 +392,10 @@ public final class NbfxTheme {
         ThemeMode mode = mode();
         if (mode == ThemeMode.SYSTEM) {
             ColorScheme scheme = Platform.getPreferences().getColorScheme();
+            String selected = selectedTheme();
+            if (colorScheme(selected) == scheme) {
+                return selected;
+            }
             return scheme == ColorScheme.DARK
                     ? BRAND.getProperty(DARK_THEME_KEY, "dark").trim()
                     : BRAND.getProperty(LIGHT_THEME_KEY, "light").trim();
@@ -371,17 +418,13 @@ public final class NbfxTheme {
         return themeUrl(fallback) != null ? fallback : id;
     }
 
-    /** The stylesheet URL of a theme: a user overlay first, then the bundled resource. */
+    /**
+     * The stylesheet URL of a theme: a user overlay first, then the bundled resource, then the
+     * stylesheet of a registered theme.
+     */
     private static String themeUrl(String id) {
-        Path folder = folder();
-        if (folder != null) {
-            Path file = folder.resolve(id + EXTENSION);
-            if (Files.isRegularFile(file)) {
-                return file.toUri().toString();
-            }
-        }
-        URL bundled = NbfxTheme.class.getResource(THEMES_RESOURCE + id + EXTENSION);
-        return bundled == null ? null : bundled.toExternalForm();
+        URL url = ThemeResources.themeUrl(id);
+        return url == null ? null : url.toExternalForm();
     }
 
     private static List<String> bundled() {
@@ -392,7 +435,7 @@ public final class NbfxTheme {
                 .toList();
     }
 
-    private static List<String> bundledIds() {
+    static List<String> bundledIds() {
         return bundled().stream()
                 .filter(name -> name.endsWith(EXTENSION))
                 .map(name -> name.substring(0, name.length() - EXTENSION.length()))
@@ -456,9 +499,15 @@ public final class NbfxTheme {
         LOG.warning("No user directory is available; using the bundled themes only");
     }
 
-    /** The available theme ids: the bundled themes plus the user overlays, default first. */
+    /**
+     * The available theme ids: bundled themes, declaratively registered themes and user overlays,
+     * default first, without the template.
+     */
     public static List<String> themes() {
         Set<String> ids = new TreeSet<>(bundledIds());
+        for (ThemeRegistry.RegisteredTheme theme : ThemeRegistry.themes()) {
+            ids.add(theme.id());
+        }
         Path folder = folder();
         if (folder != null && Files.isDirectory(folder)) {
             try (Stream<Path> files = Files.list(folder)) {
@@ -477,8 +526,14 @@ public final class NbfxTheme {
         return List.copyOf(ordered);
     }
 
-    /** A readable name for a theme id, for example {@code high-contrast}. */
+    /** A readable name for a theme id, using registered metadata when available. */
     public static String displayName(String id) {
+        ThemeRegistry.RegisteredTheme registered = ThemeRegistry.find(id).orElse(null);
+        return registered != null ? registered.displayName() : humanize(id);
+    }
+
+    /** A readable name for a theme id, for example {@code high-contrast}. */
+    static String humanize(String id) {
         return Arrays.stream(id.split("-+"))
                 .filter(word -> !word.isEmpty())
                 .map(word -> Character.toUpperCase(word.charAt(0)) + word.substring(1))
@@ -486,13 +541,71 @@ public final class NbfxTheme {
                 .orElse(id);
     }
 
-    /** Selects a theme file and sets the mode from its declared scheme. */
+    /**
+     * Whether the user explicitly chose a theme, as opposed to a policy/default seed. A stored
+     * theme from before user-selection markers existed counts as a user choice.
+     */
+    public static boolean hasUserSelectedTheme() {
+        var preferences = NbPreferences.forModule(NbfxTheme.class);
+        if (preferences.get(PREFERENCE_KEY, null) == null) {
+            return false;
+        }
+        String marker = preferences.get(USER_THEME_KEY, null);
+        return marker == null || Boolean.parseBoolean(marker);
+    }
+
+    /**
+     * Whether the user explicitly chose a mode, as opposed to a policy/default seed. A stored
+     * mode from before user-selection markers existed counts as a user choice.
+     */
+    public static boolean hasUserSelectedMode() {
+        var preferences = NbPreferences.forModule(NbfxTheme.class);
+        if (preferences.get(MODE_KEY, null) == null) {
+            return false;
+        }
+        String marker = preferences.get(USER_MODE_KEY, null);
+        return marker == null || Boolean.parseBoolean(marker);
+    }
+
+    /** Records whether the stored theme/mode came from an explicit user choice. */
+    public static void setUserSelections(boolean theme, boolean mode) {
+        setUserSelection(USER_THEME_KEY, theme);
+        setUserSelection(USER_MODE_KEY, mode);
+    }
+
+    private static void setUserSelectedMode(boolean selected) {
+        setUserSelection(USER_MODE_KEY, selected);
+    }
+
+    private static void setUserSelection(String key, boolean selected) {
+        NbPreferences.forModule(NbfxTheme.class).put(key, Boolean.toString(selected));
+    }
+
+    /** Selects a user-chosen theme file and sets the mode from its declared scheme. */
     public static void setTheme(String id) {
         Objects.requireNonNull(id);
+        setUserSelections(true, true);
+        selectTheme(id, colorScheme(id) == ColorScheme.DARK ? ThemeMode.DARK : ThemeMode.LIGHT);
+    }
+
+    /**
+     * Stores a theme id and mode together and applies them to every known scene without marking
+     * them as user selections. The theme manager calls this for product policy defaults and for
+     * preserved user choices; plain {@link #setTheme(String)} / {@link #setMode(ThemeMode)}
+     * record explicit user selections.
+     */
+    public static void selectTheme(String id, ThemeMode mode) {
+        Objects.requireNonNull(id);
+        Objects.requireNonNull(mode);
         NbPreferences.forModule(NbfxTheme.class).put(PREFERENCE_KEY, id);
-        NbPreferences.forModule(NbfxTheme.class).put(MODE_KEY,
-                (colorScheme(id) == ColorScheme.DARK ? ThemeMode.DARK : ThemeMode.LIGHT).name());
+        NbPreferences.forModule(NbfxTheme.class).put(MODE_KEY, mode.name());
+        reapply();
+    }
+
+    /** Reapplies the stored theme/mode to known scenes and notifies theme listeners. */
+    public static void reapply() {
         applyToAll();
+        ThemeEvents.fire();
     }
 
     /**
@@ -521,25 +634,29 @@ public final class NbfxTheme {
      * Applies the common control styles, the component token defaults and then the current theme
      * to a scene. The common styles go first, the theme keeps its position relative to other
      * stylesheets, such as the brand sheets added after it, and a scene that is already up to date
-     * is not reparsed.
+     * is not reparsed. Application-wide window following is installed separately by
+     * {@link #install()}; applying a scene never installs it.
      */
     public static void apply(Scene scene) {
         Objects.requireNonNull(scene, "scene");
-        install();
         SCENES.put(scene, Boolean.TRUE);
         String theme = current();
-        scene.getPreferences().setColorScheme(colorScheme(theme));
+        ColorScheme scheme = colorScheme(theme);
+        scene.getPreferences().setColorScheme(scheme);
         List<String> tokenSheets = ThemeTokenRegistry.stylesheets();
         String themeUrl = themeUrl(theme);
+        String accentUrl = AccentSchemes.url(AccentSchemes.id(), scheme == ColorScheme.DARK);
         List<String> sheets = scene.getStylesheets();
+        Object previouslyApplied = scene.getProperties().get(THEME_URL_KEY);
         addCommonStylesheets(sheets);
-        if (isApplied(sheets, tokenSheets, themeUrl)) {
+        if (isApplied(sheets, tokenSheets, themeUrl, accentUrl, previouslyApplied)) {
             return;
         }
         int anchor = sheets.size();
         for (int i = sheets.size() - 1; i >= 0; i--) {
             String url = sheets.get(i);
-            if (isThemeSheet(url) || tokenSheets.contains(url)) {
+            if (isThemeSheet(url, previouslyApplied) || tokenSheets.contains(url)
+                    || AccentSchemes.isStylesheet(url)) {
                 anchor = i;
                 sheets.remove(i);
             }
@@ -553,32 +670,50 @@ public final class NbfxTheme {
         if (themeUrl == null) {
             scene.getProperties().remove(THEME_URL_KEY);
         } else {
-            sheets.add(Math.min(insert, sheets.size()), themeUrl);
+            int at = Math.min(insert, sheets.size());
+            sheets.add(at, themeUrl);
+            insert = at + 1;
             scene.getProperties().put(THEME_URL_KEY, themeUrl);
+        }
+        if (themeUrl != null && accentUrl != null) {
+            sheets.add(Math.min(insert, sheets.size()), accentUrl);
         }
     }
 
     /**
      * Applies the theme to a dialog's scene. The scene does not exist yet when an {@code Alert} is
-     * configured, so the theme is applied as soon as the dialog pane is attached.
+     * configured, so the theme is applied as soon as the dialog pane is attached. Calling this
+     * again for the same dialog pane re-applies the current theme without adding a second
+     * listener; {@link #dispose()} removes the listener.
      */
     public static void apply(DialogPane dialogPane) {
         Objects.requireNonNull(dialogPane, "dialogPane");
-        dialogPane.sceneProperty().addListener((observable, oldScene, newScene) -> {
-            if (newScene != null) {
-                apply(newScene);
+        ChangeListener<Scene> listener = null;
+        synchronized (DIALOG_PANES) {
+            if (!DIALOG_PANES.containsKey(dialogPane)) {
+                listener = (observable, oldScene, newScene) -> {
+                    if (newScene != null) {
+                        apply(newScene);
+                    }
+                };
+                DIALOG_PANES.put(dialogPane, listener);
             }
-        });
+        }
+        if (listener != null) {
+            dialogPane.sceneProperty().addListener(listener);
+        }
         Scene scene = dialogPane.getScene();
         if (scene != null) {
             apply(scene);
         }
     }
 
-    private static boolean isApplied(List<String> sheets, List<String> tokenSheets, String themeUrl) {
+    private static boolean isApplied(List<String> sheets, List<String> tokenSheets,
+            String themeUrl, String accentUrl, Object previouslyApplied) {
         if (themeUrl == null) {
             return tokenSheets.stream().allMatch(sheets::contains)
-                    && sheets.stream().noneMatch(NbfxTheme::isThemeSheet);
+                    && sheets.stream().noneMatch(url -> isThemeSheet(url, previouslyApplied))
+                    && sheets.stream().noneMatch(AccentSchemes::isStylesheet);
         }
         int themeIndex = sheets.indexOf(themeUrl);
         if (themeIndex < 0 || sheets.lastIndexOf(themeUrl) != themeIndex) {
@@ -586,16 +721,33 @@ public final class NbfxTheme {
         }
         for (String tokenSheet : tokenSheets) {
             int tokenIndex = sheets.indexOf(tokenSheet);
-            if (tokenIndex < 0 || tokenIndex > themeIndex) {
+            if (tokenIndex < 0 || tokenIndex > themeIndex
+                    || sheets.lastIndexOf(tokenSheet) != tokenIndex) {
                 return false;
             }
         }
         for (String url : sheets) {
-            if (!url.equals(themeUrl) && isThemeSheet(url)) {
+            if (!url.equals(themeUrl) && isThemeSheet(url, previouslyApplied)) {
+                return false;
+            }
+            if (AccentSchemes.isStylesheet(url) && !url.equals(accentUrl)) {
                 return false;
             }
         }
-        return true;
+        if (accentUrl == null) {
+            return true;
+        }
+        int accentIndex = sheets.indexOf(accentUrl);
+        return accentIndex == themeIndex + 1 && sheets.lastIndexOf(accentUrl) == accentIndex;
+    }
+
+    /**
+     * Whether {@code url} is a theme sheet we know or the sheet previously recorded as applied to
+     * the scene. The recorded URL keeps a removed registered theme recognizable so the next apply
+     * removes its stale sheet even after its layer entry and registry metadata are gone.
+     */
+    private static boolean isThemeSheet(String url, Object previouslyApplied) {
+        return (url != null && url.equals(previouslyApplied)) || isThemeSheet(url);
     }
 
     private static boolean isThemeSheet(String url) {
@@ -618,7 +770,7 @@ public final class NbfxTheme {
                 return true;
             }
         }
-        return false;
+        return ThemeRegistry.isStylesheet(url);
     }
 
     private static void onPlatformSchemeChanged() {
@@ -626,6 +778,7 @@ public final class NbfxTheme {
             return;
         }
         applyToAll();
+        ThemeEvents.fire();
     }
 
     /**

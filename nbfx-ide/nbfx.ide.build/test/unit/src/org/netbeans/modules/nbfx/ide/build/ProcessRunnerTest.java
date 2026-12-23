@@ -19,9 +19,15 @@
 package org.netbeans.modules.nbfx.ide.build;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -109,6 +115,115 @@ public class ProcessRunnerTest {
         // The run is over: what is written now goes nowhere, and nothing fails.
         control.write("late\n");
         control.end();
+    }
+
+    /** A process that takes what is written to it, when it is let to. */
+    private static final class Reader extends Process {
+
+        final ByteArrayOutputStream read = new ByteArrayOutputStream();
+        final CountDownLatch reading = new CountDownLatch(1);
+        final CountDownLatch asked = new CountDownLatch(1);
+        volatile boolean closed;
+
+        @Override
+        public OutputStream getOutputStream() {
+            return new OutputStream() {
+                @Override
+                public void write(int b) throws IOException {
+                    write(new byte[] {(byte) b}, 0, 1);
+                }
+
+                @Override
+                public void write(byte[] bytes, int offset, int length) throws IOException {
+                    asked.countDown();
+                    try {
+                        reading.await();
+                    } catch (InterruptedException ex) {
+                        throw new IOException(ex);
+                    }
+                    synchronized (read) {
+                        read.write(bytes, offset, length);
+                    }
+                }
+
+                @Override
+                public void close() {
+                    closed = true;
+                }
+            };
+        }
+
+        String text() {
+            synchronized (read) {
+                return read.toString(StandardCharsets.UTF_8);
+            }
+        }
+
+        @Override
+        public InputStream getInputStream() {
+            return InputStream.nullInputStream();
+        }
+
+        @Override
+        public InputStream getErrorStream() {
+            return InputStream.nullInputStream();
+        }
+
+        @Override
+        public int waitFor() {
+            return 0;
+        }
+
+        @Override
+        public int exitValue() {
+            return 0;
+        }
+
+        @Override
+        public void destroy() {
+        }
+    }
+
+    /**
+     * What is typed for a step of a build is that step's: when it ends before reading it, what
+     * waits to be written, and the end of the input, are lost, and not given to the next step.
+     */
+    @Test
+    public void whatWaitsForAProcessIsNotWrittenToTheNext() throws Exception {
+        ProcessRunner.Control control = new ProcessRunner.Control();
+        Reader first = new Reader();
+        Reader second = new Reader();
+        second.reading.countDown();
+
+        control.running(first);
+        // The first step is not reading: this waits in its input, and the rest behind it.
+        control.write("taken\n");
+        assertTrue(first.asked.await(20, TimeUnit.SECONDS));
+        control.write("for the first\n");
+        control.end();
+        // Between the two steps there is no one to write to.
+        control.running(null);
+        control.write("for no one\n");
+        control.end();
+        control.running(second);
+        first.reading.countDown();
+
+        control.write("for the second\n");
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (second.text().isEmpty() && System.nanoTime() < until) {
+            Thread.sleep(10);
+        }
+        assertEquals("for the second\n", second.text());
+        assertFalse("the end of the input of the first step is not the second's", second.closed);
+        assertEquals("taken\n", first.text());
+        assertFalse(first.closed);
+
+        control.end();
+        until = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (!second.closed && System.nanoTime() < until) {
+            Thread.sleep(10);
+        }
+        assertTrue(second.closed);
     }
 
     @Test

@@ -47,14 +47,15 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.text.Text;
 import javafx.stage.FileChooser;
+import javafx.util.Subscription;
 import jfx.incubator.scene.control.richtext.RichTextArea;
 import jfx.incubator.scene.control.richtext.TextPos;
 import org.netbeans.api.nbfx.output.ConsoleInput;
 import org.netbeans.api.nbfx.output.OutputKind;
 import org.netbeans.api.nbfx.output.OutputLink;
+import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.api.nbfx.dialogs.ErrorReporter;
 import org.netbeans.modules.nbfx.platform.output.OutputCommands.ConsoleCommand;
-import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
 import org.openide.util.NbBundle;
 import org.openide.util.RequestProcessor;
 
@@ -90,10 +91,12 @@ final class ConsolePane extends StackPane {
     /** Kept in a field so that {@link #dispose} can remove it from the shared settings. */
     private final ChangeListener<Number> fontSizeListener = (obs, was, now) -> text.setFontSize(now.doubleValue());
     private final ChangeListener<Number> lineLimitListener = (obs, was, now) -> limitLines(now.intValue());
+    /** Follows the runs of the console, which may outlive this pane: {@link #dispose} ends it. */
+    private final Subscription runSubscription;
 
     /** Recolours the text when the scene's theme changes, as the code editor does. */
     private final MapChangeListener<Object, Object> themeListener = change -> {
-        if (NbfxTheme.THEME_URL_KEY.equals(change.getKey()) && change.wasAdded()) {
+        if (ThemeManager.SCENE_THEME_PROPERTY.equals(change.getKey()) && change.wasAdded()) {
             text.refreshStyles();
         }
     };
@@ -115,9 +118,9 @@ final class ConsolePane extends StackPane {
         settings.fontSizeProperty().addListener(fontSizeListener);
         VBox.setVgrow(area, Priority.ALWAYS);
         getChildren().add(new VBox(area, filterBar, findBar));
-        // What was being typed for a run that ended goes with it.
-        console.runProperty().subscribe(run -> {
-            if (input() == null && !text.input().isEmpty()) {
+        // What was being typed for a run goes with it: it is not for the run that takes its place.
+        runSubscription = console.runProperty().subscribe(run -> {
+            if (!text.input().isEmpty()) {
                 text.setInput("");
             }
         });
@@ -150,6 +153,7 @@ final class ConsolePane extends StackPane {
     void dispose() {
         OutputCommands.deactivate(this);
         console.detach();
+        runSubscription.unsubscribe();
         area.wrapTextProperty().unbind();
         settings.fontSizeProperty().removeListener(fontSizeListener);
         settings.lineLimitProperty().removeListener(lineLimitListener);

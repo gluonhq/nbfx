@@ -18,13 +18,10 @@
  */
 package org.netbeans.api.nbfx.actions;
 
-import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.openide.util.Lookup;
 
 import java.util.Collection;
 import java.util.Optional;
-
-import javafx.beans.value.ObservableValue;
 
 /**
  * A shared registry of application {@link Command}s.
@@ -52,10 +49,12 @@ public interface ActionRegistry {
     Optional<Command> find(String id);
 
     /**
-     * Resolves a command for a surface context snapshot.
+     * Resolves a command for a live surface context lookup. The returned view may differ from the
+     * canonical registered command and observe changes of {@code context}; the caller owns and must
+     * dispose such non-canonical views when its surface is rebuilt or closed.
      *
      * @param id the command id
-     * @param context the surface context
+     * @param context the live surface context
      * @return the context-bound command, or empty if no command is registered
      * @since 2.0
      */
@@ -69,15 +68,4 @@ public interface ActionRegistry {
      * @return an unmodifiable view of the registered commands
      */
     Collection<Command> getCommands();
-
-    /**
-     * Creates a window-scoped variant of an active-document command for {@code activeDocument}
-     * instead of the global active document. This lets each window (main or detached) drive its
-     * own toolbar/menu from its own selected editor, independent of which window has focus.
-     *
-     * @param id             the command id (see {@link ActionIds})
-     * @param activeDocument the window's active document, observed for changes
-     * @return a fresh scoped command, or empty if {@code id} is not an active-document command
-     */
-    Optional<Command> createScoped(String id, ObservableValue<EditorDocument> activeDocument);
 }

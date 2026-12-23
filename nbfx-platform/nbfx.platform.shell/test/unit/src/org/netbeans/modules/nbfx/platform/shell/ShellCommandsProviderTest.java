@@ -52,18 +52,40 @@ import static org.junit.Assert.assertTrue;
 public class ShellCommandsProviderTest {
 
     @Test
-    public void closeDocumentAndCloseOthersAreScoped() {
+    public void closeDocumentAndCloseOthersResolveFromTheContext() {
         ShellCommandsProvider provider = new ShellCommandsProvider();
-        SimpleObjectProperty<EditorDocument> scope = new SimpleObjectProperty<>();
+        Command closeCanonical = provider.createCommands().stream()
+                .filter(command -> ActionIds.CLOSE_DOCUMENT.equals(command.getId()))
+                .findFirst().orElseThrow();
+        EditorDocument document = (EditorDocument) java.lang.reflect.Proxy.newProxyInstance(
+                EditorDocument.class.getClassLoader(), new Class<?>[] {EditorDocument.class},
+                (proxy, method, arguments) -> defaultPrimitive(method.getReturnType()));
+        Command close = closeCanonical.forContext(org.openide.util.lookup.Lookups.fixed(document));
+        assertEquals(ActionIds.CLOSE_DOCUMENT, close.getId());
+        assertFalse(close.isDisabled());
+        assertTrue("a context without a document disables close",
+                closeCanonical.forContext(Lookup.EMPTY).isDisabled());
 
-        Optional<Command> close = provider.createScoped(ActionIds.CLOSE_DOCUMENT, scope);
-        assertTrue(close.isPresent());
-        assertTrue("a scoped close is disabled without a document", close.get().isDisabled());
+        Command closeOthers = provider.createCommands().stream()
+                .filter(command -> ActionIds.CLOSE_OTHER_DOCUMENTS.equals(command.getId()))
+                .findFirst().orElseThrow();
+        assertEquals(ActionIds.CLOSE_OTHER_DOCUMENTS,
+                closeOthers.forContext(org.openide.util.lookup.Lookups.fixed(document)).getId());
+        close.dispose();
+        closeOthers.dispose();
+    }
 
-        assertTrue(provider.createScoped(ActionIds.CLOSE_OTHER_DOCUMENTS, scope).isPresent());
-        assertFalse("Close All remains the global command",
-                provider.createScoped(ActionIds.CLOSE_ALL_DOCUMENTS, scope).isPresent());
-        assertTrue(provider.createScoped(ActionIds.CLOSE_DOCUMENT, null).isEmpty());
+    private static Object defaultPrimitive(Class<?> type) {
+        if (!type.isPrimitive()) {
+            return null;
+        }
+        if (type == boolean.class) {
+            return false;
+        }
+        if (type == char.class) {
+            return '\0';
+        }
+        return 0;
     }
 
     @Test

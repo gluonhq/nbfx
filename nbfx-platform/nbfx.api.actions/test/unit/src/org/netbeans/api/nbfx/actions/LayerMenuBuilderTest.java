@@ -368,11 +368,5 @@ public class LayerMenuBuilderTest {
         public Collection<Command> getCommands() {
             return List.copyOf(commands.values());
         }
-
-        @Override
-        public Optional<Command> createScoped(String id, javafx.beans.value.ObservableValue<
-                org.netbeans.api.nbfx.editor.EditorDocument> activeDocument) {
-            return Optional.empty();
-        }
     }
 }
