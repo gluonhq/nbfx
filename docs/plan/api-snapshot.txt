@@ -164,6 +164,7 @@ org.netbeans.api.nbfx.output.ConsolePanel
 org.netbeans.api.nbfx.output.ConsoleRun
 org.netbeans.api.nbfx.output.OutputConsole
 org.netbeans.api.nbfx.output.OutputKind
+org.netbeans.api.nbfx.output.OutputLink
 org.netbeans.api.nbfx.product.AboutInfo
 org.netbeans.api.nbfx.product.DesktopAssociation
 org.netbeans.api.nbfx.product.Product

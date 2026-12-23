@@ -26,11 +26,14 @@ import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Test;
 import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.ConsoleRun;
 import org.netbeans.api.nbfx.output.OutputKind;
+import org.netbeans.api.nbfx.output.OutputLink;
 
 /**
  * Verifies the console registry, the accumulation of console text and the runs of a console. The
@@ -79,7 +82,7 @@ public class FxOutputTest {
             ConsoleModel console = new ConsoleRegistry().console("Run");
             StringBuilder sink = new StringBuilder();
 
-            console.attach((text, kind, style) -> sink.append(text), () -> sink.setLength(0), () -> {
+            console.attach((text, kind, style, link) -> sink.append(text), () -> sink.setLength(0), () -> {
             });
             console.append("hello");
             console.append(" world");
@@ -104,7 +107,7 @@ public class FxOutputTest {
             console.append("output");
             assertEquals(0, reveals.get());
 
-            console.attach((text, kind, style) -> {
+            console.attach((text, kind, style, link) -> {
             }, () -> {
             }, selections::incrementAndGet);
             console.show();
@@ -212,7 +215,7 @@ public class FxOutputTest {
             console.append("no kind\n", null);
             StringBuilder sink = new StringBuilder();
 
-            console.attach((text, kind, style) -> sink.append(kind).append('[').append(text.strip()).append(']'), () -> {
+            console.attach((text, kind, style, link) -> sink.append(kind).append('[').append(text.strip()).append(']'), () -> {
             }, () -> {
             });
 
@@ -231,7 +234,7 @@ public class FxOutputTest {
         JavaFxTestSupport.onFx(() -> {
             ConsoleModel console = new ConsoleModel("Run");
             StringBuilder live = new StringBuilder();
-            console.attach((text, kind, style) -> live.append(kind).append(style.bold() ? "*" : "")
+            console.attach((text, kind, style, link) -> live.append(kind).append(style.bold() ? "*" : "")
                     .append('[').append(text).append(']'), () -> live.setLength(0), () -> {
             });
             // The sequence is cut between two appends, and the style lasts into text of another kind.
@@ -244,7 +247,7 @@ public class FxOutputTest {
             assertEquals("[INFO] done\nfailed", console.text());
 
             StringBuilder late = new StringBuilder();
-            console.attach((text, kind, style) -> late.append(kind).append(style.bold() ? "*" : "")
+            console.attach((text, kind, style, link) -> late.append(kind).append(style.bold() ? "*" : "")
                     .append('[').append(text).append(']'), () -> late.setLength(0), () -> {
             });
             assertEquals(live.toString(), late.toString());
@@ -276,7 +279,7 @@ public class FxOutputTest {
             } catch (InterruptedException ex) {
                 throw new AssertionError(ex);
             }
-            console.attach((text, kind, style) -> sink.append(text), () -> sink.setLength(0), () -> {
+            console.attach((text, kind, style, link) -> sink.append(text), () -> sink.setLength(0), () -> {
             });
             assertEquals("pending", sink.toString());
             return null;
@@ -305,7 +308,7 @@ public class FxOutputTest {
 
             // The kinds of what is kept are kept, for a view that attaches now.
             StringBuilder late = new StringBuilder();
-            console.attach((text, kind, style) -> late.append(kind).append('[').append(text.strip()).append(']'), () -> {
+            console.attach((text, kind, style, link) -> late.append(kind).append('[').append(text.strip()).append(']'), () -> {
             }, () -> {
             });
             assertTrue(late.toString(), late.toString().startsWith("MUTED[line]"));
@@ -317,6 +320,48 @@ public class FxOutputTest {
             console.clear();
             console.append("after\n");
             assertEquals("after\n", console.text());
+            return null;
+        });
+    }
+
+    /** A link goes with its text: to a view that attaches late, and as the lines before it are dropped. It is not part of the text. */
+    @Test
+    public void aLinkGoesWithItsText() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleModel console = new ConsoleModel("Run");
+            console.setLineLimit(20);
+            OutputLink[] links = new OutputLink[100];
+            for (int i = 0; i < 100; i++) {
+                int line = i;
+                links[i] = () -> {
+                    throw new AssertionError("link " + line + " is not followed here");
+                };
+                console.append("at ", OutputKind.ERROR);
+                console.append("Foo.java:" + i, OutputKind.ERROR, links[i]);
+                console.append(" here\n", OutputKind.ERROR);
+            }
+            assertTrue(console.text(), console.text().endsWith("at Foo.java:99 here\n"));
+
+            List<String> linked = new ArrayList<>();
+            StringBuilder plain = new StringBuilder();
+            console.attach((text, kind, style, link) -> {
+                if (link == null) {
+                    plain.append(text);
+                } else {
+                    assertEquals(OutputKind.ERROR, kind);
+                    assertSame(text, links[Integer.parseInt(text.substring(text.indexOf(':') + 1))], link);
+                    linked.add(text);
+                }
+            }, () -> {
+            }, () -> {
+            });
+            assertTrue(linked.size() + " links", linked.size() >= 20 && linked.size() <= 22);
+            assertEquals("Foo.java:99", linked.get(linked.size() - 1));
+            assertTrue(plain.toString(), plain.toString().startsWith("at  here\nat "));
+
+            // Text after a link is not part of it, nor is the same text appended with no link.
+            console.append("Foo.java:99", OutputKind.ERROR);
+            assertTrue(plain.toString(), plain.toString().endsWith("Foo.java:99"));
             return null;
         });
     }
@@ -334,7 +379,7 @@ public class FxOutputTest {
         AtomicInteger deliveries = new AtomicInteger();
         AtomicInteger clears = new AtomicInteger();
         JavaFxTestSupport.onFx(() -> {
-            console.attach((text, kind, style) -> {
+            console.attach((text, kind, style, link) -> {
                 sink.append(text);
                 stretches.incrementAndGet();
             }, () -> {

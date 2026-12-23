@@ -45,6 +45,21 @@ public interface ConsolePanel {
         append(text);
     }
 
+    /**
+     * Appends {@code text} as {@code kind}, as a link: the Output window draws it as one and
+     * {@linkplain OutputLink#open() opens} it when the user follows it. A link is text of one
+     * line; what is around it on its line is appended before and after it, by other calls. The
+     * default implementation appends the text without the link.
+     *
+     * @param text the text to append
+     * @param kind what the text is; {@code null} is {@link OutputKind#NORMAL}
+     * @param link what the text leads to; {@code null} for text that leads nowhere
+     * @since 1.2
+     */
+    default void append(String text, OutputKind kind, OutputLink link) {
+        append(text, kind);
+    }
+
     /** Clears the console. */
     void clear();
 

@@ -96,6 +96,8 @@
 
     /* Output window: the result of a build that passed; the other kinds follow the tokens above */
     -nbfx-output-success: #93A800;
+    /* A link in the Output window: the blue of the syntax is under 4.5:1 on the console */
+    -nbfx-output-link: #4BA3E3;
 
     /* Output window: the 16 colours a program asks for by name, each to read on -nbfx-editor-bg */
     -nbfx-output-ansi-black: #839496;
