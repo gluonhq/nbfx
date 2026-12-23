@@ -63,7 +63,6 @@ final class ConsolePane extends StackPane {
 
     private static final KeyCombination COPY = shortcut(KeyCode.C);
     private static final KeyCombination PASTE = shortcut(KeyCode.V);
-    private static final KeyCombination FILTER = new KeyCodeCombination(KeyCode.G, KeyCombination.CONTROL_DOWN);
 
     private final ConsoleModel console;
     private final OutputSettings settings;
@@ -71,6 +70,7 @@ final class ConsolePane extends StackPane {
     private final ConsoleTextModel text = new ConsoleTextModel();
     private final RichTextArea area = new RichTextArea(text);
     private final ConsoleFindBar findBar = new ConsoleFindBar(area, text);
+    private final ConsoleFilterBar filterBar = new ConsoleFilterBar(area, text);
     /** Kept in a field so that {@link #dispose} can remove it from the shared settings. */
     private final ChangeListener<Number> fontSizeListener = (obs, was, now) -> text.setFontSize(now.doubleValue());
 
@@ -97,7 +97,7 @@ final class ConsolePane extends StackPane {
         text.setFontSize(settings.fontSizeProperty().get());
         settings.fontSizeProperty().addListener(fontSizeListener);
         VBox.setVgrow(area, Priority.ALWAYS);
-        getChildren().add(new VBox(area, findBar));
+        getChildren().add(new VBox(area, filterBar, findBar));
         sceneProperty().addListener((obs, oldScene, scene) -> {
             if (oldScene != null) {
                 oldScene.getProperties().removeListener(themeListener);
@@ -134,6 +134,11 @@ final class ConsolePane extends StackPane {
     /** The text area, for tests. */
     RichTextArea textArea() {
         return area;
+    }
+
+    /** The filter bar, for tests. */
+    ConsoleFilterBar filterBar() {
+        return filterBar;
     }
 
     /** The find bar, for tests. */
@@ -174,6 +179,11 @@ final class ConsolePane extends StackPane {
         if (run != null) {
             run.stop();
         }
+    }
+
+    /** Opens the filter bar: only the lines that have what is typed in it are shown. */
+    void filter() {
+        filterBar.open();
     }
 
     void toggleWrapText() {
@@ -237,7 +247,9 @@ final class ConsolePane extends StackPane {
         Runnable find = ConsoleFindBar.findShortcut().match(event) ? findBar::open
                 : ConsoleFindBar.findNextShortcut().match(event) ? findBar::findNext
                 : ConsoleFindBar.findPreviousShortcut().match(event) ? findBar::findPrevious
-                : event.getCode() == KeyCode.ESCAPE && findBar.isOpen() ? findBar::close : null;
+                : event.getCode() != KeyCode.ESCAPE ? null
+                // Esc closes the bars from the bottom one up.
+                : findBar.isOpen() ? findBar::close : filterBar.isOpen() ? filterBar::close : null;
         if (find != null) {
             find.run();
             event.consume();
@@ -283,8 +295,7 @@ final class ConsolePane extends StackPane {
         MenuItem find = item("CTX_Find", null, findBar::open);
         MenuItem findNext = item("CTX_FindNext", null, findBar::findNext);
         MenuItem findPrevious = item("CTX_FindPrevious", null, findBar::findPrevious);
-        // TODO Filter needs the filter of the lines shown
-        MenuItem filter = todo("CTX_Filter", FILTER);
+        MenuItem filter = item("CTX_Filter", null, () -> run(OutputCommands.FILTER));
 
         CheckMenuItem wrap = new CheckMenuItem(message("CTX_WrapText"));
         wrap.setOnAction(e -> run(OutputCommands.WRAP_TEXT));
@@ -313,6 +324,7 @@ final class ConsolePane extends StackPane {
             find.setAccelerator(ConsoleFindBar.findShortcut());
             findNext.setAccelerator(ConsoleFindBar.findNextShortcut());
             findPrevious.setAccelerator(ConsoleFindBar.findPreviousShortcut());
+            filter.setAccelerator(OutputCommands.FILTER.shortcut());
             wrap.setAccelerator(OutputCommands.WRAP_TEXT.shortcut());
             larger.setAccelerator(OutputCommands.LARGER_FONT.shortcut());
             smaller.setAccelerator(OutputCommands.SMALLER_FONT.shortcut());

@@ -26,6 +26,22 @@
         <apidef name="netbeansfx_actions">NetBeansFX Actions API</apidef>
     </apidefs>
     <changes>
+        <change id="action.ids.output.filter">
+            <api name="netbeansfx_actions"/>
+            <summary>The id of the command that filters the lines of a console.</summary>
+            <version major="2" minor="10"/>
+            <date day="23" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ActionIds.OUTPUT_FILTER</code>, the id of the command of the Output
+                window that shows only the lines of the active console that have a text, with
+                the other <code>OUTPUT_*</code> ids, which are there since the first version.
+                The Output window registers the command, so the Keymap lists it and gives it
+                its shortcut.
+            </description>
+            <class package="org.netbeans.api.nbfx.actions" name="ActionIds"/>
+        </change>
         <change id="command.selected">
             <api name="netbeansfx_actions"/>
             <summary>A command that toggles says whether it is on.</summary>

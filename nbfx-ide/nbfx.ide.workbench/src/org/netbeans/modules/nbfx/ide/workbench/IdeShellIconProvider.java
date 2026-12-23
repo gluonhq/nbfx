@@ -118,6 +118,7 @@ final class IdeShellIconProvider implements ShellIconProvider {
         ICONS.put(ActionIds.SELECT_OPTIONS, "icons/options.png");
         ICONS.put(ActionIds.SELECT_PROPERTIES, "icons/properties.png");
         ICONS.put(ActionIds.SHOW_PROGRESS, "icons/progress.png");
+        ICONS.put(ActionIds.OUTPUT_FILTER, "icons/output_filter.png");
         ICONS.put(ActionIds.OUTPUT_WRAP_TEXT, "icons/output_wrap.png");
         ICONS.put(ActionIds.OUTPUT_LARGER_FONT, "icons/output_larger_font.png");
         ICONS.put(ActionIds.OUTPUT_SMALLER_FONT, "icons/output_smaller_font.png");

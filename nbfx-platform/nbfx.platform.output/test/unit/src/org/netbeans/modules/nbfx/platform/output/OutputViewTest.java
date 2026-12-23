@@ -32,6 +32,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -354,6 +355,165 @@ public class OutputViewTest {
             }
             return null;
         });
+    }
+
+    /** With a filter only the lines that have it are paragraphs, of the text there is and of what is appended; none is lost. */
+    @Test
+    public void theModelShowsTheLinesThatPassTheFilter() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleTextModel model = new ConsoleTextModel();
+            AtomicInteger changes = new AtomicInteger();
+            model.setOnShownChanged(changes::incrementAndGet);
+            model.append("[INFO] one\n[WARNING] two\n[INFO] three\n", OutputKind.NORMAL);
+            assertEquals(3, model.lineCount());
+            assertEquals(3, model.shownLineCount());
+
+            model.setFilter(Pattern.compile("INFO"));
+            assertTrue(model.isFiltered());
+            assertEquals(List.of("[INFO] one", "[INFO] three"), paragraphs(model));
+            assertEquals(2, model.shownLineCount());
+            assertEquals(TextPos.ofLeading(1, 12), model.end());
+            assertEquals(2, model.lineOf(1));
+            assertEquals("a line not shown is at the next one that is", 1, model.paragraphFrom(1));
+            assertEquals("[INFO] one\n[WARNING] two\n[INFO] three\n", model.text());
+
+            // What is appended: a line that passes only once it is whole, one that does not, one that does.
+            model.append("[IN", OutputKind.NORMAL);
+            assertEquals(List.of("[INFO] one", "[INFO] three"), paragraphs(model));
+            model.append("FO] four", OutputKind.NORMAL);
+            assertEquals(List.of("[INFO] one", "[INFO] three", "[INFO] four"), paragraphs(model));
+            model.append(" more\n[ERROR] five\n[INFO] six\n", OutputKind.ERROR);
+            assertEquals(List.of("[INFO] one", "[INFO] three", "[INFO] four more", "[INFO] six"), paragraphs(model));
+            assertEquals(6, model.lineCount());
+            assertEquals(4, model.shownLineCount());
+            assertEquals(3, changes.get());
+
+            // What is looked for is looked for in the lines shown, by their paragraph.
+            model.setFind(Pattern.compile("o"));
+            assertEquals(List.of(new ConsoleTextModel.Match(0, 7, 8), new ConsoleTextModel.Match(2, 8, 9),
+                    new ConsoleTextModel.Match(2, 13, 14)), model.matches());
+            model.append("[INFO] over\n", OutputKind.NORMAL);
+            assertEquals(4, model.matches().size());
+            assertEquals(new ConsoleTextModel.Match(4, 7, 8), model.matches().get(3));
+
+            // No line passes: one empty paragraph, as a model has one at least.
+            model.setFilter(Pattern.compile("nothing"));
+            assertEquals(List.of(""), paragraphs(model));
+            assertEquals(0, model.shownLineCount());
+            assertEquals(List.of(), model.matches());
+            model.append("nothing here\n", OutputKind.NORMAL);
+            assertEquals(List.of("nothing here"), paragraphs(model));
+            model.append("and nothing there", OutputKind.NORMAL);
+            assertEquals(List.of("nothing here", "and nothing there"), paragraphs(model));
+
+            model.clear();
+            assertEquals(List.of(""), paragraphs(model));
+            assertEquals(0, model.lineCount());
+            model.append("nothing again\nsomething\n", OutputKind.NORMAL);
+            assertEquals(List.of("nothing again"), paragraphs(model));
+
+            // Without the filter every line is back.
+            model.setFilter(null);
+            assertFalse(model.isFiltered());
+            assertEquals(List.of("nothing again", "something", ""), paragraphs(model));
+            assertEquals(2, model.matches().size());
+            return null;
+        });
+    }
+
+    /** The filter bar of a console: its command opens it, the text shows the lines that have what is typed, and Esc shows them all again. */
+    @Test
+    public void theFilterBarShowsTheLinesThatMatch() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleRegistry output = new ConsoleRegistry();
+            OutputView view = new OutputView(output, new OutputSettings());
+            Stage stage = new Stage();
+            stage.setScene(themed(new Scene(view, 600, 300)));
+            stage.show();
+            try {
+                ConsolePanel run = output.console("Run");
+                run.append("[\u001B[1;34mINFO\u001B[m] one\n[WARNING] two\n[INFO] three\n");
+                ConsolePane pane = (ConsolePane) view.tabs().getTabs().get(0).getContent();
+                ConsoleFilterBar bar = pane.filterBar();
+                RichTextArea area = pane.textArea();
+                assertFalse(bar.isOpen());
+
+                press(pane, KeyCode.G);
+                assertTrue(bar.isOpen());
+                assertEquals("", bar.counterText());
+                assertEquals(4, area.getParagraphCount());
+
+                bar.field().setText("info");
+                assertEquals(2, area.getParagraphCount());
+                assertEquals("[INFO] one", area.getPlainText(0));
+                assertEquals("[INFO] three", area.getPlainText(1));
+                assertEquals("2 of 3 lines", bar.counterText());
+                assertEquals("the lines keep their colours", 3, pane.textModel().getParagraph(0).getSegmentCount());
+                assertEquals("the console goes on following", pane.textModel().end(), area.getCaretPosition());
+
+                // What is written while the filter is on.
+                run.append("[INFO] four\n[ERROR] five\n");
+                assertEquals(3, area.getParagraphCount());
+                assertEquals("3 of 5 lines", bar.counterText());
+                assertEquals(pane.textModel().end(), area.getCaretPosition());
+                assertEquals("the text of the console is all of it",
+                        "[INFO] one\n[WARNING] two\n[INFO] three\n[INFO] four\n[ERROR] five\n", run.text());
+
+                // The caret on a line stays on it, or goes to the next one shown.
+                area.select(TextPos.ofLeading(1, 3));
+                bar.matchCaseToggle().setSelected(true);
+                assertEquals("No line has 'info' in that case", 1, area.getParagraphCount());
+                assertEquals("0 of 5 lines", bar.counterText());
+                assertTrue(bar.getPseudoClassStates().contains(PseudoClass.getPseudoClass("not-found")));
+                bar.matchCaseToggle().setSelected(false);
+                area.select(TextPos.ofLeading(1, 3));
+                bar.regexToggle().setSelected(true);
+                bar.field().setText("(");
+                assertEquals("Invalid regular expression", bar.counterText());
+                assertEquals("every line, with no filter to go by", 6, area.getParagraphCount());
+                area.select(TextPos.ofLeading(1, 3));
+                bar.field().setText("^\\[(INFO|ERROR)\\] f");
+                assertEquals(2, area.getParagraphCount());
+                assertEquals("from [WARNING] two to the next line shown", TextPos.ofLeading(0, 0), area.getCaretPosition());
+                assertEquals("[INFO] four", area.getPlainText(0));
+
+                // Find looks in the lines shown.
+                press(pane, KeyCode.F);
+                pane.findBar().field().setText("five");
+                assertEquals("1 of 1 matches", pane.findBar().counterText());
+                assertEquals(TextPos.ofLeading(1, 8), area.getSelection().getMin());
+
+                // Esc closes the find bar, then the filter bar: every line is back.
+                Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ESCAPE, false, false, false, false));
+                assertFalse(pane.findBar().isOpen());
+                assertTrue(bar.isOpen());
+                area.select(TextPos.ofLeading(1, 2));
+                Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ESCAPE, false, false, false, false));
+                assertFalse(bar.isOpen());
+                assertEquals(6, area.getParagraphCount());
+                assertEquals("on the line the caret was on", 4, area.getCaretPosition().index());
+
+                // Opened again, the bar has the filter it had.
+                OutputCommands.activate(pane);
+                OutputCommands.FILTER.run();
+                assertTrue(bar.isOpen());
+                assertEquals(2, area.getParagraphCount());
+                pane.clear();
+                assertEquals(1, area.getParagraphCount());
+                assertEquals("0 of 0 lines", bar.counterText());
+            } finally {
+                stage.hide();
+            }
+            return null;
+        });
+    }
+
+    private static List<String> paragraphs(ConsoleTextModel model) {
+        List<String> paragraphs = new ArrayList<>();
+        for (int i = 0; i < model.size(); i++) {
+            paragraphs.add(model.getPlainText(i));
+        }
+        return paragraphs;
     }
 
     /** The style sheet of the view has a rule for every colour the model draws behind text by its class. */

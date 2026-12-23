@@ -50,7 +50,11 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
 
     private final ConsoleLines lines = new ConsoleLines();
     private double fontSize = OutputSettings.DEFAULT_FONT_SIZE;
-    /** A stretch of line {@code line}, from {@code start} to before {@code end}, that is what is looked for. */
+    /**
+     * A stretch of paragraph {@code line} - a line as the text shows it, which with a filter is
+     * not the line of that index -, from {@code start} to before {@code end}, that is what is
+     * looked for.
+     */
     record Match(int line, int start, int end) {
     }
 
@@ -72,6 +76,18 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
     private Runnable onMatchesChanged = () -> {
     };
 
+    /** What a line has to have to be shown, or {@code null} to show them all. */
+    private Pattern filter;
+    /**
+     * The lines shown, in order, with a {@link #filter}: paragraph {@code i} of the text is line
+     * {@code shown.get(i)}. With none shown the text is one empty paragraph, as a model is never
+     * without one. {@code null} without a filter: every line is its paragraph.
+     */
+    private List<Integer> shown;
+    /** Told when the lines shown may have changed, as text was appended or cleared with a filter set. */
+    private Runnable onShownChanged = () -> {
+    };
+
     /** A kind of text in a style. */
     private record Look(OutputKind kind, AnsiStyle style) {
     }
@@ -84,18 +100,46 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
 
     @Override
     public int size() {
-        return lines.size();
+        return shown == null ? lines.size() : Math.max(1, shown.size());
     }
 
     @Override
     public String getPlainText(int index) {
-        return lines.line(index);
+        int line = lineOf(index);
+        return line < 0 ? "" : lines.line(line);
+    }
+
+    /** The line that paragraph {@code paragraph} shows; -1 for the one paragraph of a text that shows no line. */
+    int lineOf(int paragraph) {
+        if (shown == null) {
+            return paragraph;
+        }
+        return shown.isEmpty() ? -1 : shown.get(paragraph);
+    }
+
+    /** The paragraph that shows line {@code line}, or the first one after it when it is not shown; the last one when there is none. */
+    int paragraphFrom(int line) {
+        if (shown == null) {
+            return Math.min(line, lines.size() - 1);
+        }
+        int low = 0;
+        int high = shown.size();
+        while (low < high) {
+            int middle = (low + high) >>> 1;
+            if (shown.get(middle) < line) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        return Math.max(0, Math.min(low, shown.size() - 1));
     }
 
     @Override
     public RichParagraph getParagraph(int index) {
         RichParagraph.Builder paragraph = RichParagraph.builder();
-        List<ConsoleLines.Segment> segments = lines.segments(index);
+        int line = lineOf(index);
+        List<ConsoleLines.Segment> segments = line < 0 ? List.of() : lines.segments(line);
         if (segments.isEmpty()) {
             // An empty line gets its segment too: the line is as tall as its font.
             paragraph.addWithInlineStyle("", style(OutputKind.NORMAL));
@@ -144,7 +188,8 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
 
     /** The position after the last character. */
     TextPos end() {
-        return TextPos.ofLeading(lines.size() - 1, lines.lastLineLength());
+        int last = size() - 1;
+        return TextPos.ofLeading(last, getPlainText(last).length());
     }
 
     /** Appends {@code text} at the end, as {@code kind} in no style of its own. */
@@ -154,6 +199,10 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
 
     /** Appends {@code text} at the end, as {@code kind} in {@code style}. */
     void append(String text, OutputKind kind, AnsiStyle style) {
+        if (shown != null) {
+            appendFiltered(text, kind, style);
+            return;
+        }
         ConsoleLines.Change change = lines.append(text, kind, style);
         if (change != null) {
             boolean found = find != null && findFrom(change.line());
@@ -163,6 +212,110 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
                 onMatchesChanged.run();
             }
         }
+    }
+
+    /**
+     * Appends with a filter set: the last line there was is looked at again, with what it got,
+     * and so are the new ones. The paragraphs from the one of that line on are told as replaced.
+     */
+    private void appendFiltered(String text, OutputKind kind, AnsiStyle style) {
+        TextPos oldEnd = end();
+        boolean noneShown = shown.isEmpty();
+        ConsoleLines.Change change = lines.append(text, kind, style);
+        if (change == null) {
+            return;
+        }
+        boolean wasShown = !noneShown && shown.get(shown.size() - 1) == change.line();
+        if (wasShown) {
+            shown.remove(shown.size() - 1);
+        }
+        int first = shown.size();
+        for (int line = change.line(); line < lines.size(); line++) {
+            if (filter.matcher(lines.line(line)).find()) {
+                shown.add(line);
+            }
+        }
+        if (wasShown || shown.size() > first) {
+            if (first == 0) {
+                fireReplaced(oldEnd);
+            } else {
+                // From the end of the paragraph before: the break and the paragraph of the last
+                // line go, when it was shown, and those of the lines now shown come.
+                TextPos from = TextPos.ofLeading(first - 1, getPlainText(first - 1).length());
+                int added = shown.size() - first;
+                fireChangeEvent(from, oldEnd, 0, added, added == 0 ? 0 : getPlainText(shown.size() - 1).length());
+            }
+            if (find != null && findFrom(first)) {
+                onMatchesChanged.run();
+            }
+        }
+        onShownChanged.run();
+    }
+
+    /** Tells the whole text, which ended at {@code oldEnd}, replaced by what the paragraphs are now. */
+    private void fireReplaced(TextPos oldEnd) {
+        int last = size() - 1;
+        fireChangeEvent(TextPos.ZERO, oldEnd, getPlainText(0).length(), last, last == 0 ? 0 : getPlainText(last).length());
+    }
+
+    // --- filter ---
+
+    /**
+     * Shows only the lines {@code pattern} is found in, of the text there is and of what is
+     * appended from now on. The other lines are kept: {@link #text()} is all of them, and they
+     * are back with another filter or none. What is {@linkplain #setFind looked for} is looked
+     * for in the lines shown.
+     *
+     * @param pattern what a line has to have, or {@code null} to show every line
+     */
+    void setFilter(Pattern pattern) {
+        if (pattern == null && filter == null) {
+            return;
+        }
+        TextPos oldEnd = end();
+        filter = pattern;
+        if (pattern == null) {
+            shown = null;
+        } else {
+            shown = new ArrayList<>();
+            for (int line = 0; line < lines.size(); line++) {
+                if (pattern.matcher(lines.line(line)).find()) {
+                    shown.add(line);
+                }
+            }
+        }
+        current = null;
+        matches.clear();
+        if (find != null) {
+            findFrom(0);
+        }
+        fireReplaced(oldEnd);
+        onMatchesChanged.run();
+    }
+
+    /** Whether only some lines are shown. */
+    boolean isFiltered() {
+        return shown != null;
+    }
+
+    /** The number of lines with text in them or after them: the empty line after the last line break is not one. */
+    int lineCount() {
+        return lines.size() - (lines.lastLineLength() == 0 ? 1 : 0);
+    }
+
+    /** The number of {@linkplain #lineCount() lines} shown. */
+    int shownLineCount() {
+        if (shown == null) {
+            return lineCount();
+        }
+        boolean emptyLast = !shown.isEmpty() && shown.get(shown.size() - 1) == lines.size() - 1
+                && lines.lastLineLength() == 0;
+        return shown.size() - (emptyLast ? 1 : 0);
+    }
+
+    /** Sets what is told when text appended or cleared with a filter set may have changed the lines shown. */
+    void setOnShownChanged(Runnable listener) {
+        onShownChanged = listener;
     }
 
     // --- find ---
@@ -200,9 +353,9 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
         Match before = current;
         current = match;
         for (Match changed : new Match[] {before, match}) {
-            if (changed != null && changed.line() < lines.size()) {
+            if (changed != null && changed.line() < size()) {
                 fireStyleChangeEvent(TextPos.ofLeading(changed.line(), 0),
-                        TextPos.ofLeading(changed.line(), lines.line(changed.line()).length()));
+                        TextPos.ofLeading(changed.line(), getPlainText(changed.line()).length()));
             }
         }
     }
@@ -223,8 +376,8 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
     }
 
     /**
-     * Looks again from line {@code first} to the end: what was appended went to the last line
-     * there was and to new ones.
+     * Looks again from paragraph {@code first} to the end: what was appended went to the last
+     * line there was and to new ones.
      *
      * @return whether the matches changed
      */
@@ -233,8 +386,8 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
         int kept = firstMatchFrom(first);
         List<Match> last = List.copyOf(matches.subList(kept, before));
         matches.subList(kept, before).clear();
-        for (int line = first; line < lines.size(); line++) {
-            Matcher matcher = find.matcher(lines.line(line));
+        for (int line = first; line < size(); line++) {
+            Matcher matcher = find.matcher(getPlainText(line));
             int from = 0;
             while (from <= matcher.regionEnd() && matcher.find(from)) {
                 if (matcher.end() > matcher.start()) {
@@ -267,6 +420,12 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
     void clear() {
         TextPos end = end();
         lines.clear();
+        if (shown != null) {
+            shown.clear();
+            if (filter.matcher("").find()) {
+                shown.add(0);
+            }
+        }
         boolean found = !matches.isEmpty();
         matches.clear();
         current = null;
@@ -274,9 +433,12 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
         if (found) {
             onMatchesChanged.run();
         }
+        if (shown != null) {
+            onShownChanged.run();
+        }
     }
 
-    /** The whole text, its lines joined with {@code \n}. */
+    /** The whole text, its lines joined with {@code \n}: those a filter hides too. */
     String text() {
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < lines.size(); i++) {
