@@ -1455,9 +1455,11 @@ Embedded mode is deliberately stage-, session- and theme-neutral:
 - it creates no `Stage` or `Scene` and does not set a window title/icons;
 - it never installs or applies the NBFX theme (`NbfxTheme.install`/`apply`); panes and shell-owned
   custom windows add only the shell component stylesheet, and shell dialogs skip theme application.
-  The component stylesheet is inserted before an existing host theme so host rules still win and is
-  removed from the host scene on close; embedded startup completes the runtime startup layout so
-  empty docked placeholders collapse;
+  The embedded shell inserts its component stylesheet before an existing host theme so host rules
+  still win, and removes it on close only from scenes where it made that insertion: a sheet the
+  host added itself stays, and a scene from which the host detached the root before close is still
+  cleaned. Embedded startup completes the runtime startup layout so empty docked placeholders
+  collapse;
 - `stylesheets()` returns the immutable component + resolved product stylesheets (missing product
   resources are logged and skipped) so the host can add or order them in its own theme;
 - it does not use `AppState`, restore or save window sessions, install a shutdown hook, publish

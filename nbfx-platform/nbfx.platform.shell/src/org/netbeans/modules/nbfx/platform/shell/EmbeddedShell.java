@@ -57,7 +57,6 @@ import org.netbeans.api.nbfx.view.ActiveComponentContext;
 import org.netbeans.api.nbfx.views.PaneKind;
 import org.netbeans.modules.nbfx.platform.content.DefaultContentManager;
 import org.netbeans.modules.nbfx.platform.docking.DockArea;
-import org.netbeans.modules.nbfx.platform.product.ProductComposition;
 import org.netbeans.spi.nbfx.shell.WindowPane;
 import org.netbeans.spi.nbfx.shell.WindowPaneContext;
 import org.netbeans.spi.nbfx.shell.WindowPaneProvider;
@@ -98,6 +97,8 @@ final class EmbeddedShell implements ShellEmbedding {
     private ActiveComponentContext activeComponents;
     private Subscription sceneSubscription = Subscription.EMPTY;
     private Subscription focusSubscription = Subscription.EMPTY;
+    private Subscription hostSceneSubscription = Subscription.EMPTY;
+    private final Set<Scene> insertedStylesheetScenes = new LinkedHashSet<>();
     private List<String> stylesheets = List.of();
     private boolean closed;
 
@@ -144,6 +145,7 @@ final class EmbeddedShell implements ShellEmbedding {
         dockRuntime = Docking.runtime();
         dockRuntime.setWindowManager(windowManager);
         slidingArea = Docking.slides();
+        slidingArea.deferComponentStylesheetToOwner();
 
         profileSelection = ShellApplication.selectMainProfile(contextLookup, null, product);
         services.add(profileSelection.profile());
@@ -218,6 +220,11 @@ final class EmbeddedShell implements ShellEmbedding {
         ownedStylesheets.add(NbfxTabPane.stylesheet());
         ownedStylesheets.addAll(ProductAppearance.productStylesheets(product, lookup));
         stylesheets = List.copyOf(ownedStylesheets);
+        hostSceneSubscription = root.sceneProperty().subscribe(scene -> {
+            if (scene != null) {
+                installComponentStylesheet(scene);
+            }
+        });
         installFocusAndActionContext();
         dockRuntime.completeStartupLayout();
     }
@@ -254,7 +261,16 @@ final class EmbeddedShell implements ShellEmbedding {
                 }
                 instance = new NbfxTabPane(declared, pane.kind());
             }
+            instance.deferComponentStylesheetToOwner();
             panes.put(declared.name(), instance);
+        }
+    }
+
+    private void installComponentStylesheet(Scene scene) {
+        if (!scene.getStylesheets().contains(NbfxTabPane.stylesheet())) {
+            // Put the component sheet before any host theme, so host rules still win.
+            scene.getStylesheets().add(0, NbfxTabPane.stylesheet());
+            insertedStylesheetScenes.add(scene);
         }
     }
 
@@ -332,6 +348,8 @@ final class EmbeddedShell implements ShellEmbedding {
         sceneSubscription = Subscription.EMPTY;
         focusSubscription.unsubscribe();
         focusSubscription = Subscription.EMPTY;
+        hostSceneSubscription.unsubscribe();
+        hostSceneSubscription = Subscription.EMPTY;
         if (activeGroupListener != null) {
             NbfxTabPane.removeActivePaneListener(activeGroupListener);
             activeGroupListener = null;
@@ -417,11 +435,11 @@ final class EmbeddedShell implements ShellEmbedding {
             }
             dockRuntime = null;
         }
+        for (Scene scene : insertedStylesheetScenes) {
+            scene.getStylesheets().remove(NbfxTabPane.stylesheet());
+        }
+        insertedStylesheetScenes.clear();
         if (root != null) {
-            Scene hostScene = root.getScene();
-            if (hostScene != null) {
-                hostScene.getStylesheets().remove(NbfxTabPane.stylesheet());
-            }
             if (root.getParent() instanceof Pane parent) {
                 parent.getChildren().remove(root);
             } else if (root.getParent() instanceof Group parent) {

@@ -174,6 +174,11 @@ public final class SlidingArea extends StackPane {
         sceneProperty().subscribe(this::watchScene);
     }
 
+    /** Leaves component-stylesheet insertion and removal to an embedding that owns the host scene. */
+    void deferComponentStylesheetToOwner() {
+        panel.pane.deferComponentStylesheetToOwner();
+    }
+
     // --- Minimizing ----------------------------------------------------------------------------
 
     /**

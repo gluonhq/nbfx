@@ -1078,7 +1078,6 @@ foundation (`api.theme` contracts, `DefaultThemeManager`, mode+accent overlays, 
 stage/theme/session takeover)). Downstream cluster/kit build validation/template wiring (CJAP-7) remains;
 the rest of CJAP-3, CJAP-4/CJAP-5, CJAP-6, CJAP-7 and CJAP-8 remain; see
 `cjap-shell-ui-implementation.md` §0 for the phase breakdown.
-`cjap-shell-ui-implementation.md` §0 for the phase breakdown.
 
 #### 10.5.10 M0 exit for CJAP
 

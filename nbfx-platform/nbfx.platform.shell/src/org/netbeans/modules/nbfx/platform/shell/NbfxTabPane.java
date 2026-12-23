@@ -296,6 +296,8 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
     private final Label placeholder;
     /** Whether this pane held focus when its last tab was removed, before the area disposes it. */
     private boolean focusWhenEmptied;
+    /** Set by an embedded shell that installs and removes the component stylesheet on the host scene. */
+    private boolean componentStylesheetDeferred;
 
     /** In the properties of a scene: the pane of that window that last held the focus. */
     private static final Object LAST_FOCUSED_KEY = new Object();
@@ -3030,13 +3032,22 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         return text.toString();
     }
 
+    /**
+     * Leaves {@link #stylesheet()} installation and removal to the embedding that mounts this pane
+     * in a host scene, so it removes only a sheet it inserted itself.
+     */
+    void deferComponentStylesheetToOwner() {
+        componentStylesheetDeferred = true;
+    }
+
     private static void attachStylesheetWhenAttached(TabPane tabPane) {
         tabPane.sceneProperty().addListener(new InvalidationListener() {
             @Override
             public void invalidated(Observable observable) {
                 Scene scene = tabPane.getScene();
                 if (scene != null) {
-                    if (!scene.getStylesheets().contains(STYLESHEET)) {
+                    if (!isComponentStylesheetDeferred(tabPane)
+                            && !scene.getStylesheets().contains(STYLESHEET)) {
                         // Put the component sheet before any host theme, so host rules still win.
                         scene.getStylesheets().add(0, STYLESHEET);
                     }
@@ -3047,5 +3058,9 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
                 }
             }
         });
+    }
+
+    private static boolean isComponentStylesheetDeferred(TabPane tabPane) {
+        return tabPane instanceof NbfxTabPane pane && pane.componentStylesheetDeferred;
     }
 }

@@ -886,11 +886,12 @@ split/minimize/maximize/drop behavior and tests are preserved.
   available through `ShellContext.product()` and `ShellEmbedding.stylesheets()`.
 - Theme neutrality is enforced in the shell's own paths: the active docking runtime records whether
   panes apply the NBFX theme (embedded false), `NbfxTabPane` only adds its component stylesheet when
-  theme-neutral and inserts it before a host theme, custom windows use the manager's theme policy,
-  and shell dialogs skip `NbfxTheme.apply`. Embedded mode never creates an app-owned scene, so it
-  must not install global theme listeners or change a host scene's color scheme; legacy editor and
-  completion components that still call `NbfxTheme` directly move to `ThemeScope`/`HostTheme` in
-  CJAP-3.
+  theme-neutral, embedded primary panes defer component-stylesheet installation and removal to
+  `EmbeddedShell` (which inserts it before a host theme and tracks the scenes it inserted into),
+  custom windows use the manager's theme policy, and shell dialogs skip `NbfxTheme.apply`.
+  Embedded mode never creates an app-owned scene, so it must not install global theme listeners or
+  change a host scene's color scheme; legacy editor and completion components that still call
+  `NbfxTheme` directly move to `ThemeScope`/`HostTheme` in CJAP-3.
 - No session or process lifecycle is taken over: embedded open/close does not read/write `AppState`,
   restore/save sessions, register a shutdown hook, publish `ShellWindowProvider`, dispatch global
   `@OnUiReady`, install the application menu or call `Platform.exit`/`LifecycleManager.exit`.
@@ -910,8 +911,10 @@ split/minimize/maximize/drop behavior and tests are preserved.
 - UX review fixes: component stylesheet precedes host sheets so host themes win; product stylesheet
   resolution is cached and missing resources warn/skip; `ShellEmbedding` exposes the stylesheet list
   for hosts that want explicit ordering; close clears static listener/runtime/platform state and
-  restores the host scene stylesheets so repeated host open/close cycles do not leak; custom windows
-  and dialogs follow the same theme-neutral policy as the host root.
+  removes the component stylesheet only from host scenes into which the embedded shell inserted it,
+  including a scene from which the host detached the root before close, while retaining a
+  host-owned copy; repeated host open/close cycles do not leak; custom windows and dialogs follow
+  the same theme-neutral policy as the host root.
 
 
 ## Consequences

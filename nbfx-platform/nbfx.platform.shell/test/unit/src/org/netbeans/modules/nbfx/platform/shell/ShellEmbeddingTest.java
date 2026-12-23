@@ -161,6 +161,64 @@ public class ShellEmbeddingTest {
     }
 
     @Test
+    public void closeRemovesInsertedStylesheetAfterRootDetached() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            StackPane hostRoot = new StackPane();
+            Scene hostScene = new Scene(hostRoot, 500, 400);
+            String hostTheme = NbfxTabPane.class.getResource("dialogs.css").toExternalForm();
+            hostScene.getStylesheets().add(hostTheme);
+            ShellEmbedding embedding = ShellEmbedding.open();
+            boolean closed = false;
+            try {
+                hostRoot.getChildren().add(embedding.root());
+                assertTrue(hostScene.getStylesheets().contains(NbfxTabPane.stylesheet()));
+                hostRoot.getChildren().remove(embedding.root());
+                assertNull(embedding.root().getScene());
+
+                embedding.close();
+                closed = true;
+                assertEquals("close removes the sheet inserted into the former host scene",
+                        List.of(hostTheme), hostScene.getStylesheets());
+                assertNull(Docking.runtime());
+            } finally {
+                if (!closed) {
+                    embedding.close();
+                }
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void closeKeepsHostOwnedComponentStylesheet() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            StackPane hostRoot = new StackPane();
+            Scene hostScene = new Scene(hostRoot, 500, 400);
+            String hostTheme = NbfxTabPane.class.getResource("dialogs.css").toExternalForm();
+            ShellEmbedding embedding = ShellEmbedding.open();
+            boolean closed = false;
+            try {
+                String componentSheet = embedding.stylesheets().get(0);
+                hostScene.getStylesheets().add(componentSheet);
+                hostScene.getStylesheets().add(hostTheme);
+                hostRoot.getChildren().add(embedding.root());
+                assertEquals(List.of(componentSheet, hostTheme), hostScene.getStylesheets());
+
+                embedding.close();
+                closed = true;
+                assertEquals("close keeps a component sheet the host added itself",
+                        List.of(componentSheet, hostTheme), hostScene.getStylesheets());
+                assertNull(Docking.runtime());
+            } finally {
+                if (!closed) {
+                    embedding.close();
+                }
+            }
+            return null;
+        });
+    }
+
+    @Test
     public void embeddedWindowManagerNeverExposesHostStage() throws InterruptedException {
         JavaFxTestSupport.onFx(() -> {
             Stage hostStage = new Stage();
