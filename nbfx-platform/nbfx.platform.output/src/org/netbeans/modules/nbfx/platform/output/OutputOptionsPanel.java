@@ -23,6 +23,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.WeakChangeListener;
 import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
@@ -48,7 +50,9 @@ import org.openide.util.NbBundle;
  * every console, the {@link OutputSettings}, and is theirs with OK or Apply.
  * <p>
  * A colour is the theme's until the user picks one in its place: the page shows the colour the
- * text is in now, and Use Theme Colors drops the ones picked.
+ * text is in now, Reset beside a colour drops the one picked for it and Use Theme Colors drops
+ * them all. The colours picked are those of the theme there is: another theme has its own, and
+ * when the theme changes with the page open, the page shows those.
  */
 @OptionsRegistration(id = OutputOptionsPanel.ID, categoryName = "Output", position = 30)
 public final class OutputOptionsPanel implements OptionsPanelController {
@@ -71,6 +75,10 @@ public final class OutputOptionsPanel implements OptionsPanelController {
     /** By theme token: what picks the colour, and a node drawn in the colour of the theme, to read it from. */
     private final Map<String, ColorPicker> pickers = new LinkedHashMap<>();
     private final Map<String, Region> probes = new LinkedHashMap<>();
+    /** By theme token: drops the colour picked, enabled while there is one. */
+    private final Map<String, Button> resets = new LinkedHashMap<>();
+    /** Kept in a field: the settings, which outlive the page, hold it weakly. */
+    private final ChangeListener<String> themeListener = (obs, was, now) -> themeChanged();
     /** The colours picked, not yet those of the consoles. */
     private final Map<String, Color> picked = new LinkedHashMap<>();
     /** Whether the page shows the settings: only then has it anything to apply. */
@@ -117,12 +125,25 @@ public final class OutputOptionsPanel implements OptionsPanelController {
         grid.add(colours, 0, 3, 4, 1);
         int row = 4;
         for (String token : OutputSettings.COLOUR_TOKENS) {
+            Button reset = new Button(message("Options.colour.reset"));
+            reset.setTooltip(new Tooltip(message("Options.colour.reset.tooltip")));
+            reset.setDisable(true);
+            reset.setOnAction(e -> {
+                picked.remove(token);
+                showColours();
+            });
+            resets.put(token, reset);
             ColorPicker picker = new ColorPicker(NO_THEME);
             picker.valueProperty().subscribe(colour -> {
                 if (!showing && colour != null) {
                     picked.put(token, opaque(colour));
+                    reset.setDisable(false);
                 }
             });
+            // Nothing is picked yet: the picker was only given a colour to start with.
+            picked.remove(token);
+            reset.setDisable(true);
+
             pickers.put(token, picker);
             // Not laid out and of no size: it is only there to have the colour of the theme.
             Region probe = new Region();
@@ -131,7 +152,8 @@ public final class OutputOptionsPanel implements OptionsPanelController {
             probe.setStyle("-fx-background-color: " + token + ";");
             probes.put(token, probe);
             grid.add(label("Options.colour." + token.substring("-nbfx-output-".length()), picker), 0, row);
-            grid.add(picker, 1, row++);
+            grid.add(picker, 1, row);
+            grid.add(reset, 2, row++);
             grid.getChildren().add(probe);
         }
         themeColours.setTooltip(new Tooltip(message("Options.themeColours.tooltip")));
@@ -139,7 +161,11 @@ public final class OutputOptionsPanel implements OptionsPanelController {
             picked.clear();
             showColours();
         });
-        grid.add(themeColours, 1, row);
+        grid.add(themeColours, 1, row++);
+        Label note = new Label(message("Options.colours.note"));
+        note.setWrapText(true);
+        grid.add(note, 0, row, 4, 1);
+        settings.themeProperty().addListener(new WeakChangeListener<>(themeListener));
 
         // The theme is the window's: its colours can be read once the page is in one.
         grid.sceneProperty().subscribe(scene -> {
@@ -192,6 +218,21 @@ public final class OutputOptionsPanel implements OptionsPanelController {
         loaded = false;
     }
 
+    /**
+     * The theme changed with the page open: the colours picked are those of the new theme. What
+     * was picked for the other and not applied is dropped, as it was picked to be read on it.
+     */
+    private void themeChanged() {
+        if (!loaded) {
+            return;
+        }
+        picked.clear();
+        picked.putAll(settings.coloursProperty().get());
+        showColours();
+        // The colours of the theme can be read once the window has its style sheets.
+        Platform.runLater(this::showColours);
+    }
+
     /** Each picker at the colour picked or, with none, at the colour of the theme. */
     private void showColours() {
         showing = true;
@@ -199,6 +240,7 @@ public final class OutputOptionsPanel implements OptionsPanelController {
             for (String token : OutputSettings.COLOUR_TOKENS) {
                 Color colour = picked.get(token);
                 pickers.get(token).setValue(colour != null ? colour : themeColour(token));
+                resets.get(token).setDisable(colour == null);
             }
         } finally {
             showing = false;
@@ -264,6 +306,10 @@ public final class OutputOptionsPanel implements OptionsPanelController {
 
     ColorPicker picker(String token) {
         return pickers.get(token);
+    }
+
+    Button resetButton(String token) {
+        return resets.get(token);
     }
 
     Button themeColoursButton() {

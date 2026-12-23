@@ -18,6 +18,9 @@
  */
 package org.netbeans.modules.nbfx.platform.output;
 
+import java.util.prefs.Preferences;
+import org.openide.util.NbPreferences;
+import static org.junit.Assert.assertNull;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -105,6 +108,100 @@ public class OutputOptionsPanelTest {
             panel.apply();
             assertTrue(settings.coloursProperty().get().isEmpty());
             assertEquals("", settings.colourStyle());
+            return null;
+        });
+    }
+
+    /**
+     * The colours picked are those of a theme: another theme has its own, or the theme's, and each
+     * is kept under its theme.
+     */
+    @Test
+    public void eachThemeHasTheColoursPickedForIt() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            Preferences saved = NbPreferences.root().node("nbfx/test/output-" + System.nanoTime());
+            try {
+                OutputSettings settings = new OutputSettings(saved);
+                List<Map<String, Color>> told = new ArrayList<>();
+                settings.coloursProperty().addListener((obs, was, now) -> told.add(now));
+
+                settings.setTheme("light");
+                assertEquals("light", settings.themeProperty().get());
+                settings.setColours(Map.of(ERROR, Color.web("#102030")));
+                assertEquals(1, told.size());
+                // The same colours again draw nothing again.
+                settings.setColours(Map.of(ERROR, Color.web("#102030")));
+                assertEquals(1, told.size());
+
+                settings.setTheme("dark");
+                assertTrue("picked to be read on light, it is not the colour on dark", settings.coloursProperty().get().isEmpty());
+                assertEquals("", settings.colourStyle());
+                settings.setColours(Map.of(ERROR, Color.web("#AABBCC"), TEXT, Color.web("#DDEEFF")));
+                settings.setTheme("light");
+                assertEquals("-nbfx-output-error: #102030;", settings.colourStyle());
+                settings.setTheme("dark");
+                assertEquals("-nbfx-output-text: #DDEEFF; -nbfx-output-error: #AABBCC;", settings.colourStyle());
+
+                assertEquals("#102030", saved.get("colour.light.error", null));
+                assertEquals("#AABBCC", saved.get("colour.dark.error", null));
+                assertEquals("#DDEEFF", saved.get("colour.dark.text", null));
+                assertNull(saved.get("colour.light.text", null));
+
+                // Read again, as at the next start.
+                OutputSettings again = new OutputSettings(saved);
+                assertTrue(again.coloursProperty().get().isEmpty());
+                again.setTheme("dark");
+                assertEquals(Map.of(ERROR, Color.web("#AABBCC"), TEXT, Color.web("#DDEEFF")), again.coloursProperty().get());
+                again.setColours(Map.of(TEXT, Color.web("#DDEEFF")));
+                assertNull(saved.get("colour.dark.error", null));
+                assertEquals("#102030", saved.get("colour.light.error", null));
+            } finally {
+                try {
+                    saved.removeNode();
+                } catch (java.util.prefs.BackingStoreException ex) {
+                    throw new AssertionError(ex);
+                }
+            }
+            return null;
+        });
+    }
+
+    /**
+     * A colour picked can be dropped alone, and the page tells the colours picked from those of
+     * the theme. With another theme while it is open, the page shows the colours of that theme.
+     */
+    @Test
+    public void aColourPickedIsDroppedAloneAndThePageFollowsTheTheme() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            OutputSettings settings = new OutputSettings();
+            settings.setTheme("light");
+            settings.setColours(Map.of(ERROR, Color.web("#102030")));
+            OutputOptionsPanel panel = new OutputOptionsPanel(settings);
+            panel.load();
+            assertFalse("a colour picked can be dropped", panel.resetButton(ERROR).isDisable());
+            assertTrue("a colour of the theme is not one picked", panel.resetButton(TEXT).isDisable());
+
+            panel.picker(TEXT).setValue(Color.web("#445566"));
+            assertFalse(panel.resetButton(TEXT).isDisable());
+            panel.resetButton(ERROR).fire();
+            assertTrue(panel.resetButton(ERROR).isDisable());
+            assertNotEquals(Color.web("#102030"), panel.picker(ERROR).getValue());
+            assertEquals("the other colour picked stays", Color.web("#445566"), panel.picker(TEXT).getValue());
+            panel.apply();
+            assertEquals(Map.of(TEXT, Color.web("#445566")), settings.coloursProperty().get());
+
+            // Picked and not applied, for the theme that goes.
+            panel.picker(ERROR).setValue(Color.web("#778899"));
+            settings.setTheme("dark");
+            assertTrue(panel.resetButton(ERROR).isDisable());
+            assertTrue(panel.resetButton(TEXT).isDisable());
+            panel.picker(ERROR).setValue(Color.web("#AABBCC"));
+            panel.apply();
+            assertEquals(Map.of(ERROR, Color.web("#AABBCC")), settings.coloursProperty().get());
+            settings.setTheme("light");
+            assertEquals("what was not applied was dropped", Map.of(TEXT, Color.web("#445566")), settings.coloursProperty().get());
+            assertEquals(Color.web("#445566"), panel.picker(TEXT).getValue());
+            assertTrue(panel.resetButton(ERROR).isDisable());
             return null;
         });
     }
