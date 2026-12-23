@@ -45,7 +45,7 @@ and focus/window commands. The remaining plan phases are:
 | T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide; `api.docking` policy/request split and `platform.docking` rename landed) | public host/controller and presentation contracts, `NEW_WINDOW` semantics, remaining focus-within ordering |
 | T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router, `ContentSource`/`SourceHandler` + `SourceRouter` + `ContentManager.open(ContentSource)`) | `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, editor/file-open source wiring, render-loop contract |
 | T5 Nodes and scoped actions | partial (property model/sheet, `api.nodes` 1.1 `NodeModel`/`ChildrenModel`/`ChildFactory`/`ExplorerContext` + simple headless implementations, `api.views` 1.14 `NodeView`/`NodeContextMenuBuilder`/`NodeViewFactory` and `platform.nodes` default tree/list/tree-table/table renderer landed; action resolve/context read and T5.3 lookup-scoped action resolution landed with `createScoped` provider APIs removed) | custom cells/badges/DnD/inline rename/grouping/filter/sort, layer-backed `NodeContextMenuBuilder`, scoped consumer migration, remove old context-menu contributor APIs |
-| T6 Theme, design, status and overlays | partial (`api.theme` module and contracts, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation, embedded `HostTheme` scopes and legacy theme call-site migration landed; `NbfxTheme` internal behind the manager) | `@ThemeRegistration`, product theme-policy wiring, main/detached/dialog/popup live matrix, `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
+| T6 Theme, design, status and overlays | partial (`api.theme` module and contracts, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation, embedded `HostTheme` scopes, legacy theme call-site migration and product theme-policy wiring landed; `NbfxTheme` internal behind the manager) | `@ThemeRegistration`, main/detached/dialog/popup live matrix, `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
 | T7 Services, extensions and build | not started | workspace/settings/dialogs/diagnostics/extensions modules, NBM/product packaging and templates |
 | T8 Migration, conformance and freeze | not started | consumer migration and old-API deletion, reference product, four usage scenarios, a11y/perf/leak gates and API freeze |
 
@@ -80,10 +80,14 @@ positions are preserved for `defaultViewRole`, and extra groups/slots are empty 
 dropped once startup completes. Downstream cluster/kit build validation/template wiring remains CJAP-7.
 CJAP-3 has started in parallel: `api.theme` owns the theme contracts and `platform.theme` implements
 `ThemeManager`, typed tokens, mode+accent and `ThemeScope` over the existing engine; embedded `HostTheme`
-scopes and legacy theme call-site migration landed (`platform.theme` 1.2 exports no package, `NbfxTheme`
-is internal, and editor/output/popup/dialog components are theme-neutral via `attachIfInstalled`);
-remaining CJAP-3 work is `@ThemeRegistration`, product theme-policy wiring, the live matrix and
-`platform.design`. The PR #308
+scopes, legacy theme call-site migration (`platform.theme` 1.2 exports no package, `NbfxTheme` is
+internal, and editor/output/popup/dialog components are theme-neutral via `attachIfInstalled`) and
+product theme-policy wiring landed (standalone startup resolves `ThemePolicyProvider` by
+`Product.themePolicyId()`, configures the manager before frame/scene creation and cleans up failed
+startup; shipped accents constrain menus, fixed policies disable choices, policy defaults stay
+updatable across releases and explicit user choices survive; mismatched concrete defaultTheme/mode pairs
+are rejected, SYSTEM uses a matching-scheme default theme, and dispose clears policy); remaining CJAP-3
+work is `@ThemeRegistration`, the live matrix and `platform.design`. The PR #308
 docking-policy review was resolved: pointer/keyboard edge drops now map `MAIN` through
 `DockRoles.layoutRole` like moves and redock (neutral `nbfx:editor` vs legacy `nbfx:main`), with
 layout-backed policy tests for edge drops, group moves, cross-area and redock, and documented area-less
@@ -719,8 +723,13 @@ manager, editor/output/popup/dialog components use the neutral hooks, module dep
 and `NbfxTheme`/`ThemeTokenRegistry`/`ThemeMenuFactory` are internal. Review fixes made attachment
 idempotent, dispose releases window/dialog attachment listeners and tracked scenes, and startup cleans
 up failed manager lookup/install/prepare; components no longer self-install the theme (release notes and
-apichanges document the host/manager requirement and separate-scene popup limitation). Remaining:
-`@ThemeRegistration` discovery, product `themePolicyId` wiring, main/detached/dialog/popup live test
+apichanges document the host/manager requirement and separate-scene popup limitation). Product theme
+policy wiring adds `ThemeManager.configure(ThemePolicy)`/`policy()` (`api.theme` 1.3) and
+`WindowThemePolicy`: startup resolves `ThemePolicyProvider`, rejects mismatched concrete
+defaultTheme/mode pairs (SYSTEM follows OS and uses matching-scheme defaultTheme), seeds/preserves
+selections with markers, clears policy on dispose, disables fixed-policy menu choices and limits
+accents; every product must ship a provider. Remaining: `@ThemeRegistration` discovery,
+main/detached/dialog/popup live test matrix and `platform.design`.
 matrix and `platform.design`.
 
 #### T6.2 — Default design system

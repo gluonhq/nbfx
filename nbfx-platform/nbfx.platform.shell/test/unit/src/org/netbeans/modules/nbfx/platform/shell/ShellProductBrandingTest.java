@@ -45,6 +45,9 @@ import org.netbeans.api.nbfx.shell.ShellRegionHost;
 import org.netbeans.api.nbfx.shell.ShellRegionKind;
 import org.netbeans.api.nbfx.shell.ShellRegionSpec;
 import org.netbeans.api.nbfx.shell.WindowKind;
+import org.netbeans.api.nbfx.theme.ThemeMode;
+import org.netbeans.api.nbfx.theme.ThemePolicy;
+import org.netbeans.api.nbfx.theme.ThemePolicyProvider;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.Lookups;
@@ -93,6 +96,9 @@ public class ShellProductBrandingTest {
                         (context, profile) -> new Frame(context),
                         Lookups.fixed((ChromeProfilePolicyProvider) () -> policy,
                                 (ProductProvider) () -> product, branding,
+                                (ThemePolicyProvider) () -> new ThemePolicy("theme.default",
+                                        "light", ThemeMode.SYSTEM, true,
+                                        List.of("default", "teal", "purple", "amber")),
                                 new TestModuleInfo(MODULE,
                                         ShellProductBrandingTest.class.getClassLoader())),
                         new org.netbeans.modules.nbfx.platform.docking.ViewStateStore(prefs));

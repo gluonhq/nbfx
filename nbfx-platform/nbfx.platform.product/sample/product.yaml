@@ -35,6 +35,7 @@ website: https://example.com/notes
 copyright: Copyright 2026 Example Corp
 
 defaults:
+  # The declaring product module must provide a ThemePolicyProvider with this id.
   theme: notes.theme
   layout: notes.layout
   shell: notes.shell

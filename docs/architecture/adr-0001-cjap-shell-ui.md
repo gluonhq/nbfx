@@ -843,10 +843,10 @@ split/minimize/maximize/drop behavior and tests are preserved.
   than throwing; accent changes reapply through the engine and update observable themes/scopes
   live; scopes follow manager changes through a weak listener and are idempotent on close; the
   registration processor moved with its annotation; public API members carry `@since 1.0`.
-- Known follow-up kept explicit: `@ThemeRegistration` is contract-only, product `themePolicyId`
-  is not yet wired into the manager, and `platform.design` has not started. C6-3 migrated production
-  call sites off the legacy static facade and internalized `NbfxTheme` (section 34); `HostTheme`
-  wiring landed in section 33.
+- Known follow-up kept explicit: `@ThemeRegistration` is contract-only and `platform.design` has
+  not started. C6-3 migrated production call sites off the legacy static facade and internalized
+  `NbfxTheme` (section 39); `HostTheme` wiring landed in section 38; product `themePolicyId` wiring
+  landed in section 40.
 
 ### 33. Review resolution: product composition follow-ups
 
@@ -1064,6 +1064,46 @@ split/minimize/maximize/drop behavior and tests are preserved.
   unresolved until the host supplies its theme. Disposing the manager leaves later scenes and
   detached dialog/window replacements untouched so shutdown does not re-theme host or closing
   windows.
+
+
+### 40. Review resolution: product theme policy wiring
+
+- `ThemeManager.configure(ThemePolicy)` validates the default theme against available themes,
+  each shipped accent against built-in accent schemes, and a concrete `LIGHT`/`DARK` mode against
+  the default theme's color scheme before changing policy or selection state; invalid policies fail
+  with actionable `IllegalArgumentException` without mutating the active theme, accents or
+  `policy()`. With `SYSTEM` the OS selects light/dark and the configured default theme is used when
+  its scheme matches the OS, otherwise the matching brand palette is used. `policy()` exposes the
+  active policy; `dispose()` clears it so a stopped standalone shell does not leak policy into a
+  later embedded or neutral shell in the same JVM.
+- Fresh profiles take `defaultTheme`, `mode` and the first shipped accent (an empty shipped-accent
+  list exposes only `default`). Explicit user selections are preserved when `userSelectable` is
+  true, while selections no longer allowed by the policy fall back to policy defaults. Policy
+  defaults are written with internal selection markers distinguishing them from user choices, so
+  a later product default change applies unless the user explicitly chose a value; legacy stored
+  preferences without markers still count as user choices. Fixed policies (`userSelectable=false`)
+  force defaults and clear user-choice markers, and reject theme, mode and accent mutations with
+  `IllegalStateException`; accents outside `shippedAccents` are rejected deterministically even
+  when selection is allowed. Accent changes reapply through the engine without marking the mode as
+  a user choice.
+- `WindowThemePolicy` resolves exactly one `ThemePolicyProvider` matching
+  `Product.themePolicyId()` from the shell lookup; a missing provider fails with the policy id.
+  `ShellApplication` configures the manager before creating the main scene and releases lifecycle
+  bindings and theme installation if product resolution or policy configuration fails. Every
+  product declaring `themePolicyId` must ship a matching `ThemePolicyProvider` (documented in the
+  reference); embedded shells do not configure the application manager because the host owns the
+  theme.
+- UX review: fixed product policies expose current selections with disabled View > Theme menu
+  controls (including the accent submenu) instead of throwing on click; accent menus list only
+  shipped accents; mismatched default-theme/mode pairs are rejected instead of silently showing a
+  different palette; fresh policy defaults remain updatable across product releases without losing
+  explicit user choices. Tests cover fresh-profile seeding, policy-default updates, preserving
+  selectable user choices, legacy stored choices, fixed-policy enforcement, invalid-policy
+  no-mutation (including mismatched mode), off-FX rejection, menu disabling/filtering, SYSTEM
+  palette selection, policy clearing on dispose, startup wiring, missing-provider failure cleanup
+  and missing-provider determinism.
+- `api.theme` is 1.3 with `configure`/`policy` documented as `@since 1.3` in `apichanges.xml`;
+  dependents requiring product policy configuration declare the 1.3 floor.
 
 
 ## Consequences

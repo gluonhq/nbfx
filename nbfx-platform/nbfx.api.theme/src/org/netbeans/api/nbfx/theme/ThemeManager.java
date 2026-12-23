@@ -19,6 +19,7 @@
 package org.netbeans.api.nbfx.theme;
 
 import java.util.List;
+import java.util.Optional;
 import javafx.beans.value.ObservableValue;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
@@ -73,7 +74,38 @@ public interface ThemeManager {
     ThemeMode mode();
 
     /**
-     * Selects a theme by id; an unknown id is an error.
+     * Applies a product theme policy. Its default theme, mode and first shipped accent seed a
+     * fresh profile; existing explicit user selections are preserved when
+     * {@link ThemePolicy#userSelectable()} is {@code true}. Policy-seeded defaults are not treated
+     * as user choices, so a later policy default change applies unless the user explicitly chose a
+     * value; stored selections from before selection tracking existed count as user choices. When
+     * selection is not user-selectable, the policy defaults are enforced, previous user-choice
+     * markers are cleared and theme/mode/accent mutations are rejected. Accent selection is
+     * limited to the policy's shipped accents (an empty list exposes only {@code default}); theme
+     * selection exposes all available themes unless fixed. A concrete {@code LIGHT}/{@code DARK}
+     * mode requires a {@code defaultTheme} whose color scheme matches it; with {@code SYSTEM} the
+     * OS selects light/dark and {@code defaultTheme} is used when its scheme matches the OS
+     * (otherwise the matching brand palette is used). Validation completes before any state
+     * changes. Must run on the JavaFX Application Thread. Standalone application roots call this;
+     * embedded shells let the host own the theme.
+     *
+     * @param policy the product theme policy; never {@code null}
+     * @throws IllegalArgumentException when the default theme or a shipped accent is unknown or
+     *         the default theme's scheme does not match a concrete mode
+     * @since 1.3
+     */
+    void configure(ThemePolicy policy);
+
+    /**
+     * The active product theme policy, or empty when none has been configured.
+     *
+     * @return the active policy, if any
+     * @since 1.3
+     */
+    Optional<ThemePolicy> policy();
+
+    /**
+     * Selects a theme by id; an unknown id or a fixed product policy is an error.
      *
      * @since 1.0
      */
@@ -87,7 +119,8 @@ public interface ThemeManager {
     void setMode(ThemeMode mode);
 
     /**
-     * Selects a shipped accent scheme; the default scheme id is {@code default}.
+     * Selects a shipped accent scheme; the default scheme id is {@code default}. An accent not
+     * shipped by the active product policy or a fixed product policy is an error.
      *
      * @since 1.0
      */
@@ -104,7 +137,8 @@ public interface ThemeManager {
 
     /**
      * Releases application-wide theme listeners, window/dialog attachment listeners and tracked
-     * scenes. Idempotent; must run on the JavaFX Application Thread.
+     * scenes, and clears the active product policy. Idempotent; must run on the JavaFX Application
+     * Thread.
      *
      * @since 1.2
      */
