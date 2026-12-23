@@ -412,6 +412,28 @@ public class GitCommitsTest {
     }
 
     @Test
+    public void whatACheckoutReadsBeforeItAsksIsATaskByTheNameOfTheCheckout() throws Exception {
+        MockServices.setServices(GitBrowserActionsTest.Shown.class);
+        GitBrowserActionsTest.Shown.TOLD.clear();
+        GitCommitActions actions = new GitCommitActions(root, () -> { }, () -> { });
+        try {
+            // With something in its way, for its dialog to have a file to name.
+            write("a.txt", "one\ntwo\nthree\n");
+            assertEquals(List.of("a.txt"), inTheWayAsAsked(actions, first));
+            String task = "Checkout " + first.shortId() + " (repo)";
+            // Begun when it was asked for, and ended as the dialog came: cancelled, nothing else ran.
+            long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+            while (GitBrowserActionsTest.Shown.TOLD.size() < 2 && System.nanoTime() < until) {
+                Thread.sleep(10);
+            }
+            assertEquals(List.of("begun: " + task, "ended: " + task), List.copyOf(GitBrowserActionsTest.Shown.TOLD));
+        } finally {
+            actions.dispose();
+            MockServices.setServices();
+        }
+    }
+
+    @Test
     public void theFilesACheckoutWouldWriteOverAreToldBeforeItAndAreThoseGitRefusesItFor() throws Exception {
         // With nothing changed, none: also of a commit that has other files.
         assertEquals(List.of(), GitCommits.overwrittenBy(root, first, () -> false));

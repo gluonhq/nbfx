@@ -170,14 +170,16 @@ final class GitCommitActions {
      * the step it answers with: that one gives the repository back, or passes it on. Given back
      * here when there is no such step to do it: {@code work} ended in an error - an
      * {@link Error} too - or the step could not be queued.
+     *
+     * @param what what the progress bar of the status bar calls it meanwhile
      */
-    private void offFx(Supplier<Runnable> work) {
+    private void offFx(String what, Supplier<Runnable> work) {
         running(true);
         boolean posted = false;
         try {
             // In the queue of the repository, with the actions of the browser, of the menus and of
             // the tool bar: those of another repository do not wait for it.
-            GitTurns.post(root, () -> {
+            GitTurns.post(root, what, () -> {
                 boolean queued = false;
                 try {
                     Platform.runLater(work.get());
@@ -307,7 +309,8 @@ final class GitCommitActions {
         if (!reserve()) {
             return;
         }
-        offFx(() -> {
+        // By the name the checkout itself has, after its dialog: one task for the user, in two parts.
+        offFx(NbBundle.getMessage(GitCommitActions.class, "Git.commit.checkout.title", commit.shortId()), () -> {
             boolean[] changes = new boolean[1];
             List<List<String>> lost = new ArrayList<>(List.of(List.of()));
             GitBrowserActions.attempt(() -> {
@@ -505,7 +508,7 @@ final class GitCommitActions {
      * also when writing it ends in an error.
      */
     private void write(Commit commit, Path file) {
-        offFx(() -> {
+        offFx(message("Git.commit.export.title"), () -> {
             // What could not be run, or written, is a failure like what git refuses: said.
             GitClient.Result written = closed ? null : GitBrowserActions.attempt(() -> written(commit, file));
             return () -> {
@@ -604,7 +607,7 @@ final class GitCommitActions {
             release();
             return false;
         }
-        offFx(() -> {
+        offFx(title, () -> {
             // One that could not be run to its end is a failure like any other: said.
             Unfinished[] left = new Unfinished[1];
             GitClient.Result result = GitBrowserActions.attempt(() -> {
