@@ -104,6 +104,26 @@ public class CodeEditorBandsTest {
         assertEquals(onTheLeft.getWidth(), onTheRight.getWidth(), 2);
     }
 
+    @Test
+    public void theNotesOfTheLinesWidenTheGutterOfTheViewTheyAreSetOnAndLeaveItWhenTakenAway() throws Exception {
+        CodeEditor editor = show(text(10));
+        double plain = gutter(editor).getWidth();
+        JavaFxTestSupport.onFx(() -> editor.setLineNotes(List.of(
+                new org.netbeans.api.nbfx.editor.LineNote(1, "ada 1a2b3c4", "Ada Lovelace", null))));
+        pulses(editor, 4);
+        double noted = gutter(editor).getWidth();
+        assertTrue(plain + " then " + noted, noted > plain + 30);
+        JavaFxTestSupport.onFx(() -> {
+            List<String> shown = editor.codeArea.lookupAll(".line-note").stream()
+                    .map(note -> ((javafx.scene.control.Label) note).getText()).filter(text -> !text.isEmpty()).toList();
+            assertEquals(List.of("ada 1a2b3c4"), shown);
+        });
+        JavaFxTestSupport.onFx(() -> editor.setLineNotes(List.of()));
+        pulses(editor, 4);
+        assertEquals(plain, gutter(editor).getWidth(), 1);
+        JavaFxTestSupport.onFx(() -> assertTrue(editor.codeArea.lookupAll(".line-note").isEmpty()));
+    }
+
     /** Where the line numbers of {@code editor} are, in the overlay the bands are drawn in. */
     private static Bounds gutter(CodeEditor editor) throws Exception {
         return JavaFxTestSupport.onFx(() -> {
