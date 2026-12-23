@@ -25,12 +25,15 @@ import org.netbeans.api.nbfx.output.OutputConsole;
 import org.netbeans.api.nbfx.output.ConsoleInput;
 import org.netbeans.api.nbfx.output.OutputKind;
 import org.netbeans.modules.nbfx.project.ui.api.BuildActionProvider;
+import org.netbeans.modules.nbfx.project.ui.api.BuildCommands;
 import org.netbeans.modules.nbfx.project.ui.api.BuildExecution;
 import org.netbeans.modules.nbfx.project.ui.api.BuildInput;
 import org.netbeans.modules.nbfx.project.ui.api.BuildOutput;
 import org.netbeans.modules.nbfx.project.ui.api.BuildProgress;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -89,7 +92,8 @@ public final class BuildRunner {
         ConsolePanel console = output.console(consoleId(dir, consoleName), consoleName);
         console.clear();
         console.show();
-        Reruns.set(console, dir, () -> run(dir, consoleName, starter));
+        // What the starter runs is its own: there are no arguments to offer to change.
+        Reruns.set(console, dir, () -> run(dir, consoleName, starter), settings(BuildActions.providerFor(dir), dir));
         Progress progress = Lookup.getDefault().lookup(Progress.class);
         try {
             if (starter.start(output(console, dir), progress(progress, consoleName, console)) == null) {
@@ -113,11 +117,13 @@ public final class BuildRunner {
         ConsolePanel console = output.console(consoleId(dir, consoleName), consoleName);
         console.clear();
         console.show();
+        BuildActionProvider provider = BuildActions.providerFor(dir);
         // Re-run asks for the project's build action again: it holds the folder and the command only.
-        Reruns.set(console, dir, () -> run(dir, command, consoleName));
+        Object build = Reruns.set(console, dir, () -> run(dir, command, consoleName), settings(provider, dir));
+        offerArguments(console, build, dir, consoleName, command, tool(dir, provider),
+                () -> arguments(dir, command, provider));
 
         Progress progress = Lookup.getDefault().lookup(Progress.class);
-        BuildActionProvider provider = BuildActions.providerFor(dir);
         LOG.info(() -> "Build " + command + " in " + dir + " via "
                 + (provider == null ? "CLI" : provider.getClass().getName()));
         if (provider != null) {
@@ -133,7 +139,193 @@ public final class BuildRunner {
                 console.append("\n[in-process build failed: " + t + "]\n");
             }
         }
-        runCli(dir, command, consoleName, console, progress);
+        runCli(dir, consoleName, console, progress, provider, () -> processes(dir, command, provider));
+    }
+
+    /**
+     * How a build is started with arguments once its console and progress exist; see
+     * {@link #run(Path, String, List, ArgumentsStarter)}.
+     *
+     * @since 1.1
+     */
+    @FunctionalInterface
+    public interface ArgumentsStarter {
+
+        /**
+         * Starts the build tool with {@code arguments}, streaming to {@code output} and reporting
+         * to {@code progress}; {@code null} when it cannot.
+         */
+        BuildExecution start(List<String> arguments, BuildOutput output, BuildProgress progress);
+    }
+
+    /**
+     * Runs a build tool with {@code arguments} as {@code starter} starts it - a goal or a task
+     * picked in the Navigator, by the tool that listed it - in the console {@code consoleName},
+     * cleared and shown first, with cancellable progress. The console's <em>Re-run</em> runs the
+     * same arguments again and its <em>Re-run with Different Parameters</em> asks the user to
+     * change them and gives {@code starter} what they make of them. The console keeps
+     * {@code starter} as {@link #run(Path, String, Starter)} keeps its own. Called on the user
+     * interface thread.
+     *
+     * @since 1.1
+     */
+    public static void run(Path dir, String consoleName, List<String> arguments, ArgumentsStarter starter) {
+        runWith(dir, consoleName, arguments, java.util.Objects.requireNonNull(starter, "starter"), null);
+    }
+
+    /**
+     * Runs the build tool of the project in {@code dir} with {@code arguments} - goals, tasks or
+     * targets and their options, as after the tool's name on a command line - in the console
+     * {@code consoleName}, cleared and shown first, with cancellable progress. The project type
+     * {@linkplain BuildActionProvider#startWith starts} them, or else the tool runs as a process.
+     * <p>
+     * The console's <em>Re-run</em> runs the same arguments again and its <em>Re-run with
+     * Different Parameters</em> asks the user to change them: this is what that action runs.
+     * Called on the user interface thread.
+     *
+     * @since 1.1
+     */
+    public static void run(Path dir, String consoleName, List<String> arguments) {
+        runWith(dir, consoleName, arguments, null, null);
+    }
+
+    /**
+     * Runs {@code arguments}: as {@code starter} starts them, or without one as the project type
+     * does or else as a process. With {@code command}, they are what the user made of the
+     * arguments of that command, and the project type runs the command with them: what it has
+     * besides its arguments stays.
+     */
+    private static void runWith(Path dir, String consoleName, List<String> arguments, ArgumentsStarter starter,
+            String command) {
+        if (dir == null) {
+            return;
+        }
+        OutputConsole output = Lookup.getDefault().lookup(OutputConsole.class);
+        if (output == null) {
+            LOG.warning("No OutputConsole service; build output cannot be shown");
+            return;
+        }
+        List<String> with = List.copyOf(arguments);
+        ConsolePanel console = output.console(consoleId(dir, consoleName), consoleName);
+        console.clear();
+        console.show();
+        BuildActionProvider provider = BuildActions.providerFor(dir);
+        Object build = Reruns.set(console, dir, () -> runWith(dir, consoleName, with, starter, command),
+                settings(provider, dir));
+        Reruns.setRerunWith(console, build, RerunWith.action(tool(dir, provider), with,
+                changed -> runWith(dir, consoleName, changed, starter, command)));
+
+        Progress progress = Lookup.getDefault().lookup(Progress.class);
+        if (starter != null) {
+            try {
+                if (starter.start(with, output(console, dir), progress(progress, consoleName, console)) == null) {
+                    console.append(NbBundle.getMessage(BuildRunner.class, "BuildCommand.noTool") + "\n");
+                }
+            } catch (RuntimeException | LinkageError t) {
+                LOG.log(Level.WARNING, "In-process build failed", t);
+                console.append("\n[in-process build failed: " + t + "]\n");
+            }
+            return;
+        }
+        LOG.info(() -> "Build with " + with + " in " + dir + " via "
+                + (provider == null ? "CLI" : provider.getClass().getName()));
+        if (provider != null) {
+            try {
+                BuildOutput to = output(console, dir);
+                BuildProgress reporting = progress(progress, consoleName, console);
+                BuildExecution execution = command == null
+                        ? provider.startWith(dir, with, to, reporting)
+                        : provider.startWith(dir, command, with, to, reporting);
+                if (execution != null) {
+                    return;
+                }
+            } catch (Throwable t) {
+                LOG.log(Level.WARNING, "In-process build failed; falling back to CLI", t);
+                console.append("\n[in-process build failed: " + t + "]\n");
+            }
+        }
+        runCli(dir, consoleName, console, progress, provider, () -> processesWith(dir, with, provider));
+    }
+
+    /**
+     * The settings action of the console of a build in {@code dir}: what its project type gives.
+     * A provider that fails has none.
+     */
+    private static Runnable settings(BuildActionProvider provider, Path dir) {
+        try {
+            return provider == null ? null : provider.settings(dir);
+        } catch (RuntimeException | LinkageError ex) {
+            LOG.log(Level.WARNING, "No settings from " + provider.getClass().getName(), ex);
+            return null;
+        }
+    }
+
+    /**
+     * Gives {@code console} its <em>Re-run with Different Parameters</em> action once the
+     * arguments of its build are known: a project type may read the project to tell them, so they
+     * are asked for off the user interface thread, while the build runs.
+     */
+    private static void offerArguments(ConsolePanel console, Object build, Path dir, String consoleName,
+            String command, String tool, Supplier<List<String>> arguments) {
+        Thread thread = new Thread(() -> {
+            List<String> found;
+            try {
+                found = arguments.get();
+            } catch (RuntimeException | LinkageError ex) {
+                LOG.log(Level.WARNING, "No arguments for the build in " + dir, ex);
+                return;
+            }
+            if (found != null) {
+                Reruns.setRerunWith(console, build,
+                        RerunWith.action(tool, found, changed -> runWith(dir, consoleName, changed, null, command)));
+            }
+        }, "nbfx-build-arguments");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    /**
+     * The build tool of {@code dir}, by the id of its project type - {@code maven},
+     * {@code gradle}, {@code ant} -: that of {@code provider}, or else the tool the folder's
+     * marker files name. For the words the tool has for what it runs.
+     */
+    static String tool(Path dir, BuildActionProvider provider) {
+        return provider != null ? provider.projectTypeId() : BuildTool.detect(dir).name().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /**
+     * What the build tool is given to run {@code command} in {@code dir}: what {@code provider},
+     * the project type, says, or else the command line of the tool the folder's marker files
+     * name, without the tool. {@code null} when neither has any.
+     */
+    static List<String> arguments(Path dir, String command, BuildActionProvider provider) {
+        List<String> arguments = provider == null ? null : provider.arguments(dir, command);
+        if (arguments == null) {
+            List<String> commandLine = BuildTool.detect(dir).commandLine(dir, command);
+            if (commandLine != null && !commandLine.isEmpty()) {
+                arguments = commandLine.subList(1, commandLine.size());
+            }
+        }
+        return arguments == null ? null : List.copyOf(arguments);
+    }
+
+    /**
+     * The process that runs the tool of {@code dir} with {@code arguments}: the tool is the first
+     * word of the command line that {@code provider}, or else the folder's marker files, give for
+     * a build. {@code null} when neither has one.
+     */
+    static List<BuildProcess> processesWith(Path dir, List<String> arguments, BuildActionProvider provider) {
+        List<String> build = provider == null ? null : provider.commandLine(dir, BuildCommands.BUILD);
+        if (build == null || build.isEmpty()) {
+            build = BuildTool.detect(dir).commandLine(dir, BuildCommands.BUILD);
+        }
+        if (build == null || build.isEmpty()) {
+            return null;
+        }
+        List<String> commandLine = new ArrayList<>(arguments.size() + 1);
+        commandLine.add(build.get(0));
+        commandLine.addAll(arguments);
+        return List.of(new BuildProcess(commandLine, dir));
     }
 
     /**
@@ -154,18 +346,18 @@ public final class BuildRunner {
     }
 
     /**
-     * The CLI fallback: run the command as the command line its project type gives for it, or
-     * else as that of the tool the folder's marker files name. It is resolved on the thread that
-     * runs it, not here on the user interface thread: a project type may read the project for it.
+     * The CLI fallback: run {@code processes}, the command line the project type gives, or else
+     * that of the tool the folder's marker files name. It is resolved on the thread that runs it,
+     * not here on the user interface thread: a project type may read the project for it.
      */
-    private static void runCli(Path dir, String command, String consoleName, ConsolePanel console, Progress progress) {
-        BuildActionProvider provider = BuildActions.providerFor(dir);
+    private static void runCli(Path dir, String consoleName, ConsolePanel console, Progress progress,
+            BuildActionProvider provider, Supplier<List<BuildProcess>> processes) {
         ProcessRunner.Control control = new ProcessRunner.Control();
         Progress.Handle handle = progress == null ? null : progress.start(consoleName, control::stop);
         ConsoleRun run = console.startRun(control::stop, input(control));
         // The project type knows how its tool names its steps and reports its result.
         Function<String, BuildOutput.Kind> kinds = provider == null ? text -> BuildOutput.Kind.NORMAL : provider::lineKind;
-        ProcessRunner.run(() -> processes(dir, command, provider), output(console, dir), kinds, control, () -> {
+        ProcessRunner.run(processes, output(console, dir), kinds, control, () -> {
             run.finish();
             if (handle != null) {
                 handle.finish();

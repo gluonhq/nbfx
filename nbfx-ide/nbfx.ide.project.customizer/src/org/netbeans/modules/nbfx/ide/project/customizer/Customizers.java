@@ -21,7 +21,9 @@ package org.netbeans.modules.nbfx.ide.project.customizer;
 import org.netbeans.modules.nbfx.project.ui.api.ProjectKinds;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.netbeans.api.project.Project;
 import org.openide.util.Lookup;
 
@@ -44,6 +46,21 @@ public final class Customizers {
             }
         }
         panels.sort(Comparator.comparingInt(CustomizerPanel::position));
-        return panels;
+        return distinct(panels);
+    }
+
+    /**
+     * One panel for each id, in the order of {@code panels}: of two with the same id the later one
+     * stays, where it is. So a project type that has a category of its own for an id - its
+     * <em>General</em>, at its own position - takes the place of the type-agnostic one, which
+     * comes first, and the category is not listed twice.
+     */
+    static List<CustomizerPanel> distinct(List<CustomizerPanel> panels) {
+        Map<String, CustomizerPanel> byId = new LinkedHashMap<>();
+        for (CustomizerPanel panel : panels) {
+            byId.remove(panel.id());
+            byId.put(panel.id(), panel);
+        }
+        return new ArrayList<>(byId.values());
     }
 }

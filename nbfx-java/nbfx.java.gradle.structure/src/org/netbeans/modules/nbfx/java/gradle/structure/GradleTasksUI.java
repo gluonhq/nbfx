@@ -278,9 +278,10 @@ final class GradleTasksUI extends BorderPane implements ScanningPanel<GradleTask
         }
         Path dir = directory.toPath();
         String consoleName = task.name() + " " + result.projectName();
-        // The console keeps the starter for Re-run: it holds the task's path, not the task.
-        List<String> tasks = List.of(task.path());
-        BuildRunner.run(dir, consoleName, (output, progress) -> GradleTasks.start(dir, tasks, output, progress));
+        // The console keeps the starter for Re-run, and for Re-run With, which changes the
+        // arguments: it holds the task's path, not the task.
+        BuildRunner.run(dir, consoleName, List.of(task.path()),
+                (arguments, output, progress) -> GradleTasks.start(dir, arguments, output, progress));
     }
 
     static String message(String key, Object... args) {

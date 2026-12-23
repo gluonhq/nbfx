@@ -29,6 +29,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.function.BiFunction;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -40,6 +41,7 @@ import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.ConsoleRun;
 import org.netbeans.api.nbfx.output.OutputConsole;
 import org.netbeans.modules.nbfx.project.ui.api.BuildActionProvider;
+import org.netbeans.modules.nbfx.project.ui.api.ProjectPropertiesDisplayer;
 import org.netbeans.modules.nbfx.project.ui.api.BuildOutput;
 import org.netbeans.modules.nbfx.project.ui.api.BuildProgress;
 import org.openide.util.test.MockLookup;
@@ -57,6 +59,8 @@ public class BuildRunnerTest {
         final StringBuilder text = new StringBuilder();
         final List<Runnable> stops = new ArrayList<>();
         Runnable rerun;
+        Runnable rerunWith;
+        Runnable settings;
         Runnable currentStop;
         ConsoleRun current;
         int shown;
@@ -93,6 +97,16 @@ public class BuildRunnerTest {
         @Override
         public void setRerun(Runnable rerun) {
             this.rerun = rerun;
+        }
+
+        @Override
+        public void setRerunWith(Runnable rerunWith) {
+            this.rerunWith = rerunWith;
+        }
+
+        @Override
+        public void setToolSettings(Runnable settings) {
+            this.settings = settings;
         }
 
         @Override
@@ -375,6 +389,150 @@ public class BuildRunnerTest {
         return count;
     }
 
+    /** Re-run With asks for the arguments of the build and runs what the user makes of them, which Re-run then repeats. */
+    @Test
+    public void reRunWithRunsTheArgumentsTheUserMakesOfThoseOfTheBuild() {
+        List<List<String>> runs = new ArrayList<>();
+        List<List<String>> offered = new ArrayList<>();
+        BiFunction<String, List<String>, List<String>> dialog = RerunWith.prompt;
+        try {
+            BuildRunner.run(dir, "install app", List.of("clean", "install"), (arguments, output, buildProgress) -> {
+                runs.add(arguments);
+                return () -> {
+                };
+            });
+            FakeConsole console = consoles.get(0);
+            assertNotNull(console.rerunWith);
+
+            RerunWith.prompt = (tool, from) -> {
+                offered.add(from);
+                return List.of("clean", "verify", "-DskipTests");
+            };
+            console.rerunWith.run();
+            assertEquals(List.of(List.of("clean", "install")), offered);
+            assertEquals(List.of(List.of("clean", "install"), List.of("clean", "verify", "-DskipTests")), runs);
+            assertEquals("in the same console", 1, consoles.size());
+
+            // What ran last is what runs again, and what is offered to change next.
+            console.rerun.run();
+            assertEquals(List.of("clean", "verify", "-DskipTests"), runs.get(2));
+            RerunWith.prompt = (tool, from) -> {
+                offered.add(from);
+                return null;
+            };
+            console.rerunWith.run();
+            assertEquals(List.of("clean", "verify", "-DskipTests"), offered.get(1));
+            assertEquals("cancelled: nothing runs", 3, runs.size());
+        } finally {
+            RerunWith.prompt = dialog;
+        }
+    }
+
+    /** The dialog has the properties of the build apart, a line each, from what the tool runs. */
+    @Test
+    public void thePropertiesOfABuildAreAskedForApartFromWhatItRuns() {
+        List<String> arguments = List.of("-Dname=Duke of Java", "-Pfast", "clean", "-DskipTests", "javafx:run", "-D");
+        assertEquals("-Pfast clean javafx:run -D", RerunWith.command(arguments));
+        assertEquals("name=Duke of Java\nskipTests\n", RerunWith.properties(arguments));
+        assertEquals(List.of("-Dname=Duke of Java", "-DskipTests", "-Pfast", "clean", "javafx:run", "-D"),
+                RerunWith.arguments(RerunWith.command(arguments), RerunWith.properties(arguments)));
+
+        assertEquals(List.of("-Djavafx.args=--mode dark", "-Dstyle.color=never", "test", "--tests", "a b"),
+                RerunWith.arguments(" test --tests 'a b' ", "javafx.args=--mode dark\r\n\n  -Dstyle.color=never \n"));
+        assertEquals(List.of("run"), RerunWith.arguments("run", ""));
+        assertEquals(List.of(), RerunWith.arguments("", null));
+    }
+
+    /** The tool of a build, for the words of the dialog, is that of its project type, or else of its marker files. */
+    @Test
+    public void theToolOfABuildIsThatOfItsProjectType() throws Exception {
+        Path maven = Files.createTempDirectory("nbfx-build-runner");
+        Files.writeString(maven.resolve("pom.xml"), "<project/>");
+
+        assertEquals("test", BuildRunner.tool(maven, provider(null)));
+        assertEquals("maven", BuildRunner.tool(maven, null));
+    }
+
+    /** A command with other arguments is, for a project type that has nothing else to say of it, the arguments. */
+    @Test
+    public void aCommandWithOtherArgumentsIsItsArgumentsByDefault() {
+        List<List<String>> started = new ArrayList<>();
+        BuildActionProvider provider = new BuildActionProvider() {
+            @Override
+            public String projectTypeId() {
+                return "test";
+            }
+
+            @Override
+            public String[] getSupportedActions() {
+                return new String[] {"run"};
+            }
+
+            @Override
+            public List<String> commandLine(Path dir, String command) {
+                return null;
+            }
+
+            @Override
+            public org.netbeans.modules.nbfx.project.ui.api.BuildExecution startWith(Path dir, List<String> arguments,
+                    BuildOutput output, BuildProgress progress) {
+                started.add(arguments);
+                return () -> {
+                };
+            }
+        };
+
+        assertNotNull(provider.startWith(dir, "run", List.of("verify"), null, null));
+        assertEquals(List.of(List.of("verify")), started);
+        assertNull(provider(null).startWith(dir, "run", List.of("verify"), null, null));
+    }
+
+    /** A build whose starter says nothing of its arguments has none to change. */
+    @Test
+    public void aBuildWithoutArgumentsHasNoReRunWith() {
+        BuildRunner.run(dir, "Build app", (output, buildProgress) -> () -> {
+        });
+
+        assertNotNull(consoles.get(0).rerun);
+        assertNull(consoles.get(0).rerunWith);
+    }
+
+    /** The arguments of a command are the project type's, or else the tool's own; they run after the tool's name. */
+    @Test
+    public void theArgumentsOfACommandAreItsCommandLineWithoutTheTool() throws Exception {
+        Path maven = Files.createTempDirectory("nbfx-build-runner");
+        Files.writeString(maven.resolve("pom.xml"), "<project/>");
+        BuildActionProvider mapped = provider(List.of("./mvnw", "clean", "javafx:run"));
+        BuildActionProvider silent = provider(null);
+        List<String> markerFiles = BuildTool.detect(maven).commandLine(maven, "run");
+
+        assertEquals(List.of("clean", "javafx:run"), BuildRunner.arguments(maven, "run", mapped));
+        assertEquals(markerFiles.subList(1, markerFiles.size()), BuildRunner.arguments(maven, "run", silent));
+        assertEquals(markerFiles.subList(1, markerFiles.size()), BuildRunner.arguments(maven, "run", null));
+        assertNull(BuildRunner.arguments(Files.createTempDirectory("nbfx-no-tool"), "run", silent));
+
+        assertEquals("the tool is the one the project type builds with",
+                List.of(new BuildProcess(List.of("./mvnw", "verify", "-DskipTests"), maven)),
+                BuildRunner.processesWith(maven, List.of("verify", "-DskipTests"), mapped));
+        assertEquals(List.of(new BuildProcess(List.of(markerFiles.get(0), "verify"), maven)),
+                BuildRunner.processesWith(maven, List.of("verify"), null));
+        assertNull(BuildRunner.processesWith(Files.createTempDirectory("nbfx-no-tool"), List.of("verify"), silent));
+    }
+
+    /** The settings of a build's tool are, unless its project type has others, the properties of the project. */
+    @Test
+    public void theSettingsOfAToolAreThePropertiesOfTheProject() {
+        BuildActionProvider provider = provider(null);
+        assertNull("nothing shows them", provider.settings(dir));
+
+        List<Path> shown = new ArrayList<>();
+        MockLookup.setInstances((ProjectPropertiesDisplayer) shown::add);
+        Runnable settings = provider.settings(dir);
+        assertNotNull(settings);
+        settings.run();
+        assertEquals(List.of(dir), shown);
+    }
+
     /** Closing a project takes the re-run actions of the builds under its folder away. */
     @Test
     public void closingAProjectForgetsItsReRuns() {
@@ -383,9 +541,14 @@ public class BuildRunnerTest {
         BuildRunner.run(dir.resolve("app"), "Build app", starter);
         BuildRunner.run(dir.resolve("app").resolve("module"), "Build module", starter);
         BuildRunner.run(dir.resolve("other"), "Build other", starter);
+        BuildRunner.run(dir.resolve("app"), "install app", List.of("install"), (arguments, output, buildProgress) -> () -> {
+        });
+        assertNotNull(consoles.get(3).rerunWith);
 
         Reruns.forget(dir.resolve("app"));
 
+        assertNull(consoles.get(3).rerun);
+        assertNull(consoles.get(3).rerunWith);
         assertNull(consoles.get(0).rerun);
         assertNull(consoles.get(1).rerun);
         assertNotNull(consoles.get(2).rerun);

@@ -428,6 +428,20 @@ final class ConsolePane extends StackPane {
         }
     }
 
+    private void rerunWith() {
+        Runnable rerunWith = console.rerunWithProperty().get();
+        if (rerunWith != null && console.runProperty().get() == null) {
+            rerunWith.run();
+        }
+    }
+
+    private void toolSettings() {
+        Runnable settings = console.toolSettingsProperty().get();
+        if (settings != null) {
+            settings.run();
+        }
+    }
+
     private void stop() {
         ConsoleModel.Run run = console.runProperty().get();
         if (run != null) {
@@ -550,11 +564,9 @@ final class ConsolePane extends StackPane {
      */
     private void installContextMenu() {
         MenuItem rerun = item("CTX_Rerun", null, this::rerun);
-        // TODO needs the "run with parameters" dialog of the build tool behind the console
-        MenuItem rerunWith = todo("CTX_RerunWith", null);
+        MenuItem rerunWith = item("CTX_RerunWith", null, this::rerunWith);
         MenuItem stop = item("CTX_Stop", null, this::stop);
-        // TODO needs the options dialog page of the build tool behind the console
-        MenuItem toolSettings = todo("CTX_ToolSettings", null);
+        MenuItem toolSettings = item("CTX_ToolSettings", null, this::toolSettings);
 
         MenuItem copy = item("CTX_Copy", COPY, area::copy);
         MenuItem paste = item("CTX_Paste", PASTE, this::paste);
@@ -600,7 +612,9 @@ final class ConsolePane extends StackPane {
             closeItem.setAccelerator(OutputCommands.CLOSE.shortcut());
             ConsoleModel.Run running = console.runProperty().get();
             rerun.setDisable(running != null || console.rerunProperty().get() == null);
+            rerunWith.setDisable(running != null || console.rerunWithProperty().get() == null);
             stop.setDisable(running == null || !running.canStop());
+            toolSettings.setDisable(console.toolSettingsProperty().get() == null);
             wrap.setSelected(settings.wrapTextProperty().get());
             copy.setDisable(!area.hasNonEmptySelection());
             paste.setDisable(input() == null);

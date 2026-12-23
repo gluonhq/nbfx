@@ -21,6 +21,7 @@ package org.netbeans.modules.nbfx.ide.project.customizer;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import javafx.event.ActionEvent;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
@@ -84,7 +85,11 @@ public final class CustomizerDialog {
 
         SplitPane split = new SplitPane(categories, content);
         split.setDividerPositions(0.3);
+        SplitPane.setResizableWithParent(categories, false);
         dialog.getDialogPane().setContent(split);
+        dialog.getDialogPane().getStyleClass().add("project-customizer");
+        dialog.getDialogPane().getStylesheets().add(
+                Objects.requireNonNull(CustomizerDialog.class.getResource("customizer.css")).toExternalForm());
         dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.APPLY, ButtonType.CANCEL);
 
         Node okButton = dialog.getDialogPane().lookupButton(ButtonType.OK);

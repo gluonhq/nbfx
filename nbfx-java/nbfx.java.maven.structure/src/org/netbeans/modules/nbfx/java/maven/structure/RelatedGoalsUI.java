@@ -252,7 +252,12 @@ final class RelatedGoalsUI extends BorderPane implements ScanningPanel<RelatedGo
         }
         Path dir = directory.toPath();
         String consoleName = title + " " + ProjectUtils.getInformation(result.project()).getDisplayName();
-        BuildRunner.run(dir, consoleName, (output, progress) -> MavenGoals.start(dir, goals, properties, output, progress));
+        // As arguments of mvn, the properties before the goals: what Re-run With offers to change.
+        List<String> arguments = new ArrayList<>();
+        properties.forEach((name, value) -> arguments.add("-D" + name + "=" + value));
+        arguments.addAll(goals);
+        BuildRunner.run(dir, consoleName, arguments,
+                (with, output, progress) -> MavenGoals.start(dir, with, output, progress));
     }
 
     static String message(String key, Object... args) {

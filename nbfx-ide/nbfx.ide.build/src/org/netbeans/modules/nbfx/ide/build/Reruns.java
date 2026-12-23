@@ -30,42 +30,76 @@ import org.netbeans.api.nbfx.project.ProjectRegistry;
 import org.openide.util.Lookup;
 
 /**
- * The <em>Re-run</em> actions the build runner gives the consoles, and their end: a console outlives
+ * The actions the build runner gives the consoles - <em>Re-run</em>, <em>Re-run with Different
+ * Parameters</em>, the settings of the build tool -, and their end: a console outlives
  * the build that filled it, and its re-run action whatever started the build, so closing a project
  * takes the re-run actions of the builds under its folder away, and with them what they hold.
  */
 final class Reruns {
 
-    /** The folder each console's re-run action builds in; the consoles are not kept alive by it. */
-    private static final Map<ConsolePanel, Path> FOLDERS = new WeakHashMap<>();
+    /** The folder each console's actions build in, and the build they are of; the consoles are not kept alive by it. */
+    private static final Map<ConsolePanel, Build> FOLDERS = new WeakHashMap<>();
+
+    /** A build that filled a console: the folder, and what tells it from the next build of the console. */
+    private record Build(Path folder, Object id) {
+    }
     private static boolean listening;
 
     private Reruns() {
     }
 
-    /** Gives {@code console} the action running the build in {@code dir} again. */
-    static void set(ConsolePanel console, Path dir, Runnable rerun) {
+    /**
+     * Gives {@code console} the actions of a build in {@code dir} that starts: {@code rerun}
+     * runs it again, {@code settings} shows the settings of its tool, and it has none to run it
+     * with other parameters until {@link #setRerunWith} gives one.
+     *
+     * @return what names this build of the console, for {@link #setRerunWith}
+     */
+    static Object set(ConsolePanel console, Path dir, Runnable rerun, Runnable settings) {
+        Object id = new Object();
         synchronized (FOLDERS) {
-            FOLDERS.put(console, dir.toAbsolutePath().normalize());
+            FOLDERS.put(console, new Build(dir.toAbsolutePath().normalize(), id));
             listen();
         }
         console.setRerun(rerun);
+        console.setRerunWith(null);
+        console.setToolSettings(settings);
+        return id;
     }
 
-    /** Takes the re-run action away from every console whose build is in or under {@code root}. */
+    /**
+     * Gives {@code console} the action running the build {@code id} with other parameters, unless
+     * the console has started another build or lost its actions since: the arguments of a build
+     * are found while it runs, and may come late.
+     */
+    static void setRerunWith(ConsolePanel console, Object id, Runnable rerunWith) {
+        synchronized (FOLDERS) {
+            Build build = FOLDERS.get(console);
+            if (build == null || build.id() != id) {
+                return;
+            }
+            console.setRerunWith(rerunWith);
+        }
+    }
+
+    /** Takes the actions away from every console whose build is in or under {@code root}. */
     static void forget(Path root) {
         Path folder = root.toAbsolutePath().normalize();
         List<ConsolePanel> consoles = new ArrayList<>();
         synchronized (FOLDERS) {
             FOLDERS.entrySet().removeIf(entry -> {
-                if (entry.getValue().startsWith(folder)) {
+                if (entry.getValue().folder().startsWith(folder)) {
                     consoles.add(entry.getKey());
                     return true;
                 }
                 return false;
             });
         }
-        consoles.forEach(console -> console.setRerun(null));
+        consoles.forEach(console -> {
+            console.setRerun(null);
+            console.setRerunWith(null);
+            console.setToolSettings(null);
+        });
     }
 
     /** Follows the open projects, once there is a registry of them. */
