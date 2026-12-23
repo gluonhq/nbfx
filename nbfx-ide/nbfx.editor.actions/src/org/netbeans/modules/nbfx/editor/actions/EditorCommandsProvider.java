@@ -26,7 +26,6 @@ import org.netbeans.api.nbfx.editor.EditorDocument;
 
 import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 import java.util.logging.Logger;
 
 import javafx.beans.value.ObservableValue;
@@ -79,30 +78,4 @@ public class EditorCommandsProvider implements CommandsProvider {
                 new UncommentLinesCommand(activeDocument));
     }
 
-    @Override
-    public Optional<Command> createScoped(String id, ObservableValue<EditorDocument> activeDocument) {
-        if (context == null || activeDocument == null) {
-            return Optional.empty();
-        }
-        Command command = switch (id) {
-            case ActionIds.SAVE -> new SaveCommand(activeDocument);
-            case ActionIds.CUT -> new CutCommand(activeDocument);
-            case ActionIds.COPY -> new CopyCommand(activeDocument);
-            case ActionIds.PASTE -> new PasteCommand(activeDocument);
-            case ActionIds.UNDO -> new UndoCommand(activeDocument);
-            case ActionIds.REDO -> new RedoCommand(activeDocument);
-            case ActionIds.FIND -> new FindCommand(activeDocument);
-            case ActionIds.REPLACE -> new ReplaceCommand(activeDocument);
-            case ActionIds.FIND_NEXT -> new FindNextCommand(activeDocument);
-            case ActionIds.FIND_PREVIOUS -> new FindPreviousCommand(activeDocument);
-            case ActionIds.FIND_SELECTION -> new FindSelectionCommand(activeDocument);
-            case ActionIds.TOGGLE_SEARCH_HIGHLIGHT -> new ToggleSearchHighlightCommand(activeDocument);
-            case ActionIds.SHIFT_LINE_LEFT -> new ShiftLineLeftCommand(activeDocument);
-            case ActionIds.SHIFT_LINE_RIGHT -> new ShiftLineRightCommand(activeDocument);
-            case ActionIds.COMMENT_LINES -> new CommentLinesCommand(activeDocument);
-            case ActionIds.UNCOMMENT_LINES -> new UncommentLinesCommand(activeDocument);
-            default -> null;
-        };
-        return Optional.ofNullable(command);
-    }
 }

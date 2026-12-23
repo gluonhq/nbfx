@@ -47,8 +47,9 @@ public final class GitCommandsProvider implements CommandsProvider {
         // As in the menus: of a branch that is checked out, from or to a remote.
         ObservableValue<Boolean> noBranchOrRemote = selection.noRemoteProperty().or(selection.noBranchProperty());
         return List.of(new SelectGitCommand(),
-                // TODO(#275): Show Annotations before Show History, as NetBeans has it, once it
-                // is done: not on the bar until then.
+                // Of one file: who changed each of its lines, beside their numbers, until chosen again.
+                new GitCommand(GitCommand.SHOW_ANNOTATIONS, "Git.annotations.menu", GitIcons.ANNOTATE,
+                        actions::showAnnotations, selection.nothingToAnnotateProperty(), selection.annotatedProperty()),
                 new GitCommand(GitCommand.SHOW_HISTORY, "Git.history.menu", GitIcons.SHOW_HISTORY,
                         actions::showHistory, unversioned),
                 // These, Add and Diff are of what Diff compares, and there while there is that: the
@@ -112,6 +113,9 @@ public final class GitCommandsProvider implements CommandsProvider {
                 new GitCommand(GitCommand.CONFIGURATION, "Git.config.open", GitIcons.CONFIGURATION,
                         actions::openConfiguration, unversioned),
                 new GitCommand(GitCommand.STASH, "Git.stash.save", GitIcons.STASH, actions::stash,
-                        unversioned));
+                        unversioned),
+                // Of one file in conflict, as its repository was last read.
+                new GitCommand(GitCommand.RESOLVE_CONFLICTS, "Git.resolve.menu", GitIcons.RESOLVE_CONFLICTS,
+                        actions::resolveConflicts, selection.nothingToResolveProperty()));
     }
 }

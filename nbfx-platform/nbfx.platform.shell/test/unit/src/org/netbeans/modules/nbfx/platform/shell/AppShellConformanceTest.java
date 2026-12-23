@@ -81,6 +81,14 @@ public class AppShellConformanceTest {
     }
 
     @Test
+    public void shellRuntimeHasNoProductYamlTooling() {
+        assertThrows(ClassNotFoundException.class, () ->
+                Class.forName("org.netbeans.modules.nbfx.platform.product.ProductDescriptorLoader"));
+        assertThrows(ClassNotFoundException.class, () ->
+                Class.forName("org.snakeyaml.engine.v2.api.Load"));
+    }
+
+    @Test
     public void defaultShellApplicationStarts() throws InterruptedException {
         JavaFxTestSupport.onFx(() -> {
             ShellApplication application = new ShellApplication();

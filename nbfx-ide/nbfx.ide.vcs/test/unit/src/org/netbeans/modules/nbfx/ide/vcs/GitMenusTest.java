@@ -76,8 +76,9 @@ public class GitMenusTest {
         Menu menu = contextMenu(source);
         assertEquals("Git", menu.getText());
         // Of a folder too: the diff of the files changed in it.
-        assertEquals(java.util.Arrays.asList("Show Changes", "Diff", "Add", "Commit...", "Checkout", "Revert/Recover", "Show History",
-                "Ignore", "Patches", null,
+        assertEquals(java.util.Arrays.asList("Show Changes", "Diff", "Add", "Commit...", "Checkout", "Revert/Recover",
+                "Show Annotations", "Show History",
+                "Resolve Conflicts", "Ignore", "Patches", null,
                 "Branch/Tag", "Remote", null, "Repository", null, "Shelve Changes"), texts(menu));
         assertTrue(menu.getItems().get(1).isVisible());
     }
@@ -144,17 +145,18 @@ public class GitMenusTest {
             return created;
         });
 
-        assertEquals(java.util.Arrays.asList("Show Changes", "Diff", "Add", "Commit...", "Checkout", "Revert/Recover", "Show History",
-                "Ignore", "Patches", null,
+        assertEquals(java.util.Arrays.asList("Show Changes", "Diff", "Add", "Commit...", "Checkout", "Revert/Recover",
+                "Show Annotations", "Show History",
+                "Resolve Conflicts", "Ignore", "Patches", null,
                 "Branch/Tag", "Remote", null, "Repository", null, "Shelve Changes", "Git"),
                 items.stream().map(MenuItem::getText).toList());
         // Neither the entries of a repository nor what parts them.
         for (MenuItem ofARepository : items.subList(0, 16)) {
             assertFalse(String.valueOf(ofARepository.getText()), ofARepository.isVisible());
         }
-        assertEquals(List.of("Repository Browser", "Open Configuration"), texts((Menu) items.get(13)));
-        assertTrue(items.get(16).isVisible());
-        assertEquals(List.of("Initialize Repository..."), texts((Menu) items.get(16)));
+        assertEquals(List.of("Repository Browser", "Open Configuration"), texts((Menu) items.get(15)));
+        assertTrue(items.get(18).isVisible());
+        assertEquals(List.of("Initialize Repository..."), texts((Menu) items.get(18)));
     }
 
     @Test

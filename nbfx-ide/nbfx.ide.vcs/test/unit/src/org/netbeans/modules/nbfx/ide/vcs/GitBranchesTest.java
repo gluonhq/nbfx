@@ -424,22 +424,59 @@ public class GitBranchesTest {
         GitRepositoryInfo info = GitRefs.read(root);
         GitBrowserActions actions = new GitBrowserActions(() -> { });
 
-        List<MenuItem> active = JavaFxTestSupport.onFx(() -> actions.items(info, local(info, main)));
+        // Without the line between what changes the repository and what only shows it.
+        List<MenuItem> active = JavaFxTestSupport.onFx(() -> actions.items(info, local(info, main))).stream()
+                .filter(item -> !(item instanceof javafx.scene.control.SeparatorMenuItem)).toList();
         Branch topic = remote("origin/topic");
-        List<MenuItem> remote = JavaFxTestSupport.onFx(() -> actions.items(info, topic));
+        List<MenuItem> remote = JavaFxTestSupport.onFx(() -> actions.items(info, topic)).stream()
+                .filter(item -> !(item instanceof javafx.scene.control.SeparatorMenuItem)).toList();
 
         assertEquals(List.of("Checkout Revision...", "Create Branch...", "Create Tag...", "Merge Revision...",
-                "Rename Branch...", "Delete Branch..."), active.stream().map(MenuItem::getText).toList());
+                "Rename Branch...", "Delete Branch...", "Show History"), active.stream().map(MenuItem::getText).toList());
         // The branch that is checked out is neither merged into itself nor deleted.
-        assertEquals(List.of(false, false, false, true, false, true), active.stream().map(MenuItem::isDisable).toList());
+        assertEquals(List.of(false, false, false, true, false, true, false),
+                active.stream().map(MenuItem::isDisable).toList());
         // A remote branch has its name from the remote.
-        assertEquals(List.of(false, false, false, false, true, false), remote.stream().map(MenuItem::isDisable).toList());
+        assertEquals(List.of(false, false, false, false, true, false, false),
+                remote.stream().map(MenuItem::isDisable).toList());
 
         GitRefsTest.git(root, "tag", "v1.0");
         Tag tag = tag("v1.0");
-        List<MenuItem> ofTag = JavaFxTestSupport.onFx(() -> actions.items(info, tag));
-        assertEquals(List.of("Show Details", "Checkout Revision...", "Create Branch...", "Merge Revision...", "Delete Tag..."),
-                ofTag.stream().map(MenuItem::getText).toList());
+        List<MenuItem> ofTag = JavaFxTestSupport.onFx(() -> actions.items(info, tag)).stream()
+                .filter(item -> !(item instanceof javafx.scene.control.SeparatorMenuItem)).toList();
+        assertEquals(List.of("Show Details", "Checkout Revision...", "Create Branch...", "Merge Revision...", "Delete Tag...",
+                "Show History"), ofTag.stream().map(MenuItem::getText).toList());
+
+        // Show History: of the repository, as the branch, the remote branch or the tag has it,
+        // in one tab; and nothing is checked out for it.
+        org.netbeans.junit.MockServices.setServices(GitHistoryViewTest.Content.class);
+        GitHistoryViewTest.Content.OPENED.clear();
+        try {
+            String head = GitRefsTest.git(root, "rev-parse", "--abbrev-ref", "HEAD");
+            JavaFxTestSupport.onFx(() -> remote.get(remote.size() - 1).fire());
+            assertEquals(1, GitHistoryViewTest.Content.OPENED.size());
+            GitHistoryDocument history = (GitHistoryDocument) GitHistoryViewTest.Content.OPENED.get(0);
+            JavaFxTestSupport.onFx(() -> {
+                assertEquals("", history.scope().path());
+                assertEquals("origin/topic", history.pane().option("branch").getText());
+                assertEquals("origin/topic", history.pane().searched().revision());
+                // Said where it is searched from: the options are opened.
+                assertTrue(history.pane().options().isExpanded());
+                ofTag.get(ofTag.size() - 1).fire();
+                assertEquals("v1.0", history.pane().searched().revision());
+                active.get(active.size() - 1).fire();
+                assertEquals(main, history.pane().searched().revision());
+            });
+            // The same tab each time, brought to the front.
+            assertEquals(3, GitHistoryViewTest.Content.OPENED.size());
+            assertEquals(1, GitHistoryViewTest.Content.OPENED.stream().distinct().count());
+            assertEquals(head, GitRefsTest.git(root, "rev-parse", "--abbrev-ref", "HEAD"));
+        } finally {
+            JavaFxTestSupport.onFx(() -> List.copyOf(GitHistoryViewTest.Content.OPENED).stream().distinct()
+                    .forEach(org.netbeans.api.nbfx.editor.EditorDocument::dispose));
+            GitHistoryViewTest.Content.OPENED.clear();
+            org.netbeans.junit.MockServices.setServices();
+        }
         assertFalse(ofTag.stream().anyMatch(MenuItem::isDisable));
 
         // The repository: what is done with all of it, and with what is checked out.

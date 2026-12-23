@@ -596,12 +596,6 @@ public class DefaultShellRegionHostTest {
         public Collection<org.netbeans.api.nbfx.actions.Command> getCommands() {
             return List.copyOf(commands.values());
         }
-
-        @Override
-        public Optional<org.netbeans.api.nbfx.actions.Command> createScoped(String id,
-                ObservableValue<EditorDocument> activeDocument) {
-            return Optional.empty();
-        }
     }
 
     private static class TestContribution implements ShellContribution {

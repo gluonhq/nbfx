@@ -208,6 +208,12 @@ final class DiffDocument implements EditorDocument {
         return editable.getReadOnlyProperty();
     }
 
+    /** As its content says: a merge is saved though nothing is typed in it. */
+    @Override
+    public boolean isSaveable() {
+        return content.isSaveable();
+    }
+
     /** Of the text the keyboard is in: the caret one sees, not that of a side that is not shown. */
     @Override
     public ObservableValue<CaretInfo> caretInfoProperty() {

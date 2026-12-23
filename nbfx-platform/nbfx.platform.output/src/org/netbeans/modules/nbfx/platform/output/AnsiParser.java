@@ -28,6 +28,19 @@ package org.netbeans.modules.nbfx.platform.output;
  * The style and a sequence cut short are kept from one {@link #feed} to the next, as a writer
  * sends its text in pieces. A sequence that a line break or another control character interrupts
  * is given up, so one that never ends does not swallow the text after it. Not thread-safe.
+ * <p>
+ * Its limits, by choice:
+ * <ul>
+ * <li>A sequence starts with ESC. The control characters of 8 bits that stand for ESC and the
+ * character after it (U+0080 to U+009F, as U+009B for {@code ESC [}) are not read: they are not
+ * used in text that is UTF-8, which is what is written to a console, and are left in the text
+ * as any other character.</li>
+ * <li>An SGR sequence with more than {@value #MAX_PARAMETERS} characters of parameters is
+ * dropped whole and changes no style: no writer sends one.</li>
+ * <li>A console has one parser, and so one style, for all that is written to it: a colour the
+ * output stream of a process sets and does not reset is also that of what its error stream
+ * writes next.</li>
+ * </ul>
  */
 final class AnsiParser {
 

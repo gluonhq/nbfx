@@ -187,6 +187,28 @@
             </description>
             <class package="org.netbeans.api.nbfx.actions" name="ActionIds"/>
         </change>
+        <change id="actions.context-scoped">
+            <api name="netbeansfx_actions"/>
+            <summary>Remove editor-document-specific scoped provider methods.</summary>
+            <version major="2" minor="9"/>
+            <date day="21" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="no" deletion="yes" modification="no" binary="incompatible" source="incompatible" semantic="incompatible"/>
+            <description>
+                Removes <code>ActionRegistry.createScoped(String, ObservableValue&lt;EditorDocument&gt;)</code>
+                and <code>CommandsProvider.createScoped(String, ObservableValue&lt;EditorDocument&gt;)</code>.
+                Scoped command views are resolved through <code>ActionRegistry.resolve(String, Lookup)</code>
+                and <code>Command.forContext(Lookup)</code>, so a window or clicked-node context is
+                just a lookup and no API type names an editor document. Commands and providers that
+                need per-window or per-selection behavior supply a changing lookup (for example a
+                <code>ProxyLookup</code> over the active document) and resolve against it.
+                <code>Command.scopesToActiveDocument()</code> lets document-bound commands opt into
+                the window document first while focus-driven commands keep using the global
+                context.
+            </description>
+            <class package="org.netbeans.api.nbfx.actions" name="ActionRegistry"/>
+            <class package="org.netbeans.api.nbfx.actions" name="CommandsProvider"/>
+        </change>
         <change id="command.category">
             <api name="netbeansfx_actions"/>
             <summary>A command can say under which name it is listed.</summary>
