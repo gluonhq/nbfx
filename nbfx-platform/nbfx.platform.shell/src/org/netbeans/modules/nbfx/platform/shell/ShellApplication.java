@@ -59,6 +59,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import javafx.application.Application;
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Node;
@@ -81,15 +82,14 @@ import org.netbeans.api.nbfx.view.ApplicationMenu;
 import org.netbeans.api.nbfx.view.ViewProvider;
 import org.netbeans.api.nbfx.views.PaneKind;
 import org.netbeans.api.nbfx.views.ViewContent;
+import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.api.nbfx.content.Content;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.modules.nbfx.platform.launcher.Budget;
-import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
 import org.netbeans.spi.nbfx.shell.WindowPane;
 import org.netbeans.spi.nbfx.shell.WindowPaneContext;
 import org.netbeans.spi.nbfx.shell.WindowPaneProvider;
 import org.netbeans.modules.nbfx.platform.docking.DockArea;
-import org.netbeans.modules.nbfx.platform.product.ProductComposition;
 import org.netbeans.api.nbfx.docking.DockPolicy;
 import org.netbeans.api.nbfx.shell.ActiveWindowContext;
 import org.netbeans.api.nbfx.shell.DockWindow;
@@ -130,6 +130,8 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     private static final double MAXIMIZED_TOLERANCE = 4;
 
     private Stage stage;
+    /** The platform theme manager installed for this standalone shell. */
+    private ThemeManager themeManager;
     /** The window system driving the main-window lifecycle; {@code null} when none is registered. */
     private WindowSystem windowSystem;
     /** Whether the window system reached the SHOWN phase, so {@link WindowSystem#save()} is legal. */
@@ -187,10 +189,9 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             () -> Lookup.getDefault().lookupAll(DockPolicy.class),
             this::snapshot, appState, this::effectiveShellLookup, CloseConfirmation::confirmClose);
     private FocusController focusController = new FocusController();
-    /** Binds view tab open/close to this shell's content manager. */
-    private NbfxTabPane.ViewLifecycle viewLifecycle;
-    /** Binds editor tab open/close to this shell's content manager. */
-    private NbfxTabPane.EditorLifecycle editorLifecycle;
+    /** Binds view/editor tab lifecycles to this shell's content manager. */
+    private final ShellContentLifecycles contentLifecycles =
+            new ShellContentLifecycles(contentManager);
 
     @Override
     public final void start(Stage stage) {
@@ -199,15 +200,36 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         this.stage = stage;
         bindViewContentLifecycle();
         bindEditorContentLifecycle();
-        NbfxTheme.install();
+        themeManager = Lookup.getDefault().lookup(ThemeManager.class);
+        if (themeManager == null) {
+            unbindContentLifecycles();
+            throw new IllegalStateException("ThemeManager service is required by the shell");
+        }
+        try {
+            themeManager.install();
+        } catch (RuntimeException | Error ex) {
+            unbindContentLifecycles();
+            themeManager = null;
+            throw ex;
+        }
         try {
             prepare();
         } catch (RuntimeException | Error ex) {
             unbindContentLifecycles();
+            themeManager.dispose();
+            themeManager = null;
             throw ex;
         }
         Lookup shellLookup = shellLookup();
-        product = ProductComposition.resolve(shellLookup).orElse(null);
+        try {
+            product = ProductComposition.resolve(shellLookup).orElse(null);
+            WindowThemePolicy.configure(themeManager, shellLookup, product);
+        } catch (RuntimeException | Error ex) {
+            unbindContentLifecycles();
+            themeManager.dispose();
+            themeManager = null;
+            throw ex;
+        }
         Lookup contextLookup = withProduct(shellLookup);
         WindowComposition composition = WindowCompositionResolver.resolve(shellLookup, product);
         WindowPaneContext paneContext = new WindowPaneContext(contextLookup, composition.panes(), this,
@@ -316,26 +338,30 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
                 throw ex;
             }
         }
+        branding = ShellBranding.select(context.lookup()).orElse(null);
         if (product != null) {
             ProductAppearance.applyRoot(product, root);
-        } else {
-            branding = ShellBranding.select(context.lookup()).orElse(null);
-            if (branding != null) {
-                root.getStyleClass().addAll(branding.rootStyleClasses());
-            }
+        } else if (branding != null) {
+            root.getStyleClass().addAll(branding.rootStyleClasses());
         }
 
         Scene scene = new Scene(root, AppState.DEFAULT_WIDTH, AppState.DEFAULT_HEIGHT);
         scene.getStylesheets().add(NbfxTabPane.stylesheet());
-        NbfxTheme.apply(scene);
+        themeManager.attach(scene);
         if (product != null) {
-            ProductAppearance.applyScene(product, scene);
-            ProductAppearance.applyStage(product, stage);
+            Lookup resourceLookup = resourceLookup();
+            ProductAppearance.applyScene(product, scene, resourceLookup);
+            ProductAppearance.applyStage(product, stage, resourceLookup);
         } else if (branding != null) {
             scene.getStylesheets().addAll(branding.sceneStylesheets());
             if (!branding.icons().isEmpty()) {
                 stage.getIcons().setAll(branding.icons());
             }
+        }
+        // Product metadata owns static window identity; branding remains the behavioral overlay
+        // for hooks Product has no fields for (live title, minimum size, empty-editor text and
+        // disposal) whether or not a product is registered.
+        if (branding != null) {
             if (branding.minimumWidth() > 0) {
                 stage.setMinWidth(branding.minimumWidth());
             }
@@ -347,11 +373,15 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         stage.setScene(scene);
         if (product == null) {
             stage.setTitle(branding == null ? ShellBranding.DEFAULT_APPLICATION_NAME : branding.title(context));
-            if (branding != null) {
-                ObservableValue<String> title = branding.titleProperty(context);
-                if (title != null) {
-                    titleSubscription = title.subscribe(stage::setTitle);
-                }
+        }
+        if (branding != null) {
+            ObservableValue<String> title = branding.titleProperty(context);
+            if (title != null) {
+                String baseTitle = stage.getTitle();
+                ChangeListener<String> onTitle = (observable, oldTitle, newTitle) ->
+                        stage.setTitle(newTitle == null ? baseTitle : newTitle);
+                title.addListener(onTitle);
+                titleSubscription = () -> title.removeListener(onTitle);
             }
         }
         stage.setOnCloseRequest(event -> {
@@ -424,20 +454,16 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             activeComponentFocusSubscription = null;
         }
         shutdownWithoutConfirmation();
-        if (titleSubscription != null) {
-            titleSubscription.unsubscribe();
-            titleSubscription = null;
-        }
-        if (branding != null) {
-            branding.dispose();
-            branding = null;
-        }
+        disposeBranding();
         closeShellFrame();
         shellContext = null;
         product = null;
         applicationMenuInstalled = false;
         ShellWindowProviderService.set(null);
-        NbfxTheme.dispose();
+        if (themeManager != null) {
+            themeManager.dispose();
+            themeManager = null;
+        }
         disposePanes();
         stopping();
         if (dockRuntime != null) {
@@ -448,15 +474,20 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         LifecycleManager.getDefault().exit();
     }
 
+    /** Releases branding hooks; called on shell shutdown and kept package-visible for tests. */
+    void disposeBranding() {
+        if (titleSubscription != null) {
+            titleSubscription.unsubscribe();
+            titleSubscription = null;
+        }
+        if (branding != null) {
+            branding.dispose();
+            branding = null;
+        }
+    }
+
     void unbindContentLifecycles() {
-        if (viewLifecycle != null) {
-            NbfxTabPane.removeViewLifecycle(viewLifecycle);
-            viewLifecycle = null;
-        }
-        if (editorLifecycle != null) {
-            NbfxTabPane.removeEditorLifecycle(editorLifecycle);
-            editorLifecycle = null;
-        }
+        contentLifecycles.unbind();
     }
 
     private void closeShellFrame() {
@@ -662,6 +693,15 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         return new ProxyLookup(Lookups.fixed(this, windowManager, contentManager), Lookup.getDefault());
     }
 
+    /**
+     * Lookup used to resolve product/layout resource references through module class loaders.
+     * Production resolves modules from the global lookup; tests can override with an explicit
+     * module fixture without starting the module system.
+     */
+    protected Lookup resourceLookup() {
+        return Lookup.getDefault();
+    }
+
     /** The shell lookup with the resolved product metadata published for contexts and providers. */
     private Lookup effectiveShellLookup() {
         return withProduct(shellLookup());
@@ -688,33 +728,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
      * {@link ViewProvider#viewClosed()}.
      */
     void bindViewContentLifecycle() {
-        viewLifecycle = new NbfxTabPane.ViewLifecycle() {
-            @Override
-            public void viewOpened(ViewProvider view) {
-                contentManager.open(new ViewContent(view));
-            }
-
-            @Override
-            public void viewClosed(ViewProvider view) {
-                closeViewContent(view);
-            }
-
-            @Override
-            public void viewWindowClosed(ViewProvider view) {
-                closeViewContent(view);
-            }
-
-            private void closeViewContent(ViewProvider view) {
-                Content content = new ViewContent(view);
-                Content open = contentManager.find(content.id()).orElse(null);
-                if (open != null) {
-                    contentManager.close(open);
-                } else {
-                    view.viewClosed();
-                }
-            }
-        };
-        NbfxTabPane.addViewLifecycle(viewLifecycle);
+        contentLifecycles.bindView();
     }
 
     /**
@@ -722,42 +736,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
      * lifecycle. A close without a matching open content falls back to unregistering the document.
      */
     void bindEditorContentLifecycle() {
-        editorLifecycle = new NbfxTabPane.EditorLifecycle() {
-            @Override
-            public void editorOpened(EditorDocument document) {
-                contentManager.open(new EditorContent(document));
-            }
-
-            @Override
-            public void editorClosed(EditorDocument document) {
-                // A tab that was just closed may already be on its way back: the document must
-                // keep its content until the new tab is attached.
-                if (NbfxTabPane.isShownOrArriving(document)) {
-                    return;
-                }
-                closeEditorContent(document);
-            }
-
-            @Override
-            public void editorWindowClosed(EditorDocument document) {
-                closeEditorContent(document);
-            }
-
-            private void closeEditorContent(EditorDocument document) {
-                Content content = new EditorContent(document);
-                Content open = contentManager.find(content.id()).orElse(null);
-                if (open != null) {
-                    contentManager.close(open);
-                } else {
-                    org.netbeans.api.nbfx.editor.EditorContext context =
-                            org.openide.util.Lookup.getDefault().lookup(org.netbeans.api.nbfx.editor.EditorContext.class);
-                    if (context != null) {
-                        context.unregister(document);
-                    }
-                }
-            }
-        };
-        NbfxTabPane.addEditorLifecycle(editorLifecycle);
+        contentLifecycles.bindEditor();
     }
 
     /**

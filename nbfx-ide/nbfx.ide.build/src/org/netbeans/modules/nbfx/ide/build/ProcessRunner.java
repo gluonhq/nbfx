@@ -47,11 +47,14 @@ import org.openide.util.NbBundle;
 final class ProcessRunner {
 
     /**
-     * An escape sequence: a control one, {@code ESC [ ... m} and the like; a string up to its
-     * terminator, such as the title of a window or a hyperlink; any other, of two or more characters.
+     * An escape sequence, by the rules of the Output window, so that what is asked the kind of
+     * is the line as shown: a control one, {@code ESC [ ... m} and the like; a string up to its
+     * terminator, such as the title of a window or a hyperlink; any other, of two or more
+     * characters. One that its line cuts short is dropped as far as it goes: a string with no
+     * terminator to the end of the line, or to the escape sequence that interrupts it.
      */
     private static final Pattern ESCAPE_SEQUENCE = Pattern.compile(
-            "\u001B(?:\\[[0-?]*[ -/]*[@-~]|[\\]PX^_][^\u0007\u001B]*(?:\u0007|\u001B\\\\)|[ -/]*[0-~])");
+            "\u001B(?:\\[[ -?]*[@-~]?|[\\]PX^_][^\u0007\u001B\n]*(?:\u0007|\u001B\\\\)?|[ -/]*[0-~]?)");
 
     /** {@code line} without its escape sequences: what it says, however its writer coloured it. */
     static String plain(String line) {

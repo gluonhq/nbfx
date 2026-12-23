@@ -184,6 +184,19 @@ public interface EditorDocument extends Lookup.Provider {
     ReadOnlyBooleanProperty editableProperty();
 
     /**
+     * Whether what is not saved in this document can be saved by now: what who closes it asks
+     * before offering to. By default what {@link #editableProperty()} has - a text that takes
+     * no edits, locked after it was changed on disk under them, cannot be written. A document
+     * that is changed otherwise than by typing in it - by choices made in it - says for itself.
+     *
+     * @return whether {@link #save()} can be asked for
+     * @since 1.16
+     */
+    default boolean isSaveable() {
+        return editableProperty().get();
+    }
+
+    /**
      * The live caret position and selection size of this document, so the UI (typically the status
      * bar) can follow the caret as it moves. The value is {@code null} when there is no caret.
      *
@@ -511,6 +524,22 @@ public interface EditorDocument extends Lookup.Provider {
      * @since 1.4
      */
     default void setLineBands(List<LineBand> bands) {
+    }
+
+    /**
+     * Says {@code notes} of their lines in the gutter, each beside the number of its line, in the
+     * place of those set before; an empty list takes the column away. The notes belong to this
+     * view of the document, and follow their lines as the text is edited: a line that is typed
+     * above them moves them down. They are shown with the line numbers or without, and beside
+     * the glyph of a line that has one. Each is a descendant of {@link #getNode()} with style
+     * class {@code line-note}; one that has something to do when clicked is a button to a screen
+     * reader, named by its line and its text. Must be called on the JavaFX Application Thread.
+     * The default does nothing.
+     *
+     * @param notes the notes to show, one for a line at most: of two, the first is shown
+     * @since 1.15
+     */
+    default void setLineNotes(List<LineNote> notes) {
     }
 
     /**

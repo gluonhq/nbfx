@@ -145,7 +145,11 @@ public final class ActionIds {
     /** Shows and selects the Output view (Window menu). */
     public static final String SELECT_OUTPUT = "selectOutput";
 
-    /** Output window: shows only the lines of the active console that have a text, in a filter bar. */
+    /**
+     * Output window: shows only the lines of the active console that have a text, in a filter bar.
+     *
+     * @since 2.10
+     */
     public static final String OUTPUT_FILTER = "outputFilter";
 
     /** Output window: wraps the lines of the consoles, or stops wrapping them. Acts on the active console. */

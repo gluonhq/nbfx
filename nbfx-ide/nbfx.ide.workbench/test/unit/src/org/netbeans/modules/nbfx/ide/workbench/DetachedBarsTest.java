@@ -402,10 +402,5 @@ public class DetachedBarsTest extends NbTestCase {
         public Collection<Command> getCommands() {
             return commands.values();
         }
-
-        @Override
-        public Optional<Command> createScoped(String id, ObservableValue<EditorDocument> activeDocument) {
-            return Optional.empty();
-        }
     }
 }

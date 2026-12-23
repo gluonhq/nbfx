@@ -79,6 +79,18 @@
     <!-- release targets: rat, release-src, release-bin, release-sign, release-verify, release -->
     <import file="release/release.xml"/>
 
+    <!-- ProductDescriptorTool runs on the built module jars only; it is build tooling, not part
+         of the shell runtime classpath. Build once with `ant build` before using the targets. -->
+    <path id="nbfx.product.tool.classpath">
+        <fileset dir="${nbfx.sub.dir}/nbbuild/netbeans">
+            <include name="nbfx-platform/modules/org-netbeans-modules-nbfx-platform-product.jar"/>
+            <include name="nbfx-platform/modules/org-netbeans-modules-nbfx-api-product.jar"/>
+            <include name="nbfx-platform/modules/org-netbeans-modules-nbfx-api-resources.jar"/>
+            <include name="ide/modules/org-netbeans-libs-snakeyaml_engine.jar"/>
+            <include name="ide/modules/ext/snakeyaml-engine.jar"/>
+        </fileset>
+    </path>
+
     <!-- list of the cluster dirs, also as ${nbfx.cluster.1}..${nbfx.cluster.N} is not
          available in plain Ant, so the macros below are invoked explicitly. -->
 
@@ -683,6 +695,50 @@ metabuild.hash=${nbfx.nbbuild.hash}
         </antcall>
     </target>
 
+    <!-- Product metadata build tooling. The descriptor tool lives in platform.product and runs
+         on the built module jars; a product module compiles against the generated API-only
+         provider source, never against platform.product. -->
+
+    <target name="-product-tool-check" depends="bootstrap">
+        <fail message="Product tool modules are not built; run 'ant build' first">
+            <condition>
+                <not><available file="${nbfx.sub.dir}/nbbuild/netbeans/nbfx-platform/modules/org-netbeans-modules-nbfx-platform-product.jar"/></not>
+            </condition>
+        </fail>
+    </target>
+
+    <target name="-product-descriptor-check" depends="-product-tool-check">
+        <fail unless="product.descriptor"
+              message="Set -Dproduct.descriptor=/path/to/product.yaml"/>
+    </target>
+
+    <target name="product-validate" depends="-product-descriptor-check"
+            description="Validate a product.yaml descriptor (-Dproduct.descriptor=...)">
+        <java classname="org.netbeans.modules.nbfx.platform.product.ProductDescriptorTool"
+              fork="true" failonerror="true">
+            <classpath refid="nbfx.product.tool.classpath"/>
+            <arg value="validate"/>
+            <arg file="${product.descriptor}"/>
+        </java>
+    </target>
+
+    <target name="product-generate" depends="-product-descriptor-check"
+            description="Generate an API-only ProductProvider from product.yaml (-Dproduct.descriptor=... -Dproduct.output=... -Dproduct.package=... -Dproduct.class=...)">
+        <fail unless="product.output"
+              message="Set -Dproduct.output=/path/to/ProductProvider.java"/>
+        <fail unless="product.package" message="Set -Dproduct.package=org.example.product"/>
+        <fail unless="product.class" message="Set -Dproduct.class=ProductProvider"/>
+        <java classname="org.netbeans.modules.nbfx.platform.product.ProductDescriptorTool"
+              fork="true" failonerror="true">
+            <classpath refid="nbfx.product.tool.classpath"/>
+            <arg value="generate"/>
+            <arg file="${product.descriptor}"/>
+            <arg file="${product.output}"/>
+            <arg value="${product.package}"/>
+            <arg value="${product.class}"/>
+        </java>
+    </target>
+
     <!-- The test-only QA cluster is not in the product config; build it first so test dependencies
          on nbfx.test.fx resolve. `ant build`/release never include it. -->
     <target name="-test-qa" depends="bootstrap"
@@ -858,6 +914,9 @@ nbfx build harness — targets:
   run              launch the FX app (lean cluster set)
   module           build one module only: -Dmodule=nbfx-platform/nbfx.platform.progress
                    (-Dmodule.target=netbeans|clean|test ...); seconds instead of a full build
+  product-validate validate a product.yaml descriptor (-Dproduct.descriptor=...; after ant build)
+  product-generate generate an API-only ProductProvider source from product.yaml
+                   (-Dproduct.descriptor=... -Dproduct.output=... -Dproduct.package=... -Dproduct.class=...)
   guards           every guard CI runs: check-purity + check-figures + check-api
   check-purity     purity/guardrail checks
   check-figures    docs/plan/figures.md matches the tree (regenerate: java docs/plan/tools/Counts.java)

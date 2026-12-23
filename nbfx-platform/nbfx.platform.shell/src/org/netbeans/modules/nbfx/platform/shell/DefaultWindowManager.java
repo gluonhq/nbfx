@@ -98,6 +98,8 @@ final class DefaultWindowManager implements WindowManager {
     private final AppState appState;
     private final Predicate<List<EditorDocument>> closeConfirmation;
     private final Supplier<Lookup> chromeLookup;
+    private final boolean applyTheme;
+    private final boolean includeMainWindow;
     private final Map<NbfxTabPane, FloatingWindow> floating = new LinkedHashMap<>();
     private final Map<WindowId, CustomWindow> custom = new LinkedHashMap<>();
     private FocusController focusController = new FocusController();
@@ -222,12 +224,28 @@ final class DefaultWindowManager implements WindowManager {
     DefaultWindowManager(ContentManager contentManager, Supplier<Collection<? extends DockPolicy>> policies,
             Supplier<WindowState> mainState, AppState appState, Supplier<Lookup> chromeLookup,
             Predicate<List<EditorDocument>> closeConfirmation) {
+        this(contentManager, policies, mainState, appState, chromeLookup, closeConfirmation, true);
+    }
+
+    DefaultWindowManager(ContentManager contentManager, Supplier<Collection<? extends DockPolicy>> policies,
+            Supplier<WindowState> mainState, AppState appState, Supplier<Lookup> chromeLookup,
+            Predicate<List<EditorDocument>> closeConfirmation, boolean applyTheme) {
+        this(contentManager, policies, mainState, appState, chromeLookup, closeConfirmation,
+                applyTheme, true);
+    }
+
+    DefaultWindowManager(ContentManager contentManager, Supplier<Collection<? extends DockPolicy>> policies,
+            Supplier<WindowState> mainState, AppState appState, Supplier<Lookup> chromeLookup,
+            Predicate<List<EditorDocument>> closeConfirmation, boolean applyTheme,
+            boolean includeMainWindow) {
         this.contentManager = Objects.requireNonNull(contentManager, "contentManager");
         this.policies = Objects.requireNonNull(policies, "policies");
         this.mainState = Objects.requireNonNull(mainState, "mainState");
         this.appState = appState;
         this.closeConfirmation = Objects.requireNonNull(closeConfirmation, "closeConfirmation");
         this.chromeLookup = Objects.requireNonNull(chromeLookup, "chromeLookup");
+        this.applyTheme = applyTheme;
+        this.includeMainWindow = includeMainWindow;
     }
 
     @Override
@@ -1180,7 +1198,7 @@ final class DefaultWindowManager implements WindowManager {
             }
         }
         Consumer<Stage> configure = windowStageConfigurator(effective, x, y);
-        CustomWindow window = new CustomWindow(this, id, effective, content, configure);
+        CustomWindow window = new CustomWindow(this, id, effective, content, configure, applyTheme);
         custom.put(id, window);
         wireFocus(window.stage(), id);
         wireCustomActiveComponent(window);
@@ -1347,7 +1365,7 @@ final class DefaultWindowManager implements WindowManager {
     @Override
     public List<DockWindow> windows() {
         List<DockWindow> result = new ArrayList<>();
-        DockArea<TabPane> area = Docking.area();
+        DockArea<TabPane> area = includeMainWindow ? Docking.area() : null;
         if (area != null && area.getScene() != null && area.getScene().getWindow() instanceof Stage stage) {
             SlidingArea slides = Docking.runtime().slides();
             if (mainWindow == null || mainWindow.root() != slides
@@ -1594,7 +1612,7 @@ final class DefaultWindowManager implements WindowManager {
                     current.closePolicy());
             WindowOptions effective = effectiveWindowOptions(restored, content.lookup());
             Consumer<Stage> configure = windowStageConfigurator(effective, x, y);
-            window = new CustomWindow(this, state.id(), effective, content, configure);
+            window = new CustomWindow(this, state.id(), effective, content, configure, applyTheme);
             if (custom.putIfAbsent(state.id(), window) != null) {
                 throw new IllegalStateException("Custom window already exists: " + state.id());
             }
@@ -1943,16 +1961,15 @@ final class DefaultWindowManager implements WindowManager {
         if (icon == null) {
             return;
         }
-        ClassLoader loader = Lookup.getDefault().lookup(ClassLoader.class);
-        URL resource = loader == null ? null : loader.getResource(icon.path());
+        URL resource = ModuleResources.resolve(icon);
         if (resource == null) {
-            LOG.warning(() -> "Window icon resource not found: " + icon.path());
             return;
         }
         try {
             stage.getIcons().setAll(new Image(resource.toExternalForm()));
         } catch (RuntimeException ex) {
-            LOG.log(Level.WARNING, "Cannot load window icon: " + icon.path(), ex);
+            LOG.log(Level.WARNING, "Cannot load window icon: "
+                    + ModuleResources.describe(icon), ex);
         }
     }
 

@@ -23,9 +23,10 @@
  * View > Theme, with dashes turned into spaces), and change the values. Save the file and choose
  * the theme from the View menu; no restart is needed. Files named template.css are never listed.
  *
- * Everything is on .root, so a theme is a plain list of color values. Each value is one of the
- * CSS colors (#RRGGBB, #RRGGBBAA, rgb(), rgba(), named colors). Tokens are looked up through the
- * scene, so changing a token changes every place that uses it.
+ * Everything is on .root, .nbfx-theme-scope, so a theme is a plain list of color values and also
+ * works inside an embedded ThemeScope. Each value is one of the CSS colors (#RRGGBB, #RRGGBBAA,
+ * rgb(), rgba(), named colors). Tokens are looked up through the scene, so changing a token
+ * changes every place that uses it.
  *
  * Text should read at 4.5:1 (WCAG AA for normal text) on what it sits on: -nbfx-text-strong,
  * -nbfx-text, -nbfx-text-muted, -nbfx-text-faint, -nbfx-accent-text, -nbfx-danger and
@@ -66,7 +67,7 @@
  * The Modena block (-fx-*) is optional: without it the stock controls keep their JavaFX defaults,
  * which suit a light theme. A dark theme needs it so that buttons and fields are dark too.
  */
-.root {
+.root, .nbfx-theme-scope {
     /*
      * Accent: selection, focus, drop targets. -nbfx-accent fills a selected row, and -nbfx-on-accent
      * is the text on it; -nbfx-accent-text is the accent as text on -nbfx-surface - a file
