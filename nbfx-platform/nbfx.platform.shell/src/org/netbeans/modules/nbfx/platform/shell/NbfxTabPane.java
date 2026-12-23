@@ -61,8 +61,8 @@ import org.netbeans.api.nbfx.shell.ShellBranding;
 import org.netbeans.api.nbfx.shell.ShellChromeProfile;
 import org.netbeans.api.nbfx.shell.WindowManager;
 import org.netbeans.api.nbfx.shell.WindowPaneHost;
+import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.spi.nbfx.shell.WindowPane;
-import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
 import org.netbeans.modules.nbfx.platform.docking.DockArea;
 import org.netbeans.modules.nbfx.platform.docking.DropTarget;
 import javafx.application.Platform;
@@ -296,6 +296,8 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
     private final Label placeholder;
     /** Whether this pane held focus when its last tab was removed, before the area disposes it. */
     private boolean focusWhenEmptied;
+    /** Set by an embedded shell that installs and removes the component stylesheet on the host scene. */
+    private boolean componentStylesheetDeferred;
 
     /** In the properties of a scene: the pane of that window that last held the focus. */
     private static final Object LAST_FOCUSED_KEY = new Object();
@@ -3030,19 +3032,40 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         return text.toString();
     }
 
+    /**
+     * Leaves {@link #stylesheet()} installation and removal to the embedding that mounts this pane
+     * in a host scene, so it removes only a sheet it inserted itself.
+     */
+    void deferComponentStylesheetToOwner() {
+        componentStylesheetDeferred = true;
+    }
+
     private static void attachStylesheetWhenAttached(TabPane tabPane) {
         tabPane.sceneProperty().addListener(new InvalidationListener() {
             @Override
             public void invalidated(Observable observable) {
                 Scene scene = tabPane.getScene();
                 if (scene != null) {
-                    if (!scene.getStylesheets().contains(STYLESHEET)) {
-                        scene.getStylesheets().add(STYLESHEET);
+                    if (!isComponentStylesheetDeferred(tabPane)
+                            && !scene.getStylesheets().contains(STYLESHEET)) {
+                        // Put the component sheet before any host theme, so host rules still win.
+                        scene.getStylesheets().add(0, STYLESHEET);
                     }
-                    NbfxTheme.apply(scene);
+                    if (Docking.appliesTheme()) {
+                        ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+                        if (manager == null) {
+                            throw new IllegalStateException(
+                                    "ThemeManager service is required to theme pane scenes");
+                        }
+                        manager.attach(scene);
+                    }
                     tabPane.sceneProperty().removeListener(this);
                 }
             }
         });
+    }
+
+    private static boolean isComponentStylesheetDeferred(TabPane tabPane) {
+        return tabPane instanceof NbfxTabPane pane && pane.componentStylesheetDeferred;
     }
 }

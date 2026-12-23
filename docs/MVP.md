@@ -1008,7 +1008,8 @@ root from the selected project/file/document.
       `FileSelectionContext` because its enablement depends on the shell's navigator **focus** signal,
       which is shell state, not part of the global selection context; the editor Save commands and
       `FindUsagesCommandsProvider` keep `EditorContext` because they are *window-scoped*
-      (`ActionRegistry.createScoped` drives each detached window from its own active document); the
+      (lookup-scoped `ActionRegistry.resolve`/`Command.forContext` drives each detached window from
+      its own active document); the
       launcher-owned project Open/Close commands keep the shell's project observable; `SearchScope` and
       `NavigatorContextMenuFactory.hasModifiedDocuments` need the full document registry, not the
       selection.
@@ -1363,8 +1364,9 @@ The Java Navigator mapping:
   in the panel toolbar, `<auto>` returns); a re-activation of the editor the inspection started from
   keeps it, turning to another file or editing the active document ends it.
 - **Window-scoped commands keep `EditorContext`.** The Go to / Inspect commands are editor actions
-  with `createScoped` variants for detached windows, the same deliberate exception as Find Usages
-  (§20.1); they enable on a Java active document.
+  resolved through `ActionRegistry.resolve`/`Command.forContext` against each detached window's
+  active-document lookup, the same deliberate exception as Find Usages (§20.1); they enable on a
+  Java active document.
 - **Layer registrations sit on the owning classes (§21.1).** `GoToCommand` declares the editor's
   `Navigate` submenu (`@FxMenuRegistration(path = "ContextMenus/Editor", displayName =
   "#MENU_Navigate", separatorBefore)`) and its `Menus/Navigate` + submenu refs; `InspectMembersCommand`

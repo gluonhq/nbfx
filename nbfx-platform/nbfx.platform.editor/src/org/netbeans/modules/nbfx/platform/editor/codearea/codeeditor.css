@@ -127,6 +127,12 @@
     -fx-padding: 0 5 0 0;
 }
 
+/* What is said of a line beside its number: quieter than the text, with room before the number. */
+.code-editor .line-number-decorator > .line-note {
+    -fx-padding: 0 10 0 6;
+    -fx-opacity: 0.8;
+}
+
 .code-editor > .code-area-wrapper > .code-area > .vflow > .scroll-bar:vertical,
 .code-editor > .code-area-wrapper > .code-area > .vflow > .scroll-bar:horizontal {
     -fx-padding: 0;

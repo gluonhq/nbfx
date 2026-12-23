@@ -112,7 +112,7 @@ public class ProductDescriptorLoaderTest {
     public void optionalSectionsAndTextDefaultToEmpty() throws Exception {
         Product product = ProductDescriptorLoader.load(new StringReader("""
                 schema: 1
-                id: example
+                id: org.example.product
                 name: Example
                 version: "1.0"
                 vendor: " "
@@ -148,21 +148,21 @@ public class ProductDescriptorLoaderTest {
     @Test
     public void reportsMissingAndUnsupportedSchema() {
         assertFailure("""
-                id: example
+                id: org.example.product
                 name: Example
                 version: "1.0"
                 defaults: {theme: a, layout: b, shell: c, chromeProfile: d}
                 """, "$.schema", "is required");
         assertFailure("""
                 schema: 2
-                id: example
+                id: org.example.product
                 name: Example
                 version: "1.0"
                 defaults: {theme: a, layout: b, shell: c, chromeProfile: d}
                 """, "$.schema", "unsupported schema 2");
         assertFailure("""
                 schema: "1"
-                id: example
+                id: org.example.product
                 name: Example
                 version: "1.0"
                 defaults: {theme: a, layout: b, shell: c, chromeProfile: d}
@@ -173,7 +173,7 @@ public class ProductDescriptorLoaderTest {
     public void rejectsUnknownKeysWrongTypesAndDuplicateKeys() {
         assertFailure("""
                 schema: 1
-                id: example
+                id: org.example.product
                 name: Example
                 version: "1.0"
                 nmae: Typo
@@ -181,14 +181,14 @@ public class ProductDescriptorLoaderTest {
                 """, "$", "unknown key 'nmae'");
         assertFailure("""
                 schema: 1
-                id: example
+                id: org.example.product
                 name: Example
                 version: 1.0
                 defaults: {theme: a, layout: b, shell: c, chromeProfile: d}
                 """, "$.version", "must be a string");
         assertFailure("""
                 schema: 1
-                id: example
+                id: org.example.product
                 name: Example
                 name: Other
                 version: "1.0"
@@ -196,14 +196,14 @@ public class ProductDescriptorLoaderTest {
                 """, "$", "invalid YAML");
         assertFailure("""
                 schema: 1
-                id: example
+                id: org.example.product
                 name: Example
                 version: "1.0"
                 defaults: {theme: a, layout: b, shell: c}
                 """, "$.defaults.chromeProfile", "is required");
         assertFailure("""
                 schema: 1
-                id: example
+                id: org.example.product
                 name: Example
                 version: "1.0"
                 defaults: {theme: a, layout: b, shell: c, chromeProfile: d}
@@ -216,7 +216,7 @@ public class ProductDescriptorLoaderTest {
     public void rejectsInvalidUrisResourcesAndAssociations() {
         assertFailure("""
                 schema: 1
-                id: example
+                id: org.example.product
                 name: Example
                 version: "1.0"
                 website: relative/path
@@ -224,7 +224,7 @@ public class ProductDescriptorLoaderTest {
                 """, "$.website", "absolute URI");
         assertFailure("""
                 schema: 1
-                id: example
+                id: org.example.product
                 name: Example
                 version: "1.0"
                 defaults: {theme: a, layout: b, shell: c, chromeProfile: d}
@@ -233,7 +233,7 @@ public class ProductDescriptorLoaderTest {
                 """, "$.icons.window[0]", "path");
         assertFailure("""
                 schema: 1
-                id: example
+                id: org.example.product
                 name: Example
                 version: "1.0"
                 defaults: {theme: a, layout: b, shell: c, chromeProfile: d}
@@ -242,7 +242,7 @@ public class ProductDescriptorLoaderTest {
                 """, "$.associations[0].actionId", "is required");
         assertFailure("""
                 schema: 1
-                id: example
+                id: org.example.product
                 name: Example
                 version: "1.0"
                 defaults: {theme: a, layout: b, shell: c, chromeProfile: d}
@@ -252,17 +252,35 @@ public class ProductDescriptorLoaderTest {
     }
 
     @Test
+    public void rejectsNonModuleIdAndHintsQuotedVersions() {
+        assertFailure("""
+                schema: 1
+                id: notes
+                name: Notes
+                version: "1.2"
+                defaults: {theme: a, layout: b, shell: c, chromeProfile: d}
+                """, "$.id", "module code-name base");
+        assertFailure("""
+                schema: 1
+                id: org.example.product
+                name: Example
+                version: 1.2
+                defaults: {theme: a, layout: b, shell: c, chromeProfile: d}
+                """, "$.version", "quote numeric versions");
+    }
+
+    @Test
     public void rejectsEmptyAndMultiDocumentSources() {
         assertFailure("", "$", "descriptor is empty");
         assertFailure("""
                 schema: 1
-                id: one
+                id: org.example.one
                 name: One
                 version: "1"
                 defaults: {theme: a, layout: b, shell: c, chromeProfile: d}
                 ---
                 schema: 1
-                id: two
+                id: org.example.two
                 name: Two
                 version: "2"
                 defaults: {theme: a, layout: b, shell: c, chromeProfile: d}

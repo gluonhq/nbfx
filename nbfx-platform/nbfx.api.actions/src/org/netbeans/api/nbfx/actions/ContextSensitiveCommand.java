@@ -32,6 +32,7 @@ import javafx.scene.input.KeyCombination;
 import org.openide.util.Lookup;
 import org.openide.util.LookupEvent;
 import org.openide.util.LookupListener;
+import org.openide.util.lookup.ProxyLookup;
 
 /**
  * Base class for {@link Command}s whose enabled state is derived from the global
@@ -203,6 +204,11 @@ public abstract class ContextSensitiveCommand extends AbstractCommand {
         }
 
         @Override
+        public boolean scopesToActiveDocument() {
+            return base.scopesToActiveDocument();
+        }
+
+        @Override
         public boolean isDisabled() {
             return disabled.get();
         }
@@ -218,6 +224,12 @@ public abstract class ContextSensitiveCommand extends AbstractCommand {
                 return;
             }
             base.run(context);
+        }
+
+        @Override
+        public Command forContext(Lookup context) {
+            Objects.requireNonNull(context, "context");
+            return base.forContext(new ProxyLookup(context, this.context));
         }
 
         @Override

@@ -30,8 +30,9 @@ import javafx.stage.Stage;
 import org.junit.Test;
 import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.OutputKind;
-import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
+import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
+import org.openide.util.Lookup;
 
 /**
  * A long and fast output: a writer that never waits, into a console that is on screen. The
@@ -56,10 +57,15 @@ public class OutputLoadTest {
         AtomicReference<ConsolePane> pane = new AtomicReference<>();
         ConsoleRegistry output = new ConsoleRegistry();
         ConsolePanel run = output.console("Run");
+        // A delivery that fails does so on the JavaFX thread, where no test would see it.
+        AtomicReference<Throwable> failed = new AtomicReference<>();
+        AtomicReference<Thread.UncaughtExceptionHandler> handler = new AtomicReference<>();
         JavaFxTestSupport.onFx(() -> {
+            handler.set(Thread.currentThread().getUncaughtExceptionHandler());
+            Thread.currentThread().setUncaughtExceptionHandler((thread, thrown) -> failed.compareAndSet(null, thrown));
             OutputView view = new OutputView(output, new OutputSettings());
             Scene scene = new Scene(view, 800, 400);
-            NbfxTheme.apply(scene);
+            Lookup.getDefault().lookup(ThemeManager.class).attach(scene);
             Stage window = new Stage();
             window.setScene(scene);
             window.show();
@@ -99,6 +105,9 @@ public class OutputLoadTest {
 
             assertTrue("the JavaFX thread took " + longest.get() + " ms to answer", longest.get() < MAX_PAUSE_MILLIS);
             assertTrue("asked " + asked + " times only", asked >= 3);
+            if (failed.get() != null) {
+                throw new AssertionError("a delivery failed on the JavaFX thread", failed.get());
+            }
 
             String text = run.text();
             assertTrue(text.endsWith("[INFO] Compiling module " + (LINES - 1) + " of the project\n"));
@@ -114,7 +123,10 @@ public class OutputLoadTest {
                         pane.get().textArea().getCaretPosition());
             });
         } finally {
-            JavaFxTestSupport.onFx(() -> stage.get().hide());
+            JavaFxTestSupport.onFx(() -> {
+                Thread.currentThread().setUncaughtExceptionHandler(handler.get());
+                stage.get().hide();
+            });
         }
     }
 }

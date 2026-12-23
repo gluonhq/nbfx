@@ -26,12 +26,25 @@ import javafx.beans.value.ObservableValue;
  * The public content lifecycle and routing seam. One manager belongs to one shell instance; it owns
  * content close and dispose, and hosts never destroy content themselves.
  * <p>
- * Opening from a file, URI or other source needs the source vocabulary and lands with that slice; the
- * manager already accepts ready-made content, so editors and views share one lifecycle today.
+ * Content can be registered directly or opened from a neutral {@link ContentSource}; source
+ * handlers resolve files, URIs, text or product-defined sources to one or more contents while this
+ * manager owns the resulting lifecycle.
  *
  * @since 1.2
  */
 public interface ContentManager {
+
+    /**
+     * Opens one or more contents from {@code source} through the registered source handlers and
+     * registers them. A source no handler accepts throws a {@link ContentCreationException}.
+     *
+     * @param source the source to open
+     * @throws ContentCreationException when no handler handles the source or the handler fails
+     * @since 1.7
+     */
+    default void open(ContentSource source) throws ContentCreationException {
+        throw new UnsupportedOperationException("open(ContentSource) is not supported");
+    }
 
     /**
      * Registers already-created content and makes it the active content when nothing else is open.

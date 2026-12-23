@@ -121,10 +121,27 @@ public interface Command {
     void run();
 
     /**
-     * Binds this command to a context snapshot. Context-free commands return themselves; context-aware
-     * commands may return a fresh view whose enablement and execution use {@code context}.
+     * Whether a window command resolver should bind this command to the window's own active
+     * document instead of the global action context. Document-bound editor and close-document
+     * commands return {@code true}; commands that act on the focused view's selection (for
+     * example Build or Run) keep the default {@code false} so they continue following the global
+     * context.
      *
-     * @param context the surface context snapshot
+     * @return {@code true} when the window's active document takes precedence for this command
+     * @since 2.9
+     */
+    default boolean scopesToActiveDocument() {
+        return false;
+    }
+
+    /**
+     * Binds this command to a context lookup. Context-free commands return themselves; context-aware
+     * commands may return a fresh view whose enablement and execution use {@code context}. The
+     * lookup is live: a caller may update its lookup contents instead of rebinding, and the returned
+     * view follows those changes. Callers own and must {@link #dispose()} non-canonical views when
+     * their surface is rebuilt or closed. A canonical command is never disposed by such callers.
+     *
+     * @param context the live surface context lookup
      * @return the command view for {@code context}
      * @since 2.0
      */

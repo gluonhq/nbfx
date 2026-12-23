@@ -49,6 +49,28 @@
             <class package="org.netbeans.api.nbfx.nodes" name="SimplePropertyModel"/>
             <class package="org.netbeans.api.nbfx.nodes" name="SimplePropertySetModel"/>
         </change>
+        <change id="nodes.explorer-model">
+            <api name="netbeansfx_nodes"/>
+            <summary>Toolkit-free explorer node, children and selection model.</summary>
+            <version major="1" minor="1"/>
+            <date day="21" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>NodeModel</code> (stable id, display name, optional resource icon, child
+                model, typed lookup), <code>ChildrenModel</code> (immutable snapshot plus change
+                listeners), functional <code>ChildFactory</code> and immutable
+                <code>ExplorerContext</code> with unique selected node ids. Adds simple headless
+                implementations <code>SimpleNodeModel</code> and <code>SimpleChildrenModel</code>.
+                The model has no JavaFX or NetBeans Node/DataObject types.
+            </description>
+            <class package="org.netbeans.api.nbfx.nodes" name="NodeModel"/>
+            <class package="org.netbeans.api.nbfx.nodes" name="ChildrenModel"/>
+            <class package="org.netbeans.api.nbfx.nodes" name="ChildFactory"/>
+            <class package="org.netbeans.api.nbfx.nodes" name="ExplorerContext"/>
+            <class package="org.netbeans.api.nbfx.nodes" name="SimpleNodeModel"/>
+            <class package="org.netbeans.api.nbfx.nodes" name="SimpleChildrenModel"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>
