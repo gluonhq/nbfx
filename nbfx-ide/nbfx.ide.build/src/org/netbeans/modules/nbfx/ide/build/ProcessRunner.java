@@ -86,16 +86,28 @@ final class ProcessRunner {
         private ExecutorService writer;
         private boolean over;
 
+        /** The process running now is {@code process}; {@code null} between two processes and after the last. */
+        void running(Process process) {
+            current.set(process);
+        }
+
         /**
          * Writes {@code text} to the standard input of the running process, in the encoding a
          * process of this system reads its input in. Between two processes, or with the process
          * not reading any more, the text is lost.
+         * <p>
+         * The process is the one running as this is called, and not the one running when the
+         * text gets to be written: what was typed for a step of a build that ended before it
+         * read it is lost, and is not what the next step reads.
          */
         @Override
         public void write(String text) {
+            Process running = current.get();
+            if (running == null) {
+                return;
+            }
             post(() -> {
-                Process running = current.get();
-                if (running == null) {
+                if (current.get() != running) {
                     return;
                 }
                 try {
@@ -108,12 +120,18 @@ final class ProcessRunner {
             });
         }
 
-        /** Closes the standard input of the running process: what reads it is at its end. */
+        /**
+         * Closes the standard input of the running process: what reads it is at its end. As
+         * {@link #write}, it is of the process running as this is called.
+         */
         @Override
         public void end() {
+            Process running = current.get();
+            if (running == null) {
+                return;
+            }
             post(() -> {
-                Process running = current.get();
-                if (running != null) {
+                if (current.get() == running) {
                     try {
                         running.getOutputStream().close();
                     } catch (IOException ex) {
@@ -232,7 +250,7 @@ final class ProcessRunner {
             ProcessBuilder builder = new ProcessBuilder(step.commandLine()).directory(step.directory().toFile());
             builder.environment().putAll(step.environment());
             process = builder.start();
-            control.current.set(process);
+            control.running(process);
             if (control.isStopped()) {
                 // Stopped while starting: the stop found no process to end.
                 control.stop();
@@ -257,7 +275,7 @@ final class ProcessRunner {
             console.append("\n[interrupted]\n", Kind.ERROR);
             return -1;
         } finally {
-            control.current.set(null);
+            control.running(null);
         }
     }
 

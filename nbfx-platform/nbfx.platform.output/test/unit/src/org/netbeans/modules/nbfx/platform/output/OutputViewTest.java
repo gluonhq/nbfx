@@ -809,6 +809,53 @@ public class OutputViewTest {
     }
 
     /**
+     * What is being typed is for the run going on: a run that takes its place does not get it,
+     * and a pane that is gone no longer follows the runs of its console, which may go on.
+     */
+    @Test
+    public void whatIsBeingTypedIsForTheRunGoingOn() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleRegistry output = new ConsoleRegistry();
+            OutputView view = new OutputView(output, new OutputSettings());
+            Stage stage = new Stage();
+            stage.setScene(themed(new Scene(view, 600, 300)));
+            stage.show();
+            try {
+                ConsolePanel run = output.console("Run");
+                ConsolePane pane = (ConsolePane) view.tabs().getTabs().get(0).getContent();
+                RichTextArea area = pane.textArea();
+                ConsoleTextModel model = pane.textModel();
+                List<String> first = new ArrayList<>();
+                List<String> second = new ArrayList<>();
+
+                run.startRun(null, first::add);
+                type(area, "o");
+                type(area, "l");
+                type(area, "d");
+                assertEquals("old", model.input());
+                // Another run that reads input takes the place of the first.
+                ConsoleRun next = run.startRun(null, second::add);
+                assertEquals("typed for the first, it goes with it", "", model.input());
+                type(area, "n");
+                Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ENTER, false, false, false, false));
+                assertEquals(List.of(), first);
+                assertEquals(List.of("n\n"), second);
+
+                // The pane goes, as with its tab, while the run goes on.
+                type(area, "k");
+                assertEquals("k", model.input());
+                pane.dispose();
+                next.finish();
+                run.startRun(null, first::add);
+                assertEquals("the pane is told of no run any more", "k", model.input());
+            } finally {
+                stage.hide();
+            }
+            return null;
+        });
+    }
+
+    /**
      * While a run reads input, what is typed in the text of its console is shown at its end,
      * where it is edited, and Enter gives it to the run and, as input, to the console. Without
      * such a run the console takes no input.
