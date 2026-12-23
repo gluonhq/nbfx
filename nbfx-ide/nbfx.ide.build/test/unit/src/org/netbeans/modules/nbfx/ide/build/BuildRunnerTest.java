@@ -146,6 +146,11 @@ public class BuildRunnerTest {
         // A hyperlink around its text, ended either way, and a sequence of two characters.
         assertEquals("a link b", ProcessRunner.plain("a \u001B]8;;http://localhost/\u001B\\link\u001B]8;;\u0007 b\u001B7"));
         assertEquals("plain", ProcessRunner.plain("plain"));
+        // Cut short by the end of its line, a sequence is dropped as far as it goes, as the Output window drops it.
+        assertEquals("before ", ProcessRunner.plain("before \u001B]0;a title with no end"));
+        assertEquals("before after", ProcessRunner.plain("before \u001B]0;title\u001B[1mafter"));
+        assertEquals("cut", ProcessRunner.plain("cut\u001B[38;5"));
+        assertEquals("lone", ProcessRunner.plain("lone\u001B"));
     }
 
     @Test

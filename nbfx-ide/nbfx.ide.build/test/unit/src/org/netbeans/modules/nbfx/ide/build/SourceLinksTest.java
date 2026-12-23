@@ -155,6 +155,11 @@ public class SourceLinksTest {
         assertPlace("\u001b[31msrc/main/java/org/example/Foo.java:2\u001b[0m: error: x\n",
                 "src/main/java/org/example/Foo.java:2", foo, 2, 0);
         assertPlace("see (./src/main/java/org/example/Foo.java:2)\n", "./src/main/java/org/example/Foo.java:2", foo, 2, 0);
+        // Relative, with spaces: from the first word from which it is a file.
+        assertPlace("my app/src/Bar.java:1: error: x\n", "my app/src/Bar.java:1", spaced, 1, 0);
+        assertPlace("[ERROR] my app/src/Bar.java:[1,7] x\n", "my app/src/Bar.java:[1,7]", spaced, 1, 7);
+        assertPlace("warning:  \u001b[33mmy app/src/Bar.java:1\u001b[0m: x\n", "my app/src/Bar.java:1", spaced, 1, 0);
+        assertNull(SourceLinks.find("in my other app/src/Bar.java:1: error: x\n", dir));
         // The first place of a line.
         assertPlace(foo + ":3: error: see " + spaced + ":1\n", foo + ":3", foo, 3, 0);
     }
@@ -206,6 +211,64 @@ public class SourceLinksTest {
         assertNull(SourceLinks.find("\tat java.base/java.lang.Thread.run(Thread.java:1583)\n", dir));
         assertNull(SourceLinks.find("\tat org.other.Foo.main(Foo.java:3)\n", dir));
         assertNull(SourceLinks.find("\tat org.example.Foo.main(Native Method)\n", dir));
+    }
+
+    /** Two open projects have a class of the same name: a frame of a build leads to the source of its project. */
+    @Test
+    public void aStackFrameNamesTheSourceOfTheProjectOfItsBuild() throws Exception {
+        Path other = dir.resolve("other");
+        Path otherFoo = other.resolve("src/main/java/org/example/Foo.java");
+        Files.createDirectories(otherFoo.getParent());
+        Files.writeString(otherFoo, "package org.example;\n\nclass Foo {\n}\n");
+        Path nested = other.resolve("module");
+        Path nestedFoo = nested.resolve("src/main/java/org/example/Foo.java");
+        Files.createDirectories(nestedFoo.getParent());
+        Files.writeString(nestedFoo, "package org.example;\n\nclass Foo {\n}\n");
+
+        LocalFileSystem files = new LocalFileSystem();
+        files.setRootDirectory(dir.toFile());
+        OpenProject first = new OpenProject(files.getRoot());
+        OpenProject second = new OpenProject(files.getRoot().getFileObject("other"));
+        OpenProject inner = new OpenProject(files.getRoot().getFileObject("other/module"));
+        assertEquals("a project is where its folder is", other.toString(), second.getPath());
+        javafx.collections.ObservableList<OpenProject> open = FXCollections.observableArrayList(first, second);
+        ProjectRegistry registry = (ProjectRegistry) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[] {ProjectRegistry.class}, (proxy, method, args) -> {
+                    assertEquals("getOpenProjects", method.getName());
+                    return open;
+                });
+        ProjectSourceRoots roots = new ProjectSourceRoots() {
+            @Override
+            public List<SourceRoot> roots(OpenProject of) {
+                FileObject root = of.getRoot().getFileObject("src/main/java");
+                return root == null ? List.of() : List.of(new SourceRoot(root, "Source Packages", false));
+            }
+
+            @Override
+            public SourceRoot describe(FileObject file) {
+                return null;
+            }
+        };
+        MockLookup.setInstances(registry, roots);
+        String frame = "\tat org.example.Foo.main(Foo.java:3)\n";
+
+        // Each build its own project, whatever the order they were opened in.
+        assertEquals(foo, SourceLinks.find(frame, dir).file());
+        assertEquals(otherFoo, SourceLinks.find(frame, other).file());
+        assertEquals(otherFoo, SourceLinks.find(frame, other.resolve("src")).file());
+        // A build of no open project: the first that has the class.
+        assertEquals(foo, SourceLinks.find(frame, dir.getParent()).file());
+        assertEquals(foo, SourceLinks.find(frame, null).file());
+
+        // A project opened since is seen, and the innermost project around the build comes first.
+        open.add(inner);
+        assertEquals(nestedFoo, SourceLinks.find(frame, nested).file());
+        assertEquals(otherFoo, SourceLinks.find(frame, other).file());
+        assertEquals(List.of(inner, second, first), SourceLinks.nearestFirst(List.of(first, second, inner), nested));
+        // One closed is not looked in.
+        open.remove(second);
+        open.remove(inner);
+        assertEquals(foo, SourceLinks.find(frame, other).file());
     }
 
     @Test

@@ -96,7 +96,7 @@ public class ProductProviderGeneratorTest {
         Path descriptor = dir.resolve("product.yaml");
         Files.writeString(descriptor, """
                 schema: 1
-                id: example
+                id: org.example.product
                 name: Example
                 version: "1.0"
                 defaults:
@@ -110,7 +110,7 @@ public class ProductProviderGeneratorTest {
 
         assertEquals(0, ProductDescriptorTool.run(new String[]{"validate", descriptor.toString()},
                 new PrintStream(out), new PrintStream(err)));
-        assertTrue(out.toString(StandardCharsets.UTF_8).contains("valid: example 1.0"));
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("valid: org.example.product 1.0"));
 
         Path generated = dir.resolve("src/org/example/ExampleProductProvider.java");
         out.reset();

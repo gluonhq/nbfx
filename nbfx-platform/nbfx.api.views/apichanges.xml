@@ -199,6 +199,24 @@
             </description>
             <class package="org.netbeans.api.nbfx.view" name="ActiveComponent"/>
         </change>
+        <change id="cjap.view.node-view">
+            <api name="netbeansfx_views"/>
+            <summary>Public explorer NodeView contract and platform factory service.</summary>
+            <version major="1" minor="14"/>
+            <date day="21" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds T2-FX <code>NodeView</code> (tree/list/tree-table/table over
+                <code>NodeModel</code>, selection as <code>ExplorerContext</code>, context-menu builder
+                and dispose), <code>NodeContextMenuBuilder</code> and the platform
+                <code>NodeViewFactory</code> service contract. The module now depends on
+                <code>nbfx.api.nodes</code> 1.1.
+            </description>
+            <class package="org.netbeans.api.nbfx.views" name="NodeView"/>
+            <class package="org.netbeans.api.nbfx.views" name="NodeViewFactory"/>
+            <class package="org.netbeans.api.nbfx.views" name="NodeContextMenuBuilder"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

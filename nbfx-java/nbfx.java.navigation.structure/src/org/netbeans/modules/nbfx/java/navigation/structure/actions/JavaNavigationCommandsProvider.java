@@ -20,18 +20,14 @@ package org.netbeans.modules.nbfx.java.navigation.structure.actions;
 
 import org.netbeans.modules.nbfx.ide.actions.IdeActionIds;
 
-import org.netbeans.api.nbfx.actions.ActionIds;
 import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.actions.CommandsProvider;
 import org.netbeans.api.nbfx.editor.EditorContext;
-import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.modules.nbfx.java.navigation.structure.model.GoToResolver;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 import java.util.logging.Logger;
-import javafx.beans.value.ObservableValue;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.ServiceProvider;
 
@@ -54,32 +50,12 @@ public class JavaNavigationCommandsProvider implements CommandsProvider {
             LOG.warning("No EditorContext found; the Java navigation commands will not be registered");
             return List.of();
         }
-        ObservableValue<EditorDocument> activeDocument = context.activeDocumentProperty();
         List<Command> commands = new ArrayList<>();
         for (GoToResolver.Kind kind : GoToResolver.Kind.values()) {
-            commands.add(new GoToCommand(kind, activeDocument));
+            commands.add(new GoToCommand(kind));
         }
-        commands.add(new InspectMembersCommand(activeDocument, true));
-        commands.add(new InspectMembersCommand(activeDocument, false));
+        commands.add(new InspectMembersCommand(true));
+        commands.add(new InspectMembersCommand(false));
         return commands;
-    }
-
-    @Override
-    public Optional<Command> createScoped(String id, ObservableValue<EditorDocument> activeDocument) {
-        if (context == null || activeDocument == null) {
-            return Optional.empty();
-        }
-        for (GoToResolver.Kind kind : GoToResolver.Kind.values()) {
-            if (GoToCommand.idOf(kind).equals(id)) {
-                return Optional.of(new GoToCommand(kind, activeDocument));
-            }
-        }
-        if (IdeActionIds.INSPECT_MEMBERS.equals(id)) {
-            return Optional.of(new InspectMembersCommand(activeDocument, true));
-        }
-        if (IdeActionIds.INSPECT_FILE_MEMBERS.equals(id)) {
-            return Optional.of(new InspectMembersCommand(activeDocument, false));
-        }
-        return Optional.empty();
     }
 }

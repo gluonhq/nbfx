@@ -85,11 +85,6 @@ public class ToolBarCustomizerTest {
         public Collection<Command> getCommands() {
             return commands.values();
         }
-
-        @Override
-        public Optional<Command> createScoped(String id, ObservableValue<EditorDocument> activeDocument) {
-            return Optional.empty();
-        }
     }
 
     private static ImageView icon(int size) {

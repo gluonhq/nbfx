@@ -19,12 +19,8 @@
 package org.netbeans.api.nbfx.actions;
 
 import org.netbeans.api.nbfx.editor.EditorContext;
-import org.netbeans.api.nbfx.editor.EditorDocument;
 
 import java.util.Collection;
-import java.util.Optional;
-
-import javafx.beans.value.ObservableValue;
 
 /**
  * A contribution of {@link Command}s to the shared {@link ActionRegistry}.
@@ -44,18 +40,4 @@ public interface CommandsProvider {
      * @return the commands to register; empty if a required context is unavailable
      */
     Collection<Command> createCommands();
-
-    /**
-     * Creates a window-scoped variant of one of this provider's active-document commands, bound
-     * to {@code activeDocument} instead of the global active document (see
-     * {@link ActionRegistry#createScoped}).
-     *
-     * @param id             the command id (see {@link ActionIds})
-     * @param activeDocument the window's active document, observed for changes
-     * @return a fresh scoped command, or empty if {@code id} is not one of this provider's
-     *         active-document commands
-     */
-    default Optional<Command> createScoped(String id, ObservableValue<EditorDocument> activeDocument) {
-        return Optional.empty();
-    }
 }
