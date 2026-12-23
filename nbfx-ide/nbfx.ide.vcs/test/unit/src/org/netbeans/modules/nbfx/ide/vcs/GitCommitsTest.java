@@ -515,6 +515,53 @@ public class GitCommitsTest {
         assertEquals("mine, and git keeps none of it\n", Files.readString(root.resolve("docs")));
     }
 
+    @Test
+    public void aFolderWhereACheckoutNeedsAFileIsInItsWayForWhatGitDoesNotTakeAwayWithIt() throws Exception {
+        git("checkout", "--quiet", "-b", "folder", first.id());
+        Files.createDirectories(root.resolve("docs"));
+        write("docs/made.txt", "made\n");
+        write(".gitignore", "*.log\n");
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "docs is a folder");
+        git("checkout", "--quiet", "-b", "flat");
+        git("rm", "--quiet", "-r", "docs");
+        write("docs", "a file\n");
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "docs is a file");
+        Commit flat = GitLog.read(root, Criteria.of(List.of())).commits().get(0);
+        git("checkout", "--quiet", "folder");
+
+        // All it holds leaves: taken away, and so is a folder in it that holds nothing.
+        Files.createDirectories(root.resolve("docs/empty"));
+        assertEquals(List.of(), GitCommits.overwrittenBy(root, flat, () -> false));
+
+        // With a file more that git does not keep: the folder is in the way, as git has it.
+        write("docs/mine.txt", "mine\n");
+        assertEquals(List.of("docs"), GitCommits.overwrittenBy(root, flat, () -> false));
+        GitClient.Result refused = GitCommits.checkout(root, flat);
+        assertNotEquals(refused.output(), 0, refused.exitCode());
+        assertEquals("mine\n", Files.readString(root.resolve("docs/mine.txt")));
+
+        // One it is told to ignore is lost as well.
+        Files.delete(root.resolve("docs/mine.txt"));
+        assertEquals(List.of(), GitCommits.overwrittenBy(root, flat, () -> false));
+        write("docs/build.log", "ignored\n");
+        assertEquals(List.of("docs"), GitCommits.overwrittenBy(root, flat, () -> false));
+        assertNotEquals(0, GitCommits.checkout(root, flat).exitCode());
+
+        // And one added, which no commit has yet: named all the more, as git would take that
+        // one away without a word.
+        Files.delete(root.resolve("docs/build.log"));
+        write("docs/added.txt", "added\n");
+        git("add", "docs/added.txt");
+        assertEquals(List.of("docs"), GitCommits.overwrittenBy(root, flat, () -> false));
+
+        // Nothing more in it: checked out.
+        git("rm", "--quiet", "-f", "docs/added.txt");
+        assertEquals(List.of(), GitCommits.overwrittenBy(root, flat, () -> false));
+        assertEquals(0, GitCommits.checkout(root, flat).exitCode());
+    }
+
     /**
      * Asks {@code actions} to check {@code commit} out, and cancels its dialog: the files it
      * names as in the way, none when it only says that there are changes.

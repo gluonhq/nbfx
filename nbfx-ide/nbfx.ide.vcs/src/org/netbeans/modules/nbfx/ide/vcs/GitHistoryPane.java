@@ -786,8 +786,9 @@ final class GitHistoryPane extends BorderPane {
         List<Row> together = table.selectedRows();
         // What the commit selected is compared with is not asked while two are compared.
         compare.setDisable(together.size() > 1);
-        // Said to who cannot see that it is greyed, nor what is selected.
-        compare.setAccessibleHelp(together.size() > 1 ? message("Git.history.compare.two") : null);
+        // Said to who cannot see that it is greyed, nor what is selected: more rows than one,
+        // which are not always two commits.
+        compare.setAccessibleHelp(together.size() > 1 ? message("Git.history.compare.several") : null);
         if (together.size() > 1) {
             showDiffBetween(together, chosen);
             return;
@@ -1358,11 +1359,17 @@ final class GitHistoryPane extends BorderPane {
 
     /**
      * Searches the history of {@code revision} - a branch, a tag, a commit - in place of that
-     * shown: it is the Branch of the Search Options, which are opened to say so. Checks nothing
-     * out. Must run on the JavaFX Application Thread.
+     * shown: it is the Branch of the Search Options, which are opened to say so. What else they
+     * asked for - a message, an author, where from and where to - is asked no more: it was for
+     * the history shown before, and could leave nothing of this one. How many commits are found
+     * at most stays. Checks nothing out. Must run on the JavaFX Application Thread.
      */
     void searchFrom(String revision) {
         branch.setText(revision);
+        message.clear();
+        author.clear();
+        from.clear();
+        to.clear();
         if (getBottom() instanceof TitledPane options) {
             options.setExpanded(true);
         }

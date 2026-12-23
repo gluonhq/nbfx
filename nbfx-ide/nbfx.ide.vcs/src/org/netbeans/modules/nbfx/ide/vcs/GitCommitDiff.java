@@ -153,10 +153,12 @@ final class GitCommitDiff {
         GitContent before = read(root, from.id(), fromPath, then, cancelled);
         giveUpIf(cancelled);
         GitContent after = read(root, to.id(), toPath, now, cancelled);
-        DiffSource left = GitDiff.source(title(fromPath, before instanceof GitContent.Missing ? null : from.id()),
-                name(fromPath), before).withPath(fromPath);
-        DiffSource right = GitDiff.source(title(toPath, after instanceof GitContent.Missing ? null : to.id()),
-                name(toPath), after).withPath(toPath);
+        // Two files, or one that was moved: each by its path, for two of one name to be told apart.
+        boolean apart = !fromPath.equals(toPath);
+        DiffSource left = GitDiff.source(heading(apart ? fromPath : name(fromPath),
+                before instanceof GitContent.Missing ? null : from.id()), name(fromPath), before).withPath(fromPath);
+        DiffSource right = GitDiff.source(heading(apart ? toPath : name(toPath),
+                after instanceof GitContent.Missing ? null : to.id()), name(toPath), after).withPath(toPath);
         return new DiffPair(left, right, GitDiff.modeNote(root, before, after, false, cancelled));
     }
 
@@ -174,8 +176,12 @@ final class GitCommitDiff {
 
     /** The heading of a side: the name of the file and the commit it is of, or the name alone of none. */
     static String title(String path, String revision) {
-        return revision == null ? name(path)
-                : NbBundle.getMessage(GitCommitDiff.class, "Git.history.diff.side", name(path), GitHistory.shortId(revision));
+        return heading(name(path), revision);
+    }
+
+    private static String heading(String file, String revision) {
+        return revision == null ? file
+                : NbBundle.getMessage(GitCommitDiff.class, "Git.history.diff.side", file, GitHistory.shortId(revision));
     }
 
     private static String name(String path) {

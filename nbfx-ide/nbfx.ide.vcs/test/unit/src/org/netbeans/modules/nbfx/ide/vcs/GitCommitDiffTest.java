@@ -190,8 +190,12 @@ public class GitCommitDiffTest {
 
         // A file moved between them, each where it has it; and one that a side has none of.
         DiffPair moved = GitCommitDiff.between(root, first, "b.txt", merge, "docs/moved.txt", () -> false);
+        // By their paths, which tell them apart where their names would not.
         assertEquals("b.txt (" + first.shortId() + ")", moved.left().title());
-        assertEquals("moved.txt (" + merge.shortId() + ")", moved.right().title());
+        assertEquals("docs/moved.txt (" + merge.shortId() + ")", moved.right().title());
+        // At one path, by its name alone, as everywhere else.
+        assertEquals("moved.txt (" + merge.shortId() + ")", GitCommitDiff.between(root, merge, "docs/moved.txt",
+                merge, "docs/moved.txt", () -> false).left().title());
         assertEquals(moved.left().text(), moved.right().text());
         assertEquals("b.txt", moved.left().path());
         assertEquals("docs/moved.txt", moved.right().path());

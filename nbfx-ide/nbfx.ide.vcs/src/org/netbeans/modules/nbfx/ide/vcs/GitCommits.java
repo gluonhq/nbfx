@@ -117,7 +117,9 @@ final class GitCommits {
      * and that {@code commit} has otherwise than the commit checked out; and those on disk that
      * it does not keep - ignored or not - where {@code commit} has a file and the commit checked
      * out has none - or has a file where {@code commit} has a folder: then that file, which is
-     * in the way of all the folder holds. By their paths in the repository, in their order. A change git would carry
+     * in the way of all the folder holds - or has a folder where {@code commit} has a file,
+     * and something in that folder is not what git takes away with it: then that folder. By
+     * their paths in the repository, in their order. A change git would carry
      * along - of a file the two commits have the same - is not among them. None where git
      * cannot tell. Runs git and asks the disk: not for the FX thread.
      */
@@ -145,7 +147,7 @@ final class GitCommits {
                 lost.add(path);
             } else if (fields[i].startsWith("A")) {
                 // Not kept, or it would be told as changed: one the commit would put its own over.
-                String inTheWay = inTheWay(root, path, leaves);
+                String inTheWay = inTheWay(root, path, leaves, notCommitted, cancelled);
                 if (inTheWay != null) {
                     lost.add(inTheWay);
                 }
@@ -157,8 +159,12 @@ final class GitCommits {
     /**
      * What is on disk where {@code path} is to be, and is not of {@code leaves}: the path
      * itself, or the file that is where one of its folders is to be; {@code null} for nothing.
+     * A folder where {@code path} is to be is in the way for what it holds that git does not
+     * take away: a file it does not keep, ignored or not, or one of {@code notCommitted} that
+     * does not leave.
      */
-    private static String inTheWay(Path root, String path, Set<String> leaves) {
+    private static String inTheWay(Path root, String path, Set<String> leaves, Set<String> notCommitted,
+            BooleanSupplier cancelled) {
         try {
             String[] names = path.split("/");
             String at = "";
@@ -170,9 +176,18 @@ final class GitCommits {
                     return null;
                 }
                 if (last) {
-                    // A folder of files that leave is taken away with them.
+                    if (!Files.isDirectory(onDisk, LinkOption.NOFOLLOW_LINKS)) {
+                        return at;
+                    }
+                    // A folder of files that leave is taken away with them, and an empty one
+                    // too: not one that holds a file more, which git would not write over.
                     String within = at + "/";
-                    return leaves.stream().anyMatch(leaving -> leaving.startsWith(within)) ? null : at;
+                    if (notCommitted.stream().anyMatch(added -> added.startsWith(within) && !leaves.contains(added))) {
+                        return at;
+                    }
+                    GitClient.Result notKept = GitClient.result(root, ENVIRONMENT, cancelled, "ls-files", "--others",
+                            "--directory", "--no-empty-directory", "-z", "--", within);
+                    return notKept.exitCode() == 0 && !notKept.output().isEmpty() ? at : null;
                 }
                 if (!Files.isDirectory(onDisk, LinkOption.NOFOLLOW_LINKS)) {
                     return leaves.contains(at) ? null : at;

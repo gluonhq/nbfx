@@ -349,12 +349,22 @@ final class GitHistoryTable {
 
     /** Selects the rows of what {@code rows} are of, and no other, as the user would: its host is told. */
     void select(List<Row> rows) {
-        // All at once: the host is not told of each on its way, to read what nobody waits for.
+        // All at once: the host is not told of each on its way, nor of none before them, to read
+        // what nobody waits for. It is told once, of what is selected in the end.
         int[] found = rows.stream().map(this::find).filter(Objects::nonNull).mapToInt(view::getRow)
                 .filter(index -> index >= 0).distinct().toArray();
-        view.getSelectionModel().clearSelection();
-        if (found.length > 0) {
-            view.getSelectionModel().selectIndices(found[0], java.util.Arrays.copyOfRange(found, 1, found.length));
+        boolean was = filling;
+        filling = true;
+        try {
+            view.getSelectionModel().clearSelection();
+            if (found.length > 0) {
+                view.getSelectionModel().selectIndices(found[0], java.util.Arrays.copyOfRange(found, 1, found.length));
+            }
+        } finally {
+            filling = was;
+        }
+        if (!filling) {
+            host.selected(selected());
         }
     }
 
