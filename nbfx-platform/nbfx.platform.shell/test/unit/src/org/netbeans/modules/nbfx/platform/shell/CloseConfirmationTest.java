@@ -25,6 +25,8 @@ import org.junit.Test;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 public class CloseConfirmationTest {
 
@@ -41,6 +43,33 @@ public class CloseConfirmationTest {
         assertEquals(List.of(both[1]), CloseConfirmation.unsavedOf(List.of(both[1], both[0])));
         // A text of its own is asked about beside them.
         assertEquals(List.of(both[1], alone), CloseConfirmation.unsavedOf(List.of(both[1], alone, both[0])));
+    }
+
+    @Test
+    public void saveIsOfferedForWhatCanBeSavedWhichIsNotOnlyWhatTakesEdits() {
+        // Typed in; locked, after its file was changed under what was typed; and changed by
+        // choices made in it, with nothing typed - a merge - which is saved all the same.
+        EditorDocument typed = saved("typed", true, null);
+        EditorDocument locked = saved("locked", false, null);
+        EditorDocument chosen = saved("merge", false, true);
+
+        assertTrue(CloseConfirmation.saveAllowed(List.of(typed)));
+        assertFalse(CloseConfirmation.saveAllowed(List.of(locked)));
+        assertTrue(CloseConfirmation.saveAllowed(List.of(chosen)));
+        assertTrue(CloseConfirmation.saveAllowed(List.of(typed, chosen)));
+        assertFalse(CloseConfirmation.saveAllowed(List.of(chosen, locked)));
+    }
+
+    /** A document that takes edits or not, and says for itself whether it can be saved where {@code saveable} is not {@code null}. */
+    private static EditorDocument saved(String name, boolean editable, Boolean saveable) {
+        return (EditorDocument) Proxy.newProxyInstance(EditorDocument.class.getClassLoader(),
+                new Class<?>[] {EditorDocument.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "editableProperty" -> new javafx.beans.property.ReadOnlyBooleanWrapper(editable).getReadOnlyProperty();
+                    case "isSaveable" -> saveable != null ? saveable
+                            : java.lang.reflect.InvocationHandler.invokeDefault(proxy, method, args);
+                    case "toString" -> name;
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
     }
 
     /** A document with edits that are not saved, which shares its text as {@code shares} says. */

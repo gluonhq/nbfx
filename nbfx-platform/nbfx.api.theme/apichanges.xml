@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements.  See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership.  The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License.  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied.  See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<?xml-stylesheet type="text/xsl" href="../../nbbuild/javadoctools/apichanges.xsl"?>
+<!DOCTYPE apichanges PUBLIC "-//NetBeans//DTD API changes list 1.0//EN" "../../nbbuild/javadoctools/apichanges.dtd">
+<apichanges>
+    <apidefs>
+        <apidef name="netbeansfx_theme">NetBeansFX Theme API</apidef>
+    </apidefs>
+    <changes>
+        <change id="theme.api.initial">
+            <api name="netbeansfx_theme"/>
+            <summary>Theme metadata, typed tokens, scopes, manager and policy contracts.</summary>
+            <version major="1" minor="0"/>
+            <date day="18" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Creates the <code>api.theme</code> module with <code>Theme</code>,
+                <code>ThemeManager</code>, <code>ThemeScope</code>, <code>HostTheme</code>,
+                <code>ThemeTokens</code>, <code>ThemePolicy</code> and
+                <code>ThemePolicyProvider</code>, and moves the existing
+                <code>ThemeMode</code>/<code>ThemeToken</code>/<code>ThemeTokenProvider</code>/
+                <code>@ThemeTokenRegistration</code>/<code>ThemeTokenType</code> contracts and the
+                <code>@ThemeTokenRegistration</code> annotation processor into it. Every public
+                method carries <code>@since 1.0</code>.
+            </description>
+            <class package="org.netbeans.api.nbfx.theme" name="Theme"/>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemeManager"/>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemeMode"/>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemePolicy"/>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemePolicyProvider"/>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemeScope"/>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemeTokens"/>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemeToken"/>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemeTokenProvider"/>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemeTokenRegistration"/>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemeTokenRegistrations"/>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemeTokenType"/>
+            <class package="org.netbeans.api.nbfx.theme" name="HostTheme"/>
+        </change>
+        <change id="theme.explicit-host-scope">
+            <api name="netbeansfx_theme"/>
+            <summary>Explicit host-owned ThemeScope independent of manager changes.</summary>
+            <version major="1" minor="1"/>
+            <date day="22" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ThemeManager.createScope(Parent, Theme)</code> for an explicit
+                host-owned scope on an embedded root; it accepts <code>ThemeScope.setTheme</code>
+                but does not follow later manager theme/accent changes. Existing
+                <code>createScope(Parent)</code> remains manager-following.
+            </description>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemeManager"/>
+        </change>
+        <change id="theme.migration-lifecycle">
+            <api name="netbeansfx_theme"/>
+            <summary>Application theme lifecycle, scene signal and neutral attachment hooks.</summary>
+            <version major="1" minor="2"/>
+            <date day="22" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ThemeManager.SCENE_THEME_PROPERTY</code>, <code>mode()</code>,
+                <code>install()</code>, <code>dispose()</code>, <code>isInstalled()</code>,
+                <code>attach(DialogPane)</code> and <code>attachIfInstalled(Scene/DialogPane)</code>
+                for component call-site migration. Components no longer self-install the theme;
+                applications must install a <code>ThemeManager</code> or provide a host theme
+                scope, and embedded hosts keep optional components theme-neutral.
+            </description>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemeManager"/>
+        </change>
+        <change id="theme.product-policy">
+            <api name="netbeansfx_theme"/>
+            <summary>Product theme policy configuration and introspection.</summary>
+            <version major="1" minor="3"/>
+            <date day="22" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ThemeManager.configure(ThemePolicy)</code> and <code>policy()</code>
+                for standalone product theme policies: defaults seed a fresh profile, explicit
+                user selections are preserved for selectable policies, fixed policies enforce
+                defaults and reject mutations, and shipped accents constrain selection. Concrete
+                modes require a matching default-theme color scheme; SYSTEM follows the OS
+                palette and uses the default theme only when its scheme matches.
+            </description>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemeManager"/>
+        </change>
+        <change id="theme.registration">
+            <api name="netbeansfx_theme"/>
+            <summary>Declarative theme registration annotations.</summary>
+            <version major="1" minor="4"/>
+            <date day="22" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>@ThemeRegistration</code> and <code>ThemeRegistrations</code> so modules
+                can register concrete CSS themes with an id, literal display name, concrete mode
+                and an existing class-relative stylesheet resource. The annotation processor lives
+                with the annotations in <code>api.theme</code>, rejects the reserved
+                <code>template</code> id, duplicate ids in one compilation and missing stylesheet
+                resources, and writes <code>NbFx/Themes/&lt;id&gt;</code>. Duplicate ids across
+                modules are not detected at compile time; layer order decides.
+            </description>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemeRegistration"/>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemeRegistrations"/>
+        </change>
+    </changes>
+    <htmlcontents>
+        <head><title>Change History for the NetBeansFX Theme API</title></head>
+        <body>
+            <p class="overviewlink"><a href="overview-summary.html">Overview</a></p>
+            <h1>Introduction</h1>
+            <p>This document lists changes made to the <a href="@TOP@">NetBeansFX Theme API</a>.</p>
+            <hr/><standard-changelists module-code-name="org.netbeans.modules.nbfx.api.theme"/>
+            <hr/><p>@FOOTER@</p>
+        </body>
+    </htmlcontents>
+</apichanges>

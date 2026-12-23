@@ -51,6 +51,14 @@
             of a file is the second element, registered by <code>nbfx.ide.vcs</code>. The contract
             stays <b>devel</b> with the rest of the document API.
         </p>
+        <p>
+            A document also takes <b>line notes</b>
+            (<code>EditorDocument.setLineNotes</code>, <code>LineNote</code>): a few words beside
+            the number of a line, in a column of the gutter, which who sets them is the owner of
+            - the notes stay with their lines as the text is edited, and are taken away with an
+            empty list. The Git annotations of <code>nbfx.ide.vcs</code> are such notes. They
+            are set on the JavaFX Application Thread, as the rest of a document is.
+        </p>
     </answer>
     
     <answer id="arch-overall">

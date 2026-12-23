@@ -47,6 +47,7 @@ import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.actions.KeyMap;
 import javafx.scene.input.KeyCombination;
 import org.openide.util.Lookup;
+import org.openide.util.lookup.ProxyLookup;
 
 /**
  * The Source of an editor tab: the element that shows the editor of the tab's document, for the
@@ -63,8 +64,8 @@ import org.openide.util.Lookup;
  * and uncomments them. The buttons do not take the keyboard from the editor they act on: with
  * the keyboard each is reached from the Edit menu, by its shortcut where it has one. In a tab
  * that is split they act on the half that has the keyboard, as the menu does. Each does what its
- * command does, made for this document ({@link ActionRegistry#createScoped}); in an application
- * without those commands the buttons do it by themselves.
+ * command does, resolved for this document's lookup ({@link ActionRegistry#resolve}); in an
+ * application without those commands the buttons do it by themselves.
  * <p>
  * Its registration names no icon, on purpose: the button that picks an element reads its name,
  * as the Source, History and Design buttons of a NetBeans editor do.
@@ -85,6 +86,10 @@ public final class SourceElement implements MultiViewElement {
     private Supplier<EditorDocument> target = () -> null;
     /** The editor the commands act on: what {@link #target} gave when it was last asked. */
     private final ReadOnlyObjectWrapper<EditorDocument> scope = new ReadOnlyObjectWrapper<>();
+    /** The changing lookup the commands resolve against for {@link #scope}. */
+    private final ProxyLookup.Controller commandContextController = new ProxyLookup.Controller();
+    private final ProxyLookup commandContext = new ProxyLookup(commandContextController);
+    private final Subscription scopeContext;
     /** The commands of the bar, each made for {@link #scope}; none of an application without them. */
     private final List<Command> commands = new ArrayList<>();
     /** Whether the lines could be commented when that was last asked. */
@@ -115,6 +120,12 @@ public final class SourceElement implements MultiViewElement {
                 "no document in the context of the tab");
         this.holder = new StackPane(document.getNode());
         holder.getStyleClass().add("multiview-source");
+        this.scopeContext = scope.subscribe(this::updateCommandContext);
+    }
+
+    private void updateCommandContext(EditorDocument document) {
+        commandContextController.setLookups(document == null
+                ? new Lookup[0] : new Lookup[] {document.getLookup()});
     }
 
     @Override
@@ -236,7 +247,9 @@ public final class SourceElement implements MultiViewElement {
             }
             commands.forEach(Command::dispose);
             commands.clear();
+            scopeContext.unsubscribe();
             scope.set(null);
+            commandContextController.setLookups(new Lookup[0]);
             closed = true;
             overBar.unsubscribe();
             overBar = Subscription.EMPTY;
@@ -272,10 +285,16 @@ public final class SourceElement implements MultiViewElement {
     private Command scoped(String id) {
         follow();
         ActionRegistry registry = Lookup.getDefault().lookup(ActionRegistry.class);
-        Command command = registry == null ? null : registry.createScoped(id, scope.getReadOnlyProperty()).orElse(null);
-        if (command != null) {
-            commands.add(command);
+        if (registry == null) {
+            return null;
         }
+        Command canonical = registry.find(id).orElse(null);
+        Command command = registry.resolve(id, commandContext).orElse(null);
+        if (command == null || command == canonical) {
+            // No document-scoped view: the button falls back to its direct editor action.
+            return null;
+        }
+        commands.add(command);
         return command;
     }
 

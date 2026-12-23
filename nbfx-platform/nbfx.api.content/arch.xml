@@ -31,10 +31,11 @@
   &api-questions;
 
   <answer id="arch-what">
-    <p>The <b>NetBeansFX Content API</b> provides neutral content identity, classification and the
-      persisted-state vocabulary shared by docking, drop handlers and content stores. It lets a
-      product name content, classify it by an extensible kind and capture the opaque state needed to
-      recreate it, without exposing any editor or window implementation type.</p>
+    <p>The <b>NetBeansFX Content API</b> provides neutral content identity, classification, the
+      persisted-state vocabulary shared by docking, drop handlers and content stores, and neutral
+      content sources/source handlers. It lets a product name content, classify it by an extensible
+      kind, capture the opaque state needed to recreate it and open content from file/URI/text or
+      product sources, without exposing any editor or window implementation type.</p>
   </answer>
 
   <answer id="arch-overall">
@@ -56,7 +57,7 @@
 
   <answer id="arch-quality">
     <p>Unit tests cover id parsing and rejection, built-in and custom kind resolution, payload
-      immutability and instance-key validation.</p>
+      immutability, instance-key validation and source/source-handler contracts.</p>
   </answer>
 
   <answer id="dep-jrejdk">

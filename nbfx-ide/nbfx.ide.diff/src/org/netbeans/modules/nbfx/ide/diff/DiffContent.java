@@ -66,6 +66,14 @@ interface DiffContent {
     }
 
     /**
+     * Whether what is not saved here can be saved by now: by default, where it takes edits. A
+     * content that is changed without being typed in says for itself.
+     */
+    default boolean isSaveable() {
+        return Boolean.TRUE.equals(editableProperty().getValue());
+    }
+
+    /**
      * Whether the keyboard is in the text edited here, now: what is cut, pasted or replaced goes
      * there only then - not while it is in a button, in the table of the files or in a text that
      * is only shown.

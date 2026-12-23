@@ -76,7 +76,8 @@ public final class MavenBuildActionProvider implements BuildActionProvider {
     /**
      * The arguments of the command itself, as the project maps it or by default: the action a
      * mapping asks to run first, and the environment variables and the folder it may name, are
-     * not arguments, and a run with other arguments goes without them.
+     * not arguments, and the command {@linkplain #startWith(Path, String, List, BuildOutput,
+     * BuildProgress) run with other arguments} keeps them.
      */
     @Override
     public List<String> arguments(Path dir, String command) {
@@ -86,6 +87,21 @@ public final class MavenBuildActionProvider implements BuildActionProvider {
     @Override
     public BuildExecution startWith(Path dir, List<String> arguments, BuildOutput output, BuildProgress progress) {
         return MavenGoals.start(dir, arguments, output, progress);
+    }
+
+    /**
+     * The command with other arguments: the action its mapping runs first, and the folder and the
+     * environment variables of the mapping, are those of the command.
+     */
+    @Override
+    public BuildExecution startWith(Path dir, String command, List<String> arguments, BuildOutput output,
+            BuildProgress progress) {
+        if (MavenActions.defaultGoals(command) == null) {
+            return startWith(dir, arguments, output, progress);
+        }
+        List<String> with = List.copyOf(arguments);
+        return BuildProcesses.start("maven", () -> MavenActions.forCommandWith(dir, command, with), output, progress,
+                MavenGoals::lineKind);
     }
 
     @Override

@@ -111,10 +111,11 @@ public final class CloseConfirmation {
 
     /**
      * Whether Save may be offered for the given unsaved documents: a locked (non-editable)
-     * document cannot be saved, so Save is only allowed when every document accepts edits.
+     * document cannot be saved, so Save is only allowed when every document says it can be -
+     * which one that accepts edits does, and one that is changed without being typed in too.
      */
     static boolean saveAllowed(List<EditorDocument> unsaved) {
-        return unsaved.stream().allMatch(d -> d.editableProperty().get());
+        return unsaved.stream().allMatch(EditorDocument::isSaveable);
     }
 
     private static String headerText(List<EditorDocument> unsaved) {

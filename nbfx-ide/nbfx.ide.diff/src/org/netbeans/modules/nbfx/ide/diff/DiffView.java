@@ -162,7 +162,7 @@ public final class DiffView {
      * is of by now, or opens the one {@code factory} makes, given what to run when its tab is
      * closed.
      */
-    private static boolean open(Object key, String name, Node icon, Function<Runnable, DiffDocument> factory,
+    static boolean open(Object key, String name, Node icon, Function<Runnable, DiffDocument> factory,
             Consumer<DiffDocument> again) {
         Objects.requireNonNull(key, "key");
         ContentManager content = Lookup.getDefault().lookup(ContentManager.class);

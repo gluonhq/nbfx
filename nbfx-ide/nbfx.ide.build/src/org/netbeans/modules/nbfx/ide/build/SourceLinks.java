@@ -22,10 +22,18 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javafx.application.Platform;
+import javafx.beans.InvalidationListener;
+import javafx.collections.ObservableList;
 import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.OutputKind;
@@ -50,7 +58,11 @@ import org.openide.util.Lookup;
  * <p>
  * <b>A stack frame</b> ({@code at org.example.Foo.bar(Foo.java:12)}) names a class and the name
  * of its file: the file is looked for, by the package of the class, in the source roots of the
- * open projects. A frame of the JDK or of a library, which has no source there, is no link.
+ * open projects - first in those of the project the build is of, as two projects may have a
+ * class of that name. A frame of the JDK or of a library, which has no source there, is no link.
+ * <p>
+ * The places are looked for on the thread that reads the output of the build. The open projects
+ * are a list of the JavaFX thread: what is read here is a copy of it, kept up to date there.
  * <p>
  * The text of a link is the path, or the file name of the frame, with its line. A line of output
  * has one link at most: its first.
@@ -73,6 +85,12 @@ final class SourceLinks {
      */
     private static final Pattern FRAME = Pattern.compile(
             "\\bat (?:[^\\s/()]*/)*([\\w$.]+)\\.[\\w$<>]+\\(([\\w$-]+\\.[A-Za-z]+):(\\d{1,9})\\)");
+
+    /** The most places a relative path with spaces is looked for from, the nearest to its end: each is a look at the disk. */
+    private static final int MAX_STARTS = 12;
+
+    /** The most to wait for the JavaFX thread to give the open projects, the first time they are asked for. */
+    private static final long PROJECTS_WAIT_MILLIS = 2_000;
 
     /** What is left, before a relative path, of the escape sequence that colours it. */
     private static final Pattern COLOUR_END = Pattern.compile("^\\[[0-9;]*m");
@@ -144,7 +162,7 @@ final class SourceLinks {
         if (line.indexOf('(') > 0) {
             Matcher frame = FRAME.matcher(line);
             while (frame.find() && (place == null || frame.start(2) < place.start())) {
-                Path file = sourceOf(frame.group(1), frame.group(2));
+                Path file = sourceOf(frame.group(1), frame.group(2), dir);
                 if (file != null) {
                     place = new Place(frame.start(2), frame.end(3), file, Integer.parseInt(frame.group(3)), 0);
                     break;
@@ -175,7 +193,8 @@ final class SourceLinks {
     /**
      * Where the path that ends at {@code end} starts, or -1 when none does: the first place
      * from which what is there is the path of a file - absolute, from a separator or a drive
-     * letter, which finds a path with spaces - or else the last word, relative to {@code dir}.
+     * letter, which finds a path with spaces - or else relative to {@code dir}: the last word
+     * or, for a path with spaces, the first of the words before it from which it is a file.
      */
     private static int pathStart(String line, int end, Path dir) {
         for (int i = 0; i < end; i++) {
@@ -190,7 +209,41 @@ final class SourceLinks {
         if (dir == null) {
             return -1;
         }
-        int word = end;
+        // The last word: the path as it is written most, with one look at the disk.
+        int last = wordStart(line, end, end);
+        if (last < end && isFile(line.substring(last, end), dir)) {
+            return last;
+        }
+        // With spaces in it, the path starts at an earlier word: the first from which it is a file.
+        List<Integer> starts = new ArrayList<>();
+        for (int at = last; at > 0 && starts.size() < MAX_STARTS;) {
+            // Before the break that ends the word before this one.
+            int before = at - 1;
+            while (before > 0 && isBreak(line.charAt(before - 1))) {
+                before--;
+            }
+            int word = wordStart(line, before, end);
+            if (word < before) {
+                starts.add(word);
+            }
+            // Always nearer the start of the line than the word before.
+            at = Math.min(word, before);
+        }
+        for (int i = starts.size() - 1; i >= 0; i--) {
+            int start = starts.get(i);
+            if (isFile(line.substring(start, end), dir)) {
+                return start;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Where the word that ends before {@code wordEnd} starts: after the break before it, and
+     * after what is left there of the escape sequence that colours it. The path is to {@code end}.
+     */
+    private static int wordStart(String line, int wordEnd, int end) {
+        int word = wordEnd;
         while (word > 0 && !isBreak(line.charAt(word - 1))) {
             word--;
         }
@@ -198,7 +251,7 @@ final class SourceLinks {
         if (word > 0 && line.charAt(word - 1) == '\u001b' && colour.find()) {
             word = colour.end();
         }
-        return word < end && isFile(line.substring(word, end), dir) ? word : -1;
+        return word;
     }
 
     /** Whether {@code c} is not part of a path written without spaces. */
@@ -230,17 +283,18 @@ final class SourceLinks {
     /**
      * The source file of the class {@code className} - as a stack trace writes it, a nested
      * class after a {@code $} - whose name is {@code fileName}: the file of that name in the
-     * package of the class, in a source root of an open project. {@code null} when there is none.
+     * package of the class, in a source root of an open project - of the project {@code dir} is
+     * in before any other. {@code null} when there is none.
      */
-    private static Path sourceOf(String className, String fileName) {
+    private static Path sourceOf(String className, String fileName, Path dir) {
         ProjectRegistry registry = Lookup.getDefault().lookup(ProjectRegistry.class);
         if (registry == null) {
             return null;
         }
         int packageEnd = className.lastIndexOf('.');
         String relative = (packageEnd < 0 ? "" : className.substring(0, packageEnd).replace('.', '/') + "/") + fileName;
-        for (ProjectSourceRoots roots : Lookup.getDefault().lookupAll(ProjectSourceRoots.class)) {
-            for (OpenProject project : registry.getOpenProjects()) {
+        for (OpenProject project : nearestFirst(openProjects(registry), dir)) {
+            for (ProjectSourceRoots roots : Lookup.getDefault().lookupAll(ProjectSourceRoots.class)) {
                 for (SourceRoot root : roots.roots(project)) {
                     FileObject source = root.root().getFileObject(relative);
                     java.io.File file = source == null || !source.isData() ? null : FileUtil.toFile(source);
@@ -251,6 +305,106 @@ final class SourceLinks {
             }
         }
         return null;
+    }
+
+    /**
+     * {@code projects} with those {@code dir} is in first, the innermost before the ones around
+     * it, and the others after them in their order.
+     */
+    static List<OpenProject> nearestFirst(List<OpenProject> projects, Path dir) {
+        if (dir == null || projects.size() < 2) {
+            return projects;
+        }
+        List<OpenProject> ordered = new ArrayList<>(projects);
+        // Stable: projects that are as near keep their order.
+        ordered.sort(Comparator.comparingInt((OpenProject project) -> depthAround(project, dir)).reversed());
+        return ordered;
+    }
+
+    /** How deep the folder of {@code project} is, when {@code dir} is it or is in it; -1 when it is not. */
+    private static int depthAround(OpenProject project, Path dir) {
+        try {
+            Path root = Path.of(project.getPath()).normalize();
+            return dir.normalize().startsWith(root) ? root.getNameCount() : -1;
+        } catch (InvalidPathException | NullPointerException notAFolder) {
+            return -1;
+        }
+    }
+
+    private static final Object WATCH = new Object();
+    /** The registry whose open projects {@link #open} is a copy of; guarded by {@link #WATCH}. */
+    private static ProjectRegistry watched;
+    /** The open projects of {@link #watched}, as last seen on the JavaFX thread. */
+    private static volatile List<OpenProject> open = List.of();
+
+    /**
+     * The open projects, for a thread that is not the JavaFX one: a copy of the list of
+     * {@code registry}, taken on the JavaFX thread and kept up to date there. The first time,
+     * the JavaFX thread is asked for it and waited for, a moment at most.
+     */
+    static List<OpenProject> openProjects(ProjectRegistry registry) {
+        synchronized (WATCH) {
+            if (watched == registry) {
+                return open;
+            }
+        }
+        Runnable watch = () -> {
+            synchronized (WATCH) {
+                if (watched == registry) {
+                    return;
+                }
+                watched = registry;
+                ObservableList<OpenProject> projects = registry.getOpenProjects();
+                open = List.copyOf(projects);
+                projects.addListener((InvalidationListener) changed -> {
+                    synchronized (WATCH) {
+                        if (watched == registry) {
+                            open = List.copyOf(projects);
+                        }
+                    }
+                });
+            }
+        };
+        if (!hasToolkit()) {
+            // No JavaFX thread to race with: the list is read as it is.
+            watch.run();
+        } else if (Platform.isFxApplicationThread()) {
+            watch.run();
+        } else {
+            CountDownLatch watching = new CountDownLatch(1);
+            try {
+                Platform.runLater(() -> {
+                    try {
+                        watch.run();
+                    } finally {
+                        watching.countDown();
+                    }
+                });
+                if (!watching.await(PROJECTS_WAIT_MILLIS, TimeUnit.MILLISECONDS)) {
+                    // The JavaFX thread is busy: no project for now, and the copy once it is not.
+                    return List.of();
+                }
+            } catch (IllegalStateException notStarted) {
+                // The toolkit is there and not started: no JavaFX thread yet, either.
+                watch.run();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return List.of();
+            }
+        }
+        synchronized (WATCH) {
+            return watched == registry ? open : List.of();
+        }
+    }
+
+    /** Whether there is a JavaFX toolkit to ask: there is none where a build runs with no window, as in a test. */
+    private static boolean hasToolkit() {
+        try {
+            Platform.isFxApplicationThread();
+            return true;
+        } catch (RuntimeException noToolkit) {
+            return false;
+        }
     }
 
     /**

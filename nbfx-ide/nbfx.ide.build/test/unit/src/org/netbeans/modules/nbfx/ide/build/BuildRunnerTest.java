@@ -160,6 +160,11 @@ public class BuildRunnerTest {
         // A hyperlink around its text, ended either way, and a sequence of two characters.
         assertEquals("a link b", ProcessRunner.plain("a \u001B]8;;http://localhost/\u001B\\link\u001B]8;;\u0007 b\u001B7"));
         assertEquals("plain", ProcessRunner.plain("plain"));
+        // Cut short by the end of its line, a sequence is dropped as far as it goes, as the Output window drops it.
+        assertEquals("before ", ProcessRunner.plain("before \u001B]0;a title with no end"));
+        assertEquals("before after", ProcessRunner.plain("before \u001B]0;title\u001B[1mafter"));
+        assertEquals("cut", ProcessRunner.plain("cut\u001B[38;5"));
+        assertEquals("lone", ProcessRunner.plain("lone\u001B"));
     }
 
     @Test
@@ -446,6 +451,40 @@ public class BuildRunnerTest {
 
         assertEquals("test", BuildRunner.tool(maven, provider(null)));
         assertEquals("maven", BuildRunner.tool(maven, null));
+    }
+
+    /** A command with other arguments is, for a project type that has nothing else to say of it, the arguments. */
+    @Test
+    public void aCommandWithOtherArgumentsIsItsArgumentsByDefault() {
+        List<List<String>> started = new ArrayList<>();
+        BuildActionProvider provider = new BuildActionProvider() {
+            @Override
+            public String projectTypeId() {
+                return "test";
+            }
+
+            @Override
+            public String[] getSupportedActions() {
+                return new String[] {"run"};
+            }
+
+            @Override
+            public List<String> commandLine(Path dir, String command) {
+                return null;
+            }
+
+            @Override
+            public org.netbeans.modules.nbfx.project.ui.api.BuildExecution startWith(Path dir, List<String> arguments,
+                    BuildOutput output, BuildProgress progress) {
+                started.add(arguments);
+                return () -> {
+                };
+            }
+        };
+
+        assertNotNull(provider.startWith(dir, "run", List.of("verify"), null, null));
+        assertEquals(List.of(List.of("verify")), started);
+        assertNull(provider(null).startWith(dir, "run", List.of("verify"), null, null));
     }
 
     /** A build whose starter says nothing of its arguments has none to change. */

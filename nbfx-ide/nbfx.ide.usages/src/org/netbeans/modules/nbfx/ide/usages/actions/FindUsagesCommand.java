@@ -20,10 +20,10 @@ package org.netbeans.modules.nbfx.ide.usages.actions;
 
 import org.netbeans.modules.nbfx.ide.actions.IdeActionIds;
 
+import org.netbeans.api.nbfx.actions.ActionContext;
 import org.netbeans.api.nbfx.actions.ActionReference;
+import org.netbeans.api.nbfx.actions.ContextSensitiveCommand;
 import org.netbeans.api.nbfx.dialogs.ErrorReporter;
-import org.netbeans.api.nbfx.actions.AbstractCommand;
-import org.netbeans.api.nbfx.actions.ActionIds;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.modules.nbfx.ide.usages.model.UsagesModel;
 import org.netbeans.modules.nbfx.ide.usages.query.UsagesQuery;
@@ -32,11 +32,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javafx.application.Platform;
-import javafx.beans.value.ObservableValue;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
-import javafx.util.Subscription;
 import org.openide.filesystems.FileObject;
 import org.openide.util.NbBundle;
 
@@ -47,21 +45,17 @@ import org.openide.util.NbBundle;
  * ({@code NbFx/ContextMenus/Editor/findUsages.ref}) is registered here.
  */
 @ActionReference(id = IdeActionIds.FIND_USAGES, path = "ContextMenus/Editor", position = 140, separatorBefore = true)
-final class FindUsagesCommand extends AbstractCommand {
+final class FindUsagesCommand extends ContextSensitiveCommand {
 
     private static final Logger LOG = Logger.getLogger(FindUsagesCommand.class.getName());
     static final KeyCombination SHORTCUT = new KeyCodeCombination(KeyCode.F7, KeyCombination.CONTROL_DOWN);
 
-    private final ObservableValue<EditorDocument> activeDocument;
     private final UsagesModel model;
-    private final Subscription subscription;
 
-    FindUsagesCommand(ObservableValue<EditorDocument> activeDocument, UsagesModel model) {
+    FindUsagesCommand(UsagesModel model) {
         super(IdeActionIds.FIND_USAGES, NbBundle.getMessage(FindUsagesCommand.class, "CTL_FindUsagesCommand"),
-                SHORTCUT);
-        this.activeDocument = activeDocument;
+                SHORTCUT, EditorDocument.class);
         this.model = model;
-        this.subscription = activeDocument.subscribe(doc -> setDisabled(!isSearchable(doc)));
     }
 
     /** Whether a usages provider handles {@code document}'s file. */
@@ -71,8 +65,26 @@ final class FindUsagesCommand extends AbstractCommand {
     }
 
     @Override
+    public boolean scopesToActiveDocument() {
+        return true;
+    }
+
+    @Override
+    protected boolean isEnabled(ActionContext context) {
+        return isSearchable(context.lookup(EditorDocument.class));
+    }
+
+    @Override
     public void run() {
-        EditorDocument document = activeDocument.getValue();
+        ActionContext context = context();
+        if (context != null) {
+            run(context);
+        }
+    }
+
+    @Override
+    protected void run(ActionContext context) {
+        EditorDocument document = context.lookup(EditorDocument.class);
         if (!isSearchable(document)) {
             return;
         }
@@ -104,10 +116,5 @@ final class FindUsagesCommand extends AbstractCommand {
         if (view != null) {
             view.show(query);
         }
-    }
-
-    @Override
-    public void dispose() {
-        subscription.unsubscribe();
     }
 }
