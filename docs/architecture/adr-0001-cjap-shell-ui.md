@@ -732,16 +732,17 @@ split/minimize/maximize/drop behavior and tests are preserved.
   path rather than silently falling back. Unknown sections are rejected so schema extensions are
   explicit.
 - Product modules keep API/SPI-only compile dependencies through generated providers; the internal
-  loader and runtime composition live in `platform.product` and its friend package is limited to
-  `platform.shell`.
+  descriptor loader/generator are build-time code in `platform.product`, while runtime
+  `ProductComposition` lives in `platform.shell` so the shell runtime does not depend on SnakeYAML.
 - Runtime product resolution is zero-or-one for the neutral/product-native split; duplicate or null
   providers fail before shell creation. The resolved metadata is published as `Product` in the
   shell lookup and `ShellContext.product()` before any frame provider runs.
-- Product metadata owns title, window icons, stylesheets and root style classes when present.
-  Missing resources warn and skip; they do not prevent the shell from starting. `ShellBranding`
-  remains the legacy fallback only when no product is registered, avoiding conflicting identity
-  sources. Token resources, About/diagnostics, associations and secondary-window product defaults
-  wait for their owning slices (CJAP-3/CJAP-6/CJAP-7).
+- Product metadata owns static window identity when present: title, window icons, stylesheets and
+  root style classes. Missing modules or resources warn and skip; they do not prevent startup.
+  `ShellBranding` remains the behavioral overlay for live title, minimum size, empty-editor text
+  and disposal; without a product it also supplies static identity. Token resources,
+  About/diagnostics, installer icons, associations and secondary-window product defaults are
+  forward-carried reserved fields for their owning slices (CJAP-3/CJAP-6/CJAP-7).
 - The generated provider carries `@ServiceProvider` and the product module must declare its normal
   runtime lookup dependency; no priority, superseding or class-name selection is added.
 ### 31. Review resolution: lookup-scoped actions
@@ -834,6 +835,31 @@ split/minimize/maximize/drop behavior and tests are preserved.
   editor/completion popups and the View > Theme menu), `@ThemeRegistration`/`HostTheme` are
   contract-only, product `themePolicyId` is not yet wired into the manager, and `platform.design`
   has not started.
+
+### 33. Review resolution: product composition follow-ups
+
+- Product/`ShellBranding` ownership is explicit: `Product` owns static window identity (base title,
+  window icons, stylesheets, root style classes); the selected `ShellBranding` still supplies the
+  behavioral hooks (`titleProperty`, minimum width/height, `emptyEditorText`, `dispose`) in both
+  product and no-product paths. The initial title is the product name (or `branding.title()`
+  without a product); later non-null `titleProperty` changes override it and a null change restores
+  the base title, while the observable's initial value is not applied as a startup override. Tests
+  cover product-only, branding-only and both, including initial-value, null and clearing changes.
+- `ProductComposition` moved from `platform.product` to `platform.shell`; `platform.shell` no
+  longer depends on `platform.product` or SnakeYAML. `platform.product` is build-time T0 tooling
+  (`tier=T0`) with no friend package; the shell test asserts the YAML/tooling classes are absent
+  from the shell runtime classpath.
+- `ResourceRef` resolution uses the owning `ModuleInfo` class loader. The descriptor loader
+  requires `ProductIdentity.id` to be a NetBeans module code-name base and uses it as the resource
+  module; missing/disabled modules and missing paths warn and skip. Tests resolve the same path
+  through two different modules and cover missing module, disabled module and missing path.
+- `ProductDescriptorTool` is wired into `ant product-validate` and `ant product-generate` on the
+  built module jars, and the annotated sample is
+  `nbfx-platform/nbfx.platform.product/sample/product.yaml`; docs state the classpath and the
+  post-`ant build` prerequisite. Numeric `version` values fail with a quoting hint.
+- Descriptor fields without a current consumer (`aboutLogo`, `about`, `tokenResources`,
+  `installerIcons`, `associations`) are documented as reserved/forward-carried with their owning
+  slices, and the reference no longer claims About icons are applied today.
 
 
 ## Consequences

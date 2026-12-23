@@ -1943,16 +1943,15 @@ final class DefaultWindowManager implements WindowManager {
         if (icon == null) {
             return;
         }
-        ClassLoader loader = Lookup.getDefault().lookup(ClassLoader.class);
-        URL resource = loader == null ? null : loader.getResource(icon.path());
+        URL resource = ModuleResources.resolve(icon);
         if (resource == null) {
-            LOG.warning(() -> "Window icon resource not found: " + icon.path());
             return;
         }
         try {
             stage.getIcons().setAll(new Image(resource.toExternalForm()));
         } catch (RuntimeException ex) {
-            LOG.log(Level.WARNING, "Cannot load window icon: " + icon.path(), ex);
+            LOG.log(Level.WARNING, "Cannot load window icon: "
+                    + ModuleResources.describe(icon), ex);
         }
     }
 

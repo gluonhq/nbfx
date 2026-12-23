@@ -59,6 +59,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import javafx.application.Application;
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Node;
@@ -89,7 +90,6 @@ import org.netbeans.spi.nbfx.shell.WindowPane;
 import org.netbeans.spi.nbfx.shell.WindowPaneContext;
 import org.netbeans.spi.nbfx.shell.WindowPaneProvider;
 import org.netbeans.modules.nbfx.platform.docking.DockArea;
-import org.netbeans.modules.nbfx.platform.product.ProductComposition;
 import org.netbeans.api.nbfx.docking.DockPolicy;
 import org.netbeans.api.nbfx.shell.ActiveWindowContext;
 import org.netbeans.api.nbfx.shell.DockWindow;
@@ -316,26 +316,30 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
                 throw ex;
             }
         }
+        branding = ShellBranding.select(context.lookup()).orElse(null);
         if (product != null) {
             ProductAppearance.applyRoot(product, root);
-        } else {
-            branding = ShellBranding.select(context.lookup()).orElse(null);
-            if (branding != null) {
-                root.getStyleClass().addAll(branding.rootStyleClasses());
-            }
+        } else if (branding != null) {
+            root.getStyleClass().addAll(branding.rootStyleClasses());
         }
 
         Scene scene = new Scene(root, AppState.DEFAULT_WIDTH, AppState.DEFAULT_HEIGHT);
         scene.getStylesheets().add(NbfxTabPane.stylesheet());
         NbfxTheme.apply(scene);
         if (product != null) {
-            ProductAppearance.applyScene(product, scene);
-            ProductAppearance.applyStage(product, stage);
+            Lookup resourceLookup = resourceLookup();
+            ProductAppearance.applyScene(product, scene, resourceLookup);
+            ProductAppearance.applyStage(product, stage, resourceLookup);
         } else if (branding != null) {
             scene.getStylesheets().addAll(branding.sceneStylesheets());
             if (!branding.icons().isEmpty()) {
                 stage.getIcons().setAll(branding.icons());
             }
+        }
+        // Product metadata owns static window identity; branding remains the behavioral overlay
+        // for hooks Product has no fields for (live title, minimum size, empty-editor text and
+        // disposal) whether or not a product is registered.
+        if (branding != null) {
             if (branding.minimumWidth() > 0) {
                 stage.setMinWidth(branding.minimumWidth());
             }
@@ -347,11 +351,15 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         stage.setScene(scene);
         if (product == null) {
             stage.setTitle(branding == null ? ShellBranding.DEFAULT_APPLICATION_NAME : branding.title(context));
-            if (branding != null) {
-                ObservableValue<String> title = branding.titleProperty(context);
-                if (title != null) {
-                    titleSubscription = title.subscribe(stage::setTitle);
-                }
+        }
+        if (branding != null) {
+            ObservableValue<String> title = branding.titleProperty(context);
+            if (title != null) {
+                String baseTitle = stage.getTitle();
+                ChangeListener<String> onTitle = (observable, oldTitle, newTitle) ->
+                        stage.setTitle(newTitle == null ? baseTitle : newTitle);
+                title.addListener(onTitle);
+                titleSubscription = () -> title.removeListener(onTitle);
             }
         }
         stage.setOnCloseRequest(event -> {
@@ -424,14 +432,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             activeComponentFocusSubscription = null;
         }
         shutdownWithoutConfirmation();
-        if (titleSubscription != null) {
-            titleSubscription.unsubscribe();
-            titleSubscription = null;
-        }
-        if (branding != null) {
-            branding.dispose();
-            branding = null;
-        }
+        disposeBranding();
         closeShellFrame();
         shellContext = null;
         product = null;
@@ -446,6 +447,18 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         }
         LOG.info("JavaFX shell stopping, shutting down the NetBeans Platform...");
         LifecycleManager.getDefault().exit();
+    }
+
+    /** Releases branding hooks; called on shell shutdown and kept package-visible for tests. */
+    void disposeBranding() {
+        if (titleSubscription != null) {
+            titleSubscription.unsubscribe();
+            titleSubscription = null;
+        }
+        if (branding != null) {
+            branding.dispose();
+            branding = null;
+        }
     }
 
     void unbindContentLifecycles() {
@@ -660,6 +673,15 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
      */
     protected Lookup shellLookup() {
         return new ProxyLookup(Lookups.fixed(this, windowManager, contentManager), Lookup.getDefault());
+    }
+
+    /**
+     * Lookup used to resolve product/layout resource references through module class loaders.
+     * Production resolves modules from the global lookup; tests can override with an explicit
+     * module fixture without starting the module system.
+     */
+    protected Lookup resourceLookup() {
+        return Lookup.getDefault();
     }
 
     /** The shell lookup with the resolved product metadata published for contexts and providers. */

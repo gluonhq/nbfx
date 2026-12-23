@@ -17,5 +17,5 @@
  * under the License.
  */
 
-/** Internal product descriptor loading and runtime product composition. */
+/** Internal build-time product descriptor loading, validation and provider generation. */
 package org.netbeans.modules.nbfx.platform.product;

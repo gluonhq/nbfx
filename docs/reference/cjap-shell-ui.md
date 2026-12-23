@@ -160,7 +160,7 @@ Workspace / Settings / Diagnostics / Contributions
 | `platform.design` | neutral design system |
 | `platform.nodes` | NodeView/property sheet |
 | `platform.theme` | theme engine and ThemeManager/ThemeScope implementation (legacy `NbfxTheme` adapter retained until migration) |
-| `platform.product` | product descriptor loading, provider generation and runtime composition (family/variant and NBM selection follow) |
+| `platform.product` | build-time product descriptor loading, validation and provider generation (no runtime shell dependency; family/variant and NBM selection follow) |
 | `platform.workspaces` | workspace implementation |
 | `platform.settings` | settings implementation |
 | `platform.dialogs` | dialogs/notifications/About |
@@ -229,12 +229,16 @@ type or URI scheme.
 
 The shell resolves zero or one product through the same exactly-one-provider rule. With a product it
 publishes the resolved metadata in `ShellContext` before `ShellProvider`/frame creation, uses
-`ProductIdentity.name` as the default window title, applies `ProductStyle` stylesheets and root
-style classes and loads `ProductIcons.windowIcons()` as the main-window icons. Missing resources are
-logged and skipped rather than aborting startup. The product is the single identity source on this
-path; the legacy `ShellBranding` adapters are consulted only when no product is present. Theme token
-resources, About metadata, desktop associations and the remaining policy ids stay available in
-`Product` for their owning subsystems.
+`ProductIdentity.name` as the base window title, applies `ProductStyle` stylesheets and root style
+classes and loads `ProductIcons.windowIcons()` as the main-window icons. A `ResourceRef` resolves
+through the class loader of its named module; a missing module or resource is logged and skipped
+rather than aborting startup.
+
+Product metadata owns static window identity when present. `ShellBranding` remains the behavioral
+overlay for hooks `Product` has no fields for: a live `titleProperty` (later non-null changes override
+the base title; a null change restores it; its initial value is not a startup override), minimum
+window width/height, `emptyEditorText` and `dispose`. Without a product the selected branding also
+supplies static title, icons, stylesheets and root style classes.
 
 ### 5.2 Product identity
 
@@ -262,6 +266,11 @@ public record ProductStyle(
         List<ResourceRef> tokenResources,
         List<String> rootStyleClasses) {}
 ```
+
+The shell currently consumes only `windowIcons()`, `stylesheets()` and `rootStyleClasses()`. The
+remaining fields are reserved and forward-carried for their owning subsystems: `aboutLogo` and
+`AboutInfo` for About/dialogs (CJAP-6), `tokenResources` for theme tokens (CJAP-3), and
+`installerIcons` plus `associations` for installer/packaging integration (CJAP-7).
 
 ### 5.4 Theme policy
 
@@ -319,23 +328,31 @@ public record DesktopAssociation(
 
 ### 5.7 Build metadata
 
-The single product metadata source is `product.yaml`. `nbfx.platform.product` is a T0 implementation
-module with three internal responsibilities:
+The single product metadata source is `product.yaml`. `nbfx.platform.product` is a T0 build-time
+implementation module; `platform.shell` does not depend on it, so the YAML parser is not part of the
+shell runtime closure.
 
 - **Descriptor loading** — `ProductDescriptorLoader` parses schema `1` strictly (unknown keys,
   duplicate keys, wrong types and malformed values fail with the descriptor source and key path) and
-  constructs a validated `Product`. Resource paths are relative to `ProductIdentity.id()`, which is
-  the product's module/owner namespace for `ResourceRef`s.
+  constructs a validated `Product`. `ProductIdentity.id` must be the product's NetBeans module
+  code-name base (for example `com.example.notes`); resource paths are relative to that owning
+  module, and `ResourceRef` resolution uses its class loader. `version` must be a YAML string;
+  numeric values are rejected with a hint to quote them (for example `version: "1.2"`).
 - **Provider generation** — `ProductProviderGenerator` emits the public no-argument
   `ProductProvider` implementation for a validated descriptor. The generated class imports only
   `api.product`, `api.resources` and `org.openide.util.lookup`; product modules never depend on
   `platform.product` or another T0 module at compile time. The CLI entry point is
   `ProductDescriptorTool validate <product.yaml>` or
   `ProductDescriptorTool generate <product.yaml> <output.java> <package> <ClassName>`.
-- **Runtime composition** — `ProductComposition.resolve(Lookup)` returns the optional product with
-  zero/one/duplicate/null-provider semantics; `platform.shell` uses it for first-run layout, main
-  profile policy and shell presentation. `platform.product`'s package is friend-only to
-  `platform.shell`.
+- **Runtime composition** — `platform.shell` owns the internal `ProductComposition.resolve(Lookup)`
+  with zero/one/duplicate/null-provider semantics and uses it for first-run layout, main profile
+  policy and shell presentation.
+- **Build tooling wiring** — `ant product-validate -Dproduct.descriptor=<product.yaml>` validates a
+  descriptor and `ant product-generate -Dproduct.descriptor=<product.yaml> -Dproduct.output=<output.java>
+  -Dproduct.package=<package> -Dproduct.class=<ClassName>` writes the provider after `ant build`.
+  The tasks run `ProductDescriptorTool` on the built `platform.product`, `api.product`,
+  `api.resources` and SnakeYAML jars; the annotated sample is
+  `nbfx-platform/nbfx.platform.product/sample/product.yaml`.
 
 ```yaml
 schema: 1
@@ -371,7 +388,8 @@ associations:
     actionId: notes.open
 ```
 
-`schema`, `id`, `name`, `version` and the four `defaults` ids are required. `icons`, `style`,
+`schema`, `id`, `name`, `version` and the four `defaults` ids are required; `id` must be a module
+code-name base. `icons`, `style`,
 `about`, `associations` and optional text fields may be omitted; empty lists and blank optional text
 normalize to absent/empty values. `style.rootStyleClasses` entries must be single CSS class tokens.
 The schema deliberately has no module-graph or cluster/kit selection fields: NBM modules, clusters
@@ -380,11 +398,11 @@ and kits remain the sole composition model.
 A single product metadata source drives:
 
 - runtime `Product`;
-- window title/icon/style;
-- About/diagnostics;
-- installer name/icon/vendor/version;
-- desktop entries/file associations;
-- default theme/layout/profile;
+- window title/window icons/stylesheet/root style classes today, plus the `ShellBranding` behavioral
+  hooks described in §5.1;
+- About/diagnostics (reserved metadata for CJAP-6);
+- installer name/icon/vendor/version and desktop associations (reserved metadata for CJAP-7);
+- default theme/layout/profile and forward-carried theme token resources (theme slice);
 - product namespace.
 
 Product family/variant selection and NBM cluster/kit selection remain build tooling, not runtime

@@ -28,7 +28,6 @@ import org.netbeans.api.nbfx.shell.ShellProfileRegistry;
 import org.netbeans.api.nbfx.shell.ShellProfileResolver;
 import org.netbeans.api.nbfx.shell.ShellProfileSelection;
 import org.netbeans.api.nbfx.shell.WindowOptions;
-import org.netbeans.modules.nbfx.platform.product.ProductComposition;
 import org.openide.util.Lookup;
 
 /** Runtime product-policy and content-hint adapter around the pure shell-profile resolver. */

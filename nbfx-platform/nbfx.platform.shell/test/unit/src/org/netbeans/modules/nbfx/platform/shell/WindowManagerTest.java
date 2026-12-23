@@ -516,53 +516,64 @@ public class WindowManagerTest {
     @Test
     public void dockWindowHideShowAndCloseStayManaged() throws InterruptedException {
         JavaFxTestSupport.onFx(() -> {
-            NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
-            NbfxTabPane other = new NbfxTabPane(PaneRole.NAVIGATOR);
-            DefaultContentManager contentManager = new DefaultContentManager();
+            MockLookup.setInstances(new TestModuleInfo(
+                    "org.netbeans.modules.nbfx.api.views",
+                    WindowManagerTest.class.getClassLoader()));
             try {
-                java.util.Map<String, NbfxTabPane> panes = new java.util.LinkedHashMap<>();
-                panes.put(PaneRole.MAIN.name(), main);
-                panes.put(PaneRole.NAVIGATOR.name(), other);
-                Docking.create(new WindowComposition(List.of(), null), panes);
-                DefaultWindowManager manager = new DefaultWindowManager(contentManager);
-                ViewContent content = new ViewContent(new FakeView("float.lifecycle", "Lifecycle"));
-                contentManager.open(content);
-                Tab tab = new Tab("Lifecycle");
-                NbfxTabPane.setViewId(tab, "float.lifecycle");
-                NbfxTabPane.attachTab(main, tab);
-
-                ResourceRef icon = ResourceRef.of("org.netbeans.modules.nbfx.api.views",
-                        "org/netbeans/api/nbfx/icons/file_view.png");
-                WindowOptions options = new WindowOptions(WindowKind.FLOATING, null, "Floating",
-                        icon, null, false, 400, 300, true, false, WindowDecoration.UNDECORATED);
-                DockWindow window = manager.floatContent(content.id(), options);
-                javafx.stage.Stage stage = (javafx.stage.Stage) window.window();
-                assertEquals(javafx.stage.StageStyle.UNDECORATED, stage.getStyle());
-                assertFalse(stage.getIcons().isEmpty());
-                assertTrue(stage.getIcons().getFirst().getUrl().endsWith(icon.path()));
-                assertEquals("0", window.content().saveState().payload().get("selectedTab"));
-                window.hide();
-                assertFalse(window.window().isShowing());
-                assertEquals(List.of(window), manager.windows());
-                assertEquals(window.layout(), LayoutNode.group(manager.groupOf(content.id()).orElseThrow()));
-
-                window.show();
-                assertTrue(window.window().isShowing());
-                window.close();
-                assertFalse(window.window().isShowing());
-                assertTrue(manager.windows().isEmpty());
+                NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+                NbfxTabPane other = new NbfxTabPane(PaneRole.NAVIGATOR);
+                DefaultContentManager contentManager = new DefaultContentManager();
                 try {
+                    java.util.Map<String, NbfxTabPane> panes = new java.util.LinkedHashMap<>();
+                    panes.put(PaneRole.MAIN.name(), main);
+                    panes.put(PaneRole.NAVIGATOR.name(), other);
+                    Docking.create(new WindowComposition(List.of(), null), panes);
+                    DefaultWindowManager manager = new DefaultWindowManager(contentManager);
+                    ViewContent content = new ViewContent(
+                            new FakeView("float.lifecycle", "Lifecycle"));
+                    contentManager.open(content);
+                    Tab tab = new Tab("Lifecycle");
+                    NbfxTabPane.setViewId(tab, "float.lifecycle");
+                    NbfxTabPane.attachTab(main, tab);
+
+                    ResourceRef icon = ResourceRef.of("org.netbeans.modules.nbfx.api.views",
+                            "org/netbeans/api/nbfx/icons/file_view.png");
+                    WindowOptions options = new WindowOptions(WindowKind.FLOATING, null,
+                            "Floating", icon, null, false, 400, 300, true, false,
+                            WindowDecoration.UNDECORATED);
+                    DockWindow window = manager.floatContent(content.id(), options);
+                    javafx.stage.Stage stage = (javafx.stage.Stage) window.window();
+                    assertEquals(javafx.stage.StageStyle.UNDECORATED, stage.getStyle());
+                    assertFalse(stage.getIcons().isEmpty());
+                    assertTrue(stage.getIcons().getFirst().getUrl().endsWith(icon.path()));
+                    assertEquals("0",
+                            window.content().saveState().payload().get("selectedTab"));
+                    window.hide();
+                    assertFalse(window.window().isShowing());
+                    assertEquals(List.of(window), manager.windows());
+                    assertEquals(window.layout(), LayoutNode.group(
+                            manager.groupOf(content.id()).orElseThrow()));
+
                     window.show();
-                    fail("a closed window was shown again");
-                } catch (IllegalStateException expected) {
-                    // as documented
+                    assertTrue(window.window().isShowing());
+                    window.close();
+                    assertFalse(window.window().isShowing());
+                    assertTrue(manager.windows().isEmpty());
+                    try {
+                        window.show();
+                        fail("a closed window was shown again");
+                    } catch (IllegalStateException expected) {
+                        // as documented
+                    }
+                } finally {
+                    NbfxTabPane.unregister(main);
+                    NbfxTabPane.unregister(other);
+                    disposeDocking();
                 }
+                return null;
             } finally {
-                NbfxTabPane.unregister(main);
-                NbfxTabPane.unregister(other);
-                disposeDocking();
+                MockLookup.setInstances();
             }
-            return null;
         });
     }
 
