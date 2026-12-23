@@ -1429,7 +1429,7 @@ final class DiffPane extends BorderPane implements DiffContent {
         return side;
     }
 
-    private static Label heading(String title) {
+    static Label heading(String title) {
         Label heading = new Label(title);
         heading.getStyleClass().add("diff-heading");
         heading.setMaxWidth(Double.MAX_VALUE);
@@ -1448,7 +1448,7 @@ final class DiffPane extends BorderPane implements DiffContent {
         return tab;
     }
 
-    private static Button button(String icon, String key, KeyCombination keys) {
+    static Button button(String icon, String key, KeyCombination keys) {
         Button button = new Button();
         button.setGraphic(ToolIcons.view(icon));
         // Named for who does not see it, with the keys that do the same for who does not click.
@@ -1478,7 +1478,7 @@ final class DiffPane extends BorderPane implements DiffContent {
     }
 
     /** What is said where a text would be shown. */
-    private static Label notice(String text) {
+    static Label notice(String text) {
         Label notice = new Label(text);
         notice.getStyleClass().add("diff-notice");
         notice.setMnemonicParsing(false);

@@ -155,6 +155,11 @@
     -fx-text-fill: -nbfx-on-accent;
 }
 
+/* The files a checkout would write over: rows as high as the font has them, as those below. */
+.git-commit .git-checkout-lost {
+    -fx-fixed-cell-size: 1.85em;
+}
+
 /* The files of a dialog to choose from: bordered as its text area, by the accent with the focus. */
 .git-commit .git-file-list {
     /* As high as the font has them: 24px with one of 13px. */

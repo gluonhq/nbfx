@@ -309,6 +309,11 @@ final class GitStatusCache {
         repositoryListeners.remove(listener);
     }
 
+    /** Whether {@code listener} is told of the repositories; for tests. */
+    boolean tellsOfRepositories(Consumer<Path> listener) {
+        return repositoryListeners.contains(listener);
+    }
+
     private void schedule(Path root, int delayMillis) {
         reads.computeIfAbsent(root, key -> processor.create(() -> read(key))).schedule(delayMillis);
     }

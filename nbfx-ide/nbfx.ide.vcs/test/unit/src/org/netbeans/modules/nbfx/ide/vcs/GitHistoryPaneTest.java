@@ -1875,7 +1875,8 @@ public class GitHistoryPaneTest {
                     pane.applyCss();
                     pane.layout();
                     (focused ? view : pane.filterText()).requestFocus();
-                    view.getSelectionModel().select(index);
+                    // That row alone: the table takes several.
+                    view.getSelectionModel().clearAndSelect(index);
                     pane.applyCss();
                     pane.layout();
                     assertEquals(focused, view.isFocused());
@@ -1897,7 +1898,7 @@ public class GitHistoryPaneTest {
         }
         // A file that is not selected keeps the colour of its change.
         JavaFxTestSupport.onFx(() -> {
-            pane.table().view().getSelectionModel().select(0);
+            pane.table().view().getSelectionModel().clearAndSelect(0);
             pane.applyCss();
             pane.layout();
             assertEquals(modified,
@@ -2530,6 +2531,266 @@ public class GitHistoryPaneTest {
 
     /** Whether the pane shown is the history of one file, as its editor tab shows it. */
     private boolean ofFile;
+    /** What the pane of a test is searched from, from the start; {@code null} for nothing. */
+    private String from;
+
+    @Test
+    public void aHistoryMadeForARevisionIsSearchedOnceAndFromIt() throws Exception {
+        from = "feature";
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> { });
+
+        // Not first as what is checked out has it, and then again.
+        List<String> searches = asked.stream().filter(what -> what.endsWith(" skip 0")).toList();
+        assertEquals(searches.toString(), 1, searches.size());
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals("feature", pane.searched().revision());
+            // Said where it is searched by.
+            assertEquals("feature", pane.option("branch").getText());
+            assertTrue(pane.options().isExpanded());
+        });
+    }
+
+    @Test
+    public void aHistoryShownOfARevisionAsksNoMoreForWhatWasSearchedBefore() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            pane.option("message").setText("fix");
+            pane.option("author").setText("Ada");
+            pane.option("from").setText("v1");
+            pane.option("to").setText("v2");
+            pane.option("limit").setText("7");
+            pane.searchFrom("feature");
+            // Of the revision alone, which what was asked before could leave nothing of.
+            assertEquals("feature", pane.searched().revision());
+            assertEquals("", pane.option("message").getText() + pane.option("author").getText()
+                    + pane.option("from").getText() + pane.option("to").getText());
+            assertEquals("", pane.searched().message() + pane.searched().author() + pane.searched().from()
+                    + pane.searched().to());
+            // How many are found at most is not of what was searched for.
+            assertEquals(7, pane.searched().limit());
+        });
+    }
+
+    @Test
+    public void rowsSelectedTogetherInPlaceOfOthersAreNotToldOfAsNoneOnTheWay() throws Exception {
+        Commit merge = commit("4444444ddd", "Grace Hopper", "Merge branch 'feature'");
+        GitHistoryPane pane = show(List.of("src"), new GitHistory(List.of(merge, NEWEST, MIDDLE), false));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> pane.diffModeButton().fire());
+        await(() -> pane.table().texts().size() == 3);
+        JavaFxTestSupport.onFx(() -> pane.table().select(List.of(new CommitRow(merge, false), new CommitRow(NEWEST, false))));
+        await(() -> pane.compareBox().isDisabled() && pane.diffNote() == null);
+
+        // Two others: the Compare, which is not for two, is not for one in between.
+        List<Boolean> disabled = new java.util.concurrent.CopyOnWriteArrayList<>();
+        asked.clear();
+        JavaFxTestSupport.onFx(() -> {
+            pane.compareBox().disabledProperty().subscribe(now -> { disabled.add(now); });
+            disabled.clear();
+            pane.table().select(List.of(new CommitRow(NEWEST, false), new CommitRow(MIDDLE, false)));
+            assertEquals(List.of(), disabled);
+            assertEquals(2, pane.table().selectedRows().size());
+        });
+        await(() -> asked.stream().anyMatch(what -> what.startsWith("between 2222222 ")) && pane.diffNote() == null);
+
+        // None of them found: none selected, and that is told.
+        JavaFxTestSupport.onFx(() -> {
+            pane.table().select(List.of(new CommitRow(commit("9999999abc", "Nobody", "not here"), false)));
+            assertEquals(List.of(false), disabled);
+            assertEquals(List.of(), pane.table().selectedRows());
+            assertEquals("Select a commit or a file to see what it changed", pane.diffNote());
+        });
+    }
+
+    @Test
+    public void twoCommitsAreComparedInAFileOfTheOlderWhereTheNewerChangedNoneAndTwoFilesEachAtItsOwn() throws Exception {
+        Change guide = new Change(VcsChangeKind.MODIFIED, "docs/Guide.md", null);
+        Commit merge = commit("4444444ddd", "Grace Hopper", "Merge branch 'feature'");
+        Commit other = commit("0000000eee", "Ada Lovelace", "the guide", guide);
+        GitHistoryPane pane = show(List.of("src"), new GitHistory(List.of(merge, NEWEST, other), false));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> pane.diffModeButton().fire());
+        await(() -> pane.table().texts().equals(List.of("4444444", "3333333", "0000000")));
+
+        // The newer changed no file: the first of the older, in both.
+        asked.clear();
+        JavaFxTestSupport.onFx(() -> pane.table().select(List.of(new CommitRow(merge, false), new CommitRow(NEWEST, false))));
+        await(() -> asked.contains("between 3333333 src/app/App.java 4444444 src/app/App.java")
+                && pane.diffNote() == null);
+        JavaFxTestSupport.onFx(() -> {
+            assertTrue(pane.compareBox().isDisabled());
+            assertEquals("Not available while more than one row is selected", pane.compareBox().getAccessibleHelp());
+        });
+
+        // Two rows that each name a file, and not the same one: each commit at its own.
+        JavaFxTestSupport.onFx(() -> {
+            pane.table().view().getRoot().getChildren().get(1).setExpanded(true);
+            pane.table().view().getRoot().getChildren().get(2).setExpanded(true);
+            assertEquals(List.of("4444444", "3333333", "  M App.java", "0000000", "  M Guide.md"), pane.table().texts());
+        });
+        JavaFxTestSupport.onFx(() -> { });
+        asked.clear();
+        JavaFxTestSupport.onFx(() -> pane.table().select(List.of(new FileRow(other, guide), new FileRow(NEWEST, APP))));
+        await(() -> asked.contains("between 0000000 docs/Guide.md 3333333 src/app/App.java") && pane.diffNote() == null);
+        // All at once: no one of them was read by itself on the way.
+        assertFalse(asked.toString(), asked.stream().anyMatch(what -> what.startsWith("diff ")));
+
+        // One again: the Compare says nothing more.
+        JavaFxTestSupport.onFx(() -> pane.table().select(new CommitRow(NEWEST, false)));
+        await(() -> asked.contains("diff 3333333 src/app/App.java") && pane.diffNote() == null);
+        JavaFxTestSupport.onFx(() -> assertNull(pane.compareBox().getAccessibleHelp()));
+
+        // Neither changed a file: nothing to compare them in, and that is said.
+        Commit empty = commit("5555555fff", "Grace Hopper", "Merge again");
+        GitHistoryPane none = show(List.of("src"), new GitHistory(List.of(empty, merge), false));
+        await(() -> none.rows().size() == 2);
+        JavaFxTestSupport.onFx(() -> none.diffModeButton().fire());
+        await(() -> none.table().texts().equals(List.of("5555555", "4444444")));
+        asked.clear();
+        JavaFxTestSupport.onFx(() -> {
+            none.table().select(List.of(new CommitRow(empty, false), new CommitRow(merge, false)));
+            assertEquals("No file of this commit to show", none.diffNote());
+        });
+        assertFalse(asked.toString(), asked.stream().anyMatch(what -> what.startsWith("between ")));
+    }
+
+    @Test
+    public void aFileSelectedIsSelectedNoMoreOnceItsCommitIsClosedAndTheOtherRowStaysSo() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> pane.diffModeButton().fire());
+        await(() -> pane.diffNote() == null);
+        JavaFxTestSupport.onFx(() -> {
+            pane.table().view().getRoot().getChildren().get(1).setExpanded(true);
+            pane.table().select(List.of(new FileRow(MIDDLE, APP), new CommitRow(NEWEST, false)));
+            assertEquals(List.of(new CommitRow(NEWEST, false), new FileRow(MIDDLE, APP)), pane.table().selectedRows());
+            pane.table().view().getRoot().getChildren().get(1).setExpanded(false);
+        });
+        JavaFxTestSupport.onFx(() -> {
+            pane.filterText().setText("a");
+            pane.filterText().setText("");
+        });
+        JavaFxTestSupport.onFx(() -> { });
+        // A row that is not shown is not selected: the one left is, alone, also after the rows
+        // are put in place again - and is shown as one commit is, not compared with another.
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals(List.of("3333333", "2222222", "Show more..."), pane.table().texts());
+            assertEquals(List.of(new CommitRow(NEWEST, false)), pane.table().selectedRows());
+            assertFalse(pane.compareBox().isDisabled());
+        });
+    }
+
+    @Test
+    public void twoCommitsSelectedInTheTableAreComparedTheOlderOnTheLeftWhicheverWasChosenFirst() throws Exception {
+        next = new GitHistory(List.of(OLDEST), false);
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> pane.diffModeButton().fire());
+        await(() -> pane.diffNote() == null);
+        JavaFxTestSupport.onFx(pane::showMore);
+        await(() -> pane.table().texts().equals(List.of("3333333", "2222222", "1111111")) && pane.diffNote() == null);
+
+        // The oldest, then the newest with it: not one and the one before it.
+        asked.clear();
+        JavaFxTestSupport.onFx(() -> {
+            pane.table().select(List.of(new CommitRow(OLDEST, false)));
+            pane.table().view().getSelectionModel().select(0);
+            assertEquals(List.of(new CommitRow(NEWEST, false), new CommitRow(OLDEST, false)),
+                    pane.table().selectedRows());
+        });
+        await(() -> asked.contains("between 1111111 src/app/App.java 3333333 src/app/App.java")
+                && pane.diffNote() == null);
+        // The rows put in place again, the two stay selected and nothing is read again.
+        asked.clear();
+        JavaFxTestSupport.onFx(() -> {
+            pane.filterText().setText("a");
+            pane.filterText().setText("");
+            assertEquals(List.of(new CommitRow(NEWEST, false), new CommitRow(OLDEST, false)),
+                    pane.table().selectedRows());
+        });
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(List.of(), asked);
+
+        // A file of one of them: that file, in both.
+        JavaFxTestSupport.onFx(() -> {
+            pane.table().view().getRoot().getChildren().get(1).setExpanded(true);
+            assertEquals(List.of("3333333", "2222222", "  M App.java", "1111111"), pane.table().texts());
+        });
+        JavaFxTestSupport.onFx(() -> { });
+        asked.clear();
+        JavaFxTestSupport.onFx(() -> pane.table().select(List.of(new FileRow(MIDDLE, APP), new CommitRow(NEWEST, false))));
+        await(() -> asked.contains("between 2222222 src/app/App.java 3333333 src/app/App.java")
+                && pane.diffNote() == null);
+
+        // Three, or two rows of one commit, are not compared: said, and no two are read.
+        asked.clear();
+        JavaFxTestSupport.onFx(() -> {
+            pane.table().select(List.of(new CommitRow(MIDDLE, false), new FileRow(MIDDLE, APP)));
+            assertEquals("Select one commit, or two commits to compare them", pane.diffNote());
+            pane.table().view().getSelectionModel().selectAll();
+            assertEquals("Select one commit, or two commits to compare them", pane.diffNote());
+        });
+        JavaFxTestSupport.onFx(() -> { });
+        assertFalse(asked.toString(), asked.stream().anyMatch(what -> what.startsWith("between ")));
+
+        // One again: what its commit did, as before.
+        JavaFxTestSupport.onFx(() -> pane.table().select(new CommitRow(OLDEST, false)));
+        await(() -> asked.contains("diff 1111111 src/app/App.java") && pane.diffNote() == null);
+
+        // Two that cannot be read: said, and asked for again by choosing a row of them again.
+        diffFailure = "no such commit";
+        asked.clear();
+        JavaFxTestSupport.onFx(() -> pane.table().select(List.of(new CommitRow(OLDEST, false), new CommitRow(NEWEST, false))));
+        await(() -> pane.diffNote() != null && pane.diffNote().contains("no such commit"));
+        diffFailure = null;
+        JavaFxTestSupport.onFx(() -> pane.table().view().fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, "", "",
+                KeyCode.ENTER, false, false, false, false)));
+        await(() -> pane.diffNote() == null);
+        assertEquals(2, asked.stream().filter(what -> what.startsWith("between ")).count());
+    }
+
+    @Test
+    public void twoCommitsOfTheHistoryOfAFileAreComparedAndNotWithTheFileAsItIsNow() throws Exception {
+        ofFile = true;
+        GitHistoryPane pane = show(List.of("src/app/App.java"));
+        await(() -> pane.diffNote() == null);
+        asked.clear();
+        JavaFxTestSupport.onFx(() -> {
+            assertFalse(pane.compareBox().isDisabled());
+            pane.table().select(List.of(new CommitRow(NEWEST, false), new CommitRow(MIDDLE, false)));
+        });
+        await(() -> asked.contains("between 2222222 src/app/App.java 3333333 src/app/App.java")
+                && pane.diffNote() == null);
+        asked.clear();
+        JavaFxTestSupport.onFx(() -> {
+            // Nothing to compare with the file as it is now, nor to put back in it.
+            assertTrue(pane.compareBox().isDisabled());
+            assertTrue(pane.revertAllButton().isDisabled());
+            pane.currentChanged();
+        });
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(List.of(), asked);
+        // One again: with the file as it is now, and that can be chosen again.
+        JavaFxTestSupport.onFx(() -> pane.table().select(new CommitRow(MIDDLE, false)));
+        await(() -> asked.contains("current 2222222 src/app/App.java src/app/App.java") && pane.diffNote() == null);
+        JavaFxTestSupport.onFx(() -> assertFalse(pane.compareBox().isDisabled()));
+    }
+
+    @Test
+    public void aFileThatWasMovedIsComparedBetweenTwoCommitsEachWhereItHasIt() throws Exception {
+        ofFile = true;
+        Commit before = commit("0000000eee", "Ada Lovelace", "before it was moved",
+                new Change(VcsChangeKind.MODIFIED, "src/Old.java", null));
+        GitHistoryPane pane = show(List.of("src/app/App.java"), new GitHistory(List.of(NEWEST, before), false));
+        await(() -> pane.diffNote() == null);
+        JavaFxTestSupport.onFx(() -> pane.table().select(List.of(new CommitRow(NEWEST, false),
+                new CommitRow(before, false))));
+        await(() -> asked.contains("between 0000000 src/Old.java 3333333 src/app/App.java")
+                && pane.diffNote() == null);
+    }
 
     @Test
     public void theHistoryOfAFileIsItsCommitsOverTheDiffWithTheFileAsItIsNow() throws Exception {
@@ -2708,6 +2969,17 @@ public class GitHistoryPaneTest {
             }
 
             @Override
+            public DiffPair between(Commit from, String fromPath, Commit to, String toPath, BooleanSupplier cancelled)
+                    throws IOException {
+                asked.add("between " + from.shortId() + " " + fromPath + " " + to.shortId() + " " + toPath);
+                if (diffFailure != null) {
+                    throw new IOException(diffFailure);
+                }
+                return new DiffPair(DiffSource.of(from.shortId(), "App.java", "one\ntwo\n"),
+                        DiffSource.of(to.shortId(), "App.java", "one\n2\n"));
+            }
+
+            @Override
             public DiffPair diffToCurrent(Commit commit, Change change, String current, BooleanSupplier cancelled) {
                 asked.add("current " + commit.shortId() + " " + change.path() + " " + current);
                 return new DiffPair(DiffSource.of(commit.shortId(), "App.java", "one\ntwo\n"),
@@ -2715,7 +2987,7 @@ public class GitHistoryPaneTest {
             }
         };
         return JavaFxTestSupport.onFx(() -> {
-            GitHistoryPane pane = new GitHistoryPane(reader, paths, ofFile);
+            GitHistoryPane pane = new GitHistoryPane(reader, paths, ofFile, from);
             Stage stage = new Stage();
             stage.setScene(new Scene(pane, 900, 600));
             stage.show();

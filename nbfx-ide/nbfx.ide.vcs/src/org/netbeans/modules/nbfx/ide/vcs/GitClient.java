@@ -561,6 +561,17 @@ final class GitClient {
      * @throws CancellationException when cancelled or interrupted; the thread stays interrupted
      */
     static Output run(Path dir, Map<String, String> environment, BooleanSupplier cancelled, String... args) {
+        return run(dir, environment, cancelled, null, args);
+    }
+
+    /**
+     * As {@link #run(Path, Map, BooleanSupplier, String...)}, with what the command reads: all of
+     * {@code input} is written to it, and then it is told there is no more.
+     *
+     * @param input what the command is given to read, or {@code null} for nothing
+     */
+    static Output run(Path dir, Map<String, String> environment, BooleanSupplier cancelled, byte[] input,
+            String... args) {
         // Not started for a result nobody wants.
         if (cancelled.getAsBoolean()) {
             throw new CancellationException();
@@ -574,6 +585,13 @@ final class GitClient {
         // Both read while the command writes: one that fills a stream waits for it to be read.
         Future<byte[]> error = READERS.submit(() -> process.getErrorStream().readAllBytes());
         Future<byte[]> output = READERS.submit(() -> process.getInputStream().readAllBytes());
+        // Written while what it says is read: a command that says much before it has read all waits for neither.
+        Future<?> fed = input == null ? null : READERS.submit(() -> {
+            try (java.io.OutputStream to = process.getOutputStream()) {
+                to.write(input);
+            }
+            return null;
+        });
         try {
             byte[] written = await(output, process, cancelled);
             String said = new String(await(error, process, cancelled), StandardCharsets.UTF_8);
@@ -581,6 +599,11 @@ final class GitClient {
                 if (cancelled.getAsBoolean()) {
                     throw new CancellationException();
                 }
+            }
+            if (fed != null && process.exitValue() == 0) {
+                // Ended well without having been given all it was to read: what it says is not
+                // of that, and is not taken for it. One that failed says why itself.
+                await(fed, process, cancelled);
             }
             return new Output(process.exitValue(), written, said);
         } catch (IOException ex) {
@@ -594,6 +617,9 @@ final class GitClient {
             process.destroyForcibly();
             error.cancel(true);
             output.cancel(true);
+            if (fed != null) {
+                fed.cancel(true);
+            }
         }
     }
 

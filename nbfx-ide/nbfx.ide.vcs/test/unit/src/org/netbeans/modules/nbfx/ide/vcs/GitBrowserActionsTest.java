@@ -241,6 +241,160 @@ public class GitBrowserActionsTest {
         assertTrue(failures.toString(), failures.isEmpty());
     }
 
+    /** The progress bar of the status bar, as a list of the tasks it was told of: begun, and ended. */
+    public static final class Shown implements org.netbeans.api.nbfx.progress.Progress {
+
+        static final List<String> TOLD = new CopyOnWriteArrayList<>();
+        /** Whether a task was given something to cancel it with. */
+        static volatile boolean cancellable;
+        /** While set, a bar that fails to begin a task. */
+        static volatile boolean broken;
+        /** While set, a bar whose tasks fail to end. */
+        static volatile boolean endless;
+
+        @Override
+        public Handle start(String message, Runnable onCancel) {
+            if (broken) {
+                throw new IllegalStateException("no bar");
+            }
+            cancellable |= onCancel != null;
+            TOLD.add("begun: " + message);
+            return new Handle() {
+                @Override
+                public void setMessage(String text) {
+                    TOLD.add("said: " + text);
+                }
+
+                @Override
+                public void setProgress(double fraction) {
+                    TOLD.add("progress: " + fraction);
+                }
+
+                @Override
+                public void finish() {
+                    if (endless) {
+                        throw new IllegalStateException("no end");
+                    }
+                    TOLD.add("ended: " + message);
+                }
+            };
+        }
+    }
+
+    @Test
+    public void anActionIsATaskOfTheProgressBarFromWhenItIsAskedForUntilItEndsHoweverItEnds() throws Exception {
+        MockServices.setServices(Status.class, Shown.class);
+        Shown.TOLD.clear();
+        Shown.cancellable = false;
+        GitRepositoryInfo repository = GitRefs.read(root);
+        CountDownLatch began = new CountDownLatch(1);
+        CountDownLatch goOn = new CountDownLatch(1);
+        CountDownLatch last = new CountDownLatch(1);
+        try {
+            GitCommitActions history = new GitCommitActions(root, () -> { }, () -> { },
+                    (title, said) -> failures.add(title + ": " + said));
+            JavaFxTestSupport.onFx(() -> {
+                actions.run("Git.branch.merge.title", repository, false, () -> {
+                    began.countDown();
+                    await(goOn);
+                    return new GitClient.Result(0, "");
+                });
+                // One that waits for its turn is seen to already.
+                assertTrue(history.run("Git.commit.revert.title", false, () -> {
+                    last.countDown();
+                    // Ended in an error: its task ends all the same.
+                    throw new IllegalStateException("no git");
+                }));
+            });
+            assertTrue(began.await(10, TimeUnit.SECONDS));
+            // By its name and its repository, with no end told before it comes and nothing to cancel it with.
+            assertEquals(List.of("begun: Merge Revision (repository)", "begun: Revert Commit (repository)"),
+                    List.copyOf(Shown.TOLD));
+            assertFalse(Shown.cancellable);
+            goOn.countDown();
+            assertTrue(last.await(10, TimeUnit.SECONDS));
+            long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (Shown.TOLD.size() < 4 && System.nanoTime() < until) {
+                Thread.sleep(10);
+            }
+            assertEquals(List.of("begun: Merge Revision (repository)", "begun: Revert Commit (repository)",
+                    "ended: Merge Revision (repository)", "ended: Revert Commit (repository)"), List.copyOf(Shown.TOLD));
+
+            // What has no name of its own is Git, and a name loses the dots that say it asks first.
+            Shown.TOLD.clear();
+            CountDownLatch plain = new CountDownLatch(2);
+            // The first waits until the second is asked for: both are told of before either ends.
+            CountDownLatch both = new CountDownLatch(1);
+            GitTurns.post(root, () -> {
+                await(both);
+                plain.countDown();
+            });
+            GitTurns.post(root, "Add...", plain::countDown);
+            both.countDown();
+            assertTrue(plain.await(10, TimeUnit.SECONDS));
+            until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (Shown.TOLD.size() < 4 && System.nanoTime() < until) {
+                Thread.sleep(10);
+            }
+            assertEquals(List.of("begun: Git (repository)", "begun: Add (repository)", "ended: Git (repository)",
+                    "ended: Add (repository)"), List.copyOf(Shown.TOLD));
+            // Also where they are written as one letter, as another language may have them.
+            Shown.TOLD.clear();
+            CountDownLatch oneLetter = new CountDownLatch(1);
+            GitTurns.post(root, "Commit\u2026", oneLetter::countDown);
+            assertTrue(oneLetter.await(10, TimeUnit.SECONDS));
+            // Until it is ended too: what comes next is not told of this one.
+            until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (Shown.TOLD.size() < 2 && System.nanoTime() < until) {
+                Thread.sleep(10);
+            }
+            assertEquals(List.of("begun: Commit (repository)", "ended: Commit (repository)"), List.copyOf(Shown.TOLD));
+
+            // One that throws, past all that would catch it: its task ends all the same.
+            Shown.TOLD.clear();
+            GitTurns.post(root, "Add", () -> {
+                throw new IllegalStateException("thrown by an action, as the test has it");
+            });
+            until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (Shown.TOLD.size() < 2 && System.nanoTime() < until) {
+                Thread.sleep(10);
+            }
+            assertEquals(List.of("begun: Add (repository)", "ended: Add (repository)"), List.copyOf(Shown.TOLD));
+
+            // A bar that fails: the action runs, and is only not seen to.
+            Shown.broken = true;
+            Shown.TOLD.clear();
+            CountDownLatch unseen = new CountDownLatch(1);
+            GitTurns.post(root, "Add", unseen::countDown);
+            assertTrue(unseen.await(10, TimeUnit.SECONDS));
+            assertEquals(List.of(), List.copyOf(Shown.TOLD));
+            Shown.broken = false;
+
+            // A bar that fails to end a task: the repository is free for the next action all the same.
+            Shown.endless = true;
+            CountDownLatch first = new CountDownLatch(1);
+            CountDownLatch next = new CountDownLatch(1);
+            GitTurns.post(root, "Add", first::countDown);
+            GitTurns.post(root, "Commit", next::countDown);
+            assertTrue(first.await(10, TimeUnit.SECONDS));
+            assertTrue(next.await(10, TimeUnit.SECONDS));
+            Shown.endless = false;
+
+            // And with no bar at all the actions run as they did before there was one.
+            MockServices.setServices(Status.class);
+            CountDownLatch noBar = new CountDownLatch(2);
+            GitTurns.post(root, "Add", noBar::countDown);
+            GitTurns.post(root, noBar::countDown);
+            assertTrue(noBar.await(10, TimeUnit.SECONDS));
+        } finally {
+            goOn.countDown();
+            Shown.broken = false;
+            Shown.endless = false;
+            MockServices.setServices(Status.class);
+        }
+        JavaFxTestSupport.onFx(() -> { });
+    }
+
     @Test
     public void aCommandThatSucceedsSaysNothingAndTheBrowserReadsAgain() throws Exception {
         GitRepositoryInfo repository = GitRefs.read(root);

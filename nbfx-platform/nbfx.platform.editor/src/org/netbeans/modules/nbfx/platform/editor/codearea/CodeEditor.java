@@ -19,6 +19,7 @@
 package org.netbeans.modules.nbfx.platform.editor.codearea;
 
 import org.netbeans.api.nbfx.editor.LineBand;
+import org.netbeans.api.nbfx.editor.LineNote;
 import java.util.List;
 import org.netbeans.api.nbfx.editor.CaretInfo;
 import org.netbeans.api.nbfx.editor.EditorDocument;
@@ -584,6 +585,12 @@ public class CodeEditor implements EditorDocument {
     @Override
     public void setLineBands(List<LineBand> bands) {
         lineBands.setBands(bands);
+    }
+
+    @Override
+    public void setLineNotes(List<LineNote> notes) {
+        lineDecorator.setNotes(buffer.model, notes);
+        refreshLineDecorator();
     }
 
     @Override

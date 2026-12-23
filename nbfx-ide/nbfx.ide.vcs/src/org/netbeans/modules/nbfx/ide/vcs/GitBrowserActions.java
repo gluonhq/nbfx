@@ -144,9 +144,10 @@ final class GitBrowserActions {
     }
 
     /** Runs {@code action} off the FX thread, after those of {@code repository} asked for before, and beside those of others. */
-    private static void act(GitRepositoryInfo repository, Runnable action) {
-        // In the queue of the repository, which the actions of the History are in too.
-        GitTurns.post(repository.root(), action);
+    private static void act(GitRepositoryInfo repository, String titleKey, Runnable action) {
+        // In the queue of the repository, which the actions of the History are in too; and in
+        // the progress bar of the status bar, by its name.
+        GitTurns.post(repository.root(), message(titleKey), action);
     }
 
     /**
@@ -182,7 +183,16 @@ final class GitBrowserActions {
         return List.of(item("Git.branch.checkout", () -> checkout(repository, branch)),
                 item("Git.branch.create", () -> create(repository, branch)),
                 item("Git.branch.tag", () -> tag(repository, branch)),
-                merge, rename, delete);
+                merge, rename, delete, new SeparatorMenuItem(),
+                item("Git.branch.history", () -> history(repository, branch.name())));
+    }
+
+    /**
+     * Show History: the history of {@code repository} as {@code revision} has it - a branch, a
+     * remote branch, a tag - in its tab, with nothing checked out.
+     */
+    void history(GitRepositoryInfo repository, String revision) {
+        GitHistoryView.openOf(repository.root(), revision);
     }
 
     /** The entries of the context menu of {@code tag}, a tag of {@code repository}. */
@@ -191,7 +201,8 @@ final class GitBrowserActions {
                 item("Git.branch.checkout", () -> checkout(repository, tag)),
                 item("Git.branch.create", () -> create(repository, tag)),
                 item("Git.branch.merge", () -> merge(repository, tag)),
-                item("Git.tag.delete", () -> delete(repository, tag)));
+                item("Git.tag.delete", () -> delete(repository, tag)), new SeparatorMenuItem(),
+                item("Git.branch.history", () -> history(repository, tag.name())));
     }
 
     /** The entries of the context menu of the stashes of {@code repository}. */
@@ -224,7 +235,7 @@ final class GitBrowserActions {
             if (!GitUnsaved.saved(message("Git.stash.save.title"), root, List.of(root), failed)) {
                 return;
             }
-            act(repository, () -> {
+            act(repository, "Git.stash.save.title", () -> {
                 GitClient.Result result = attempt(() -> {
                     GitClient.Result saved = GitStashes.save(root, said, all);
                     FileUtil.refreshFor(root.toFile());
@@ -412,7 +423,7 @@ final class GitBrowserActions {
                     : chosen.several() ? GitClient.withPaths(root, chosen.named(), "add", "-A")
                     : GitClient.add(root, chosen.paths().getFirst());
         };
-        act(repository, () -> {
+        act(repository, "Git.add", () -> {
             List<String> conflicts = conflicts(root, selection);
             if (conflicts.isEmpty()) {
                 GitClient.Result result = attempt(add);
@@ -1728,7 +1739,7 @@ final class GitBrowserActions {
             return;
         }
         Path root = repository.root();
-        act(repository, () -> {
+        act(repository, "Git.branch.delete.title", () -> {
             GitClient.Result result = attempt(() -> GitBranches.delete(root, branch, false));
             if (!GitBranches.notMerged(result)) {
                 Platform.runLater(() -> finish("Git.branch.delete.title", result));
@@ -1812,7 +1823,7 @@ final class GitBrowserActions {
         if (changesFiles && !GitUnsaved.saved(message(titleKey), repository.root(), concerned, failed)) {
             return;
         }
-        act(repository, () -> {
+        act(repository, titleKey, () -> {
             // One that could not be run to its end is a failure like any other: said, and followed
             // by the browser reading again.
             GitClient.Result result = attempt(() -> {
