@@ -170,12 +170,9 @@ final class GitCommitActions {
      * the step it answers with: that one gives the repository back, or passes it on. Given back
      * here when there is no such step to do it: {@code work} ended in an error - an
      * {@link Error} too - or the step could not be queued.
+     *
+     * @param what what the progress bar of the status bar calls it meanwhile
      */
-    private void offFx(Supplier<Runnable> work) {
-        offFx(null, work);
-    }
-
-    /** As {@link #offFx(Supplier)}, with what the progress bar of the status bar calls it meanwhile. */
     private void offFx(String what, Supplier<Runnable> work) {
         running(true);
         boolean posted = false;
