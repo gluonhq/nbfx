@@ -176,6 +176,22 @@ public class OutputWriterTest {
         assertFalse("no carriage return", console.text().contains("\r"));
     }
 
+    /** The writer appends no carriage return, whatever the console is: a console does not have to drop them. */
+    @Test
+    public void noCarriageReturnIsAppended() {
+        PlainConsole console = new PlainConsole();
+        OutputWriter writer = console.writer();
+
+        writer.print("one\r\ntwo\r");
+        writer.write('\r');
+        writer.write("\r\n".toCharArray());
+        writer.printf("three%n");
+        writer.println("four");
+        writer.write("\r\r");
+
+        assertEquals("one\ntwo\nthree\nfour\n", console.text());
+    }
+
     @Test
     public void aLinkIsPrintedWithItsTextAndTheEndOfTheLineIsNotPartOfIt() {
         Console console = new Console();
