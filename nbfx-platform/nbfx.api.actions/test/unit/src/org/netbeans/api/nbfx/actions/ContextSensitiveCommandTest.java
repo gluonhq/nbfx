@@ -107,6 +107,27 @@ public class ContextSensitiveCommandTest {
     }
 
     @Test
+    public void nestedScopedViewUsesInnerContextWithOuterFallback() {
+        InstanceContent outerContent = new InstanceContent();
+        InstanceContent innerContent = new InstanceContent();
+        outerContent.add("outer");
+        innerContent.add("inner");
+        RecordingCommand base = new RecordingCommand();
+        Command scoped = base.forContext(new AbstractLookup(outerContent));
+        Command nested = scoped.forContext(new AbstractLookup(innerContent));
+        assertFalse(nested.isDisabled());
+        nested.run();
+        assertEquals("inner", base.seen);
+
+        innerContent.remove("inner");
+        nested.run();
+        assertEquals("outer", base.seen);
+        nested.dispose();
+        scoped.dispose();
+        base.dispose();
+    }
+
+    @Test
     public void scopedConstructorRollsBackListenersOnFailure() {
         TrackingLookup refreshFailure = new TrackingLookup(false);
         FailingCommand first = new FailingCommand();

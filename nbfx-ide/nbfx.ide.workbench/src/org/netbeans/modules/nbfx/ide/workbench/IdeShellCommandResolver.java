@@ -20,11 +20,16 @@ package org.netbeans.modules.nbfx.ide.workbench;
 
 import org.netbeans.api.nbfx.shell.ShellCommandResolver;
 
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import javafx.beans.value.ObservableValue;
+import javafx.util.Subscription;
+import org.netbeans.api.nbfx.actions.ActionContext;
 import org.netbeans.api.nbfx.actions.ActionIds;
 import org.netbeans.api.nbfx.actions.ActionRegistry;
 import org.netbeans.api.nbfx.actions.Command;
@@ -32,6 +37,7 @@ import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.modules.nbfx.ide.actions.IdeActionIds;
 import org.netbeans.modules.nbfx.platform.shell.DispatchingCommand;
 import org.openide.util.Lookup;
+import org.openide.util.lookup.ProxyLookup;
 
 /**
  * Scopes the main window's commands to its own selected editor, independent of which window has
@@ -40,10 +46,14 @@ import org.openide.util.Lookup;
 final class IdeShellCommandResolver implements ShellCommandResolver {
 
     private final ActionRegistry registry;
-    private final ObservableValue<EditorDocument> mainScope;
+    private final boolean hasWindowScope;
     private final ObservableValue<Boolean> preferFile;
     private final List<Command> scopedSink;
     private final Map<String, Optional<Command>> scoped = new HashMap<>();
+    private final ProxyLookup.Controller scopeController = new ProxyLookup.Controller();
+    private final ProxyLookup scopeLookup = new ProxyLookup(scopeController);
+    private final Set<Command> owned = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Subscription scopeSubscription;
 
     IdeShellCommandResolver(ObservableValue<EditorDocument> mainScope, ObservableValue<Boolean> preferFile) {
         this(Lookup.getDefault().lookup(ActionRegistry.class), mainScope, preferFile, null);
@@ -57,9 +67,27 @@ final class IdeShellCommandResolver implements ShellCommandResolver {
     IdeShellCommandResolver(ActionRegistry registry, ObservableValue<EditorDocument> mainScope,
             ObservableValue<Boolean> preferFile, List<Command> scopedSink) {
         this.registry = registry;
-        this.mainScope = mainScope;
+        this.hasWindowScope = mainScope != null;
         this.preferFile = preferFile;
         this.scopedSink = scopedSink;
+        if (mainScope != null) {
+            this.scopeSubscription = mainScope.subscribe(this::updateScope);
+            updateScope(mainScope.getValue());
+        } else {
+            this.scopeSubscription = null;
+        }
+    }
+
+    private void updateScope(EditorDocument document) {
+        List<Lookup> lookups = new java.util.ArrayList<>(2);
+        if (document != null) {
+            lookups.add(document.getLookup());
+        }
+        ActionContext global = ActionContext.getDefault();
+        if (global != null) {
+            lookups.add(global);
+        }
+        scopeController.setLookups(lookups.toArray(Lookup[]::new));
     }
 
     @Override
@@ -68,12 +96,23 @@ final class IdeShellCommandResolver implements ShellCommandResolver {
             return null;
         }
         boolean absent = !scoped.containsKey(id);
-        Command scopedCommand = scoped.computeIfAbsent(id,
-                key -> registry.createScoped(key, mainScope)).orElse(null);
-        if (absent && scopedCommand != null && scopedSink != null) {
-            scopedSink.add(scopedCommand);
+        Command canonical = registry.find(id).orElse(null);
+        // Without a window document scope (for example a test fixture without a main pane),
+        // keep the canonical command so non-document commands still read the global context.
+        // Only document-bound commands see the window document first; focus-driven commands such
+        // as Build/Run keep resolving against the global context of the focused view.
+        Lookup surfaceContext = canonical != null && canonical.scopesToActiveDocument()
+                ? scopeLookup : globalLookup();
+        Command scopedCommand = hasWindowScope
+                ? scoped.computeIfAbsent(id, key -> registry.resolve(key, surfaceContext)).orElse(null)
+                : null;
+        if (absent && scopedCommand != null && scopedCommand != canonical) {
+            owned.add(scopedCommand);
+            if (scopedSink != null) {
+                scopedSink.add(scopedCommand);
+            }
         }
-        Command editor = scopedCommand != null ? scopedCommand : registry.find(id).orElse(null);
+        Command editor = scopedCommand != null ? scopedCommand : canonical;
         if (editor == null) {
             return null;
         }
@@ -84,6 +123,11 @@ final class IdeShellCommandResolver implements ShellCommandResolver {
             }
         }
         return editor;
+    }
+
+    private static Lookup globalLookup() {
+        ActionContext global = ActionContext.getDefault();
+        return global != null ? global : Lookup.EMPTY;
     }
 
     /** The registered file-scoped counterpart of {@code commandId}, or {@code null} if none applies. */
@@ -102,9 +146,14 @@ final class IdeShellCommandResolver implements ShellCommandResolver {
 
     @Override
     public void close() {
-        if (scopedSink == null) {
-            scoped.values().stream().flatMap(Optional::stream).forEach(Command::dispose);
+        if (scopeSubscription != null) {
+            scopeSubscription.unsubscribe();
         }
+        scopeController.setLookups(new Lookup[0]);
+        if (scopedSink == null) {
+            owned.forEach(Command::dispose);
+        }
+        owned.clear();
         scoped.clear();
     }
 }

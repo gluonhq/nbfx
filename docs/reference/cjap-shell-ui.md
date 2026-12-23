@@ -1424,7 +1424,8 @@ filters only profile applicability for menu/toolbar consumers and rejects malfor
 tokens. Wrong-typed layer attributes or invalid filter tokens make a reference malformed and it is
 logged/skipped rather than broadened. Presentation hints use atomic `key=value` entries.
 `ContextSensitiveCommand.forContext`
-provides a scoped view that follows the supplied lookup. Context-aware menu construction uses
+provides a scoped view that follows the supplied lookup; calling `forContext` again on that view
+creates a nested view with the new lookup first and the outer context as fallback. Context-aware menu construction uses
 `LayerMenuBuilder.buildOwned(...)`; closing that result disposes scoped command views, while legacy
 `build(...)` keeps canonical/global-context behavior.
 
@@ -1438,9 +1439,22 @@ Optional<Command> command = actionRegistry.resolve("save", contentLookup);
 `ActionRegistry` loads registered commands through `api.layer`; provider commands remain a
 transitional fallback and valid layer registrations override the same provider id. `resolve` binds
 through `Command.forContext(Lookup)`: context-free commands keep their canonical instance, while
-context-aware commands may return a per-surface view. The legacy window-scoped path also honors
-layer ownership before consulting provider scoped variants and follows the observable active
-document, remaining disabled while no document is available.
+context-aware commands may return a per-surface view. Editor active-document commands, shell
+document commands and `ContextSensitiveCommand` views observe the document or context types in the
+supplied lookup; a window or clicked-node context is represented by a changing lookup (for example
+a `ProxyLookup` over that document or node), and views remain disabled while the lookup carries no
+required document. The IDE window resolver binds commands whose `scopesToActiveDocument()` is true
+to the window document first plus the global `ActionContext` fallback; focus-driven commands keep
+following the global `ActionContext` (Build/Run still follow the focused Projects selection while
+an editor is open). `DispatchingCommand.forContext` forwards context to both delegates and owns the
+contextual children it creates, and region actions rebind against their region lookup. A null
+window scope keeps canonical commands. There is no editor-document-specific `createScoped` provider API: callers
+resolve against their context lookup and dispose non-canonical views they own (for example
+`LayerMenuBuilder.Build`, `SourceElement`, and detached-window chrome teardown); `SourceElement`
+uses its direct editor action when resolution yields only the canonical command. Disposing a bound
+view removes its lookup listeners (and partial construction cleans up after itself); toggle state
+follows the context document and detaches its property listener, and bound shell close commands
+dispose idempotently.
 
 ### 10.4 Surfaces
 

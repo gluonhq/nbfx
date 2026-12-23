@@ -216,12 +216,6 @@ public class MultiViewTabTest {
         public java.util.Collection<org.netbeans.api.nbfx.actions.Command> getCommands() {
             return List.of(findNext);
         }
-
-        @Override
-        public java.util.Optional<org.netbeans.api.nbfx.actions.Command> createScoped(String id,
-                javafx.beans.value.ObservableValue<EditorDocument> activeDocument) {
-            return java.util.Optional.empty();
-        }
     }
 
     /** The keys of the user. */
@@ -272,10 +266,24 @@ public class MultiViewTabTest {
         }
 
         @Override
-        public java.util.Optional<org.netbeans.api.nbfx.actions.Command> createScoped(String id,
-                ObservableValue<EditorDocument> document) {
+        public java.util.Optional<org.netbeans.api.nbfx.actions.Command> resolve(String id, Lookup context) {
             boolean comments = id.equals(org.netbeans.api.nbfx.actions.ActionIds.COMMENT_LINES);
             boolean toggles = id.equals(org.netbeans.api.nbfx.actions.ActionIds.TOGGLE_SEARCH_HIGHLIGHT);
+            javafx.beans.property.ReadOnlyObjectWrapper<EditorDocument> document =
+                    new javafx.beans.property.ReadOnlyObjectWrapper<>();
+            Lookup.Result<EditorDocument> result = context.lookupResult(EditorDocument.class);
+            org.openide.util.LookupListener listener = event -> {
+                for (EditorDocument current : result.allInstances()) {
+                    document.set(current);
+                    return;
+                }
+                document.set(null);
+            };
+            result.addLookupListener(listener);
+            for (EditorDocument current : result.allInstances()) {
+                document.set(current);
+                break;
+            }
             return java.util.Optional.of(new org.netbeans.api.nbfx.actions.AbstractCommand(id, id, null) {
                 {
                     bindDisabled(document.map(of -> comments && !of.canComment()).orElse(true));
@@ -288,14 +296,17 @@ public class MultiViewTabTest {
 
                 @Override
                 public void run() {
-                    RAN.add(id + " " + document.getValue().getTitle());
-                    if (toggles) {
-                        ON.set(!ON.get());
+                    if (!isDisabled() && document.getValue() != null) {
+                        RAN.add(id + " " + document.getValue().getTitle());
+                        if (toggles) {
+                            ON.set(!ON.get());
+                        }
                     }
                 }
 
                 @Override
                 public void dispose() {
+                    result.removeLookupListener(listener);
                     disposed++;
                 }
             });

@@ -342,7 +342,7 @@ plugin implements is not yet in its API/SPI packages.
 
 | Module | Tier | State | Contents |
 |---|---|---|---|
-| `api.actions` | T2-FX | **landed; CJAP-2 references landed** | `Command`, `CommandsProvider`, `ActionRegistry`, `KeyMap`, `ActionContext`, `@ActionRegistration`, `@ActionReference(s)`, generic `ActionIds` (IDE ids live in `ide.workbench.IdeActionIds`); CJAP-2 adds reusable context/profile references and profile-only surface reads (#248) |
+| `api.actions` | T2-FX | **landed (2.9); CJAP-2 references landed** | `Command`, `CommandsProvider`, `ActionRegistry` (`resolve(id, Lookup)`/`Command.forContext`), `KeyMap`, `ActionContext`, `@ActionRegistration`, `@ActionReference(s)`, generic `ActionIds` (IDE ids live in `ide.workbench.IdeActionIds`); CJAP-2 adds reusable context/profile references and profile-only surface reads (#248); 2.9 removes editor-document-specific `createScoped` provider methods in favour of lookup-scoped resolution |
 | `api.views` | T2-FX | **landed (1.9); CJAP-5 extends** | `ViewProvider`, `ViewManager`, `ViewSpec`, `ViewRegistry`, `ViewAreaRegistry`, `FileSelectionContext`, `ViewArea`, `DockLocation`, `ViewKind`, `PaneKind`, `@ViewRegistration`, `@AreaRegistration`, `@MenuRegistration(s)`, `@ToolbarRegistration(s)`, plus the CJAP `ViewContent`/profile-aware surfaces landed in #248–#252; dynamic views, tab/group metadata and per-view state remain follow-up |
 | `api.status` | T2-FX | **landed** | `StatusElement`, `StatusElementSpec`, `StatusElementEntry`, `StatusElementRegistry`, `StatusAlignment`, `StatusMessageService`, `@StatusRegistration`; `platform.status` is the T0 renderer |
 | `api.shell` | T2-FX | **landed; CJAP-2/CJAP-3/CJAP-5 windows landed** | `ShellWindow`, `WindowManager`, `PaneRole`, `ShellContext`, `ShellCommandResolver`, `ShellIconProvider`, `ShellWindowProvider`, `@OnUiReady`, window-environment capabilities, shutdown, and the window-system/session contracts; CJAP adds `ShellProvider`/`ShellFrame`, `ShellContribution`/registry, `ShellProfileSpec`/registry/resolver, `ChromeProfilePolicyProvider`, `ShellRegionHost`, `WindowKind`/`WindowDecoration`/`WindowOptions`, `WindowContent`/`WindowContentState`/`DockWindow`, `WindowClosePolicy`, `SessionState`/`SessionWindowState`, `ActiveWindowContext` (#248–#252). Docking request/policy types moved to `api.docking` in 1.29; `ShellContext.product()` added in 1.30. Legacy `ShellBranding`, `ShellChromeProvider` and `WindowPane*` remain compatibility adapters until C8 |
@@ -1068,7 +1068,8 @@ parts of CJAP-4/CJAP-5 (layout/resource/product contracts, runtime product/neutr
 fallback, product descriptor loading/provider generation/runtime composition with shell presentation and
 `ShellContext.product()`, `api.docking` policy/request split and `platform.docking` rename from
 `platform.workspace` (all docking gesture routes now send composition-mapped logical areas through
-`DockRoles.layoutRole`; floating/area-less target semantics are documented), declarative
+`DockRoles.layoutRole`; floating/area-less target semantics are documented), lookup-scoped action
+resolution in place of editor-specific `createScoped` provider methods, declarative
 regions/profiles/contributions/action references, DockRuntime/content/view/editor adapters, drop routing,
 window lifecycle/custom windows/policies/undo, multi-window session persistence and focus/window commands).
 Embedded mode, family/variant metadata and NBM cluster/kit selection remain in CJAP-2; CJAP-3, the rest of

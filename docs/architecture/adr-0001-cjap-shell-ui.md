@@ -744,6 +744,51 @@ split/minimize/maximize/drop behavior and tests are preserved.
   wait for their owning slices (CJAP-3/CJAP-6/CJAP-7).
 - The generated provider carries `@ServiceProvider` and the product module must declare its normal
   runtime lookup dependency; no priority, superseding or class-name selection is added.
+### 31. Review resolution: lookup-scoped actions
+
+- `api.actions` 2.9 removes the editor-document-specific `ActionRegistry.createScoped(String,
+  ObservableValue<EditorDocument>)` and `CommandsProvider.createScoped(...)` APIs. Scoped command
+  views are resolved only through `ActionRegistry.resolve(id, Lookup)` and
+  `Command.forContext(Lookup)`; a window or clicked-node context is represented by a changing
+  `Lookup`, so no action API names an editor document. The removal is binary incompatible for
+  downstream providers and registry implementers; they must delete the overrides and expose
+  context-bound commands through `forContext`.
+- Editor active-document commands (`ActiveDocumentCommand`) now implement `forContext(Lookup)`,
+  observing the document in that lookup and rebinding enablement/`selectedProperty` as the lookup
+  or document changes. Shell close-document commands resolve their target from the lookup document;
+  `FindUsagesCommand`, `GoToCommand` and `InspectMembersCommand` are context-sensitive commands
+  bound to `EditorDocument`/context types. `SourceElement` and `IdeShellCommandResolver` build
+  changing `ProxyLookup` contexts from their active-document observables and dispose only scoped
+  views they own; canonical commands are never disposed. The obsolete `ScopedLayerCommand` is
+  removed and detached-window scoped-command ownership stays with the existing sink.
+- Review fix: `Command.scopesToActiveDocument()` opts document-bound commands (editor
+  active-document commands, Find Usages, GoTo/Inspect, close-document) into a `ProxyLookup` that
+  puts the window document first with the global `ActionContext` as fallback. Focus-driven commands
+  (Build/Clean/Rebuild/Test/Run/Javadoc, Debug File) keep the default `false` and resolve against
+  the global `ActionContext`, so with editor A active and project B selected in the focused Projects
+  tree Build still targets B, matching `main`; with no editor the tree selection is used. A null
+  window scope keeps canonical commands instead of binding them to an empty lookup.
+- Review fix: nested `Command.forContext` on a `ContextSensitiveCommand` scoped view binds a new
+  view over the inner lookup with the outer context as fallback, and `DispatchingCommand.forContext`
+  forwards to both delegates and owns only the contextual children it created; region actions
+  therefore honor their region lookup. `SourceElement` returns `null` when resolution yielded only
+  the canonical command and no document-scoped view, so its direct-action fallback remains.
+- UX/architecture review: clicked or window selection drives enablement and execution rather than
+  the global selection; lookups without a required document yield disabled views; lookup listeners
+  and dynamic scopes are released on dispose/close; toggle state follows the context document
+  through a disposable listener (not an unmanaged `flatMap` binding) and detaches when the bound
+  command is disposed; `forContext` removes its lookup listener if constructing the bound view
+  fails; bound shell close commands dispose idempotently; and canonical/provider override
+  precedence is preserved.
+- Tests cover context-bound editor commands using the lookup document rather than the global
+  command, lookup changes updating enablement and toggle state, source toolbar target changes and
+  owned-view disposal, detached resolver caching/disposal plus resolver scope-following,
+  document-bound scope taking precedence with global fallback when no document exists, focus-driven
+  commands following live global selection while an editor is active, null-scope canonical
+  resolution, nested scoped views, shell close commands resolving from context, and layer/provider
+  resolution. The layer-backed `NodeContextMenuBuilder` wiring and removal of old
+  `FileContextMenuContributor`/`ElementContextMenuContributor` APIs remain T5.4.
+
 ## Consequences
 
 - Public API breaks are accepted and coordinated by domain.
