@@ -53,6 +53,7 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.Region;
+import javafx.scene.paint.Color;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
@@ -176,6 +177,31 @@ public class OutputViewTest {
             // Swapped with both colours: each in the place of the other.
             assertEquals("#0000EE", ConsoleTextModel.fill(OutputKind.NORMAL,
                     new AnsiStyle(7, 4, false, false, false, false, false, true)));
+
+            // Swapped on the console in a colour that is not the theme's - one of the 256, a
+            // red, green and blue -: that colour is behind the text, as a value, and the text
+            // is black or white on it.
+            AnsiStyle swapped196 = new AnsiStyle(196, AnsiStyle.DEFAULT, false, false, false, false, false, true);
+            assertEquals(Color.rgb(255, 0, 0), ConsoleTextModel.colourBehind(swapped196));
+            assertEquals("#000000", ConsoleTextModel.fill(OutputKind.NORMAL, swapped196));
+            AnsiStyle swappedRgb = new AnsiStyle(AnsiStyle.rgb(0, 0, 128), AnsiStyle.DEFAULT,
+                    false, false, false, false, false, true);
+            assertEquals(Color.rgb(0, 0, 128), ConsoleTextModel.colourBehind(swappedRgb));
+            assertEquals("#FFFFFF", ConsoleTextModel.fill(OutputKind.NORMAL, swappedRgb));
+            // In a colour of the theme, or in none, it is the theme's that is behind it: by a style class.
+            assertNull(ConsoleTextModel.colourBehind(
+                    new AnsiStyle(1, AnsiStyle.DEFAULT, false, false, false, false, false, true)));
+            assertNull(ConsoleTextModel.colourBehind(
+                    new AnsiStyle(AnsiStyle.DEFAULT, AnsiStyle.DEFAULT, false, false, false, false, false, true)));
+            assertNull(ConsoleTextModel.colourBehind(AnsiStyle.NONE));
+            assertEquals(Color.rgb(0xCD, 0, 0), ConsoleTextModel.colourBehind(
+                    new AnsiStyle(AnsiStyle.DEFAULT, 1, false, false, false, false, false, false)));
+            // As the parser reads them.
+            ConsolePanel high = output.console("High");
+            high.append("\u001B[38;5;196;7mindexed\u001B[0m \u001B[38;2;0;0;128;7mvalue\u001B[0m");
+            ConsoleTextModel highModel = ((ConsolePane) view.tabs().getTabs().get(1).getContent()).textModel();
+            assertTrue(highModel.inlineStyle(0, 0), highModel.inlineStyle(0, 0).contains("-fx-fill: #000000;"));
+            assertTrue(highModel.inlineStyle(0, 2), highModel.inlineStyle(0, 2).contains("-fx-fill: #FFFFFF;"));
 
             // Faint text is muted, unless it has a colour of its own.
             String faint = model.inlineStyle(2, 0);
