@@ -527,6 +527,22 @@ public interface EditorDocument extends Lookup.Provider {
     }
 
     /**
+     * Says {@code notes} of their lines in the gutter, each beside the number of its line, in the
+     * place of those set before; an empty list takes the column away. The notes belong to this
+     * view of the document, and follow their lines as the text is edited: a line that is typed
+     * above them moves them down. They are shown with the line numbers or without, and beside
+     * the glyph of a line that has one. Each is a descendant of {@link #getNode()} with style
+     * class {@code line-note}; one that has something to do when clicked is a button to a screen
+     * reader, named by its line and its text. Must be called on the JavaFX Application Thread.
+     * The default does nothing.
+     *
+     * @param notes the notes to show, one for a line at most: of two, the first is shown
+     * @since 1.15
+     */
+    default void setLineNotes(List<LineNote> notes) {
+    }
+
+    /**
      * The place in the text at the top of what this view shows, kept up to date while it scrolls,
      * for views that keep several editors in step: the line there, counted from zero, plus the
      * fraction of that line that is scrolled off above - 12.5 when half of the thirteenth line is

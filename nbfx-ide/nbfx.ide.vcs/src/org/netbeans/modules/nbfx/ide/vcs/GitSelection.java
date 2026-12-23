@@ -69,6 +69,8 @@ final class GitSelection {
     private final ReadOnlyBooleanWrapper noBranch = new ReadOnlyBooleanWrapper(true);
     private final ReadOnlyBooleanWrapper notTracking = new ReadOnlyBooleanWrapper(true);
     private final ReadOnlyBooleanWrapper noRemote = new ReadOnlyBooleanWrapper(true);
+    private final ReadOnlyBooleanWrapper nothingToAnnotate = new ReadOnlyBooleanWrapper(true);
+    private final ReadOnlyBooleanWrapper annotated = new ReadOnlyBooleanWrapper(false);
     private final GitRepositoryReads reads;
     /** Held: a result that is not is collected, and its listener with it. */
     private final List<Lookup.Result<?>> results = new ArrayList<>();
@@ -79,6 +81,7 @@ final class GitSelection {
     private ObservableList<OpenProject> projects;
     private final ListChangeListener<OpenProject> projectsListener = change -> refresh();
     private final Runnable statusListener = this::reread;
+    private final Runnable annotationsListener = this::refresh;
     /** Stops looking again when a window is focused; FX thread. */
     private Runnable unfocus;
     private boolean listening;
@@ -131,6 +134,18 @@ final class GitSelection {
         return noRemote.getReadOnlyProperty();
     }
 
+    /** True unless what is selected is one file in a working tree: nothing for Show Annotations to be of. */
+    ReadOnlyBooleanProperty nothingToAnnotateProperty() {
+        listen();
+        return nothingToAnnotate.getReadOnlyProperty();
+    }
+
+    /** True while the editor of the file selected shows who changed its lines. */
+    ReadOnlyBooleanProperty annotatedProperty() {
+        listen();
+        return annotated.getReadOnlyProperty();
+    }
+
     /** Looks at the selection again, and reads its repository if it is another one; from any thread. */
     void refresh() {
         look(false);
@@ -163,6 +178,9 @@ final class GitSelection {
         unversioned.set(now == null);
         nothingToResolve.set(GitActions.resolvable(GitActions.targets()) == null);
         nothingToDiff.set(!GitActions.hasTargets());
+        FileObject one = GitActions.annotatable(GitActions.targets());
+        nothingToAnnotate.set(one == null);
+        annotated.set(one != null && GitAnnotations.isShown(one));
         tell(reads.last(now));
         if (now != null && (other || again)) {
             reads.read(now, read -> {
@@ -223,6 +241,8 @@ final class GitSelection {
             projects.addListener(projectsListener);
         }
         GitStatusCache.getDefault().addChangeListener(statusListener);
+        // Shown or taken away, also by who failed to read them.
+        GitAnnotations.addListener(annotationsListener);
         try {
             // A repository made or removed outside the IDE, a branch checked out there.
             Platform.runLater(() -> {
@@ -250,6 +270,7 @@ final class GitSelection {
             projects = null;
         }
         GitStatusCache.getDefault().removeChangeListener(statusListener);
+        GitAnnotations.removeListener(annotationsListener);
         if (unfocus != null) {
             unfocus.run();
             unfocus = null;

@@ -399,6 +399,11 @@ final class GitHistoryView {
      * opened through a link to its folder. {@code null} where none is known.
      */
     static boolean open(Scope scope, File asked) {
+        return open(scope, asked, null);
+    }
+
+    /** As {@link #open(Scope, File)}; a history that is not open yet is searched from {@code revision}, if any. */
+    private static boolean open(Scope scope, File asked, String revision) {
         ContentManager content = Lookup.getDefault().lookup(ContentManager.class);
         if (scope == null || content == null) {
             return false;
@@ -420,7 +425,7 @@ final class GitHistoryView {
         }
         List<Object> key = key(scope);
         GitHistoryDocument[] made = new GitHistoryDocument[1];
-        made[0] = document(scope, asked, () -> OPEN.remove(key, made[0]));
+        made[0] = document(scope, asked, () -> OPEN.remove(key, made[0]), revision);
         // Known here from now on, not from when its tab is there: asked for twice in a row, or
         // again while the session opens it, it is still opened once.
         OPEN.put(key, made[0]);
@@ -434,14 +439,35 @@ final class GitHistoryView {
         return true;
     }
 
+    /**
+     * Opens the history of the whole repository at {@code root} as {@code revision} has it - a
+     * branch, a tag, a remote branch - without checking it out: its tab, or the one that is open
+     * brought to the front, searched from that revision. Must run on the JavaFX Application Thread.
+     *
+     * @return whether the history was handed to the editor area, as {@link #open(Scope)}
+     */
+    static boolean openOf(Path root, String revision) {
+        Scope scope = scopeOfFolder(root, "");
+        GitHistoryDocument open = scope == null ? null : OPEN.get(key(scope));
+        if (open == null) {
+            // Searched from it from the start: not first as what is checked out has it.
+            return open(scope, null, revision);
+        }
+        if (!open(scope)) {
+            return false;
+        }
+        open.pane().searchFrom(revision);
+        return true;
+    }
+
     /** A document for the history of {@code scope}, which searches it at once. */
     static GitHistoryDocument document(Scope scope) {
-        return document(scope, null, () -> { });
+        return document(scope, null, () -> { }, null);
     }
 
     /** As {@link #document(Scope)}, with what to run when its tab is closed. */
-    private static GitHistoryDocument document(Scope scope, File asked, Runnable onClose) {
-        History history = history(scope);
+    private static GitHistoryDocument document(Scope scope, File asked, Runnable onClose, String revision) {
+        History history = history(scope, false, revision);
         return new GitHistoryDocument(scope, title(scope), history.pane(), asked, () -> {
             // Closed with its tab, which closed the pane: the patch being written is given up,
             // and nothing more is told.
@@ -490,8 +516,13 @@ final class GitHistoryView {
      *        its commits over the diff of the one selected, see {@link GitHistoryPane#ofFile}
      */
     static History history(Scope scope, boolean ofFile) {
+        return history(scope, ofFile, null);
+    }
+
+    /** As {@link #history(Scope, boolean)}, searched from {@code revision} from the start, if any. */
+    private static History history(Scope scope, boolean ofFile, String revision) {
         GitHistoryPane pane = ofFile && !scope.path().isEmpty() ? GitHistoryPane.ofFile(scope.root(), scope.path())
-                : new GitHistoryPane(scope.root(), scope.paths());
+                : new GitHistoryPane(scope.root(), scope.paths(), revision);
         // What an action did is shown: the history is searched again, and the Projects and Files
         // trees mark their files anew - a checkout or a cherry-pick leaves other files changed.
         GitCommitActions actions = new GitCommitActions(scope.root(),

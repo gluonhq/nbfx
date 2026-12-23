@@ -89,14 +89,13 @@ public class GitToolBarTest {
     @Test
     public void theBarHasTheCommandsOfNetBeansInItsOrderEachWithAnIconOfItsSize() throws Exception {
         List<Command> commands = JavaFxTestSupport.onFx(
-                () -> List.copyOf(new GitCommandsProvider().createCommands())).subList(0, 12);
+                () -> List.copyOf(new GitCommandsProvider().createCommands())).subList(0, 13);
 
-        // Without what is not done yet: a button that is disabled has no tooltip to say why.
-        assertEquals(List.of("selectGit", GitCommand.SHOW_HISTORY, GitCommand.REVERT, GitCommand.COMMIT, GitCommand.ADD,
+        assertEquals(List.of("selectGit", GitCommand.SHOW_ANNOTATIONS, GitCommand.SHOW_HISTORY, GitCommand.REVERT, GitCommand.COMMIT, GitCommand.ADD,
                 GitCommand.SHOW_CHANGES, GitCommand.DIFF, GitCommand.CREATE_BRANCH, GitCommand.SWITCH_BRANCH,
                 GitCommand.FETCH, GitCommand.PULL, GitCommand.PUSH),
                 commands.stream().map(Command::getId).toList());
-        assertEquals(List.of("Show History", "Revert Modifications...", "Commit...", "Add", "Show Changes", "Diff To HEAD", "Create Branch...",
+        assertEquals(List.of("Show Annotations", "Show History", "Revert Modifications...", "Commit...", "Add", "Show Changes", "Diff To HEAD", "Create Branch...",
                 "Switch To Branch...", "Fetch from All Remotes", "Pull from Upstream", "Push to Upstream"),
                 commands.stream().skip(1).map(Command::getText).toList());
         for (Command command : commands.subList(1, commands.size())) {
@@ -163,7 +162,7 @@ public class GitToolBarTest {
         // comes after it in the layer - another tool bar, a menu.
         List<String> references = referencesOf(layer, "NbFx", "Toolbars", "git");
         assertEquals("every command of the bar is referred to, and no command that is not there",
-                commands.subList(1, 12).stream().map(command -> command.getId() + ".ref").sorted().toList(),
+                commands.subList(1, 13).stream().map(command -> command.getId() + ".ref").sorted().toList(),
                 references.stream().sorted().toList());
     }
 

@@ -21,6 +21,7 @@ package org.netbeans.modules.nbfx.ide.vcs;
 import java.util.List;
 import java.util.function.Function;
 import javafx.scene.Node;
+import javafx.scene.control.CheckMenuItem;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.SeparatorMenuItem;
@@ -61,6 +62,8 @@ final class GitMenuEntries {
     final MenuItem recoverFiles;
     final MenuItem revertCommit;
     final MenuItem reset;
+    /** Checked while the editor of the file shows them: told as the menu opens, see {@link #lookAtTheRepository()}. */
+    final CheckMenuItem showAnnotations;
     final MenuItem showHistory;
     /** Of a file in conflict: told as the menu opens, see {@link #lookAtTheRepository()}. */
     final MenuItem resolveConflicts;
@@ -118,8 +121,9 @@ final class GitMenuEntries {
         this.reset = item("Git.reset", icon.apply(GitIcons.RESET), actions::reset);
         this.recover = new Menu(message("Git.recover.menu"), icon.apply(GitIcons.REVERT), revert, recoverFiles,
                 revertCommit, reset);
-        // TODO(#275): Show Annotations, next - a toggle: who changed each line and in which
-        // commit, beside the line numbers of the Source. Icon: GitIcons.ANNOTATE.
+        // A toggle: who changed each line and in which commit, beside the line numbers of the Source.
+        this.showAnnotations = new CheckMenuItem(message("Git.annotations.menu"), icon.apply(GitIcons.ANNOTATE));
+        this.showAnnotations.setOnAction(event -> actions.showAnnotations());
         this.showHistory = item("Git.history.menu", icon.apply(GitIcons.SHOW_HISTORY), actions::showHistory);
         // The merge editor, on a file in conflict only.
         this.resolveConflicts = item("Git.resolve.menu", icon.apply(GitIcons.RESOLVE_CONFLICTS),
@@ -147,8 +151,8 @@ final class GitMenuEntries {
                 item("Git.config.open", icon.apply(GitIcons.CONFIGURATION), actions::openConfiguration));
         this.shelve = new Menu(message("Git.menu.shelve"), null,
                 item("Git.stash.save", icon.apply(GitIcons.STASH), actions::stash));
-        this.all = List.of(this.showChanges, diff, add, commit, checkout, recover, this.showHistory,
-                this.resolveConflicts, ignore, patches,
+        this.all = List.of(this.showChanges, diff, add, commit, checkout, recover, this.showAnnotations,
+                this.showHistory, this.resolveConflicts, ignore, patches,
                 new SeparatorMenuItem(), branches, remote, new SeparatorMenuItem(), repository,
                 new SeparatorMenuItem(), shelve);
     }
@@ -168,8 +172,8 @@ final class GitMenuEntries {
      * changes them or what git has of them. Without any there is nothing for them to be of.
      */
     void setOfFilesVisible(boolean visible) {
-        for (MenuItem entry : List.of(diff, add, commit, checkoutFiles, revert, recoverFiles, ignore, exportChanges,
-                resolveConflicts)) {
+        for (MenuItem entry : List.of(diff, add, commit, checkoutFiles, revert, recoverFiles, showAnnotations, ignore,
+                exportChanges, resolveConflicts)) {
             entry.setVisible(visible);
         }
     }
@@ -203,6 +207,9 @@ final class GitMenuEntries {
      * entries can all be chosen, and say what is missing when they are.
      */
     void lookAtTheRepository() {
+        // Of one file, and as its editor is by now: the entry checks itself when chosen.
+        showAnnotations.setDisable(!actions.canAnnotate());
+        showAnnotations.setSelected(actions.annotationsShown());
         tell(actions.able());
         actions.read(this::tell);
         // As the files of the repository were last read to be.

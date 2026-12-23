@@ -27,9 +27,8 @@ import org.openide.util.NbBundle;
 /**
  * A command of the Git tool bar: one of {@link GitActions} for the selected project, with the
  * icon of its entry in the menus at the size of a tool bar. Enabled while the selected project is
- * in a working tree that has what the command needs ({@link GitSelection}). What NetBeans has on
- * this bar and is not done yet - Show Annotations - is not on it until it is: a button that is
- * disabled has no tooltip to say why. The menus have entries
+ * in a working tree that has what the command needs ({@link GitSelection}). One that toggles -
+ * Show Annotations - says whether it is on. The menus have entries
  * of their own, which come and go with the repository:
  * these are for the tool bar, and for what runs a command by its id.
  *
@@ -38,6 +37,7 @@ import org.openide.util.NbBundle;
 final class GitCommand extends AbstractCommand {
 
     /** The ids, as the tool bar refers to them ({@link GitToolbarRegistrations}). */
+    static final String SHOW_ANNOTATIONS = "gitShowAnnotations";
     static final String SHOW_HISTORY = "gitShowHistory";
     static final String COMMIT = "gitCommit";
     static final String ADD = "gitAdd";
@@ -72,16 +72,35 @@ final class GitCommand extends AbstractCommand {
 
     private final String icon;
     private final Runnable action;
+    private final ObservableValue<Boolean> selected;
 
     /**
      * @param action what it does
      * @param disabled what disables it
      */
     GitCommand(String id, String textKey, String icon, Runnable action, ObservableValue<Boolean> disabled) {
+        this(id, textKey, icon, action, disabled, null);
+    }
+
+    /**
+     * One that toggles.
+     *
+     * @param action what it does: turns it on, or off when it is on
+     * @param disabled what disables it
+     * @param selected what tells whether it is on, or {@code null} for one that does not toggle
+     */
+    GitCommand(String id, String textKey, String icon, Runnable action, ObservableValue<Boolean> disabled,
+            ObservableValue<Boolean> selected) {
         super(id, NbBundle.getMessage(GitCommand.class, textKey), null, true);
         this.icon = icon;
         this.action = Objects.requireNonNull(action);
+        this.selected = selected;
         bindDisabled(disabled);
+    }
+
+    @Override
+    public ObservableValue<Boolean> selectedProperty() {
+        return selected;
     }
 
     @Override

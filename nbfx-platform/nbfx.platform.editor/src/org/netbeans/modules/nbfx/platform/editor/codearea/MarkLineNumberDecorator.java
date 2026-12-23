@@ -21,6 +21,7 @@ package org.netbeans.modules.nbfx.platform.editor.codearea;
 import org.netbeans.api.nbfx.editor.EditorAnnotation;
 import org.netbeans.api.nbfx.editor.EditorMark;
 import org.netbeans.api.nbfx.editor.EditorMarks;
+import org.netbeans.api.nbfx.editor.LineNote;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -47,6 +48,7 @@ import javafx.beans.property.ObjectProperty;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Label;
+import javafx.scene.control.OverrunStyle;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -70,6 +72,10 @@ import org.openide.util.NbBundle;
  * the marks of the {@link ErrorStripe}, and the action of an annotation is that of a command of
  * its language at the caret. To a screen reader each glyph is named by its line and what it
  * tells, an image when it does nothing and a button that can be pressed when it has an action.
+ * <p>
+ * And the {@link LineNote notes} of the lines, when the view is given some: a column of its own
+ * at the left of the numbers, as wide as the longest of them up to {@value #NOTE_CHARS} letters,
+ * with the note of each line that has one and nothing for the others.
  */
 public class MarkLineNumberDecorator implements SideDecorator {
 
@@ -88,6 +94,16 @@ public class MarkLineNumberDecorator implements SideDecorator {
     private final List<PlacedAnnotation> annotations = new ArrayList<>();
 
     private record PlacedAnnotation(Marker marker, EditorAnnotation annotation) {
+    }
+
+    /** How many letters the column of the notes is wide at most: a longer note is cut. */
+    static final int NOTE_CHARS = 28;
+    /** The notes, on markers so they follow the text's edits; none for no column. */
+    private final List<PlacedNote> notes = new ArrayList<>();
+    /** How many letters the longest note has, up to {@link #NOTE_CHARS}. */
+    private int noteChars;
+
+    private record PlacedNote(Marker marker, LineNote note) {
     }
 
     /**
@@ -114,6 +130,34 @@ public class MarkLineNumberDecorator implements SideDecorator {
         }
     }
 
+    /** Replaces the notes shown, each kept on a marker of {@code model} at its line; none takes their column away. */
+    public void setNotes(CodeTextModel model, List<LineNote> newNotes) {
+        notes.clear();
+        noteChars = 0;
+        // The first of two for one line is the one shown: the other does not widen the column.
+        java.util.Set<Integer> lines = new java.util.HashSet<>();
+        for (LineNote note : newNotes) {
+            if (note.line() < model.size() && lines.add(note.line())) {
+                notes.add(new PlacedNote(model.getMarker(TextPos.ofLeading(note.line(), 0)), note));
+                noteChars = Math.clamp(note.text().length(), noteChars, NOTE_CHARS);
+            }
+        }
+    }
+
+    /**
+     * The note of the line at {@code index}: the first, of two that edits brought to one line.
+     * Looked for among all of them, for each line that is drawn: a marker moves with its line,
+     * and where it is now is for it to say.
+     */
+    private LineNote noteAt(int index) {
+        for (PlacedNote placed : notes) {
+            if (placed.marker().getIndex() == index) {
+                return placed.note();
+            }
+        }
+        return null;
+    }
+
     private EditorAnnotation annotationAt(int index) {
         for (PlacedAnnotation placed : annotations) {
             if (placed.marker().getIndex() == index) {
@@ -133,7 +177,7 @@ public class MarkLineNumberDecorator implements SideDecorator {
         if (!showLineNumbers) {
             // No numbers to take the glyphs' place: room for a glyph all the same, there or not,
             // so that the text does not move when the first one comes.
-            return spacer();
+            return notes.isEmpty() ? spacer() : createNode("", -1, List.of());
         }
         String s = FORMAT.format(index + 300);
         char[] cs = new char[s.length()];
@@ -165,7 +209,8 @@ public class MarkLineNumberDecorator implements SideDecorator {
         EditorMark.Kind severity = diagnostics.stream()
                 .map(EditorMark::kind).max(Comparator.naturalOrder()).orElse(null);
         EditorAnnotation annotation = index < 0 ? null : annotationAt(index);
-        if (severity == null && !showLineNumbers && annotation == null) {
+        boolean noted = !notes.isEmpty();
+        if (severity == null && !showLineNumbers && annotation == null && !noted) {
             return spacer();
         }
 
@@ -175,6 +220,13 @@ public class MarkLineNumberDecorator implements SideDecorator {
         container.setMinSize(BADGE_SIZE, 1);
         container.setPrefSize(BADGE_SIZE, 1);
         container.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
+        if (noted) {
+            // At the left of the number, in the room the longest of them needs: measured by as
+            // many letters as that one has.
+            container.getChildren().add(index < 0 ? noteLabel("8".repeat(noteChars), null, index)
+                    : noteLabel(null, noteAt(index), index));
+            container.setPrefWidth(-1);
+        }
 
         if (severity != null || annotation != null) {
             // The line's glyph takes the place of its number, at the right, as in NetBeans. That
@@ -255,11 +307,64 @@ public class MarkLineNumberDecorator implements SideDecorator {
             if (fontProperty != null) {
                 numberLabel.fontProperty().bind(fontProperty);
             }
-            HBox.setHgrow(numberLabel, Priority.ALWAYS);
+            // What room there is more goes to the note, where there are notes: the numbers stay at the right.
+            HBox.setHgrow(numberLabel, noted ? Priority.NEVER : Priority.ALWAYS);
             container.getChildren().add(numberLabel);
             container.setPrefWidth(-1);
+        } else if (noted) {
+            // Neither a number nor a glyph: the room of a glyph, as the lines that have one.
+            Region room = new Region();
+            room.setMinSize(BADGE_SIZE, 1);
+            room.setPrefSize(BADGE_SIZE, 1);
+            container.getChildren().add(room);
         }
         return container;
+    }
+
+    /**
+     * The cell of the note of a line, or of none: empty then, and as wide.
+     *
+     * @param measure what to measure the column by, for the cell that only measures; else {@code null}
+     */
+    private Label noteLabel(String measure, LineNote note, int index) {
+        Label label = new Label(measure != null ? measure : note == null ? "" : note.text()) {
+            @Override
+            public void executeAccessibleAction(AccessibleAction fired, Object... parameters) {
+                if (fired == AccessibleAction.FIRE && note != null && note.action() != null) {
+                    note.action().run();
+                } else {
+                    super.executeAccessibleAction(fired, parameters);
+                }
+            }
+        };
+        label.getStyleClass().add("line-note");
+        label.setTextOverrun(OverrunStyle.ELLIPSIS);
+        label.setAlignment(Pos.CENTER_LEFT);
+        label.setMinSize(0, 1);
+        label.setPrefHeight(1);
+        label.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
+        if (fontProperty != null) {
+            label.fontProperty().bind(fontProperty);
+        }
+        HBox.setHgrow(label, Priority.ALWAYS);
+        if (note != null) {
+            if (note.tooltip() != null) {
+                Tooltip.install(label, new Tooltip(note.tooltip()));
+            }
+            label.setAccessibleText(NbBundle.getMessage(MarkLineNumberDecorator.class, "Gutter.glyph", index + 1,
+                    note.tooltip() != null ? note.tooltip() : note.text()));
+            if (note.action() != null) {
+                label.setCursor(Cursor.HAND);
+                label.setAccessibleRole(AccessibleRole.BUTTON);
+                label.setOnMouseClicked(e -> {
+                    if (e.getButton() == MouseButton.PRIMARY) {
+                        note.action().run();
+                        e.consume();
+                    }
+                });
+            }
+        }
+        return label;
     }
 
     /**

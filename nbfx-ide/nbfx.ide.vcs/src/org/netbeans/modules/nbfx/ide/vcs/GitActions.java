@@ -198,6 +198,33 @@ final class GitActions {
         showHistory.run();
     }
 
+    /**
+     * The file Show Annotations is of, among {@code files}: the only one, when it is a file on
+     * disk; {@code null} for a folder, for more than one and for none.
+     */
+    static FileObject annotatable(List<FileObject> files) {
+        return files.size() == 1 && GitAnnotations.canShow(files.getFirst()) ? files.getFirst() : null;
+    }
+
+    /** Whether there is a file for Show Annotations to be of. */
+    boolean canAnnotate() {
+        return annotatable(chosen.get()) != null;
+    }
+
+    /** Whether the editor of the file the actions are of shows who changed its lines. */
+    boolean annotationsShown() {
+        FileObject file = annotatable(chosen.get());
+        return file != null && GitAnnotations.isShown(file);
+    }
+
+    /** Show Annotations, which toggles: who changed each line of the file, beside its line numbers. */
+    void showAnnotations() {
+        FileObject file = annotatable(chosen.get());
+        if (file != null) {
+            GitAnnotations.toggle(file);
+        }
+    }
+
     void showBrowser() {
         showBrowser.run();
     }

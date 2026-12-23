@@ -45,6 +45,26 @@
             </description>
             <class package="org.netbeans.api.nbfx.editor" name="EditorDocument"/>
         </change>
+        <change id="editor.document.line.notes">
+            <api name="netbeansfx_editor"/>
+            <summary>A note beside the number of a line, in a column of the gutter.</summary>
+            <version major="1" minor="15"/>
+            <date day="21" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>LineNote</code> and <code>EditorDocument.setLineNotes(List)</code>: a
+                few words said of a line beside its number - who changed it last, and in which
+                commit - with what it says at more length to who points at it, and what a click
+                on it does. The notes of a document are in a column of their own in the gutter,
+                as wide as the longest of them up to what a gutter has room for, and each stays
+                with its line as the text is edited; an empty list takes the column away. The
+                text of a note is one line: its line breaks are made spaces. It is a default
+                method that does nothing, so an implementation needs no change.
+            </description>
+            <class package="org.netbeans.api.nbfx.editor" name="LineNote"/>
+            <class package="org.netbeans.api.nbfx.editor" name="EditorDocument"/>
+        </change>
         <change id="editor.settings.indentation">
             <api name="netbeansfx_editor"/>
             <summary>A setting for the indentation of a text that does not tell its own.</summary>
