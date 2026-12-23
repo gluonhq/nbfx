@@ -184,6 +184,19 @@ public interface EditorDocument extends Lookup.Provider {
     ReadOnlyBooleanProperty editableProperty();
 
     /**
+     * Whether what is not saved in this document can be saved by now: what who closes it asks
+     * before offering to. By default what {@link #editableProperty()} has - a text that takes
+     * no edits, locked after it was changed on disk under them, cannot be written. A document
+     * that is changed otherwise than by typing in it - by choices made in it - says for itself.
+     *
+     * @return whether {@link #save()} can be asked for
+     * @since 1.16
+     */
+    default boolean isSaveable() {
+        return editableProperty().get();
+    }
+
+    /**
      * The live caret position and selection size of this document, so the UI (typically the status
      * bar) can follow the caret as it moves. The value is {@code null} when there is no caret.
      *

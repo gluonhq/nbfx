@@ -229,6 +229,27 @@ final class GitActions {
         showBrowser.run();
     }
 
+    /**
+     * The file Resolve Conflicts is of, among {@code files}: the only one, when it is a file in
+     * conflict as its repository was last read; {@code null} else.
+     */
+    static FileObject resolvable(List<FileObject> files) {
+        return files.size() == 1 && GitResolveConflicts.inConflict(files.getFirst()) ? files.getFirst() : null;
+    }
+
+    /** Whether there is a file in conflict for Resolve Conflicts to be of. */
+    boolean canResolveConflicts() {
+        return resolvable(chosen.get()) != null;
+    }
+
+    /** Resolve Conflicts: the merge editor on the file in conflict the actions are of. */
+    void resolveConflicts() {
+        FileObject file = resolvable(chosen.get());
+        if (file != null) {
+            GitResolveConflicts.open(file, root.get());
+        }
+    }
+
     /** Add: stages the files and the folders the actions are of, as they are on disk. */
     void add() {
         List<Path> selected = selected();

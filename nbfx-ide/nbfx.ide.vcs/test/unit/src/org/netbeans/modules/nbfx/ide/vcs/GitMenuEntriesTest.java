@@ -122,12 +122,13 @@ public class GitMenuEntriesTest {
         FileObject file = FileUtil.toFileObject(source);
         GitMenuEntries entries = JavaFxTestSupport.onFx(() -> GitMenuContributor.entries(file));
 
+        // Without what is not done yet, which comes back where NetBeans has it.
         assertEquals(java.util.Arrays.asList("Show Changes", "Diff", "Add", "Commit...", "Checkout", "Revert/Recover",
                 "Show Annotations", "Show History",
-                "Ignore", "Patches", null,
+                "Resolve Conflicts", "Ignore", "Patches", null,
                 "Branch/Tag", "Remote", null, "Repository", null, "Shelve Changes"),
                 entries.all().stream().map(item -> item instanceof SeparatorMenuItem ? null : item.getText()).toList());
-        for (MenuItem command : entries.all().subList(0, 8)) {
+        for (MenuItem command : entries.all().subList(0, 9)) {
             assertNotNull(command.getText() + " has an icon", command.getGraphic());
         }
         assertEquals(List.of("Diff To HEAD", "Diff To Tracked", "Diff To..."), texts(entries.diff));
@@ -295,7 +296,7 @@ public class GitMenuEntriesTest {
         GitTeamMenuFactory.TeamMenu menu = JavaFxTestSupport.onFx(GitTeamMenuFactory.TeamMenu::new);
         try {
             GitMenuEntries entries = menu.entries();
-            for (MenuItem command : entries.all().subList(0, 8)) {
+            for (MenuItem command : entries.all().subList(0, 9)) {
                 ImageView icon = (ImageView) command.getGraphic();
                 // Not scaled there: the image is as large as it is drawn.
                 assertEquals(command.getText(), 16, icon.getImage().getWidth(), 0);

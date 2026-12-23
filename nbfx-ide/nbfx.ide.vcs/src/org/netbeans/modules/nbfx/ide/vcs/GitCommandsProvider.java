@@ -113,6 +113,9 @@ public final class GitCommandsProvider implements CommandsProvider {
                 new GitCommand(GitCommand.CONFIGURATION, "Git.config.open", GitIcons.CONFIGURATION,
                         actions::openConfiguration, unversioned),
                 new GitCommand(GitCommand.STASH, "Git.stash.save", GitIcons.STASH, actions::stash,
-                        unversioned));
+                        unversioned),
+                // Of one file in conflict, as its repository was last read.
+                new GitCommand(GitCommand.RESOLVE_CONFLICTS, "Git.resolve.menu", GitIcons.RESOLVE_CONFLICTS,
+                        actions::resolveConflicts, selection.nothingToResolveProperty()));
     }
 }

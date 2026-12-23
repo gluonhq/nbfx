@@ -65,6 +65,7 @@ final class GitSelection {
 
     private final ReadOnlyBooleanWrapper unversioned = new ReadOnlyBooleanWrapper(true);
     private final ReadOnlyBooleanWrapper nothingToDiff = new ReadOnlyBooleanWrapper(true);
+    private final ReadOnlyBooleanWrapper nothingToResolve = new ReadOnlyBooleanWrapper(true);
     private final ReadOnlyBooleanWrapper noBranch = new ReadOnlyBooleanWrapper(true);
     private final ReadOnlyBooleanWrapper notTracking = new ReadOnlyBooleanWrapper(true);
     private final ReadOnlyBooleanWrapper noRemote = new ReadOnlyBooleanWrapper(true);
@@ -107,6 +108,12 @@ final class GitSelection {
     ReadOnlyBooleanProperty nothingToDiffProperty() {
         listen();
         return nothingToDiff.getReadOnlyProperty();
+    }
+
+    /** True unless what is selected is one file in conflict, as its repository was last read. */
+    ReadOnlyBooleanProperty nothingToResolveProperty() {
+        listen();
+        return nothingToResolve.getReadOnlyProperty();
     }
 
     /** True in no working tree, and in one that is known to have no branch checked out: nothing to start a branch from. */
@@ -169,6 +176,7 @@ final class GitSelection {
         boolean other = !Objects.equals(now, tree);
         tree = now;
         unversioned.set(now == null);
+        nothingToResolve.set(GitActions.resolvable(GitActions.targets()) == null);
         nothingToDiff.set(!GitActions.hasTargets());
         FileObject one = GitActions.annotatable(GitActions.targets());
         nothingToAnnotate.set(one == null);

@@ -68,6 +68,7 @@ final class GitCommand extends AbstractCommand {
     static final String BROWSER = "gitBrowser";
     static final String CONFIGURATION = "gitConfiguration";
     static final String STASH = "gitStash";
+    static final String RESOLVE_CONFLICTS = "gitResolveConflicts";
 
     private final String icon;
     private final Runnable action;
