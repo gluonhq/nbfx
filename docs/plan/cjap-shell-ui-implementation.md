@@ -732,11 +732,14 @@ defaultTheme/mode pairs (SYSTEM follows OS and uses matching-scheme defaultTheme
 selections with markers, clears policy on dispose, disables fixed-policy menu choices and limits
 accents; every product must ship a provider. The registration slice adds `@ThemeRegistration`/
 `ThemeRegistrations` (`api.theme` 1.4) and `LayerPaths.THEMES` (`api.layer` 1.13): the processor
-lives with the annotation, validates ids/paths/concrete modes/display names/duplicates, and writes
-`NbFx/Themes/<id>`; the internal `ThemeRegistry` caches and invalidates layer entries, skips
-malformed/reserved/bundled-colliding/unresolvable entries with warnings, and integrates registered
-themes into discovery, names, color schemes, token snapshots, resources, scenes, scopes and product
-policies with user overlays preserving registered metadata. Remaining: main/detached/dialog/popup
+lives with the annotation, validates ids/paths/path existence/concrete modes/literal display
+names/duplicates within a compilation, rejects `template`, and writes `NbFx/Themes/<id>`;
+cross-module duplicate ids are not detected at compile time and layer order decides. The internal
+`ThemeRegistry` caches and invalidates layer entries, skips malformed/reserved/bundled-colliding/
+unresolvable entries with warnings, and integrates registered themes into discovery, names, color
+schemes, token snapshots, resources, scenes, scopes and product policies with user overlays
+preserving registered metadata; applied scenes keep their prior theme URL so removing a selected
+registered theme cleans its stale sheet on reapply/switch. Remaining: main/detached/dialog/popup
 live test matrix and `platform.design`.
 
 #### T6.2 — Default design system

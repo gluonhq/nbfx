@@ -1113,30 +1113,38 @@ split/minimize/maximize/drop behavior and tests are preserved.
   class-relative `stylesheet`) and `api.layer` 1.13 adds `LayerPaths.THEMES`. The annotation
   processor lives with the annotations in `api.theme` (not `platform.theme`), validates ids
   (file-safe atomic tokens; slash, backslash, control, whitespace, comma and forbidden filename
-  characters rejected), class-relative stylesheet paths (trimmed, no leading slash, backslash,
-  control/forbidden characters or empty/`.`/`..` segments), concrete `LIGHT`/`DARK` mode
-  (`SYSTEM` fails compilation), single-line display names and duplicate ids per compilation, and
-  writes `NbFx/Themes/<id>` with `owner`, `stylesheet`, `mode` and trimmed `displayName`.
+  characters rejected; `template` rejected as reserved), class-relative stylesheet paths
+  (trimmed, no leading slash, backslash, control/forbidden characters or empty/`.`/`..` segments)
+  and that the stylesheet exists on the compilation classpath, concrete `LIGHT`/`DARK` mode
+  (`SYSTEM` fails compilation), single-line literal display names (no bundle-key lookup) and
+  duplicate ids per compilation, and writes `NbFx/Themes/<id>` with `owner`, `stylesheet`, `mode`
+  and trimmed `displayName`. Duplicate ids across modules are not detected: the processor runs
+  per compilation and the merged layer keeps one `NbFx/Themes/<id>`, so layer order decides.
 - The internal `ThemeRegistry` reads layer entries, resolves the owner class and class-relative
   stylesheet, caches results until `NbFx/Themes` changes, sorts by id, and skips malformed
   metadata/wrong attribute types, invalid ids/paths/modes/display names, missing classes or
   resources, reserved `template` and bundled-id collisions with warnings without breaking
-  startup or menus. `ThemeRegistrationSupport` mirrors the validation rules for runtime entries.
+  startup or menus. `ThemeRegistrationSupport` mirrors the validation rules for runtime entries;
+  the `api.theme` processor keeps its own copy because it cannot depend on `platform.theme`.
 - Registered themes integrate at every engine boundary: `NbfxTheme.themes()` includes them;
   `displayName()` uses registered or derived readable names; `colorScheme()` uses declared mode
   after brand overrides (before user sidecars); `ThemeResources.themeRef/resolve/themeUrl`
   resolve classpath and `nbfx.registered-themes` pseudo-module references; token snapshots read
-  registered CSS plus accent overlays; `isThemeSheet` recognizes registered sheets so switching
-  removes stale sheets; `ThemeManager` selection/policies, `ThemeScope`, embedded host scopes and
-  the View > Theme menu work unchanged. A user overlay with the same id in `nbfx-themes`
-  replaces only the stylesheet while registered mode/name remain authoritative.
+  registered CSS plus accent overlays; `isThemeSheet` recognizes registered sheets and the URL
+  previously recorded on the scene, so switching removes stale sheets and removing a selected
+  registered theme cleans its sheet on the next reapply/switch even after the registry forgets
+  it; `ThemeManager` selection/policies, `ThemeScope`, embedded host scopes and the View > Theme
+  menu work unchanged. A user overlay with the same id in `nbfx-themes` replaces only the
+  stylesheet while registered mode/name remain authoritative.
 - UX review: invalid, missing or colliding registrations cannot break discovery, menu rendering or
   startup; blank display names derive readable labels; selecting a registered theme switches to
   its declared concrete mode; fixed product policies disable menu controls and reject mutations
-  while accepting a registered default theme. Tests cover annotation contract and defaults,
-  processor output/discoverability/validation, runtime registry defensive skipping, cache
-  invalidation, and live manager/token/scope/policy integration. `api.theme` is 1.4 with
-  `@since 1.4` and an `apichanges.xml` entry; `api.layer` is 1.13 with `THEMES` documented;
+  while accepting a registered default theme; deleting the selected registered theme's layer
+  entry and reapplying removes its stale sheet and applies the bundled fallback. Tests cover
+  annotation contract and defaults, processor output/discoverability/validation, runtime registry
+  defensive skipping and caching, cache invalidation, selected-theme removal recovery, and live
+  manager/token/scope/policy integration. `api.theme` is 1.4 with `@since 1.4` on the annotation
+  types and an `apichanges.xml` entry; `api.layer` is 1.13 with `THEMES` (`@since 1.13`) documented;
   dependents requiring registered themes declare the 1.4/1.13 floors.
 
 

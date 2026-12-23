@@ -183,6 +183,59 @@ public class ThemeManagerTest {
         });
     }
 
+    @Test
+    public void removingSelectedRegisteredThemeReplacesItsSheetOnReapply()
+            throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            assertNotNull(manager);
+            String id = "custom-removed-dark-" + System.nanoTime();
+            FileObject entry = registerTheme(id, "Removed Dark", ThemeMode.DARK);
+            try {
+                URL registeredUrl = ThemeManagerTest.class.getResource("registered-theme.css");
+                assertNotNull("registered theme stylesheet", registeredUrl);
+                String registered = registeredUrl.toExternalForm();
+
+                manager.setTheme(id);
+                Scene scene = new Scene(new StackPane(), 200, 100);
+                manager.attach(scene);
+                assertTrue(scene.getStylesheets().contains(registered));
+                assertEquals(registered,
+                        scene.getProperties().get(ThemeManager.SCENE_THEME_PROPERTY));
+
+                try {
+                    entry.delete();
+                } catch (IOException ex) {
+                    throw new AssertionError(ex);
+                }
+                entry = null;
+                NbfxTheme.reapply();
+
+                assertFalse("the removed theme sheet is no longer recognized by registry",
+                        ThemeRegistry.isStylesheet(registered));
+                assertFalse("reapply removes the stale removed-theme sheet",
+                        scene.getStylesheets().contains(registered));
+                String applied = (String) scene
+                        .getProperties().get(ThemeManager.SCENE_THEME_PROPERTY);
+                assertNotNull("reapply records the fallback theme", applied);
+                assertFalse("scene no longer points at the removed theme", registered.equals(applied));
+                assertEquals("the fallback theme is applied once", 1L,
+                        scene.getStylesheets().stream().filter(applied::equals).count());
+                assertEquals(NbfxTheme.current(),
+                        manager.theme().getValue().id());
+            } finally {
+                if (entry != null) {
+                    try {
+                        entry.delete();
+                    } catch (IOException ex) {
+                        throw new AssertionError(ex);
+                    }
+                }
+            }
+            return null;
+        });
+    }
+
     private static FileObject registerTheme(String id, String displayName, ThemeMode mode) {
         try {
             FileObject folder = FileUtil.createFolder(FileUtil.getConfigRoot(), LayerPaths.THEMES);

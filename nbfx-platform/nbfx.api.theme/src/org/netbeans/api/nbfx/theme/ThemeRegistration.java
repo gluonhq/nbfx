@@ -30,10 +30,17 @@ import java.lang.annotation.Target;
  * display name; the theme implementation resolves the stylesheet relative to the annotated class
  * and lists the theme alongside bundled themes and user overlays.
  * <p>
- * Theme ids must be unique and file-safe atomic tokens. {@code template} and ids of bundled themes
- * are reserved; a registration using them is ignored with a warning at runtime. An entry in the
- * user's {@code nbfx-themes} folder with the same id overlays the stylesheet while the declared
- * mode and display name stay authoritative. A blank display name is derived from the id.
+ * Theme ids must be file-safe atomic tokens. Duplicate ids in one compilation fail compilation,
+ * but the processor checks one module at a time: the same id declared in two modules is not
+ * detected at compile time and the merged layer keeps one {@code NbFx/Themes/<id>}, so modules
+ * must coordinate ids across modules (layer order decides on a collision). {@code template} is
+ * rejected at compile time and ids of bundled themes are reserved; a registration using a
+ * reserved or bundled id is ignored with a warning at runtime. The stylesheet must exist as a
+ * class-relative resource at compile time; a missing resource fails compilation, and an
+ * unresolvable entry is skipped with a warning at runtime. An entry in the user's
+ * {@code nbfx-themes} folder with the same id overlays the stylesheet while the declared mode and
+ * display name stay authoritative. {@link #displayName()} is a literal, not a bundle key; a blank
+ * display name is derived from the id.
  *
  * @since 1.4
  */
@@ -46,8 +53,8 @@ public @interface ThemeRegistration {
     String id();
 
     /**
-     * Literal user-visible name (no bundle-key lookup); blank derives a readable name from
-     * {@link #id()}.
+     * Literal user-visible name (no bundle-key lookup and no localization); blank derives a
+     * readable name from {@link #id()}.
      */
     String displayName() default "";
 

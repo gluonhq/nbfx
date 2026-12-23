@@ -77,7 +77,11 @@ public final class LayerPaths {
     /** Registered theme token default stylesheets, by id. */
     public static final String THEME_TOKENS = "NbFx/ThemeTokens";
 
-    /** Registered CSS themes and their metadata, by id. */
+    /**
+     * Registered CSS themes and their metadata, by id.
+     *
+     * @since 1.13
+     */
     public static final String THEMES = "NbFx/Themes";
 
     /** Registered property editors, by value type. */

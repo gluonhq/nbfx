@@ -19,9 +19,10 @@
 package org.netbeans.modules.nbfx.platform.theme;
 
 /**
- * Pure validation shared by the theme registration processor and the runtime registry. Keeping
- * it free of JavaFX and runtime references lets annotation processing validate inputs without
- * loading the theme engine.
+ * Runtime validation of declarative theme registration entries. These rules mirror the checks in
+ * the {@code api.theme} annotation processor, which keeps its own copy because it cannot depend
+ * on this runtime module; the two copies must stay in sync. Keeping this class free of JavaFX
+ * references lets the registry validate entries without loading the theme engine.
  */
 public final class ThemeRegistrationSupport {
 

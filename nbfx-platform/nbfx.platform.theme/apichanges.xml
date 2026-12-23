@@ -103,7 +103,8 @@
                 participate in discovery, display names, concrete color modes, token snapshots,
                 manager selection, scopes, policies and applied scenes alongside bundled themes
                 and user overlays. Invalid, reserved or bundled-colliding registrations are skipped
-                with warnings.
+                with warnings. Applied scenes record their theme URL so a removed registered
+                theme's stale sheet is cleaned on reapply or switch.
             </description>
             <class package="org.netbeans.modules.nbfx.platform.theme" name="ThemeRegistry"/>
             <class package="org.netbeans.modules.nbfx.platform.theme" name="ThemeRegistrationSupport"/>

@@ -42,7 +42,8 @@ import org.openide.util.Lookup;
  * Each layer entry names its owner class, class-relative stylesheet resource, concrete color mode
  * and optional display name. Invalid entries, missing classes or resources, the reserved
  * {@code template} id and ids colliding with bundled themes are skipped with a warning. The
- * snapshot is cached until the layer changes.
+ * snapshot is cached until the layer changes. The same id declared by two modules is not detected
+ * here: the layer merge keeps one {@code NbFx/Themes/<id>} entry and layer order decides.
  *
  * @since 1.3
  */

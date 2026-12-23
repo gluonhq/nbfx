@@ -647,14 +647,15 @@ public final class NbfxTheme {
         String themeUrl = themeUrl(theme);
         String accentUrl = AccentSchemes.url(AccentSchemes.id(), scheme == ColorScheme.DARK);
         List<String> sheets = scene.getStylesheets();
+        Object previouslyApplied = scene.getProperties().get(THEME_URL_KEY);
         addCommonStylesheets(sheets);
-        if (isApplied(sheets, tokenSheets, themeUrl, accentUrl)) {
+        if (isApplied(sheets, tokenSheets, themeUrl, accentUrl, previouslyApplied)) {
             return;
         }
         int anchor = sheets.size();
         for (int i = sheets.size() - 1; i >= 0; i--) {
             String url = sheets.get(i);
-            if (isThemeSheet(url) || tokenSheets.contains(url)
+            if (isThemeSheet(url, previouslyApplied) || tokenSheets.contains(url)
                     || AccentSchemes.isStylesheet(url)) {
                 anchor = i;
                 sheets.remove(i);
@@ -708,10 +709,10 @@ public final class NbfxTheme {
     }
 
     private static boolean isApplied(List<String> sheets, List<String> tokenSheets,
-            String themeUrl, String accentUrl) {
+            String themeUrl, String accentUrl, Object previouslyApplied) {
         if (themeUrl == null) {
             return tokenSheets.stream().allMatch(sheets::contains)
-                    && sheets.stream().noneMatch(NbfxTheme::isThemeSheet)
+                    && sheets.stream().noneMatch(url -> isThemeSheet(url, previouslyApplied))
                     && sheets.stream().noneMatch(AccentSchemes::isStylesheet);
         }
         int themeIndex = sheets.indexOf(themeUrl);
@@ -726,7 +727,7 @@ public final class NbfxTheme {
             }
         }
         for (String url : sheets) {
-            if (!url.equals(themeUrl) && isThemeSheet(url)) {
+            if (!url.equals(themeUrl) && isThemeSheet(url, previouslyApplied)) {
                 return false;
             }
             if (AccentSchemes.isStylesheet(url) && !url.equals(accentUrl)) {
@@ -738,6 +739,15 @@ public final class NbfxTheme {
         }
         int accentIndex = sheets.indexOf(accentUrl);
         return accentIndex == themeIndex + 1 && sheets.lastIndexOf(accentUrl) == accentIndex;
+    }
+
+    /**
+     * Whether {@code url} is a theme sheet we know or the sheet previously recorded as applied to
+     * the scene. The recorded URL keeps a removed registered theme recognizable so the next apply
+     * removes its stale sheet even after its layer entry and registry metadata are gone.
+     */
+    private static boolean isThemeSheet(String url, Object previouslyApplied) {
+        return (url != null && url.equals(previouslyApplied)) || isThemeSheet(url);
     }
 
     private static boolean isThemeSheet(String url) {

@@ -1976,13 +1976,16 @@ public @interface ThemeRegistration {
 `@ThemeRegistration` declares a concrete CSS theme; `ThemeRegistrations` is its repeatable
 container. The annotation processor lives in `api.theme` with the annotations, validates the
 declaration, and writes `NbFx/Themes/<id>` (`LayerPaths.THEMES`, `api.layer` 1.13) with `owner`,
-`stylesheet`, `mode` and `displayName` attributes. Ids are unique file-safe atomic tokens (no
+`stylesheet`, `mode` and `displayName` attributes. Ids are file-safe atomic tokens (no
 slash/backslash, control/whitespace/comma or forbidden filename characters); duplicate ids in one
-compilation fail compilation. `stylesheet` is a trimmed class-relative CSS path with no leading
-slash, backslash, control/forbidden characters or empty/`.`/`..` segments. `mode` is concrete
-(`LIGHT` or `DARK`, default `LIGHT`); `SYSTEM` is rejected because a registered theme is one
-stylesheet. `displayName` is a single-line literal (no bundle-key lookup); blank derives a readable
-name from the id.
+compilation and the reserved `template` id fail compilation. Duplicate ids across two modules are
+not detected at compile time (the processor runs per module and the merged layer keeps one
+`NbFx/Themes/<id>`, so layer order decides); modules must coordinate ids. `stylesheet` is a
+trimmed class-relative CSS path with no leading slash, backslash, control/forbidden characters or
+empty/`.`/`..` segments, and it must exist on the compilation classpath (a missing resource fails
+compilation). `mode` is concrete (`LIGHT` or `DARK`, default `LIGHT`); `SYSTEM` is rejected
+because a registered theme is one stylesheet. `displayName` is a single-line literal only (no
+bundle-key lookup or localization); blank derives a readable name from the id.
 
 `ThemeRegistry` resolves stylesheets relative to the annotated class, caches declarations until
 `NbFx/Themes` changes, and merges them with bundled themes and user overlays. Registered themes
@@ -1994,7 +1997,9 @@ with the same id in the `nbfx-themes` folder overlays the stylesheet while regis
 display name remain authoritative; brand `theme.scheme.<id>` stays the highest-priority mode
 override. A declaration with invalid metadata, an unresolvable owner class or stylesheet, the
 reserved `template` id, or an id colliding with a bundled theme is skipped with a warning, so one
-bad registration cannot break startup or the theme menu.
+bad registration cannot break startup or the theme menu. The applied scene records its theme URL,
+so if a selected registered theme's layer entry disappears, the next reapply/theme switch
+recognizes and removes its stale sheet before applying the bundled fallback.
 
 ### 14.4 ThemeScope and HostTheme
 

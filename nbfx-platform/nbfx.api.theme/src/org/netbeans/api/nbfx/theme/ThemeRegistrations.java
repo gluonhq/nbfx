@@ -23,7 +23,11 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-/** Container for repeated {@link ThemeRegistration} annotations. */
+/**
+ * Container for repeated {@link ThemeRegistration} annotations.
+ *
+ * @since 1.4
+ */
 @Retention(RetentionPolicy.SOURCE)
 @Target(ElementType.TYPE)
 public @interface ThemeRegistrations {

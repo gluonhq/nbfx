@@ -60,7 +60,8 @@ public class ThemeRegistrationProcessorTest {
                 "demo/DemoTheme.java", HEAD
                         + "@ThemeRegistration(id = \"custom.ocean\", displayName = \"Ocean\",\n"
                         + "    mode = ThemeMode.DARK, stylesheet = \"ocean.css\")\n"
-                        + "public final class DemoTheme {}\n"));
+                        + "public final class DemoTheme {}\n",
+                "demo/ocean.css", ".root { -nbfx-accent: #1a2b3c; }\n"));
 
         assertTrue(xml, xml.contains("name=\"custom.ocean\""));
         assertLayerPath(xml, LayerPaths.THEMES);
@@ -81,7 +82,9 @@ public class ThemeRegistrationProcessorTest {
                         + "  @ThemeRegistration(id = \"custom-one\", stylesheet = \"one.css\"),\n"
                         + "  @ThemeRegistration(id = \"custom-two\", stylesheet = \"two.css\")\n"
                         + "})\n"
-                        + "public final class DemoThemes {}\n"));
+                        + "public final class DemoThemes {}\n",
+                "demo/one.css", ".root { -nbfx-accent: #111111; }\n",
+                "demo/two.css", ".root { -nbfx-accent: #222222; }\n"));
 
         assertLayerPath(xml, LayerPaths.THEMES);
         FileObject folder = folder(xml);
@@ -112,6 +115,12 @@ public class ThemeRegistrationProcessorTest {
         assertRejected("file-safe atomic id", HEAD
                 + "@ThemeRegistration(id = \"../ocean\", stylesheet = \"ocean.css\")\n"
                 + "public final class DemoTheme {}\n");
+        assertRejected("id 'template' is reserved", HEAD
+                + "@ThemeRegistration(id = \"template\", stylesheet = \"ocean.css\")\n"
+                + "public final class DemoTheme {}\n");
+        assertRejected("is not on the compilation classpath", HEAD
+                + "@ThemeRegistration(id = \"custom.missing\", stylesheet = \"missing.css\")\n"
+                + "public final class DemoTheme {}\n");
         assertRejected("LIGHT or DARK", HEAD
                 + "@ThemeRegistration(id = \"custom.ocean\", mode = ThemeMode.SYSTEM,\n"
                 + "    stylesheet = \"ocean.css\")\n"
@@ -138,12 +147,15 @@ public class ThemeRegistrationProcessorTest {
                 + "@ThemeRegistration(id = \"custom.ocean\", displayName = \"Ocean\\nDark\",\n"
                 + "    stylesheet = \"ocean.css\")\n"
                 + "public final class DemoTheme {}\n");
-        assertRejected("Duplicate @ThemeRegistration id", "demo/DemoThemes.java", HEAD
-                + "@ThemeRegistrations({\n"
-                + "  @ThemeRegistration(id = \"custom.ocean\", stylesheet = \"ocean.css\"),\n"
-                + "  @ThemeRegistration(id = \"custom.ocean\", stylesheet = \"other.css\")\n"
-                + "})\n"
-                + "public final class DemoThemes {}\n");
+        assertRejected("Duplicate @ThemeRegistration id", Map.of(
+                "demo/DemoThemes.java", HEAD
+                        + "@ThemeRegistrations({\n"
+                        + "  @ThemeRegistration(id = \"custom.ocean\", stylesheet = \"ocean.css\"),\n"
+                        + "  @ThemeRegistration(id = \"custom.ocean\", stylesheet = \"other.css\")\n"
+                        + "})\n"
+                        + "public final class DemoThemes {}\n",
+                "demo/ocean.css", ".root { -nbfx-accent: #111111; }\n",
+                "demo/other.css", ".root { -nbfx-accent: #222222; }\n"));
     }
 
     private static void assertRejected(String expected, String source) throws Exception {
@@ -152,12 +164,16 @@ public class ThemeRegistrationProcessorTest {
 
     private static void assertRejected(String expected, String path, String source)
             throws Exception {
+        assertRejected(expected, Map.of(path, source));
+    }
+
+    private static void assertRejected(String expected, Map<String, String> sources)
+            throws Exception {
         String diagnostics;
         try {
-            diagnostics = ProcessorTestSupport.compileFailure(PROCESSOR,
-                    Map.of(path, source));
+            diagnostics = ProcessorTestSupport.compileFailure(PROCESSOR, sources);
         } catch (AssertionError failure) {
-            throw new AssertionError("expected '" + expected + "' for source:\n" + source,
+            throw new AssertionError("expected '" + expected + "' for sources:\n" + sources,
                     failure);
         }
         assertTrue("expected '" + expected + "' in:\n" + diagnostics,

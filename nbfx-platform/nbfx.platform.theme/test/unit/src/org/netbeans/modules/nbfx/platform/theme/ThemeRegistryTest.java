@@ -31,6 +31,8 @@ import org.openide.filesystems.FileUtil;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /** Discovery and defensive validation of declaratively registered themes. */
@@ -103,9 +105,16 @@ public class ThemeRegistryTest {
         String id = "custom-registry-" + System.nanoTime();
         FileObject file = null;
         try {
-            ThemeRegistry.themes();
+            List<ThemeRegistry.RegisteredTheme> initial = ThemeRegistry.themes();
+            assertSame("unchanged entries reuse the cached snapshot",
+                    initial, ThemeRegistry.themes());
             file = folder.createData(id);
             setAttributes(file);
+            List<ThemeRegistry.RegisteredTheme> registeredThemes = ThemeRegistry.themes();
+            assertNotSame("a new layer entry invalidates the snapshot",
+                    initial, registeredThemes);
+            assertSame("the rebuilt snapshot is cached",
+                    registeredThemes, ThemeRegistry.themes());
             ThemeRegistry.RegisteredTheme registered = ThemeRegistry.find(id).orElseThrow();
             assertEquals("Registered", registered.displayName());
             assertEquals(ThemeMode.LIGHT, registered.mode());
@@ -115,10 +124,18 @@ public class ThemeRegistryTest {
             assertFalse(ThemeRegistry.isStylesheet("file:/not/registered.css"));
 
             file.setAttribute("displayName", "Updated");
+            List<ThemeRegistry.RegisteredTheme> updatedThemes = ThemeRegistry.themes();
+            assertNotSame("an attribute change invalidates the snapshot",
+                    registeredThemes, updatedThemes);
+            assertSame("the attribute-updated snapshot is cached",
+                    updatedThemes, ThemeRegistry.themes());
             assertEquals("Updated", ThemeRegistry.find(id).orElseThrow().displayName());
 
             file.delete();
             file = null;
+            List<ThemeRegistry.RegisteredTheme> deletedThemes = ThemeRegistry.themes();
+            assertNotSame("a deletion invalidates the snapshot",
+                    updatedThemes, deletedThemes);
             assertTrue(ThemeRegistry.find(id).isEmpty());
         } finally {
             if (file != null) {

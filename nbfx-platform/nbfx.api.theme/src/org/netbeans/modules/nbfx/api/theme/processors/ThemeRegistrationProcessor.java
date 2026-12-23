@@ -83,6 +83,10 @@ public class ThemeRegistrationProcessor extends LayerGeneratingProcessor {
             throw new LayerGenerationException(
                     "@ThemeRegistration requires a file-safe atomic id", element);
         }
+        if ("template".equals(id)) {
+            throw new LayerGenerationException(
+                    "@ThemeRegistration id 'template' is reserved", element);
+        }
         ThemeMode mode = registration.mode();
         if (mode == null || mode == ThemeMode.SYSTEM) {
             throw new LayerGenerationException(
@@ -103,7 +107,16 @@ public class ThemeRegistrationProcessor extends LayerGeneratingProcessor {
         }
         String owner = processingEnv.getElementUtils()
                 .getBinaryName((TypeElement) element).toString();
-        LayerBuilder.File file = layer(element).file(LayerPaths.THEMES + "/" + id);
+        LayerBuilder builder = layer(element);
+        String resource = LayerBuilder.absolutizeResource(element, stylesheet);
+        try {
+            builder.validateResource(resource, element, registration, "stylesheet", true);
+        } catch (LayerGenerationException ex) {
+            throw new LayerGenerationException("@ThemeRegistration stylesheet resource '"
+                    + stylesheet + "' is not on the compilation classpath", element,
+                    processingEnv, registration, "stylesheet");
+        }
+        LayerBuilder.File file = builder.file(LayerPaths.THEMES + "/" + id);
         file.stringvalue("owner", owner);
         file.stringvalue("stylesheet", stylesheet);
         file.stringvalue("mode", mode.name());
