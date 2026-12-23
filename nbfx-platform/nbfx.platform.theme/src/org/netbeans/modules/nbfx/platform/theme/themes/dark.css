@@ -91,6 +91,24 @@
     /* Output window: the result of a build that passed; the other kinds follow the tokens above */
     -nbfx-output-success: #73C991;
 
+    /* Output window: the 16 colours a program asks for by name, each to read on -nbfx-editor-bg */
+    -nbfx-output-ansi-black: #949494;
+    -nbfx-output-ansi-red: #F48771;
+    -nbfx-output-ansi-green: #73C991;
+    -nbfx-output-ansi-yellow: #E5C07B;
+    -nbfx-output-ansi-blue: #6CB6FF;
+    -nbfx-output-ansi-magenta: #D38AEA;
+    -nbfx-output-ansi-cyan: #56C8D8;
+    -nbfx-output-ansi-white: #D4D4D4;
+    -nbfx-output-ansi-bright-black: #A6A6A6;
+    -nbfx-output-ansi-bright-red: #FF9B8A;
+    -nbfx-output-ansi-bright-green: #8FE0A8;
+    -nbfx-output-ansi-bright-yellow: #F5D98B;
+    -nbfx-output-ansi-bright-blue: #8CC8FF;
+    -nbfx-output-ansi-bright-magenta: #E3A7F5;
+    -nbfx-output-ansi-bright-cyan: #7FE0EC;
+    -nbfx-output-ansi-bright-white: #FFFFFF;
+
     /* A changed file on the row selected in a view without the focus: lighter, to read on -nbfx-neutral */
     -nbfx-neutral-modified: #96C1ED;
     -nbfx-neutral-conflicted: #F8A493;

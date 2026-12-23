@@ -143,6 +143,30 @@
     -nbfx-output-muted: -nbfx-text-faint;
 
     /*
+     * The 16 colours a program writing to the Output window asks for by name, with an escape
+     * sequence: the eight of a terminal and their bright ones. They are text on -nbfx-editor-bg,
+     * so each reads on it at 4.5:1: the black and the white of a terminal are greys where they
+     * would not show, and no token is each of the others on every theme, so they are values,
+     * which the dark themes override.
+     */
+    -nbfx-output-ansi-black: #000000;
+    -nbfx-output-ansi-red: #C62828;
+    -nbfx-output-ansi-green: #1A7F3E;
+    -nbfx-output-ansi-yellow: #7A5D00;
+    -nbfx-output-ansi-blue: #0B57D0;
+    -nbfx-output-ansi-magenta: #A626A4;
+    -nbfx-output-ansi-cyan: #0B7285;
+    -nbfx-output-ansi-white: #6E6E6E;
+    -nbfx-output-ansi-bright-black: #4D4D4D;
+    -nbfx-output-ansi-bright-red: #D32F2F;
+    -nbfx-output-ansi-bright-green: #1E8540;
+    -nbfx-output-ansi-bright-yellow: #8A6A00;
+    -nbfx-output-ansi-bright-blue: #1A6FE0;
+    -nbfx-output-ansi-bright-magenta: #B5309F;
+    -nbfx-output-ansi-bright-cyan: #007C89;
+    -nbfx-output-ansi-bright-white: #767676;
+
+    /*
      * The name of a changed file on -nbfx-neutral, the bar of the row selected in a view that
      * does not have the focus: by change, as it is coloured on the surface. They follow the
      * colours of the surface, and the plain text for a file deleted - the faint one is not for

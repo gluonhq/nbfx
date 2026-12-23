@@ -82,6 +82,9 @@ final class GradleBuild implements BuildExecution {
                 launcher.forTasks(tasks);
                 launcher.setStandardOutput(outputStream(GradleOutput::lineKind));
                 launcher.setStandardError(outputStream(line -> Kind.ERROR));
+                // Not coloured: through the Tooling API, colours come with Gradle's rich console, which
+                // draws its progress over itself by moving the cursor - for a terminal, not for a
+                // console that only appends. The lines are coloured by their kind instead.
                 launcher.setColorOutput(false);
                 launcher.withCancellationToken(source.token());
                 launcher.run();

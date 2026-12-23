@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import org.netbeans.modules.nbfx.project.ui.api.BuildOutput;
 import org.netbeans.modules.nbfx.project.ui.api.BuildOutput.Kind;
 import org.openide.util.NbBundle;
@@ -36,10 +37,29 @@ import org.openide.util.NbBundle;
  * into the build's output: the error stream as errors, each line of the output stream as the kind the
  * caller gives it. The two streams are read apart, so a line of one may come slightly before or
  * after its neighbour of the other.
+ * <p>
+ * A tool told to colour its output writes escape sequences in its lines. They go to the build's
+ * output as they are, for the Output window to draw; the caller is asked for the kind of a line
+ * {@linkplain #plain without them}, as it knows the line by what it says.
  *
  * @since 1.0
  */
 final class ProcessRunner {
+
+    /**
+     * An escape sequence, by the rules of the Output window, so that what is asked the kind of
+     * is the line as shown: a control one, {@code ESC [ ... m} and the like; a string up to its
+     * terminator, such as the title of a window or a hyperlink; any other, of two or more
+     * characters. One that its line cuts short is dropped as far as it goes: a string with no
+     * terminator to the end of the line, or to the escape sequence that interrupts it.
+     */
+    private static final Pattern ESCAPE_SEQUENCE = Pattern.compile(
+            "\u001B(?:\\[[ -?]*[@-~]?|[\\]PX^_][^\u0007\u001B\n]*(?:\u0007|\u001B\\\\)?|[ -/]*[0-~]?)");
+
+    /** {@code line} without its escape sequences: what it says, however its writer coloured it. */
+    static String plain(String line) {
+        return line.indexOf('\u001B') < 0 ? line : ESCAPE_SEQUENCE.matcher(line).replaceAll("");
+    }
 
     /** A run that can be stopped: the process running now, and whether to go on to the next. */
     static final class Control {
@@ -156,7 +176,7 @@ final class ProcessRunner {
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {
-                console.append(line + "\n", kinds.apply(line));
+                console.append(line + "\n", kinds.apply(plain(line)));
             }
         } catch (IOException ex) {
             // The process went away: what was read is shown.

@@ -125,6 +125,32 @@
     -fx-fill: -nbfx-editor-selection;
 }
 
+/* What is behind text a writer asked to be drawn with its colours swapped, with an escape
+   sequence: the colour of the text - one of the 16 of the theme, by its index, or that of its
+   kind -, with the text in the colour of the console. A colour asked for behind the text is a
+   value, set where the text is drawn. */
+.output-console .output-ansi-bg-0 { -fx-fill: -nbfx-output-ansi-black; -fx-stroke: -nbfx-output-ansi-black; }
+.output-console .output-ansi-bg-1 { -fx-fill: -nbfx-output-ansi-red; -fx-stroke: -nbfx-output-ansi-red; }
+.output-console .output-ansi-bg-2 { -fx-fill: -nbfx-output-ansi-green; -fx-stroke: -nbfx-output-ansi-green; }
+.output-console .output-ansi-bg-3 { -fx-fill: -nbfx-output-ansi-yellow; -fx-stroke: -nbfx-output-ansi-yellow; }
+.output-console .output-ansi-bg-4 { -fx-fill: -nbfx-output-ansi-blue; -fx-stroke: -nbfx-output-ansi-blue; }
+.output-console .output-ansi-bg-5 { -fx-fill: -nbfx-output-ansi-magenta; -fx-stroke: -nbfx-output-ansi-magenta; }
+.output-console .output-ansi-bg-6 { -fx-fill: -nbfx-output-ansi-cyan; -fx-stroke: -nbfx-output-ansi-cyan; }
+.output-console .output-ansi-bg-7 { -fx-fill: -nbfx-output-ansi-white; -fx-stroke: -nbfx-output-ansi-white; }
+.output-console .output-ansi-bg-8 { -fx-fill: -nbfx-output-ansi-bright-black; -fx-stroke: -nbfx-output-ansi-bright-black; }
+.output-console .output-ansi-bg-9 { -fx-fill: -nbfx-output-ansi-bright-red; -fx-stroke: -nbfx-output-ansi-bright-red; }
+.output-console .output-ansi-bg-10 { -fx-fill: -nbfx-output-ansi-bright-green; -fx-stroke: -nbfx-output-ansi-bright-green; }
+.output-console .output-ansi-bg-11 { -fx-fill: -nbfx-output-ansi-bright-yellow; -fx-stroke: -nbfx-output-ansi-bright-yellow; }
+.output-console .output-ansi-bg-12 { -fx-fill: -nbfx-output-ansi-bright-blue; -fx-stroke: -nbfx-output-ansi-bright-blue; }
+.output-console .output-ansi-bg-13 { -fx-fill: -nbfx-output-ansi-bright-magenta; -fx-stroke: -nbfx-output-ansi-bright-magenta; }
+.output-console .output-ansi-bg-14 { -fx-fill: -nbfx-output-ansi-bright-cyan; -fx-stroke: -nbfx-output-ansi-bright-cyan; }
+.output-console .output-ansi-bg-15 { -fx-fill: -nbfx-output-ansi-bright-white; -fx-stroke: -nbfx-output-ansi-bright-white; }
+.output-console .output-ansi-bg-normal { -fx-fill: -nbfx-output-text; -fx-stroke: -nbfx-output-text; }
+.output-console .output-ansi-bg-error { -fx-fill: -nbfx-output-error; -fx-stroke: -nbfx-output-error; }
+.output-console .output-ansi-bg-warning { -fx-fill: -nbfx-output-warning; -fx-stroke: -nbfx-output-warning; }
+.output-console .output-ansi-bg-success { -fx-fill: -nbfx-output-success; -fx-stroke: -nbfx-output-success; }
+.output-console .output-ansi-bg-muted { -fx-fill: -nbfx-output-muted; -fx-stroke: -nbfx-output-muted; }
+
 .output-console > .vflow > .scroll-bar:vertical,
 .output-console > .vflow > .scroll-bar:horizontal {
     -fx-padding: 0;

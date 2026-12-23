@@ -20,7 +20,6 @@ package org.netbeans.modules.nbfx.platform.output;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.ConsoleRun;
@@ -32,24 +31,42 @@ import javafx.beans.property.SimpleObjectProperty;
  * The model behind a console: the accumulated text plus the hooks the view installs to render it.
  * Appends may come from a background thread, so they are marshalled to the JavaFX Application
  * Thread; the text is kept even before the view exists, and flushed to it when it attaches.
+ * <p>
+ * The text is kept as it is shown: the escape sequences of what is appended are read here, by an
+ * {@link AnsiParser}, into the style of each stretch, and are not part of {@link #text()}. The
+ * parser is the console's, so a style lasts until its writer ends it, whatever the kind of the
+ * text appended meanwhile.
  */
 final class ConsoleModel implements ConsolePanel {
 
-    /** {@code length} characters of the text, appended as {@code kind}. */
-    private record Stretch(int length, OutputKind kind) {
+    /** Receives the text of a console, a stretch of one kind and style at a time. */
+    @FunctionalInterface
+    interface Appender {
+
+        void append(String text, OutputKind kind, AnsiStyle style);
+    }
+
+    /** {@code length} characters of the text, appended as {@code kind} in {@code style}. */
+    private record Stretch(int length, OutputKind kind, AnsiStyle style) {
+    }
+
+    /** A stretch on its way to the view, with its text. */
+    private record Piece(String text, AnsiStyle style) {
     }
 
     private final String id;
     private final String name;
     private final StringBuilder text = new StringBuilder();
-    /** The kind of each stretch of {@link #text}, in order: what a view attaching later needs to colour it. */
+    /** The kind and style of each stretch of {@link #text}, in order: what a view attaching later needs to draw it. */
     private final List<Stretch> stretches = new ArrayList<>();
+    /** Reads the escape sequences of what is appended; guarded by this console, as the text is. */
+    private final AnsiParser ansi = new AnsiParser();
     /** How many times the console was cleared: tells the text of before a clear from the text after it. */
     private int generation;
     /** The generation and the length of the text the view received when it attached. */
     private int attachedGeneration;
     private int attachedLength;
-    private BiConsumer<String, OutputKind> appender;
+    private Appender appender;
     private Runnable clearer;
     private Runnable shower;
     private final ObjectProperty<Runnable> rerun = new SimpleObjectProperty<>(this, "rerun");
@@ -132,12 +149,22 @@ final class ConsoleModel implements ConsolePanel {
         OutputKind as = kind == null ? OutputKind.NORMAL : kind;
         int at = generation;
         int offset = text.length();
-        text.append(delta);
-        stretches.add(new Stretch(delta.length(), as));
+        List<Piece> pieces = new ArrayList<>(1);
+        ansi.feed(delta, (shown, style) -> {
+            text.append(shown);
+            stretches.add(new Stretch(shown.length(), as, style));
+            pieces.add(new Piece(shown, style));
+        });
+        if (pieces.isEmpty()) {
+            // Nothing but escape sequences.
+            return;
+        }
         FxThread.run(() -> {
-            BiConsumer<String, OutputKind> target = appenderFor(at, offset);
+            Appender target = appenderFor(at, offset);
             if (target != null) {
-                target.accept(delta, as);
+                for (Piece piece : pieces) {
+                    target.append(piece.text(), as, piece.style());
+                }
             }
         });
     }
@@ -146,6 +173,7 @@ final class ConsoleModel implements ConsolePanel {
     public synchronized void clear() {
         text.setLength(0);
         stretches.clear();
+        ansi.reset();
         int at = ++generation;
         FxThread.run(() -> {
             Runnable target = clearerFor(at);
@@ -208,7 +236,7 @@ final class ConsoleModel implements ConsolePanel {
      * Appends and clears made before this call but still on their way to the FX thread are part of
      * what is flushed here, and are not delivered a second time.
      */
-    synchronized void attach(BiConsumer<String, OutputKind> appender, Runnable clearer, Runnable shower) {
+    synchronized void attach(Appender appender, Runnable clearer, Runnable shower) {
         this.appender = appender;
         this.clearer = clearer;
         this.shower = shower;
@@ -216,7 +244,7 @@ final class ConsoleModel implements ConsolePanel {
         attachedLength = text.length();
         int from = 0;
         for (Stretch stretch : stretches) {
-            appender.accept(text.substring(from, from + stretch.length()), stretch.kind());
+            appender.append(text.substring(from, from + stretch.length()), stretch.kind(), stretch.style());
             from += stretch.length();
         }
     }
@@ -229,7 +257,7 @@ final class ConsoleModel implements ConsolePanel {
     }
 
     /** The appender, unless the text appended at {@code offset} of {@code at} was flushed by {@link #attach} or cleared since. */
-    private synchronized BiConsumer<String, OutputKind> appenderFor(int at, int offset) {
+    private synchronized Appender appenderFor(int at, int offset) {
         if (at != generation || (at == attachedGeneration && offset < attachedLength)) {
             return null;
         }

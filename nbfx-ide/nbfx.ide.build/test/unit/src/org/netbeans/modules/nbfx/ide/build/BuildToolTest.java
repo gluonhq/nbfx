@@ -54,9 +54,10 @@ public class BuildToolTest {
     public void mavenCommands() throws Exception {
         Path dir = Files.createTempDirectory("nbfx-maven");
         Files.writeString(dir.resolve("pom.xml"), "<project/>");
-        assertEquals(List.of("mvn", "package"), BuildTool.MAVEN.commandLine(dir, BuildCommands.BUILD));
-        assertEquals(List.of("mvn", "clean"), BuildTool.MAVEN.commandLine(dir, BuildCommands.CLEAN));
-        assertEquals(List.of("mvn", "test"), BuildTool.MAVEN.commandLine(dir, BuildCommands.TEST));
+        // Maven is told to colour its output, which it does not do by itself off a terminal.
+        assertEquals(List.of("mvn", "-Dstyle.color=always", "package"), BuildTool.MAVEN.commandLine(dir, BuildCommands.BUILD));
+        assertEquals(List.of("mvn", "-Dstyle.color=always", "clean"), BuildTool.MAVEN.commandLine(dir, BuildCommands.CLEAN));
+        assertEquals(List.of("mvn", "-Dstyle.color=always", "test"), BuildTool.MAVEN.commandLine(dir, BuildCommands.TEST));
     }
 
     @Test

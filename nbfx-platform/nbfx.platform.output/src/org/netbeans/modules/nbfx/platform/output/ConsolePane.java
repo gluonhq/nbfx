@@ -145,10 +145,10 @@ final class ConsolePane extends StackPane {
         return text.text();
     }
 
-    private void append(String delta, OutputKind kind) {
+    private void append(String delta, OutputKind kind, AnsiStyle style) {
         TextPos caret = area.getCaretPosition();
         boolean follow = caret == null || caret.isSameInsertionIndex(text.end());
-        text.append(delta, kind);
+        text.append(delta, kind, style);
         if (follow) {
             area.select(text.end());
         }

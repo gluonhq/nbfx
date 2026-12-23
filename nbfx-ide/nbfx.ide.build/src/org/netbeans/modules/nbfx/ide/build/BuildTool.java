@@ -87,6 +87,9 @@ public enum BuildTool {
         };
     }
 
+    /** Tells Maven, 3.5 or later, to colour its output though it is not a terminal's; ignored by an earlier one. */
+    private static final String MAVEN_COLOR = "-Dstyle.color=always";
+
     private static List<String> maven(Path dir, String command) {
         List<String> goals = switch (command) {
             case BuildCommands.BUILD -> List.of("package");
@@ -97,7 +100,14 @@ public enum BuildTool {
             case BuildCommands.JAVADOC -> List.of("javadoc:javadoc");
             default -> null;
         };
-        return goals == null ? null : prepend(executable(dir, "mvnw", "mvn"), goals);
+        if (goals == null) {
+            return null;
+        }
+        // Not writing to a terminal, Maven colours its output only when told to; the Output window draws the colours.
+        List<String> arguments = new ArrayList<>(goals.size() + 1);
+        arguments.add(MAVEN_COLOR);
+        arguments.addAll(goals);
+        return prepend(executable(dir, "mvnw", "mvn"), arguments);
     }
 
     private static List<String> gradle(Path dir, String command) {
