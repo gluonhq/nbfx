@@ -35,10 +35,12 @@ import org.openide.util.Lookup;
  * {@code Stage} or {@code Scene}, never installs or applies the NBFX theme, and never persists or
  * restores window sessions. The shell adds its component stylesheet to the host scene when its
  * panes attach and removes it on close; {@link #stylesheets()} also lists the component and resolved
- * product stylesheets so a host can add or order them explicitly in its own theme. Only one active
- * shell runtime (full or embedded) is supported per JVM: opening another while one is active throws
- * {@link IllegalStateException}. Without a resolved product the embedded shell does not consult
- * {@code ShellBranding} identity hooks.
+ * product stylesheets so a host can add or order them explicitly in its own theme. If the supplied
+ * lookup publishes a {@code HostTheme}, the embedded root applies that
+ * theme through a scoped {@code ThemeScope}; the host scene stylesheets and properties stay
+ * untouched. Only one active shell runtime (full or embedded) is supported per JVM: opening another
+ * while one is active throws {@link IllegalStateException}. Without a resolved product the embedded
+ * shell does not consult {@code ShellBranding} identity hooks.
  *
  * @since 1.31
  */

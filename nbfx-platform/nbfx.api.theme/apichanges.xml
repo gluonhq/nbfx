@@ -57,6 +57,21 @@
             <class package="org.netbeans.api.nbfx.theme" name="ThemeTokenType"/>
             <class package="org.netbeans.api.nbfx.theme" name="HostTheme"/>
         </change>
+        <change id="theme.explicit-host-scope">
+            <api name="netbeansfx_theme"/>
+            <summary>Explicit host-owned ThemeScope independent of manager changes.</summary>
+            <version major="1" minor="1"/>
+            <date day="22" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ThemeManager.createScope(Parent, Theme)</code> for an explicit
+                host-owned scope on an embedded root; it accepts <code>ThemeScope.setTheme</code>
+                but does not follow later manager theme/accent changes. Existing
+                <code>createScope(Parent)</code> remains manager-following.
+            </description>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemeManager"/>
+        </change>
     </changes>
     <htmlcontents>
         <head><title>Change History for the NetBeansFX Theme API</title></head>
