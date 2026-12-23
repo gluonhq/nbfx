@@ -30,9 +30,8 @@ import javafx.stage.Stage;
 import org.junit.Test;
 import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.OutputKind;
-import org.netbeans.api.nbfx.theme.ThemeManager;
+import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
-import org.openide.util.Lookup;
 
 /**
  * A long and fast output: a writer that never waits, into a console that is on screen. The
@@ -65,7 +64,7 @@ public class OutputLoadTest {
             Thread.currentThread().setUncaughtExceptionHandler((thread, thrown) -> failed.compareAndSet(null, thrown));
             OutputView view = new OutputView(output, new OutputSettings());
             Scene scene = new Scene(view, 800, 400);
-            Lookup.getDefault().lookup(ThemeManager.class).attach(scene);
+            NbfxTheme.apply(scene);
             Stage window = new Stage();
             window.setScene(scene);
             window.show();
