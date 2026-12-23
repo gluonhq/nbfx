@@ -35,10 +35,14 @@ import java.lang.annotation.Target;
 @Repeatable(ThemeTokenRegistrations.class)
 public @interface ThemeTokenRegistration {
 
-    /** Stable registration id. */
+    /** Stable registration id.
+     * @since 1.0
+     */
     String id();
 
-    /** CSS resource relative to the annotated class, for example {@code timeline-tokens.css}. */
+    /** CSS resource relative to the annotated class, for example {@code timeline-tokens.css}.
+     * @since 1.0
+     */
     String resource();
 
     /** Ordering among token providers; lower values load first. */
