@@ -250,6 +250,8 @@ final class MergePane extends BorderPane implements DiffContent {
         over = true;
         modified.set(false);
         say(why, null);
+        // Not how many of them were resolved here: there are none.
+        summary.setText(message("Merge.none"));
         select(-1);
     }
 
@@ -428,11 +430,12 @@ final class MergePane extends BorderPane implements DiffContent {
 
     /**
      * What is chosen here is saved though nothing is typed here: who closes the tab offers to.
-     * Not once nothing is left to merge.
+     * Not once nothing is left to merge, nor while the file is no longer what the choices were
+     * made on: a save offered then would only fail, and it is said above the texts why.
      */
     @Override
     public boolean isSaveable() {
-        return !over && !disposed;
+        return !over && !disposed && newer == null;
     }
 
     @Override

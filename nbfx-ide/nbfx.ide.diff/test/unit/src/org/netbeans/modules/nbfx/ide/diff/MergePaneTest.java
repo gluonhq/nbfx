@@ -445,7 +445,10 @@ public class MergePaneTest {
                 assertEquals(List.of(MergeChoice.LEFT, MergeChoice.NONE), pane.choices());
                 assertSame(source, pane.source());
                 assertTrue(tab.isModified());
+                // Not offered to be saved by who closes it: it could not be.
+                assertFalse(tab.isSaveable());
                 pane.readAgainButton().fire();
+                assertTrue(tab.isSaveable());
                 assertSame(newer, pane.source());
                 assertEquals(List.of(MergeChoice.NONE, MergeChoice.NONE), pane.choices());
                 assertEquals(null, pane.notice());
@@ -460,6 +463,7 @@ public class MergePaneTest {
                 assertFalse(pane.readAgainButton().isVisible());
                 assertFalse(tab.isModified());
                 assertFalse(tab.isSaveable());
+                assertEquals("No conflicts", pane.summary());
                 assertTrue(pane.acceptLeftButton().isDisable());
                 assertTrue(pane.nextButton().isDisable());
                 pane.take(1, MergeChoice.LEFT);

@@ -252,18 +252,23 @@ final class GitResolveConflicts {
             }
             known = result;
             GitTurns.post(root, () -> {
-                if (resolved) {
-                    GitClient.Result added = GitClient.result(root, Map.of(), "--literal-pathspecs", "add", "--", path);
-                    if (added.exitCode() != 0) {
-                        // Written, and not marked as resolved: said as that, where it was saved from too.
-                        String why = NbBundle.getMessage(GitResolveConflicts.class, "Git.resolve.notAdded",
-                                file.getNameExt(), added.output().strip());
-                        sayText(why);
-                        later.accept(why);
+                try {
+                    if (resolved) {
+                        GitClient.Result added = GitClient.result(root, Map.of(), "--literal-pathspecs", "add", "--",
+                                path);
+                        if (added.exitCode() != 0) {
+                            // Written, and not marked as resolved: said as that, where it was saved from too.
+                            String why = NbBundle.getMessage(GitResolveConflicts.class, "Git.resolve.notAdded",
+                                    file.getNameExt(), added.output().strip());
+                            sayText(why);
+                            later.accept(why);
+                        }
                     }
+                } finally {
+                    // In conflict no more, or changed all the same: what marks the file is told,
+                    // whatever became of telling who saved it.
+                    GitStatusCache.getDefault().refresh(root);
                 }
-                // In conflict no more, or changed all the same: what marks the file is told.
-                GitStatusCache.getDefault().refresh(root);
             });
         }
 

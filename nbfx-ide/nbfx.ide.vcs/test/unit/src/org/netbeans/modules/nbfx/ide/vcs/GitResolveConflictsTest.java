@@ -538,6 +538,10 @@ public class GitResolveConflictsTest {
         Files.write(conflicted.toPath(), new byte[] {'<', '<', 0, 1, 2, 0, '\n'});
         assertEquals("it is not a text", assertThrows(IOException.class,
                 () -> GitResolveConflicts.read(file, conflicted)).getMessage());
+        // A text, and not in the charset it is read in.
+        Files.write(conflicted.toPath(), new byte[] {'<', '<', (byte) 0xC3, '(', '\n'});
+        assertEquals("it is not a text in UTF-8", assertThrows(IOException.class,
+                () -> GitResolveConflicts.read(file, conflicted)).getMessage());
         Files.write(conflicted.toPath(), new byte[(int) GitDiff.MOST_BYTES + 1]);
         assertEquals("it is larger than 8 MB", assertThrows(IOException.class,
                 () -> GitResolveConflicts.read(file, conflicted)).getMessage());
