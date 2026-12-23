@@ -139,7 +139,7 @@ Workspace / Settings / Diagnostics / Contributions
 | `api.actions` | T2-FX | commands/registry/references |
 | `api.nodes` | M | explorer model |
 | `api.editor` | T2-FX | editor document/service |
-| `api.theme` | T2-FX | theme metadata, typed tokens, manager/scope/policy contracts and the `@ThemeTokenRegistration` processor (`@ThemeRegistration`, live matrix and `platform.design` follow) |
+| `api.theme` | T2-FX | theme metadata, typed tokens, manager/scope/policy contracts, declarative `@ThemeRegistration` themes and their annotation processors (`live matrix` and `platform.design` follow) |
 | `api.workspace` | M | product workspace |
 | `api.settings` | M | settings |
 | `api.dialogs` | T2-FX | dialogs/notifications/About |
@@ -159,7 +159,7 @@ Workspace / Settings / Diagnostics / Contributions
 | `platform.views` | view registry/manager/routing |
 | `platform.design` | neutral design system |
 | `platform.nodes` | NodeView/property sheet |
-| `platform.theme` | theme engine, `ThemeManager`/`ThemeScope` implementation, bundled themes and accent overlays; no exported package (`NbfxTheme` is internal) |
+| `platform.theme` | theme engine, `ThemeManager`/`ThemeScope` implementation, bundled themes, accent overlays and registered-theme resolution; no exported package (`NbfxTheme` is internal) |
 | `platform.product` | build-time product descriptor loading, validation, provider generation and family/variant NBM cluster/kit selection plans (no runtime shell dependency; downstream cluster/kit build validation/template wiring and packaging follow) |
 | `platform.workspaces` | workspace implementation |
 | `platform.settings` | settings implementation |
@@ -1953,12 +1953,55 @@ live active theme; `createScope(Parent, Theme)` creates an explicit host-owned s
 follow later manager changes. Its observable active `Theme` follows mode, theme and accent changes,
 including legacy `NbfxTheme` notifications and OS scheme changes when the mode is `SYSTEM`.
 UI-mutating calls require the JavaFX Application Thread; unknown themes and accents fail with an
-actionable `IllegalArgumentException`. Built-in themes are `light`, `dark`, `high-contrast` and
-`solarized-dark` (plus user overlays in the `nbfx-themes` folder); built-in accent schemes are
-`default` (keep the theme accent), `teal`, `purple` and `amber`, with light/dark overlays in
-`platform.theme`.
+actionable `IllegalArgumentException`. `manager.themes()` lists bundled themes, `@ThemeRegistration` themes and user overlay files in
+`nbfx-themes`. Built-in themes are `light`, `dark`, `high-contrast` and `solarized-dark`; modules
+add themes with `@ThemeRegistration` and users overlay stylesheets in the `nbfx-themes` folder.
+Built-in accent schemes are `default` (keep the theme accent), `teal`, `purple` and `amber`, with
+light/dark overlays in `platform.theme`.
 
-### 14.3 ThemeScope and HostTheme
+### 14.3 Declarative theme registration
+
+```java
+@Retention(RetentionPolicy.SOURCE)
+@Target(ElementType.TYPE)
+@Repeatable(ThemeRegistrations.class)
+public @interface ThemeRegistration {
+    String id();
+    String displayName() default "";
+    ThemeMode mode() default ThemeMode.LIGHT;
+    String stylesheet();
+}
+```
+
+`@ThemeRegistration` declares a concrete CSS theme; `ThemeRegistrations` is its repeatable
+container. The annotation processor lives in `api.theme` with the annotations, validates the
+declaration, and writes `NbFx/Themes/<id>` (`LayerPaths.THEMES`, `api.layer` 1.13) with `owner`,
+`stylesheet`, `mode` and `displayName` attributes. Ids are file-safe atomic tokens (no
+slash/backslash, control/whitespace/comma or forbidden filename characters); duplicate ids in one
+compilation and the reserved `template` id fail compilation. Duplicate ids across two modules are
+not detected at compile time (the processor runs per module and the merged layer keeps one
+`NbFx/Themes/<id>`, so layer order decides); modules must coordinate ids. `stylesheet` is a
+trimmed class-relative CSS path with no leading slash, backslash, control/forbidden characters or
+empty/`.`/`..` segments, and it must exist on the compilation classpath (a missing resource fails
+compilation). `mode` is concrete (`LIGHT` or `DARK`, default `LIGHT`); `SYSTEM` is rejected
+because a registered theme is one stylesheet. `displayName` is a single-line literal only (no
+bundle-key lookup or localization); blank derives a readable name from the id.
+
+`ThemeRegistry` resolves stylesheets relative to the annotated class, caches declarations until
+`NbFx/Themes` changes, and merges them with bundled themes and user overlays. Registered themes
+participate wherever built-in themes do: `NbfxTheme.themes()`, `ThemeManager.themes()`/`setTheme()`,
+typed token snapshots (component defaults, then registered stylesheet, then active accent overlay),
+scene/window/dialog application, `ThemeScope`, and `ThemePolicy` defaults and validation. Their
+declared mode determines the scene `ColorScheme`; selecting one sets that concrete mode. A file
+with the same id in the `nbfx-themes` folder overlays the stylesheet while registered mode and
+display name remain authoritative; brand `theme.scheme.<id>` stays the highest-priority mode
+override. A declaration with invalid metadata, an unresolvable owner class or stylesheet, the
+reserved `template` id, or an id colliding with a bundled theme is skipped with a warning, so one
+bad registration cannot break startup or the theme menu. The applied scene records its theme URL,
+so if a selected registered theme's layer entry disappears, the next reapply/theme switch
+recognizes and removes its stale sheet before applying the bundled fallback.
+
+### 14.4 ThemeScope and HostTheme
 
 ```java
 public interface ThemeScope extends AutoCloseable {
@@ -1999,12 +2042,11 @@ applications using those modules without the standalone shell must install a man
 host scope; popups with separate scenes in embedded hosts are not covered by the root scope yet. The
 internal View > Theme menu uses the manager for mode, theme and accent selection.
 `NbfxTheme.apply(Scene)` no longer installs global listeners, and `platform.theme` 1.2 exports no
-package (consumers compile against `api.theme` 1.3 and keep `platform.theme` as runtime
-implementation). Product theme policies are wired into standalone startup before the main scene is
-shown; remaining CJAP-3 work is `@ThemeRegistration`, the
-main/detached/dialog/popup live matrix and `platform.design`.
+package (consumers compile against `api.theme` 1.4 and keep `platform.theme` as runtime
+implementation). Product theme policies and declarative `@ThemeRegistration` themes are wired in;
+remaining CJAP-3 work is the main/detached/dialog/popup live matrix and `platform.design`.
 
-### 14.4 Layers
+### 14.5 Layers
 
 1. component token defaults;
 2. active theme;
@@ -2013,7 +2055,7 @@ main/detached/dialog/popup live matrix and `platform.design`.
 5. content style;
 6. plugin scoped style.
 
-### 14.5 AreaStyle and ContentStyleContext
+### 14.6 AreaStyle and ContentStyleContext
 
 `AreaStyle` is an M-tier `api.layout` value. `ContentStyleContext` is a T2-FX `api.content` value;
 `api.theme` does not depend on layout/content.
