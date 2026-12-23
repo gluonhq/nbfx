@@ -497,7 +497,91 @@ public class GitCommitsTest {
         // One in the way: named, in place of that.
         write("a.txt", "one\ntwo\nthree\n");
         assertEquals(List.of("a.txt", "side.txt"), inTheWayAsAsked(actions, first));
+        // Two rows, each as high as the font has them in the style sheet, and no scroll bar for them.
+        double em = javafx.scene.text.Font.getDefault().getSize();
+        assertEquals(1.85 * em, lostRow, 1.5);
+        assertEquals(2 * lostRow + 2, lostHeight, 0.01);
         actions.dispose();
+    }
+
+    private volatile double lostRow;
+    private volatile double lostHeight;
+
+    @Test
+    public void aFileWhereACheckoutNeedsAFolderIsInItsWayUnlessGitKeepsItAndTakesItAway() throws Exception {
+        // A commit that has a folder of a file, and one that has a file by the name of that folder.
+        git("checkout", "--quiet", "-b", "folder", first.id());
+        Files.createDirectories(root.resolve("docs"));
+        write("docs/made.txt", "made\n");
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "docs is a folder");
+        Commit folder = GitLog.read(root, Criteria.of(List.of())).commits().get(0);
+        git("checkout", "--quiet", "-b", "flat", first.id());
+        write("docs", "a file\n");
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "docs is a file");
+        Commit flat = GitLog.read(root, Criteria.of(List.of())).commits().get(0);
+
+        // Kept by the one checked out, and not by the other: git takes it away, either way round.
+        assertEquals(List.of(), GitCommits.overwrittenBy(root, folder, () -> false));
+        assertEquals(0, GitCommits.checkout(root, folder).exitCode());
+        assertEquals(List.of(), GitCommits.overwrittenBy(root, flat, () -> false));
+        assertEquals(0, GitCommits.checkout(root, flat).exitCode());
+
+        // Not kept: a file where the commit needs a folder is in the way of what the folder holds.
+        git("checkout", "--quiet", "main");
+        write("docs", "mine, and git keeps none of it\n");
+        assertEquals(List.of("docs"), GitCommits.overwrittenBy(root, folder, () -> false));
+        GitClient.Result refused = GitCommits.checkout(root, folder);
+        assertNotEquals(refused.output(), 0, refused.exitCode());
+        assertEquals("mine, and git keeps none of it\n", Files.readString(root.resolve("docs")));
+    }
+
+    @Test
+    public void aFolderWhereACheckoutNeedsAFileIsInItsWayForWhatGitDoesNotTakeAwayWithIt() throws Exception {
+        git("checkout", "--quiet", "-b", "folder", first.id());
+        Files.createDirectories(root.resolve("docs"));
+        write("docs/made.txt", "made\n");
+        write(".gitignore", "*.log\n");
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "docs is a folder");
+        git("checkout", "--quiet", "-b", "flat");
+        git("rm", "--quiet", "-r", "docs");
+        write("docs", "a file\n");
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "docs is a file");
+        Commit flat = GitLog.read(root, Criteria.of(List.of())).commits().get(0);
+        git("checkout", "--quiet", "folder");
+
+        // All it holds leaves: taken away, and so is a folder in it that holds nothing.
+        Files.createDirectories(root.resolve("docs/empty"));
+        assertEquals(List.of(), GitCommits.overwrittenBy(root, flat, () -> false));
+
+        // With a file more that git does not keep: the folder is in the way, as git has it.
+        write("docs/mine.txt", "mine\n");
+        assertEquals(List.of("docs"), GitCommits.overwrittenBy(root, flat, () -> false));
+        GitClient.Result refused = GitCommits.checkout(root, flat);
+        assertNotEquals(refused.output(), 0, refused.exitCode());
+        assertEquals("mine\n", Files.readString(root.resolve("docs/mine.txt")));
+
+        // One it is told to ignore is lost as well.
+        Files.delete(root.resolve("docs/mine.txt"));
+        assertEquals(List.of(), GitCommits.overwrittenBy(root, flat, () -> false));
+        write("docs/build.log", "ignored\n");
+        assertEquals(List.of("docs"), GitCommits.overwrittenBy(root, flat, () -> false));
+        assertNotEquals(0, GitCommits.checkout(root, flat).exitCode());
+
+        // And one added, which no commit has yet: named all the more, as git would take that
+        // one away without a word.
+        Files.delete(root.resolve("docs/build.log"));
+        write("docs/added.txt", "added\n");
+        git("add", "docs/added.txt");
+        assertEquals(List.of("docs"), GitCommits.overwrittenBy(root, flat, () -> false));
+
+        // Nothing more in it: checked out.
+        git("rm", "--quiet", "-f", "docs/added.txt");
+        assertEquals(List.of(), GitCommits.overwrittenBy(root, flat, () -> false));
+        assertEquals(0, GitCommits.checkout(root, flat).exitCode());
     }
 
     /**
@@ -518,6 +602,9 @@ public class GitCommitsTest {
                             label -> said.add(((javafx.scene.control.Label) label).getText()));
                     if (dialog.lookup(".git-checkout-lost") instanceof javafx.scene.control.ListView<?> files) {
                         files.getItems().forEach(file -> named.add((String) file));
+                        // As high as its rows, which are as high as the font has them.
+                        lostRow = files.getFixedCellSize();
+                        lostHeight = files.getPrefHeight();
                     }
                     ((javafx.scene.control.Button) dialog.lookupButton(javafx.scene.control.ButtonType.CANCEL)).fire();
                     answered.countDown();

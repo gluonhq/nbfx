@@ -321,7 +321,17 @@ final class GitHistoryPane extends BorderPane {
 
     /** The history of {@code paths}, relative to {@code root}, in the repository at {@code root}. */
     GitHistoryPane(Path root, List<String> paths) {
-        this(reader(root), paths, false);
+        this(root, paths, null);
+    }
+
+    /**
+     * As the other, searched from {@code revision} - a branch, a tag, a commit - from the start,
+     * as {@link #searchFrom} would: once, and not first as what is checked out has it.
+     *
+     * @param revision the Branch of the Search Options, or {@code null} for none
+     */
+    GitHistoryPane(Path root, List<String> paths, String revision) {
+        this(reader(root), paths, false, revision);
     }
 
     /**
@@ -371,6 +381,11 @@ final class GitHistoryPane extends BorderPane {
      *        of the file shows it
      */
     GitHistoryPane(Reader reader, List<String> paths, boolean ofFile) {
+        this(reader, paths, ofFile, null);
+    }
+
+    /** @param revision what the first search is from, or {@code null}: see {@link #searchFrom} */
+    GitHistoryPane(Reader reader, List<String> paths, boolean ofFile, String revision) {
         this.reader = Objects.requireNonNull(reader);
         this.ofFile = ofFile;
         // No path, or the root itself, is the whole repository: nothing is searched for by path.
@@ -437,6 +452,11 @@ final class GitHistoryPane extends BorderPane {
         if (ofFile) {
             // The table over the diff, from the start and for good.
             setDiffMode(true);
+        }
+        if (revision != null && !ofFile) {
+            // Said where it is searched by, as when it is asked of a history that is open.
+            branch.setText(revision);
+            options.setExpanded(true);
         }
         search();
     }
@@ -766,6 +786,9 @@ final class GitHistoryPane extends BorderPane {
         List<Row> together = table.selectedRows();
         // What the commit selected is compared with is not asked while two are compared.
         compare.setDisable(together.size() > 1);
+        // Said to who cannot see that it is greyed, nor what is selected: more rows than one,
+        // which are not always two commits.
+        compare.setAccessibleHelp(together.size() > 1 ? message("Git.history.compare.several") : null);
         if (together.size() > 1) {
             showDiffBetween(together, chosen);
             return;
@@ -811,8 +834,10 @@ final class GitHistoryPane extends BorderPane {
     /**
      * Shows what differs between the two rows selected, the older - the lower - on the left: in
      * the file a row names, each in its own where both name one, as the commits of the history
-     * of a file do; or in the first file of the newer commit. More than two rows, or two of one
-     * commit, are not compared, and that is said.
+     * of a file do; or in the first file of the newer commit, or of the older where the newer
+     * changed none. Two rows that each name a file are compared each at its own, also when they
+     * are not the same file: what the user chose. More than two rows, or two of one commit, are
+     * not compared, and that is said.
      */
     private void showDiffBetween(List<Row> rows, boolean chosen) {
         Commit to = commitOf(rows.get(0));
@@ -828,8 +853,10 @@ final class GitHistoryPane extends BorderPane {
         boolean ownOfOlder = ofFile || rows.get(1) instanceof FileRow;
         Change ofNewer = changeOf(rows.get(0));
         Change ofOlder = changeOf(rows.get(1));
+        // A commit that changed no file - a merge - names none: then the first of the other.
         String toPath = ownOfNewer && ofNewer != null ? ofNewer.path()
-                : ownOfOlder && ofOlder != null ? ofOlder.path() : ofNewer == null ? null : ofNewer.path();
+                : ownOfOlder && ofOlder != null ? ofOlder.path()
+                : ofNewer != null ? ofNewer.path() : ofOlder == null ? null : ofOlder.path();
         String fromPath = ownOfOlder && ofOlder != null ? ofOlder.path() : toPath;
         if (toPath == null) {
             diffs.incrementAndGet();
@@ -1332,11 +1359,17 @@ final class GitHistoryPane extends BorderPane {
 
     /**
      * Searches the history of {@code revision} - a branch, a tag, a commit - in place of that
-     * shown: it is the Branch of the Search Options, which are opened to say so. Checks nothing
-     * out. Must run on the JavaFX Application Thread.
+     * shown: it is the Branch of the Search Options, which are opened to say so. What else they
+     * asked for - a message, an author, where from and where to - is asked no more: it was for
+     * the history shown before, and could leave nothing of this one. How many commits are found
+     * at most stays. Checks nothing out. Must run on the JavaFX Application Thread.
      */
     void searchFrom(String revision) {
         branch.setText(revision);
+        message.clear();
+        author.clear();
+        from.clear();
+        to.clear();
         if (getBottom() instanceof TitledPane options) {
             options.setExpanded(true);
         }

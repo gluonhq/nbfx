@@ -345,8 +345,7 @@ final class GitCommitActions {
         }
     }
 
-    /** How high a file the checkout would write over is listed, and how many show before they scroll. */
-    private static final double LOST_ROW = 24;
+    /** How many of the files a checkout would write over show before they scroll. */
     private static final int LOST_ROWS = 6;
 
     /** @return whether the checkout was begun */
@@ -375,9 +374,13 @@ final class GitCommitActions {
             ListView<String> files = new ListView<>(FXCollections.observableArrayList(lost));
             files.getStyleClass().add("git-checkout-lost");
             files.setAccessibleText(message("Git.commit.checkout.lost.files"));
-            files.setFixedCellSize(LOST_ROW);
-            // As many rows as it has, up to a few: the rest scroll.
-            files.setPrefHeight(Math.min(lost.size(), LOST_ROWS) * LOST_ROW + 2);
+            // As many rows as it has, up to a few: the rest scroll. The height of a row goes by
+            // the font, in the style sheet: known once that is applied.
+            files.fixedCellSizeProperty().subscribe(size -> {
+                if (size.doubleValue() > 0) {
+                    files.setPrefHeight(Math.min(lost.size(), LOST_ROWS) * size.doubleValue() + 2);
+                }
+            });
             files.setMinHeight(Region.USE_PREF_SIZE);
             files.setMaxWidth(420);
             form.add(files);
