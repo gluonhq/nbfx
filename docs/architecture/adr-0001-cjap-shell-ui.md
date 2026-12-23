@@ -806,8 +806,8 @@ split/minimize/maximize/drop behavior and tests are preserved.
 
 - `api.theme` is the public contract owner; the old public package in `platform.theme` moves there
   without split packages, and `platform.theme` keeps only its implementation package plus the
-  temporary public `NbfxTheme` adapter (which remains exported until migration and is documented as
-  a legacy adapter). The API module is toolkit-facing T2-FX, depends at runtime only on
+  legacy `NbfxTheme` engine facade (internalized in C6-3; no public package is exported by
+  `platform.theme` since 1.2). The API module is toolkit-facing T2-FX, depends at runtime only on
   `api.resources` and JavaFX, and owns no engine state, CSS parsing or file I/O. Its build-time
   `@ThemeTokenRegistration` processor lives with the annotation in `api.theme` (with build-scope
   `api.layer`/`org.openide.filesystems`/`org.openide.util` dependencies), so consumers depending
@@ -843,10 +843,10 @@ split/minimize/maximize/drop behavior and tests are preserved.
   than throwing; accent changes reapply through the engine and update observable themes/scopes
   live; scopes follow manager changes through a weak listener and are idempotent on close; the
   registration processor moved with its annotation; public API members carry `@since 1.0`.
-- Known follow-up kept explicit: production call sites still use legacy static `NbfxTheme` (including
-  editor/completion popups and the View > Theme menu), `@ThemeRegistration`/`HostTheme` are
-  contract-only, product `themePolicyId` is not yet wired into the manager, and `platform.design`
-  has not started.
+- Known follow-up kept explicit: `@ThemeRegistration` is contract-only, product `themePolicyId`
+  is not yet wired into the manager, and `platform.design` has not started. C6-3 migrated production
+  call sites off the legacy static facade and internalized `NbfxTheme` (section 34); `HostTheme`
+  wiring landed in section 33.
 
 ### 33. Review resolution: product composition follow-ups
 
@@ -886,12 +886,13 @@ split/minimize/maximize/drop behavior and tests are preserved.
   available through `ShellContext.product()` and `ShellEmbedding.stylesheets()`.
 - Theme neutrality is enforced in the shell's own paths: the active docking runtime records whether
   panes apply the NBFX theme (embedded false), `NbfxTabPane` only adds its component stylesheet when
-  theme-neutral, embedded primary panes defer component-stylesheet installation and removal to
+  theme-neutral; embedded primary panes defer component-stylesheet installation and removal to
   `EmbeddedShell` (which inserts it before a host theme and tracks the scenes it inserted into),
-  custom windows use the manager's theme policy, and shell dialogs skip `NbfxTheme.apply`.
-  Embedded mode never creates an app-owned scene, so it must not install global theme listeners or
-  change a host scene's color scheme; legacy editor and completion components that still call
-  `NbfxTheme` directly move to `ThemeScope`/`HostTheme` in CJAP-3.
+  custom windows use the manager's theme policy, and shell dialogs skip theme attachment through the
+  manager. Embedded mode never creates an app-owned scene, so it must not install global theme
+  listeners or change a host scene's color scheme; editor, output and popup/dialog components
+  migrated in section 39 use `ThemeManager.attachIfInstalled` and stay theme-neutral in embedded
+  hosts.
 - No session or process lifecycle is taken over: embedded open/close does not read/write `AppState`,
   restore/save sessions, register a shutdown hook, publish `ShellWindowProvider`, dispatch global
   `@OnUiReady`, install the application menu or call `Platform.exit`/`LifecycleManager.exit`.
@@ -1027,6 +1028,43 @@ split/minimize/maximize/drop behavior and tests are preserved.
   per window/popup is a follow-up in the theme live-matrix slice. `api.theme` is 1.1 with
   `createScope(Parent, Theme)` documented as `@since 1.1` in `apichanges.xml`; dependents requiring
   the explicit scope declare the 1.1 floor.
+### 39. Review resolution: theme call-site migration and internalized runtime
+
+- `ThemeManager` separates application-wide installation from scene/dialog attachment:
+  `install()`/`dispose()`/`isInstalled()` own OS-scheme and window-following lifecycle, while
+  `attach(Window)`, `attach(Scene)` and `attach(DialogPane)` apply the active theme to a given
+  target and track live changes. `attach(Scene)` never installs application-wide following;
+  `attachIfInstalled` is a no-op for optional components when no application theme is installed,
+  keeping embedded hosts neutral. `dispose()` releases application-wide listeners, window/dialog
+  attachment listeners and tracked scenes. Attaching the same window or dialog pane again is
+  idempotent and re-applies the current theme without registering a second listener.
+- `SCENE_THEME_PROPERTY` is the public scene-property signal for components that cache resolved CSS
+  colors. `CodeEditor` and `ConsolePane` listen to it; completion/breadcrumb popups, `CodeEditor`
+  attach, and `ProjectProblemsUi` use `attachIfInstalled`; `ShellApplication` is the sole owner of
+  `install`/`dispose` for standalone windows and shell dialogs/custom windows/panes attach via the
+  manager; the internal View > Theme menu uses the manager for mode, theme and accent selection.
+  The embedded shell continues to use explicit `HostTheme` scopes and never calls install.
+  Components no longer self-install the theme: applications using editor/output/dialog modules
+  without the standalone shell must install a manager or provide a host scope, documented in the
+  release notes and `apichanges.xml`. Optional popup components own separate scenes and are not
+  covered by the embedded root host scope yet (live-matrix follow-up).
+- `platform.theme` 1.2 removes its implementation package from `<public-packages>`; consumers
+  declare `api.theme` as their compile API dependency and keep `platform.theme` 1.2 as runtime
+  implementation (the module's service and bundled resources). `NbfxTheme`, `ThemeTokenRegistry`
+  and `ThemeMenuFactory` are internal implementation; `NbfxTheme.apply(Scene)` no longer implicitly
+  installs global listeners. Existing internal theme-engine tests remain package tests and
+  `ThemeManager` tests cover lifecycle, idempotent attachment, neutral hooks and listener cleanup.
+  `api.theme` is 1.2 with `@since 1.2` on the lifecycle/signal/attachment additions and an
+  `apichanges.xml` entry; modules using them declare the 1.2 floor.
+- Review fixes: `ShellApplication.start` unbinds lifecycles (and disposes theme installation after
+  install) when manager lookup/install or `prepare()` fails. UX review: standalone
+  shell/editor/output/dialog flows keep live theme updates and dialog theming; embedded hosts and
+  their editor/popup/dialog children no longer install or mutate a host theme. In embedded mode
+  without a `HostTheme` or explicit stylesheet, component CSS tokens remain intentionally
+  unresolved until the host supplies its theme. Disposing the manager leaves later scenes and
+  detached dialog/window replacements untouched so shutdown does not re-theme host or closing
+  windows.
+
 
 ## Consequences
 
