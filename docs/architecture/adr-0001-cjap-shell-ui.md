@@ -972,6 +972,35 @@ split/minimize/maximize/drop behavior and tests are preserved.
   isolation, functional child-factory tree traversal and `ExplorerContext`
   copying/null/duplicate-id validation/emptiness.
 
+### 37. Review resolution: default NodeView renderer
+
+- `api.views` 1.14 adds the T2-FX `NodeView` contract (`Kind` tree/list/tree-table/table, `node()`,
+  `setRoot()`, `selection()`, `setContextMenuBuilder()`, idempotent `dispose()`),
+  `NodeContextMenuBuilder` (returns fresh items for an `ExplorerContext`) and the
+  `NodeViewFactory` platform service contract (`defaultFactory()` resolves the service). The
+  module depends on `api.nodes` 1.1.
+- `platform.nodes` registers `DefaultNodeViewFactory` as a `NodeViewFactory` service and implements
+  `DefaultNodeView` over `TreeView`, `ListView`, `TreeTableView` and `TableView`: icon/name cells
+  (with themed `ResourceRef` icons and graceful missing-resource handling), multiple selection,
+  `ExplorerContext` with merged selected/focus lookups, lazy tree/tree-table expansion with
+  `ChildrenModel` subscriptions and child refresh, context-menu builder hook, accessible control
+  and cell names and FX-thread enforcement. `setRoot(null)` and `dispose()` release subscriptions.
+- UX/architecture review fixes: tree/tree-table selection models select `TreeItem` rather than
+  `NodeModel` (mapped back to node values for `ExplorerContext`); the focus owner comes from each
+  control's focus model (with focus-model listeners), not merely the first selected node;
+  list/table selection is preserved across child-model refreshes like tree/tree-table; child
+  listeners are detached on dispose/root replacement and stale listeners ignore updates;
+  table/tree-table use one named display column; `ResourceRef` icons resolve through the owning
+  module's class loader (and missing module/resource/dark icons are skipped/logged at fine level
+  instead of breaking cells); a failing context-menu builder is logged and yields an empty menu;
+  dispose clears selection state; and the renderer is discovered through the public service so
+  product code never imports `platform.nodes`.
+- Tests cover the API contract/service discovery, all four kinds, hierarchy expansion, multiple
+  selection, focus-owner tracking, merged lookup publication, child-model refresh/detachment and
+  list/table selection preservation, context-menu population/failure, module icon resolution/dark
+  fallback, and FX-thread enforcement. Custom cells, badges, DnD, inline rename,
+  grouping/filter/sort and the layer-backed context-menu migration remain T5 follow-up.
+
 
 ## Consequences
 

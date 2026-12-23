@@ -294,6 +294,9 @@ org.netbeans.api.nbfx.views.DynamicMenuRegistrations
 org.netbeans.api.nbfx.views.FileSelectionContext
 org.netbeans.api.nbfx.views.MenuRegistration
 org.netbeans.api.nbfx.views.MenuRegistrations
+org.netbeans.api.nbfx.views.NodeContextMenuBuilder
+org.netbeans.api.nbfx.views.NodeView
+org.netbeans.api.nbfx.views.NodeViewFactory
 org.netbeans.api.nbfx.views.PaneKind
 org.netbeans.api.nbfx.views.PaneRegistration
 org.netbeans.api.nbfx.views.PaneRegistrations
