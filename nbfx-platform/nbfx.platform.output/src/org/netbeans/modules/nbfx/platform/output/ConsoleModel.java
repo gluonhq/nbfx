@@ -20,6 +20,7 @@ package org.netbeans.modules.nbfx.platform.output;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.ConsoleRun;
@@ -36,39 +37,72 @@ import javafx.beans.property.SimpleObjectProperty;
  * {@link AnsiParser}, into the style of each stretch, and are not part of {@link #text()}. The
  * parser is the console's, so a style lasts until its writer ends it, whatever the kind of the
  * text appended meanwhile.
+ * <p>
+ * <b>What is kept has a limit</b>, in lines ({@link #setLineLimit}): past it the oldest lines
+ * go, a tenth of the limit at a time. <b>What reaches the view comes in batches</b>: an append
+ * asks for one delivery on the JavaFX Application Thread, unless one is on its way, and a
+ * delivery hands over all the text the view does not have yet. A writer faster than the view
+ * makes the batches larger, not more; when the lines the view has not got yet were dropped
+ * meanwhile, the view is cleared and gets the text that is kept.
  */
 final class ConsoleModel implements ConsolePanel {
 
     /** Receives the text of a console, a stretch of one kind and style at a time. */
     @FunctionalInterface
     interface Appender {
-
         void append(String text, OutputKind kind, AnsiStyle style);
     }
 
-    /** {@code length} characters of the text, appended as {@code kind} in {@code style}. */
-    private record Stretch(int length, OutputKind kind, AnsiStyle style) {
+    /** The stretch of the text that follows the one before it, appended as {@code kind} in {@code style}. */
+    private static final class Stretch {
+        private int length;
+        private final OutputKind kind;
+        private final AnsiStyle style;
+
+        Stretch(int length, OutputKind kind, AnsiStyle style) {
+            this.length = length;
+            this.kind = kind;
+            this.style = style;
+        }
     }
 
     /** A stretch on its way to the view, with its text. */
-    private record Piece(String text, AnsiStyle style) {
+    private record Piece(String text, OutputKind kind, AnsiStyle style) {
     }
 
+    /**
+     * Guards the text and the hooks. Fair: a writer that never waits takes the lock again at
+     * once, and the JavaFX Application Thread, which needs it for a delivery, would wait for
+     * the writer to end.
+     */
+    private final ReentrantLock lock = new ReentrantLock(true);
     private final String id;
     private final String name;
+    /** The text that is kept: the last lines of what was appended since the console was cleared. */
     private final StringBuilder text = new StringBuilder();
-    /** The kind and style of each stretch of {@link #text}, in order: what a view attaching later needs to draw it. */
+    /** The kind and style of each stretch of {@link #text}, in order: what a view needs to draw it. */
     private final List<Stretch> stretches = new ArrayList<>();
-    /** Reads the escape sequences of what is appended; guarded by this console, as the text is. */
+    /** Reads the escape sequences of what is appended; guarded by the lock, as the text is. */
     private final AnsiParser ansi = new AnsiParser();
-    /** How many times the console was cleared: tells the text of before a clear from the text after it. */
-    private int generation;
-    /** The generation and the length of the text the view received when it attached. */
-    private int attachedGeneration;
-    private int attachedLength;
+    /** The most lines kept; see {@link #setLineLimit}. */
+    private int lineLimit = OutputSettings.DEFAULT_LINE_LIMIT;
+    /** The line breaks of {@link #text}. */
+    private int lineBreaks;
+    /** How many characters appended since the console was cleared are not kept any more. */
+    private long dropped;
+    /** How many characters appended since the console was cleared the view has. */
+    private long delivered;
+    /** Where {@link #delivered} is in {@link #stretches}: the index of its stretch and the characters of it the view has. */
+    private int deliveredStretch;
+    private int deliveredInStretch;
+    /** Whether the console was cleared and the view not yet. */
+    private boolean cleared;
+    /** Whether a delivery is on its way to the JavaFX Application Thread. */
+    private boolean scheduled;
     private Appender appender;
     private Runnable clearer;
     private Runnable shower;
+    private Runnable delivery;
     private final ObjectProperty<Runnable> rerun = new SimpleObjectProperty<>(this, "rerun");
     private final ObjectProperty<Run> run = new SimpleObjectProperty<>(this, "run");
     /** Brings the Output window on screen; see {@link #show()}. */
@@ -142,45 +176,192 @@ final class ConsoleModel implements ConsolePanel {
     }
 
     @Override
-    public synchronized void append(String delta, OutputKind kind) {
+    public void append(String delta, OutputKind kind) {
         if (delta == null || delta.isEmpty()) {
             return;
         }
         OutputKind as = kind == null ? OutputKind.NORMAL : kind;
-        int at = generation;
-        int offset = text.length();
-        List<Piece> pieces = new ArrayList<>(1);
-        ansi.feed(delta, (shown, style) -> {
-            text.append(shown);
-            stretches.add(new Stretch(shown.length(), as, style));
-            pieces.add(new Piece(shown, style));
-        });
-        if (pieces.isEmpty()) {
-            // Nothing but escape sequences.
-            return;
-        }
-        FxThread.run(() -> {
-            Appender target = appenderFor(at, offset);
-            if (target != null) {
-                for (Piece piece : pieces) {
-                    target.append(piece.text(), as, piece.style());
+        lock.lock();
+        try {
+            int before = text.length();
+            ansi.feed(delta, (shown, style) -> {
+                text.append(shown);
+                Stretch last = stretches.isEmpty() ? null : stretches.get(stretches.size() - 1);
+                if (last != null && last.kind == as && last.style.equals(style)) {
+                    last.length += shown.length();
+                } else {
+                    stretches.add(new Stretch(shown.length(), as, style));
                 }
+                for (int i = 0; i < shown.length(); i++) {
+                    if (shown.charAt(i) == '\n') {
+                        lineBreaks++;
+                    }
+                }
+            });
+            if (text.length() == before) {
+                // Nothing but escape sequences.
+                return;
             }
-        });
+            dropOldLines();
+            if (scheduled) {
+                return;
+            }
+            scheduled = true;
+        } finally {
+            lock.unlock();
+        }
+        FxThread.run(this::deliver);
     }
 
     @Override
-    public synchronized void clear() {
-        text.setLength(0);
-        stretches.clear();
-        ansi.reset();
-        int at = ++generation;
-        FxThread.run(() -> {
-            Runnable target = clearerFor(at);
-            if (target != null) {
-                target.run();
+    public void clear() {
+        lock.lock();
+        try {
+            text.setLength(0);
+            stretches.clear();
+            ansi.reset();
+            lineBreaks = 0;
+            dropped = 0;
+            delivered = 0;
+            deliveredStretch = 0;
+            deliveredInStretch = 0;
+            cleared = true;
+            if (scheduled) {
+                return;
             }
-        });
+            scheduled = true;
+        } finally {
+            lock.unlock();
+        }
+        FxThread.run(this::deliver);
+    }
+
+    /**
+     * Sets the most lines the console keeps: with more, the oldest go, once they are a tenth of
+     * the limit too many - dropping them is not done line by line.
+     *
+     * @param limit the number of lines, at least 1
+     */
+    void setLineLimit(int limit) {
+        lock.lock();
+        try {
+            lineLimit = Math.max(1, limit);
+            dropOldLines();
+            if (delivered >= dropped || scheduled) {
+                return;
+            }
+            scheduled = true;
+        } finally {
+            lock.unlock();
+        }
+        FxThread.run(this::deliver);
+    }
+
+    /** How many lines too many are let be before the oldest go: a tenth of {@code limit}. */
+    static int slack(int limit) {
+        return limit / 10;
+    }
+
+    /** Drops the oldest lines, when there are more than the limit and its slack. Called with the lock held. */
+    private void dropOldLines() {
+        if (lineBreaks <= lineLimit + slack(lineLimit)) {
+            return;
+        }
+        int cut = 0;
+        for (int line = lineBreaks - lineLimit; line > 0; line--) {
+            cut = text.indexOf("\n", cut) + 1;
+        }
+        lineBreaks = lineLimit;
+        text.delete(0, cut);
+        dropped += cut;
+        int whole = 0;
+        int left = cut;
+        while (left > 0) {
+            Stretch first = stretches.get(whole);
+            if (first.length > left) {
+                first.length -= left;
+                break;
+            }
+            left -= first.length;
+            whole++;
+        }
+        stretches.subList(0, whole).clear();
+        // Where the view is, in what is left; nowhere when it did not get what was dropped.
+        deliveredStretch = 0;
+        deliveredInStretch = 0;
+        long ahead = delivered - dropped;
+        while (ahead > 0) {
+            Stretch stretch = stretches.get(deliveredStretch);
+            if (ahead <= stretch.length) {
+                deliveredInStretch = (int) ahead;
+                break;
+            }
+            ahead -= stretch.length;
+            deliveredStretch++;
+        }
+    }
+
+    /** The text the view does not have yet, which it has from now on. Called with the lock held. */
+    private List<Piece> undelivered() {
+        List<Piece> pieces = new ArrayList<>();
+        int at = (int) (delivered - dropped);
+        while (deliveredStretch < stretches.size()) {
+            Stretch stretch = stretches.get(deliveredStretch);
+            int more = stretch.length - deliveredInStretch;
+            if (more > 0) {
+                pieces.add(new Piece(text.substring(at, at + more), stretch.kind, stretch.style));
+                at += more;
+                deliveredInStretch = stretch.length;
+            }
+            if (deliveredStretch == stretches.size() - 1) {
+                // The last one may get more.
+                break;
+            }
+            deliveredStretch++;
+            deliveredInStretch = 0;
+        }
+        delivered = dropped + at;
+        return pieces;
+    }
+
+    /** Hands the view what it does not have, cleared first when it has to be. Runs on the JavaFX Application Thread. */
+    private void deliver() {
+        Appender target;
+        Runnable clear;
+        Runnable after;
+        List<Piece> pieces;
+        boolean reset;
+        lock.lock();
+        try {
+            scheduled = false;
+            target = appender;
+            if (target == null) {
+                // A view attaching later gets the text that is kept.
+                return;
+            }
+            // The view did not get lines that were dropped: it starts again from those kept.
+            reset = cleared || delivered < dropped;
+            cleared = false;
+            if (reset) {
+                delivered = dropped;
+                deliveredStretch = 0;
+                deliveredInStretch = 0;
+            }
+            pieces = undelivered();
+            clear = clearer;
+            after = delivery;
+        } finally {
+            lock.unlock();
+        }
+        if (reset) {
+            clear.run();
+        }
+        for (Piece piece : pieces) {
+            target.append(piece.text(), piece.kind(), piece.style());
+        }
+        if (reset || !pieces.isEmpty()) {
+            after.run();
+        }
     }
 
     @Override
@@ -189,8 +370,11 @@ final class ConsoleModel implements ConsolePanel {
             // First the window, which may only now create the view and attach it to this console.
             revealer.accept(this);
             Runnable target;
-            synchronized (this) {
+            lock.lock();
+            try {
                 target = shower;
+            } finally {
+                lock.unlock();
             }
             if (target != null) {
                 target.run();
@@ -199,8 +383,13 @@ final class ConsoleModel implements ConsolePanel {
     }
 
     @Override
-    public synchronized String text() {
-        return text.toString();
+    public String text() {
+        lock.lock();
+        try {
+            return text.toString();
+        } finally {
+            lock.unlock();
+        }
     }
 
     @Override
@@ -231,41 +420,53 @@ final class ConsoleModel implements ConsolePanel {
         run.set(null);
     }
 
+    /** {@link #attach(Appender, Runnable, Runnable, Runnable)}, with nothing to do after a delivery. */
+    void attach(Appender appender, Runnable clearer, Runnable shower) {
+        attach(appender, clearer, shower, () -> {
+        });
+    }
+
     /**
-     * Installs the view hooks and flushes the text accumulated so far. Called on the FX thread.
-     * Appends and clears made before this call but still on their way to the FX thread are part of
-     * what is flushed here, and are not delivered a second time.
+     * Installs the view hooks and flushes the text kept so far. Called on the FX thread. Appends
+     * and clears made before this call but still on their way to the FX thread are part of what
+     * is flushed here, and are not delivered a second time.
+     *
+     * @param appender receives the text, a stretch at a time
+     * @param clearer  empties the view
+     * @param shower   brings the view to the front
+     * @param delivery called after each delivery - a batch of stretches, or a clear -: where the
+     *                 view does once what it need not do for every stretch
      */
-    synchronized void attach(Appender appender, Runnable clearer, Runnable shower) {
-        this.appender = appender;
-        this.clearer = clearer;
-        this.shower = shower;
-        attachedGeneration = generation;
-        attachedLength = text.length();
-        int from = 0;
-        for (Stretch stretch : stretches) {
-            appender.append(text.substring(from, from + stretch.length()), stretch.kind(), stretch.style());
-            from += stretch.length();
+    void attach(Appender appender, Runnable clearer, Runnable shower, Runnable delivery) {
+        lock.lock();
+        try {
+            this.appender = appender;
+            this.clearer = clearer;
+            this.shower = shower;
+            this.delivery = delivery;
+            cleared = false;
+            delivered = dropped;
+            deliveredStretch = 0;
+            deliveredInStretch = 0;
+            for (Piece piece : undelivered()) {
+                appender.append(piece.text(), piece.kind(), piece.style());
+            }
+            delivery.run();
+        } finally {
+            lock.unlock();
         }
     }
 
     /** Removes the view hooks: the console keeps accumulating, nothing shows it. */
-    synchronized void detach() {
-        appender = null;
-        clearer = null;
-        shower = null;
-    }
-
-    /** The appender, unless the text appended at {@code offset} of {@code at} was flushed by {@link #attach} or cleared since. */
-    private synchronized Appender appenderFor(int at, int offset) {
-        if (at != generation || (at == attachedGeneration && offset < attachedLength)) {
-            return null;
+    void detach() {
+        lock.lock();
+        try {
+            appender = null;
+            clearer = null;
+            shower = null;
+            delivery = null;
+        } finally {
+            lock.unlock();
         }
-        return appender;
-    }
-
-    /** The clearer, unless the clear starting generation {@code at} came before {@link #attach}. */
-    private synchronized Runnable clearerFor(int at) {
-        return at <= attachedGeneration ? null : clearer;
     }
 }

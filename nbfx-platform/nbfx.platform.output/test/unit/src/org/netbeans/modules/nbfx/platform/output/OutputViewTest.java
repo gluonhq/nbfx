@@ -516,6 +516,141 @@ public class OutputViewTest {
         return paragraphs;
     }
 
+    /** The text model drops its oldest lines past a limit, with their paragraphs, the lines shown of them and what was found in them. */
+    @Test
+    public void theModelDropsItsOldestLines() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleTextModel model = new ConsoleTextModel();
+            for (int i = 0; i < 30; i++) {
+                model.append((i % 3 == 0 ? "odd " : "even ") + i + "\n", OutputKind.NORMAL);
+            }
+            model.limitLines(28);
+            assertEquals("within a tenth of the limit nothing goes", 31, model.size());
+
+            model.setFind(Pattern.compile("odd"));
+            assertEquals(10, model.matches().size());
+            model.setCurrentMatch(model.matches().get(9));
+            model.limitLines(20);
+            assertEquals(21, model.size());
+            assertEquals("even 10", model.getPlainText(0));
+            assertEquals("the matches follow their lines", new ConsoleTextModel.Match(2, 0, 3), model.matches().get(0));
+            assertEquals(6, model.matches().size());
+            assertEquals(new ConsoleTextModel.Match(17, 0, 3), model.currentMatch());
+
+            // With a filter: the paragraphs of the lines shown that go.
+            model.setFilter(Pattern.compile("odd"));
+            assertEquals(List.of("odd 12", "odd 15", "odd 18", "odd 21", "odd 24", "odd 27"), paragraphs(model));
+            model.limitLines(10);
+            assertEquals(List.of("odd 21", "odd 24", "odd 27"), paragraphs(model));
+            assertEquals(3, model.matches().size());
+            assertEquals(new ConsoleTextModel.Match(0, 0, 3), model.matches().get(0));
+            assertEquals(10, model.lineCount());
+            model.append("odd 30\n", OutputKind.NORMAL);
+            assertEquals(List.of("odd 21", "odd 24", "odd 27", "odd 30"), paragraphs(model));
+
+            // Every line shown goes.
+            model.setFilter(Pattern.compile("odd 2"));
+            model.limitLines(1);
+            assertEquals(List.of(""), paragraphs(model));
+            assertEquals(List.of(), model.matches());
+            model.setFilter(null);
+            assertEquals(List.of("odd 30", ""), paragraphs(model));
+            return null;
+        });
+    }
+
+    /** A console shows the last lines of a long output, and the caret at the end stays there. */
+    @Test
+    public void aConsoleShowsTheLastLinesOfALongOutput() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleRegistry output = new ConsoleRegistry();
+            OutputSettings settings = new OutputSettings();
+            settings.lineLimitProperty().set(50);
+            OutputView view = new OutputView(output, settings);
+            Stage stage = new Stage();
+            stage.setScene(themed(new Scene(view, 600, 300)));
+            stage.show();
+            try {
+                ConsolePanel run = output.console("Run");
+                ConsolePane pane = (ConsolePane) view.tabs().getTabs().get(0).getContent();
+                RichTextArea area = pane.textArea();
+                for (int i = 0; i < 500; i++) {
+                    run.append("line " + i + "\n");
+                }
+                assertTrue(area.getParagraphCount() + " paragraphs", area.getParagraphCount() <= 56);
+                assertEquals("line 499", area.getPlainText(area.getParagraphCount() - 2));
+                assertEquals(pane.textModel().end(), area.getCaretPosition());
+                assertEquals(run.text(), pane.shownText());
+
+                // The caret up in the text stays on its line as the lines above it go.
+                area.select(TextPos.ofLeading(area.getParagraphCount() - 3, 2));
+                for (int i = 500; i < 520; i++) {
+                    run.append("line " + i + "\n");
+                }
+                assertEquals("line 498", area.getPlainText(area.getCaretPosition().index()));
+
+                settings.lineLimitProperty().set(10);
+                assertEquals(11, area.getParagraphCount());
+                assertEquals("line 510", area.getPlainText(0));
+                assertEquals(run.text(), pane.shownText());
+            } finally {
+                stage.hide();
+            }
+            return null;
+        });
+    }
+
+    /**
+     * The view is at the end of a long output, and the oldest lines go, more of them than it
+     * shows: the area, which lays its text out as soon as the caret is told to move with the
+     * lines, then asks for the paragraphs it was showing, which are past the end now. It gets
+     * empty ones, until it is told of the change itself.
+     */
+    @Test
+    public void theViewFollowsTheEndAsItsOldestLinesGo() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleRegistry output = new ConsoleRegistry();
+            OutputSettings settings = new OutputSettings();
+            settings.lineLimitProperty().set(500);
+            OutputView view = new OutputView(output, settings);
+            Stage stage = new Stage();
+            stage.setScene(themed(new Scene(view, 600, 300)));
+            stage.show();
+            try {
+                ConsolePanel run = output.console("Run");
+                ConsolePane pane = (ConsolePane) view.tabs().getTabs().get(0).getContent();
+                RichTextArea area = pane.textArea();
+                int line = 0;
+                for (int round = 0; round < 4; round++) {
+                    // Up to the slack of the limit, shown: the view is at the last lines.
+                    while (area.getParagraphCount() < 540) {
+                        run.append("line " + line++ + "\n");
+                    }
+                    view.applyCss();
+                    view.layout();
+                    // And over it: the first lines go, in the delivery that brings the last.
+                    StringBuilder more = new StringBuilder();
+                    for (int i = 0; i < 20; i++) {
+                        more.append("line ").append(line++).append('\n');
+                    }
+                    run.append(more.toString());
+                    view.applyCss();
+                    view.layout();
+                    assertEquals(501, area.getParagraphCount());
+                    assertEquals("line " + (line - 1), area.getPlainText(499));
+                    assertEquals(pane.textModel().end(), area.getCaretPosition());
+                    assertEquals(run.text(), pane.shownText());
+                }
+                // Past the end there is nothing, and nothing fails.
+                assertEquals("", pane.textModel().getPlainText(501));
+                assertEquals("", pane.textModel().getParagraph(900).getPlainText());
+            } finally {
+                stage.hide();
+            }
+            return null;
+        });
+    }
+
     /** The style sheet of the view has a rule for every colour the model draws behind text by its class. */
     @Test
     public void everyColourBehindTextHasARule() throws Exception {

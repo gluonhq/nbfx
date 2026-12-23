@@ -88,6 +88,12 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
     private Runnable onShownChanged = () -> {
     };
 
+    /** Whether text is being appended {@linkplain #beginAppend() more than once}, and where the text ended when that started. */
+    private boolean appending;
+    private TextPos appendEnd;
+    private int appendLine;
+    private int appendOffset;
+
     /** A kind of text in a style. */
     private record Look(OutputKind kind, AnsiStyle style) {
     }
@@ -109,8 +115,19 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
         return line < 0 ? "" : lines.line(line);
     }
 
-    /** The line that paragraph {@code paragraph} shows; -1 for the one paragraph of a text that shows no line. */
+    /**
+     * The line that paragraph {@code paragraph} shows; -1 for the one paragraph of a text that
+     * shows no line, and for a paragraph past the end.
+     * <p>
+     * The area asks for those: lines going from the start of the text move the caret first, and
+     * the area, told of the caret, lays out what it was showing - paragraphs that may be past
+     * the end by then - before it is told of the lines. Such a paragraph is empty, for the
+     * moment until it is.
+     */
     int lineOf(int paragraph) {
+        if (paragraph >= size()) {
+            return -1;
+        }
         if (shown == null) {
             return paragraph;
         }
@@ -197,40 +214,62 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
         append(text, kind, AnsiStyle.NONE);
     }
 
-    /** Appends {@code text} at the end, as {@code kind} in {@code style}. */
+    /** Appends {@code text} at the end, as {@code kind} in {@code style}: by itself, or as part of {@linkplain #beginAppend() more}. */
     void append(String text, OutputKind kind, AnsiStyle style) {
-        if (shown != null) {
-            appendFiltered(text, kind, style);
-            return;
+        boolean alone = !appending;
+        if (alone) {
+            beginAppend();
         }
-        ConsoleLines.Change change = lines.append(text, kind, style);
-        if (change != null) {
-            boolean found = find != null && findFrom(change.line());
-            TextPos at = TextPos.ofLeading(change.line(), change.offset());
-            fireChangeEvent(at, at, change.charsOnFirstLine(), change.linesAdded(), change.charsOnLastLine());
-            if (found) {
-                onMatchesChanged.run();
-            }
+        lines.append(text, kind, style);
+        if (alone) {
+            endAppend();
         }
     }
 
     /**
-     * Appends with a filter set: the last line there was is looked at again, with what it got,
-     * and so are the new ones. The paragraphs from the one of that line on are told as replaced.
+     * Starts appending more than once: what is appended until {@link #endAppend()} is told to the
+     * view as one change, and looked at once for the filter and for what is looked for. A
+     * console hands over what was written since its last delivery so, however many stretches it is.
      */
-    private void appendFiltered(String text, OutputKind kind, AnsiStyle style) {
-        TextPos oldEnd = end();
-        boolean noneShown = shown.isEmpty();
-        ConsoleLines.Change change = lines.append(text, kind, style);
-        if (change == null) {
+    void beginAppend() {
+        appending = true;
+        appendEnd = end();
+        appendLine = lines.size() - 1;
+        appendOffset = lines.lastLineLength();
+    }
+
+    /** Ends what {@link #beginAppend()} started. */
+    void endAppend() {
+        appending = false;
+        int first = appendLine;
+        int added = lines.size() - 1 - first;
+        if (added == 0 && lines.lastLineLength() == appendOffset) {
             return;
         }
-        boolean wasShown = !noneShown && shown.get(shown.size() - 1) == change.line();
+        if (shown != null) {
+            appendedFiltered(first, appendEnd);
+            return;
+        }
+        boolean found = find != null && findFrom(first);
+        TextPos at = TextPos.ofLeading(first, appendOffset);
+        fireChangeEvent(at, at, lines.line(first).length() - appendOffset, added, added == 0 ? 0 : lines.lastLineLength());
+        if (found) {
+            onMatchesChanged.run();
+        }
+    }
+
+    /**
+     * Text was appended with a filter set, from line {@code changed} on: that line, the last one
+     * there was, is looked at again with what it got, and so are the new ones. The paragraphs
+     * from the one of that line on are told as replaced.
+     */
+    private void appendedFiltered(int changed, TextPos oldEnd) {
+        boolean wasShown = !shown.isEmpty() && shown.get(shown.size() - 1) == changed;
         if (wasShown) {
             shown.remove(shown.size() - 1);
         }
         int first = shown.size();
-        for (int line = change.line(); line < lines.size(); line++) {
+        for (int line = changed; line < lines.size(); line++) {
             if (filter.matcher(lines.line(line)).find()) {
                 shown.add(line);
             }
@@ -414,6 +453,60 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
             }
         }
         return low;
+    }
+
+    // --- the lines kept ---
+
+    /**
+     * Drops the oldest lines when there are more than {@code limit} and a tenth of it: as the
+     * console behind the view does, for the lines it keeps. The paragraphs of those lines go,
+     * and what is looked for in them.
+     */
+    void limitLines(int limit) {
+        int count = lines.size() - 1 - limit;
+        if (count <= ConsoleModel.slack(limit)) {
+            return;
+        }
+        TextPos oldEnd = end();
+        lines.removeFirst(count);
+        // The paragraphs that go: those of the lines dropped, the ones shown of them with a filter.
+        int gone = count;
+        if (shown != null) {
+            gone = 0;
+            while (gone < shown.size() && shown.get(gone) < count) {
+                gone++;
+            }
+            boolean all = gone == shown.size();
+            shown.subList(0, gone).clear();
+            shown.replaceAll(line -> line - count);
+            if (all) {
+                // One empty paragraph is left.
+                if (gone > 0) {
+                    fireReplaced(oldEnd);
+                }
+                gone = Integer.MAX_VALUE;
+            }
+        }
+        if (gone > 0 && gone != Integer.MAX_VALUE) {
+            fireChangeEvent(TextPos.ZERO, TextPos.ofLeading(gone, 0), 0, 0, 0);
+        }
+        if (!matches.isEmpty() && gone > 0) {
+            int paragraphs = gone;
+            int kept = paragraphs == Integer.MAX_VALUE ? matches.size() : firstMatchFrom(paragraphs);
+            boolean found = kept > 0;
+            matches.subList(0, kept).clear();
+            matches.replaceAll(match -> new Match(match.line() - paragraphs, match.start(), match.end()));
+            if (current != null) {
+                current = current.line() < paragraphs ? null
+                        : new Match(current.line() - paragraphs, current.start(), current.end());
+            }
+            if (found) {
+                onMatchesChanged.run();
+            }
+        }
+        if (shown != null) {
+            onShownChanged.run();
+        }
     }
 
     /** Removes all the text. */

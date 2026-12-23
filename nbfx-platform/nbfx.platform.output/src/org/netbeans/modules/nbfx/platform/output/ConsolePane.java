@@ -71,8 +71,12 @@ final class ConsolePane extends StackPane {
     private final RichTextArea area = new RichTextArea(text);
     private final ConsoleFindBar findBar = new ConsoleFindBar(area, text);
     private final ConsoleFilterBar filterBar = new ConsoleFilterBar(area, text);
+    /** Whether a delivery of the console is being appended, and whether the caret was at the end when it started. */
+    private boolean delivering;
+    private boolean follow;
     /** Kept in a field so that {@link #dispose} can remove it from the shared settings. */
     private final ChangeListener<Number> fontSizeListener = (obs, was, now) -> text.setFontSize(now.doubleValue());
+    private final ChangeListener<Number> lineLimitListener = (obs, was, now) -> limitLines(now.intValue());
 
     /** Recolours the text when the scene's theme changes, as the code editor does. */
     private final MapChangeListener<Object, Object> themeListener = change -> {
@@ -115,7 +119,9 @@ final class ConsolePane extends StackPane {
                 OutputCommands.deactivate(this);
             }
         });
-        console.attach(this::append, text::clear, select);
+        console.setLineLimit(settings.lineLimitProperty().get());
+        settings.lineLimitProperty().addListener(lineLimitListener);
+        console.attach(this::append, text::clear, select, this::delivered);
     }
 
     /** Stops following the console and the shared settings; called when the tab goes away. */
@@ -124,6 +130,7 @@ final class ConsolePane extends StackPane {
         console.detach();
         area.wrapTextProperty().unbind();
         settings.fontSizeProperty().removeListener(fontSizeListener);
+        settings.lineLimitProperty().removeListener(lineLimitListener);
     }
 
     /** Moves the keyboard focus to the text. */
@@ -156,11 +163,36 @@ final class ConsolePane extends StackPane {
         return text.text();
     }
 
+    /** The console and its view keep {@code limit} lines from now on. */
+    private void limitLines(int limit) {
+        console.setLineLimit(limit);
+        text.limitLines(limit);
+    }
+
+    /** A stretch of a delivery of the console: the first one tells whether the caret is at the end, to follow. */
     private void append(String delta, OutputKind kind, AnsiStyle style) {
-        TextPos caret = area.getCaretPosition();
-        boolean follow = caret == null || caret.isSameInsertionIndex(text.end());
+        if (!delivering) {
+            delivering = true;
+            TextPos caret = area.getCaretPosition();
+            follow = caret == null || caret.isSameInsertionIndex(text.end());
+            text.beginAppend();
+        }
         text.append(delta, kind, style);
-        if (follow) {
+    }
+
+    /**
+     * A delivery of the console is whole: what is done once for it, and not for each of its
+     * stretches. The view is told of the text, the oldest lines go when there are too many, and the caret that was at the end
+     * goes to the new one, which brings the last line into view.
+     */
+    private void delivered() {
+        boolean toEnd = delivering && follow;
+        if (delivering) {
+            text.endAppend();
+        }
+        delivering = false;
+        text.limitLines(settings.lineLimitProperty().get());
+        if (toEnd) {
             area.select(text.end());
         }
     }

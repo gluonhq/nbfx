@@ -52,7 +52,8 @@ public interface ConsolePanel {
     void show();
 
     /**
-     * The text accumulated so far.
+     * The text accumulated so far. A console may keep only the last lines of a long output, as
+     * many as its window is set to: the text is then those lines.
      *
      * @return the console text, never {@code null}
      */
