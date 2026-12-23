@@ -51,16 +51,26 @@ final class ProductAppearance {
     }
 
     static void applyScene(Product product, Scene scene, Lookup lookup) {
-        for (ResourceRef ref : product.style().stylesheets()) {
-            URL url = ModuleResources.resolve(ref, lookup);
-            if (url == null) {
-                continue;
-            }
-            String stylesheet = url.toExternalForm();
+        for (String stylesheet : productStylesheets(product, lookup)) {
             if (!scene.getStylesheets().contains(stylesheet)) {
                 scene.getStylesheets().add(stylesheet);
             }
         }
+    }
+
+    /** Resolved product stylesheets in declaration order; missing resources are logged and skipped. */
+    static List<String> productStylesheets(Product product, Lookup lookup) {
+        if (product == null) {
+            return List.of();
+        }
+        List<String> result = new ArrayList<>();
+        for (ResourceRef ref : product.style().stylesheets()) {
+            URL url = ModuleResources.resolve(ref, lookup);
+            if (url != null) {
+                result.add(url.toExternalForm());
+            }
+        }
+        return List.copyOf(result);
     }
 
     static void applyStage(Product product, Stage stage, Lookup lookup) {

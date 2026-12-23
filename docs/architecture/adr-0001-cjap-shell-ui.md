@@ -873,6 +873,50 @@ split/minimize/maximize/drop behavior and tests are preserved.
   `installerIcons`, `associations`) are documented as reserved/forward-carried with their owning
   slices, and the reference no longer claims About icons are applied today.
 
+### 34. Review resolution: embedded shell mode
+
+- `ShellEmbedding` is a host-owned mount, not a second shell runtime: the host keeps its stage,
+  scene and theme, mounts `root()`, and calls `close()` on the JavaFX Application Thread. The
+  platform factory is resolved once from the global lookup; the supplied composition lookup is
+  explicit and can layer overrides over `Lookup.getDefault()`.
+- The embedded shell reuses the full composition path (product metadata, layout, panes, custom or
+  neutral frame, profile/policy, regions, toolbars, actions, content/window managers) and publishes
+  the per-shell context. It has no `Stage`/`Scene`/`ShellWindow`, so pane-provider contexts expose
+  no shell window and no window title/icons are set; product identity/style and stylesheets remain
+  available through `ShellContext.product()` and `ShellEmbedding.stylesheets()`.
+- Theme neutrality is enforced in the shell's own paths: the active docking runtime records whether
+  panes apply the NBFX theme (embedded false), `NbfxTabPane` only adds its component stylesheet when
+  theme-neutral, embedded primary panes defer component-stylesheet installation and removal to
+  `EmbeddedShell` (which inserts it before a host theme and tracks the scenes it inserted into),
+  custom windows use the manager's theme policy, and shell dialogs skip `NbfxTheme.apply`.
+  Embedded mode never creates an app-owned scene, so it must not install global theme listeners or
+  change a host scene's color scheme; legacy editor and completion components that still call
+  `NbfxTheme` directly move to `ThemeScope`/`HostTheme` in CJAP-3.
+- No session or process lifecycle is taken over: embedded open/close does not read/write `AppState`,
+  restore/save sessions, register a shutdown hook, publish `ShellWindowProvider`, dispatch global
+  `@OnUiReady`, install the application menu or call `Platform.exit`/`LifecycleManager.exit`.
+  `close()` is idempotent, detaches the root from a `Pane`/`Group` parent, removes the component
+  stylesheet from the host scene, disposes frame/regions/toolbars/windows/content/provider panes and
+  clears the active runtime. The one active shell runtime per JVM constraint is enforced when
+  opening an embedded shell (a second open fails with `IllegalStateException`), and runtime
+  disposal clears the active slot so reopening after close works. A future per-instance
+  static-free docking registry will lift the constraint in C8.
+- Review fixes: embedded startup completes the runtime startup layout so empty docked placeholders
+  collapse; embedded close calls `DockWindow.dispose()` so HIDE-policy custom windows and their
+  content are released; the embedded window manager omits the MAIN window rather than exposing the
+  host stage as closable/hideable; a failed frame setup clears its fields before rollback so frame
+  and region host are closed once. `ShellEmbedding.close()` documentation states that open content
+  is discarded without confirmation and `context()` returns null afterwards; without a product the
+  embedded path does not consult `ShellBranding` identity hooks.
+- UX review fixes: component stylesheet precedes host sheets so host themes win; product stylesheet
+  resolution is cached and missing resources warn/skip; `ShellEmbedding` exposes the stylesheet list
+  for hosts that want explicit ordering; close clears static listener/runtime/platform state and
+  removes the component stylesheet only from host scenes into which the embedded shell inserted it,
+  including a scene from which the host detached the root before close, while retaining a
+  host-owned copy; repeated host open/close cycles do not leak; custom windows and dialogs follow
+  the same theme-neutral policy as the host root.
+
+
 ## Consequences
 
 - Public API breaks are accepted and coordinated by domain.
