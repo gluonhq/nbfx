@@ -7,7 +7,7 @@ Every number the plan states is derived here from the tree. Regenerate with
 | Figure | Value |
 |---|---|
 | nbfx modules | 77 |
-| nbfx source files | 1084 |
+| nbfx source files | 1085 |
 | modules exporting packages (`<public-packages>`) | 53 |
 | of those, subtree exports (`<subpackages>`) | 15 |
 | modules with `arch.xml` | 28 |
@@ -17,12 +17,12 @@ Every number the plan states is derived here from the tree. Regenerate with
 | public `Fx*` types in exporting modules | 0 |
 | files constructing TreeView/TreeTableView/TableView/ListView | 33 |
 | files mentioning a TreeView/TreeTableView/TableView/ListView | 44 |
-| `.subscribe(` call sites | 222 |
+| `.subscribe(` call sites | 226 |
 | files mentioning `dispose()` | 86 |
 | modules importing `org.netbeans.api.java.source` | 5: nbfx.java.editor, nbfx.java.model, nbfx.java.navigation, nbfx.java.navigation.structure, nbfx.java.usages |
 | files importing `org.netbeans.api.java.source` | 47 |
 | files touching the Java semantic surface (`java.source`, `api.java.*`, `com.sun.source`, `libs.javacapi`) | 63 |
-| files using `NbBundle` | 227 |
+| files using `NbBundle` | 228 |
 | `Bundle.properties` files | 79 |
 | test files | 281 |
 | modules with tests | 54 of 77 |

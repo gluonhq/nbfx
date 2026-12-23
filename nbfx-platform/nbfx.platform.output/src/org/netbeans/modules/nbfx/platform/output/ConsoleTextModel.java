@@ -18,10 +18,15 @@
  */
 package org.netbeans.modules.nbfx.platform.output;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javafx.scene.paint.Color;
 import jfx.incubator.scene.control.richtext.StyleResolver;
 import jfx.incubator.scene.control.richtext.TextPos;
@@ -45,6 +50,28 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
 
     private final ConsoleLines lines = new ConsoleLines();
     private double fontSize = OutputSettings.DEFAULT_FONT_SIZE;
+    /** A stretch of line {@code line}, from {@code start} to before {@code end}, that is what is looked for. */
+    record Match(int line, int start, int end) {
+    }
+
+    /** The style class, of {@code output.css}, of what marks a match. */
+    static final String MATCH_CLASS = "output-find-match";
+
+    /** The style class of what marks the match the search is at, which the others are told from. */
+    static final String CURRENT_MATCH_CLASS = "output-find-current";
+
+    /** The match the search is at, or {@code null}. */
+    private Match current;
+
+    /** What is looked for in the text, or {@code null}. */
+    private Pattern find;
+    /** The matches of {@link #find}, in the order of the text; a match is within a line. */
+    private final List<Match> matches = new ArrayList<>();
+    private final List<Match> matchesView = Collections.unmodifiableList(matches);
+    /** Told when the matches changed, as text was appended or cleared. */
+    private Runnable onMatchesChanged = () -> {
+    };
+
     /** A kind of text in a style. */
     private record Look(OutputKind kind, AnsiStyle style) {
     }
@@ -90,6 +117,12 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
             }
             offset += length;
         }
+        // The matches of what is looked for, over what is behind the text.
+        for (int i = firstMatchFrom(index); i < matches.size() && matches.get(i).line() == index; i++) {
+            Match match = matches.get(i);
+            paragraph.addHighlight(match.start(), match.end() - match.start(),
+                    match.equals(current) ? CURRENT_MATCH_CLASS : MATCH_CLASS);
+        }
         return paragraph.build();
     }
 
@@ -123,16 +156,124 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
     void append(String text, OutputKind kind, AnsiStyle style) {
         ConsoleLines.Change change = lines.append(text, kind, style);
         if (change != null) {
+            boolean found = find != null && findFrom(change.line());
             TextPos at = TextPos.ofLeading(change.line(), change.offset());
             fireChangeEvent(at, at, change.charsOnFirstLine(), change.linesAdded(), change.charsOnLastLine());
+            if (found) {
+                onMatchesChanged.run();
+            }
         }
+    }
+
+    // --- find ---
+
+    /**
+     * Looks for {@code pattern} in the text, and in what is appended from now on: its matches are
+     * {@link #matches()}, each marked in its line. A match is within a line, and is not empty.
+     *
+     * @param pattern what to look for, or {@code null} to look for nothing and take the marks away
+     */
+    void setFind(Pattern pattern) {
+        if (pattern == null && find == null) {
+            return;
+        }
+        find = pattern;
+        current = null;
+        matches.clear();
+        if (pattern != null) {
+            findFrom(0);
+        }
+        // The marks are part of the paragraphs.
+        fireStyleChangeEvent(TextPos.ZERO, end());
+    }
+
+    /**
+     * Marks {@code match} as the one the search is at, apart from the others: the selection of
+     * the text, which is on it, is not drawn while the keyboard is in the find bar.
+     *
+     * @param match one of {@link #matches()}, or {@code null} for none
+     */
+    void setCurrentMatch(Match match) {
+        if (Objects.equals(match, current)) {
+            return;
+        }
+        Match before = current;
+        current = match;
+        for (Match changed : new Match[] {before, match}) {
+            if (changed != null && changed.line() < lines.size()) {
+                fireStyleChangeEvent(TextPos.ofLeading(changed.line(), 0),
+                        TextPos.ofLeading(changed.line(), lines.line(changed.line()).length()));
+            }
+        }
+    }
+
+    /** The match the search is at, or {@code null}; for tests. */
+    Match currentMatch() {
+        return current;
+    }
+
+    /** The matches of what is looked for, in the order of the text; a view that follows the text. */
+    List<Match> matches() {
+        return matchesView;
+    }
+
+    /** Sets what is told when text appended or cleared changed the matches; called on the thread of the model. */
+    void setOnMatchesChanged(Runnable listener) {
+        onMatchesChanged = listener;
+    }
+
+    /**
+     * Looks again from line {@code first} to the end: what was appended went to the last line
+     * there was and to new ones.
+     *
+     * @return whether the matches changed
+     */
+    private boolean findFrom(int first) {
+        int before = matches.size();
+        int kept = firstMatchFrom(first);
+        List<Match> last = List.copyOf(matches.subList(kept, before));
+        matches.subList(kept, before).clear();
+        for (int line = first; line < lines.size(); line++) {
+            Matcher matcher = find.matcher(lines.line(line));
+            int from = 0;
+            while (from <= matcher.regionEnd() && matcher.find(from)) {
+                if (matcher.end() > matcher.start()) {
+                    matches.add(new Match(line, matcher.start(), matcher.end()));
+                    from = matcher.end();
+                } else {
+                    from = matcher.end() + 1;
+                }
+            }
+        }
+        return !last.equals(matches.subList(kept, matches.size()));
+    }
+
+    /** The index of the first match in line {@code line} or after it; the number of matches when there is none. */
+    private int firstMatchFrom(int line) {
+        int low = 0;
+        int high = matches.size();
+        while (low < high) {
+            int middle = (low + high) >>> 1;
+            if (matches.get(middle).line() < line) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        return low;
     }
 
     /** Removes all the text. */
     void clear() {
         TextPos end = end();
         lines.clear();
+        boolean found = !matches.isEmpty();
+        matches.clear();
+        current = null;
         fireChangeEvent(TextPos.ZERO, end, 0, 0, 0);
+        if (found) {
+            onMatchesChanged.run();
+        }
     }
 
     /** The whole text, its lines joined with {@code \n}. */
