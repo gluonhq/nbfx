@@ -237,7 +237,8 @@ public final class MavenActions {
     /**
      * What {@code mvn} is given to run {@code command} in the project at {@code dir}, for the user
      * to change: the arguments of the last of its {@linkplain #forCommand processes}, the command
-     * itself, without what every process here gets and {@link #forArguments} adds again.
+     * itself, without what every process here gets and {@link #forArguments} adds again. What
+     * the command has and is no argument, {@link #forCommandWith} keeps.
      * {@code null} when there is nothing to run.
      */
     public static List<String> argumentsFor(Path dir, String command) {
@@ -270,6 +271,29 @@ public final class MavenActions {
         }
         commandLine.addAll(arguments);
         return new BuildProcess(commandLine, dir, Invocation.plain(dir, List.of(), Map.of()).environment());
+    }
+
+    /**
+     * The processes that run {@code command} in the project at {@code dir} with {@code arguments}
+     * in the place of its own {@linkplain #argumentsFor arguments}: those of {@link #forCommand},
+     * the last of them with the arguments. What a mapping gives the command and is no argument
+     * stays - the action it runs first, the folder it runs in, its environment variables.
+     * {@code null} for a command Maven projects do not support; a command the project has
+     * disabled, or with nothing to run, runs the arguments as {@link #forArguments} does.
+     */
+    public static List<BuildProcess> forCommandWith(Path dir, String command, List<String> arguments) {
+        List<BuildProcess> processes = forCommand(dir, command);
+        if (processes == null) {
+            return null;
+        }
+        BuildProcess with = forArguments(dir, arguments);
+        if (processes.isEmpty()) {
+            return List.of(with);
+        }
+        BuildProcess last = processes.get(processes.size() - 1);
+        List<BuildProcess> all = new ArrayList<>(processes.subList(0, processes.size() - 1));
+        all.add(new BuildProcess(with.commandLine(), last.directory(), last.environment()));
+        return all;
     }
 
     /** The processes of {@code config}: the action it asks to run first, then itself. */

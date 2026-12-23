@@ -22,6 +22,7 @@ import org.netbeans.modules.nbfx.project.ui.api.BuildOutput;
 import org.netbeans.modules.nbfx.project.ui.api.BuildProgress;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
@@ -110,6 +111,46 @@ public class AntBuildTest {
 
         String none = run(dir, "BUILD SUCCESSFUL", new String[] {"-Dwho=Duke"});
         assertTrue("without a target, the default one: " + none, none.contains("NORMAL[HELLO Duke]"));
+        String apart = run(dir, "BUILD SUCCESSFUL", "-Dwho", "Duke", "bye");
+        assertTrue("the value of a property may follow it: " + apart, apart.contains("NORMAL[BYE Duke]"));
+        assertFalse(apart, apart.contains("HELLO"));
+    }
+
+    /**
+     * What follows an option as its value is not a target: the build file an option names is the
+     * one that runs, and an option the build cannot honour here stops it before it runs anything.
+     */
+    @Test
+    public void anOptionAndItsValueAreNotTargets() throws Exception {
+        Path dir = Files.createTempDirectory("nbfx-ant");
+        Files.writeString(dir.resolve("build.xml"),
+                "<project default='hello'>"
+                + "<target name='hello'><echo message='HELLO'/></target>"
+                + "<target name='libs'><echo message='LIBS'/></target>"
+                + "</project>");
+        Files.writeString(dir.resolve("other.xml"),
+                "<project default='other'>"
+                + "<target name='other'><echo message='OTHER'/></target>"
+                + "<target name='hello'><echo message='HELLO THERE'/></target>"
+                + "</project>");
+
+        String other = run(dir, "BUILD SUCCESSFUL", "-f", "other.xml", "hello");
+        assertTrue(other, other.contains("NORMAL[HELLO THERE]"));
+        String byDefault = run(dir, "BUILD SUCCESSFUL", "-buildfile", "other.xml");
+        assertTrue(byDefault, byDefault.contains("NORMAL[OTHER]"));
+
+        // "libs" is the value of -lib, and a target of the build file as well: it does not run.
+        String lib = run(dir, "BUILD FAILED", "-lib", "libs", "hello");
+        assertTrue(lib, lib.contains("the option -lib is not supported"));
+        assertFalse(lib, lib.contains("LIBS"));
+        assertFalse("nothing runs: " + lib, lib.contains("HELLO"));
+
+        String missing = run(dir, "BUILD FAILED", "-f", "missing.xml", "hello");
+        assertTrue(missing, missing.contains("missing.xml does not exist"));
+        assertFalse(missing, missing.contains("HELLO"));
+        String noFile = run(dir, "BUILD FAILED", "hello", "-f");
+        assertTrue(noFile, noFile.contains("no build file after -f"));
+        assertFalse(noFile, noFile.contains("HELLO"));
     }
 
     private static String run(Path dir, String target, String until) throws Exception {

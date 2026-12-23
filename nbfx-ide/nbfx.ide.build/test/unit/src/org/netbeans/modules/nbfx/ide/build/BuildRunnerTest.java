@@ -453,6 +453,40 @@ public class BuildRunnerTest {
         assertEquals("maven", BuildRunner.tool(maven, null));
     }
 
+    /** A command with other arguments is, for a project type that has nothing else to say of it, the arguments. */
+    @Test
+    public void aCommandWithOtherArgumentsIsItsArgumentsByDefault() {
+        List<List<String>> started = new ArrayList<>();
+        BuildActionProvider provider = new BuildActionProvider() {
+            @Override
+            public String projectTypeId() {
+                return "test";
+            }
+
+            @Override
+            public String[] getSupportedActions() {
+                return new String[] {"run"};
+            }
+
+            @Override
+            public List<String> commandLine(Path dir, String command) {
+                return null;
+            }
+
+            @Override
+            public org.netbeans.modules.nbfx.project.ui.api.BuildExecution startWith(Path dir, List<String> arguments,
+                    BuildOutput output, BuildProgress progress) {
+                started.add(arguments);
+                return () -> {
+                };
+            }
+        };
+
+        assertNotNull(provider.startWith(dir, "run", List.of("verify"), null, null));
+        assertEquals(List.of(List.of("verify")), started);
+        assertNull(provider(null).startWith(dir, "run", List.of("verify"), null, null));
+    }
+
     /** A build whose starter says nothing of its arguments has none to change. */
     @Test
     public void aBuildWithoutArgumentsHasNoReRunWith() {

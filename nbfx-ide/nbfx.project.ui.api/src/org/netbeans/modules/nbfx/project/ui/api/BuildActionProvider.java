@@ -112,6 +112,23 @@ public interface BuildActionProvider {
     }
 
     /**
+     * Starts {@code command} in {@code dir} with {@code arguments} in the place of its own
+     * {@linkplain #arguments arguments}: what the user made of them, for the same command. What
+     * the command has besides its arguments - steps that run before it, an environment, another
+     * folder to run in, as a project may map it - is what it has when {@link #start} runs it:
+     * only the arguments are other. Defaults to {@link #startWith(Path, List, BuildOutput,
+     * BuildProgress)}, for a tool whose commands are their arguments and nothing else.
+     *
+     * @return a handle to cancel the running build, or {@code null} for the runner to run the
+     *         tool as a process with the arguments
+     * @since 1.3
+     */
+    default BuildExecution startWith(Path dir, String command, List<String> arguments, BuildOutput output,
+            BuildProgress progress) {
+        return startWith(dir, arguments, output, progress);
+    }
+
+    /**
      * How to show the settings of the tool for the project at {@code dir}: what the
      * <em>Build Tool Settings</em> action of the build's console runs, on the user interface
      * thread. Defaults to the properties of the project, where a project type has the panels of

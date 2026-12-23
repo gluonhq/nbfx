@@ -25,7 +25,10 @@ import org.netbeans.modules.nbfx.project.ui.api.BuildProgress;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.tools.ant.BuildEvent;
 import org.apache.tools.ant.BuildException;
@@ -49,6 +52,16 @@ final class AntBuild implements BuildExecution {
     private final BuildProgress progress;
     private final AtomicBoolean cancelled = new AtomicBoolean();
 
+    /** The options of the {@code ant} command that name the build file, in the argument after them. */
+    private static final Set<String> BUILD_FILE_OPTIONS = Set.of("-f", "-file", "-buildfile");
+
+    /**
+     * The options of the {@code ant} command that say how much it logs, and nothing about what it
+     * runs: a build here logs as it does, and goes on without them.
+     */
+    private static final Set<String> LOG_OPTIONS = Set.of(
+            "-quiet", "-q", "-silent", "-S", "-verbose", "-v", "-debug", "-d", "-emacs", "-e");
+
     AntBuild(Path dir, String[] targets, BuildOutput output, BuildProgress progress) {
         this.dir = dir;
         this.targets = targets;
@@ -65,7 +78,44 @@ final class AntBuild implements BuildExecution {
 
     private void run() {
         try {
-            File buildFile = dir.resolve("build.xml").toFile();
+            // What is not a target, when the user wrote the arguments: read before anything
+            // runs, so that an option this build cannot honour stops it, and what follows an
+            // option as its value is not taken for a target.
+            Map<String, String> properties = new LinkedHashMap<>();
+            List<String> names = new ArrayList<>();
+            String file = "build.xml";
+            for (int i = 0; i < targets.length; i++) {
+                String argument = targets[i];
+                if (!argument.startsWith("-")) {
+                    names.add(argument);
+                } else if (argument.startsWith("-D") && argument.length() > 2) {
+                    // A property of the build: -Dname=value or, as ant has it, -Dname value.
+                    int equals = argument.indexOf('=');
+                    if (equals > 2) {
+                        properties.put(argument.substring(2, equals), argument.substring(equals + 1));
+                    } else if (equals < 0 && i + 1 < targets.length) {
+                        properties.put(argument.substring(2), targets[++i]);
+                    } else {
+                        throw new BuildException("no value for the property of " + argument);
+                    }
+                } else if (BUILD_FILE_OPTIONS.contains(argument)) {
+                    if (i + 1 == targets.length) {
+                        throw new BuildException("no build file after " + argument);
+                    }
+                    file = targets[++i];
+                } else if (LOG_OPTIONS.contains(argument)) {
+                    output.append("Ignored: " + argument + " (the build runs inside the IDE, not as the ant command)\n",
+                            Kind.WARNING);
+                } else {
+                    throw new BuildException("the option " + argument
+                            + " is not supported: the build runs inside the IDE, not as the ant command."
+                            + " Targets, -Dname=value and -f <file> are");
+                }
+            }
+            File buildFile = dir.resolve(file).toFile();
+            if (!buildFile.isFile()) {
+                throw new BuildException("the build file " + buildFile + " does not exist");
+            }
             Project project = new Project();
             project.setBaseDir(dir.toFile());
             project.init();
@@ -75,21 +125,8 @@ final class AntBuild implements BuildExecution {
             project.addBuildListener(new Listener(output, cancelled));
             ProjectHelper helper = ProjectHelper.getProjectHelper();
             project.addReference(ProjectHelper.PROJECTHELPER_REFERENCE, helper);
-            // What is not a target, when the user wrote the arguments: a property of the build
-            // is set before the build file is read, as ant does; no other option of the ant
-            // command means anything to a build that runs here and not as that command.
-            List<String> names = new ArrayList<>();
-            for (String argument : targets) {
-                int equals = argument.indexOf('=');
-                if (argument.startsWith("-D") && equals > 2) {
-                    project.setUserProperty(argument.substring(2, equals), argument.substring(equals + 1));
-                } else if (argument.startsWith("-")) {
-                    output.append("Ignored: " + argument + " (the build runs inside the IDE, not as the ant command)\n",
-                            Kind.WARNING);
-                } else {
-                    names.add(argument);
-                }
-            }
+            // The properties are set before the build file is read, as ant does.
+            properties.forEach(project::setUserProperty);
             helper.parse(project, buildFile);
             if (names.isEmpty() && project.getDefaultTarget() != null) {
                 names.add(project.getDefaultTarget());

@@ -20,6 +20,7 @@ package org.netbeans.modules.nbfx.java.maven;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import junit.framework.Test;
 import org.netbeans.junit.NbModuleSuite;
@@ -125,6 +126,53 @@ public class MavenBuildTest extends NbTestCase {
         assertEquals("a mapping for another packaging does not apply: the default goal runs",
                 "clean", clean.get(clean.size() - 1));
         assertEquals("a pom project has nothing to run", List.of(), MavenActions.forCommand(dir.toPath(), "run"));
+    }
+
+    /**
+     * A mapped command run with other arguments is still that command: the action it runs first,
+     * the folder it runs in and its environment variables, none of them an argument, stay.
+     */
+    public void testAMappedCommandKeepsWhatIsNoArgumentWithOtherArguments() throws Exception {
+        File dir = project();
+        File elsewhere = new File(dir, "elsewhere");
+        assertTrue(elsewhere.mkdirs());
+        Files.writeString(dir.toPath().resolve("nbactions.xml"), ACTIONS.replace("</actions>", """
+                    <action>
+                        <actionName>rebuild</actionName>
+                        <preAction>build</preAction>
+                        <basedir>elsewhere</basedir>
+                        <goals>
+                            <goal>verify</goal>
+                        </goals>
+                        <properties>
+                            <Env.NBFX_TEST>of-the-rebuild</Env.NBFX_TEST>
+                        </properties>
+                    </action>
+                </actions>"""));
+        Path at = dir.toPath();
+
+        List<org.netbeans.modules.nbfx.ide.build.BuildProcess> mapped = MavenActions.forCommand(at, "rebuild");
+        assertEquals("the mapping has an action to run first", 2, mapped.size());
+        List<String> arguments = MavenActions.argumentsFor(at, "rebuild");
+        assertEquals("verify", arguments.get(arguments.size() - 1));
+        List<String> changed = new java.util.ArrayList<>(arguments);
+        changed.add(0, "-DskipTests");
+
+        List<org.netbeans.modules.nbfx.ide.build.BuildProcess> with = MavenActions.forCommandWith(at, "rebuild", changed);
+        assertEquals(2, with.size());
+        assertEquals("the action that runs first is untouched", mapped.get(0), with.get(0));
+        org.netbeans.modules.nbfx.ide.build.BuildProcess last = with.get(1);
+        assertEquals(MavenActions.forArguments(at, changed).commandLine(), last.commandLine());
+        assertTrue(last.commandLine().toString(), last.commandLine().contains("-DskipTests"));
+        assertEquals(mapped.get(1).directory(), last.directory());
+        assertEquals(elsewhere.getCanonicalFile(), last.directory().toFile().getCanonicalFile());
+        assertEquals("of-the-rebuild", last.environment().get("NBFX_TEST"));
+        assertEquals(mapped.get(1).environment(), last.environment());
+        assertEquals("the same arguments run what the command runs", mapped, MavenActions.forCommandWith(at, "rebuild", arguments));
+
+        assertNull(MavenActions.forCommandWith(at, "no-such-command", changed));
+        assertEquals("a command with nothing of its own runs the arguments",
+                List.of(MavenActions.forArguments(at, changed)), MavenActions.forCommandWith(at, "test", changed));
     }
 
     public void testADisabledCommandRunsNothing() throws Exception {

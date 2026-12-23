@@ -120,7 +120,8 @@ public final class BuildRunner {
         BuildActionProvider provider = BuildActions.providerFor(dir);
         // Re-run asks for the project's build action again: it holds the folder and the command only.
         Object build = Reruns.set(console, dir, () -> run(dir, command, consoleName), settings(provider, dir));
-        offerArguments(console, build, dir, consoleName, tool(dir, provider), () -> arguments(dir, command, provider));
+        offerArguments(console, build, dir, consoleName, command, tool(dir, provider),
+                () -> arguments(dir, command, provider));
 
         Progress progress = Lookup.getDefault().lookup(Progress.class);
         LOG.info(() -> "Build " + command + " in " + dir + " via "
@@ -169,7 +170,7 @@ public final class BuildRunner {
      * @since 1.1
      */
     public static void run(Path dir, String consoleName, List<String> arguments, ArgumentsStarter starter) {
-        runWith(dir, consoleName, arguments, java.util.Objects.requireNonNull(starter, "starter"));
+        runWith(dir, consoleName, arguments, java.util.Objects.requireNonNull(starter, "starter"), null);
     }
 
     /**
@@ -185,11 +186,17 @@ public final class BuildRunner {
      * @since 1.1
      */
     public static void run(Path dir, String consoleName, List<String> arguments) {
-        runWith(dir, consoleName, arguments, null);
+        runWith(dir, consoleName, arguments, null, null);
     }
 
-    /** Runs {@code arguments}: as {@code starter} starts them, or without one as the project type does or else as a process. */
-    private static void runWith(Path dir, String consoleName, List<String> arguments, ArgumentsStarter starter) {
+    /**
+     * Runs {@code arguments}: as {@code starter} starts them, or without one as the project type
+     * does or else as a process. With {@code command}, they are what the user made of the
+     * arguments of that command, and the project type runs the command with them: what it has
+     * besides its arguments stays.
+     */
+    private static void runWith(Path dir, String consoleName, List<String> arguments, ArgumentsStarter starter,
+            String command) {
         if (dir == null) {
             return;
         }
@@ -203,9 +210,10 @@ public final class BuildRunner {
         console.clear();
         console.show();
         BuildActionProvider provider = BuildActions.providerFor(dir);
-        Object build = Reruns.set(console, dir, () -> runWith(dir, consoleName, with, starter), settings(provider, dir));
-        Reruns.setRerunWith(console, build,
-                RerunWith.action(tool(dir, provider), with, changed -> runWith(dir, consoleName, changed, starter)));
+        Object build = Reruns.set(console, dir, () -> runWith(dir, consoleName, with, starter, command),
+                settings(provider, dir));
+        Reruns.setRerunWith(console, build, RerunWith.action(tool(dir, provider), with,
+                changed -> runWith(dir, consoleName, changed, starter, command)));
 
         Progress progress = Lookup.getDefault().lookup(Progress.class);
         if (starter != null) {
@@ -223,8 +231,11 @@ public final class BuildRunner {
                 + (provider == null ? "CLI" : provider.getClass().getName()));
         if (provider != null) {
             try {
-                BuildExecution execution = provider.startWith(dir, with,
-                        output(console, dir), progress(progress, consoleName, console));
+                BuildOutput to = output(console, dir);
+                BuildProgress reporting = progress(progress, consoleName, console);
+                BuildExecution execution = command == null
+                        ? provider.startWith(dir, with, to, reporting)
+                        : provider.startWith(dir, command, with, to, reporting);
                 if (execution != null) {
                     return;
                 }
@@ -255,7 +266,7 @@ public final class BuildRunner {
      * are asked for off the user interface thread, while the build runs.
      */
     private static void offerArguments(ConsolePanel console, Object build, Path dir, String consoleName,
-            String tool, Supplier<List<String>> arguments) {
+            String command, String tool, Supplier<List<String>> arguments) {
         Thread thread = new Thread(() -> {
             List<String> found;
             try {
@@ -266,7 +277,7 @@ public final class BuildRunner {
             }
             if (found != null) {
                 Reruns.setRerunWith(console, build,
-                        RerunWith.action(tool, found, changed -> run(dir, consoleName, changed)));
+                        RerunWith.action(tool, found, changed -> runWith(dir, consoleName, changed, null, command)));
             }
         }, "nbfx-build-arguments");
         thread.setDaemon(true);
