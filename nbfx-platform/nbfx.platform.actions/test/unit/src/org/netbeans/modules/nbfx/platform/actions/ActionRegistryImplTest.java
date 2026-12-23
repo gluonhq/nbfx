@@ -18,16 +18,12 @@
  */
 package org.netbeans.modules.nbfx.platform.actions;
 
-import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Optional;
-import javafx.beans.property.SimpleObjectProperty;
-import javafx.beans.value.ObservableValue;
 import org.junit.Test;
 import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.actions.CommandsProvider;
 import org.netbeans.api.nbfx.actions.RunnableCommand;
-import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileSystem;
 import org.openide.filesystems.FileUtil;
@@ -64,61 +60,22 @@ public class ActionRegistryImplTest {
     }
 
     @Test
-    public void layerScopedCommandTracksInitiallyNullAndChangingDocuments() throws Exception {
-        FileSystem fileSystem = FileUtil.createMemoryFileSystem();
-        FileObject folder = fileSystem.getRoot().createFolder("Actions");
-        layer(folder, "context", ContextCommand.class);
-        ActionRegistryImpl registry = new ActionRegistryImpl(Lookup.EMPTY, folder);
-        SimpleObjectProperty<EditorDocument> activeDocument = new SimpleObjectProperty<>();
-
-        Command scoped = registry.createScoped("context", activeDocument).orElseThrow();
-        assertTrue(scoped.isDisabled());
-        activeDocument.set(document("First"));
-        assertEquals("First", scoped.getText());
-        assertFalse(scoped.isDisabled());
-        activeDocument.set(document("Second"));
-        assertEquals("Second", scoped.getText());
-        activeDocument.set(null);
-        assertTrue(scoped.isDisabled());
-        scoped.dispose();
-    }
-
-    @Test
     public void layerOverridesProviderAndSkipsMismatchedOrWrongTypes() throws Exception {
         FileSystem fileSystem = FileUtil.createMemoryFileSystem();
         FileObject folder = fileSystem.getRoot().createFolder("Actions");
         RunnableCommand providerCommand = new RunnableCommand("layer", "Provider", null, () -> {});
-        RunnableCommand providerScoped = new RunnableCommand("layer", "Provider scoped", null, () -> {});
-        boolean[] scopedCalled = {false};
-        CommandsProvider provider = new CommandsProvider() {
-            @Override
-            public List<Command> createCommands() {
-                return List.of(providerCommand);
-            }
-
-            @Override
-            public Optional<Command> createScoped(String id, ObservableValue<EditorDocument> document) {
-                scopedCalled[0] = true;
-                return Optional.of(providerScoped);
-            }
-        };
+        CommandsProvider provider = () -> List.of(providerCommand);
         layer(folder, "layer", LayerCommand.class);
         layer(folder, "mismatch", MismatchCommand.class);
         layer(folder, "wrong", String.class);
 
         ActionRegistryImpl registry = new ActionRegistryImpl(Lookups.fixed(provider), folder);
         assertNotSame(providerCommand, registry.find("layer").orElseThrow());
+        assertEquals("Layer", registry.resolve("layer", Lookup.EMPTY).orElseThrow().getText());
         assertFalse(registry.find("mismatch").isPresent());
         assertFalse(registry.find("wrong").isPresent());
         assertTrue(MismatchCommand.disposed);
         assertEquals(1, registry.getCommands().size());
-
-        Command layerScoped = registry.createScoped("layer",
-                new SimpleObjectProperty<>(document("First"))).orElseThrow();
-        assertEquals("layer", layerScoped.getId());
-        assertEquals("Layer", layerScoped.getText());
-        assertNotSame(providerScoped, layerScoped);
-        assertFalse(scopedCalled[0]);
     }
 
     @Test
@@ -127,16 +84,6 @@ public class ActionRegistryImplTest {
         CommandsProvider provider = () -> List.of(command);
         ActionRegistryImpl registry = new ActionRegistryImpl(Lookups.fixed(provider), null);
         assertSame(command, registry.find("provider").orElseThrow());
-    }
-
-    private static EditorDocument document(String text) {
-        return (EditorDocument) Proxy.newProxyInstance(
-                EditorDocument.class.getClassLoader(), new Class<?>[] {EditorDocument.class},
-                (proxy, method, args) -> switch (method.getName()) {
-                    case "getLookup" -> Lookups.fixed(proxy, text);
-                    case "isModified", "canUndo", "canRedo", "hasSelection", "isEditable" -> false;
-                    default -> null;
-                });
     }
 
     private static void layer(FileObject folder, String id, Class<?> type) throws Exception {

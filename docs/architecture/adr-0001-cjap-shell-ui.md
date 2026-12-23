@@ -142,7 +142,7 @@ The target dependency direction is:
 api.resources (M)       → none
 api.product (M)         → api.resources
 api.layout (M)          → api.resources, api.layer (T1)
-api.theme (T2-FX)       → api.resources, api.layer (T1), JavaFX
+api.theme (T2-FX)       → api.resources, JavaFX
 api.content (T2-FX)     → api.layout, api.theme, api.resources
 api.docking (T2-FX)     → api.layout, api.content
 api.views (T2-FX)       → api.layout, api.content, api.theme, api.nodes
@@ -732,18 +732,380 @@ split/minimize/maximize/drop behavior and tests are preserved.
   path rather than silently falling back. Unknown sections are rejected so schema extensions are
   explicit.
 - Product modules keep API/SPI-only compile dependencies through generated providers; the internal
-  loader and runtime composition live in `platform.product` and its friend package is limited to
-  `platform.shell`.
+  descriptor loader/generator are build-time code in `platform.product`, while runtime
+  `ProductComposition` lives in `platform.shell` so the shell runtime does not depend on SnakeYAML.
 - Runtime product resolution is zero-or-one for the neutral/product-native split; duplicate or null
   providers fail before shell creation. The resolved metadata is published as `Product` in the
   shell lookup and `ShellContext.product()` before any frame provider runs.
-- Product metadata owns title, window icons, stylesheets and root style classes when present.
-  Missing resources warn and skip; they do not prevent the shell from starting. `ShellBranding`
-  remains the legacy fallback only when no product is registered, avoiding conflicting identity
-  sources. Token resources, About/diagnostics, associations and secondary-window product defaults
-  wait for their owning slices (CJAP-3/CJAP-6/CJAP-7).
+- Product metadata owns static window identity when present: title, window icons, stylesheets and
+  root style classes. Missing modules or resources warn and skip; they do not prevent startup.
+  `ShellBranding` remains the behavioral overlay for live title, minimum size, empty-editor text
+  and disposal; without a product it also supplies static identity. Token resources,
+  About/diagnostics, installer icons, associations and secondary-window product defaults are
+  forward-carried reserved fields for their owning slices (CJAP-3/CJAP-6/CJAP-7).
 - The generated provider carries `@ServiceProvider` and the product module must declare its normal
   runtime lookup dependency; no priority, superseding or class-name selection is added.
+- Family and variant metadata are build-time only: `Product` and runtime lookup contain no variant
+  graph. A family declares one or more variants; each variant selects existing NBM clusters and
+  optional kit modules and may override top-level product metadata. Omitted fields inherit the base;
+  present fields/sections replace the base as a whole (no deep merge), and a variant without an
+  explicit display name uses its effective product name. The schema rejects module/dependency/
+  feature/pack keys so variants cannot become a parallel dependency graph or feature-pack manifest.
+  `ProductDescriptorTool plan` emits the selected cluster/kit sets for downstream builds with
+  property-escaped values, path-qualified selection errors and validated single/usage paths;
+  overriding a variant `id` scopes only overridden resources to the new owner while inherited
+  resources keep the base owner. Actual `nbfx.extra.clusters`/template wiring and kit closure
+  validation remain CJAP-7.
+
+### 31. Review resolution: lookup-scoped actions
+
+- `api.actions` 2.9 removes the editor-document-specific `ActionRegistry.createScoped(String,
+  ObservableValue<EditorDocument>)` and `CommandsProvider.createScoped(...)` APIs. Scoped command
+  views are resolved only through `ActionRegistry.resolve(id, Lookup)` and
+  `Command.forContext(Lookup)`; a window or clicked-node context is represented by a changing
+  `Lookup`, so no action API names an editor document. The removal is binary incompatible for
+  downstream providers and registry implementers; they must delete the overrides and expose
+  context-bound commands through `forContext`.
+- Editor active-document commands (`ActiveDocumentCommand`) now implement `forContext(Lookup)`,
+  observing the document in that lookup and rebinding enablement/`selectedProperty` as the lookup
+  or document changes. Shell close-document commands resolve their target from the lookup document;
+  `FindUsagesCommand`, `GoToCommand` and `InspectMembersCommand` are context-sensitive commands
+  bound to `EditorDocument`/context types. `SourceElement` and `IdeShellCommandResolver` build
+  changing `ProxyLookup` contexts from their active-document observables and dispose only scoped
+  views they own; canonical commands are never disposed. The obsolete `ScopedLayerCommand` is
+  removed and detached-window scoped-command ownership stays with the existing sink.
+- Review fix: `Command.scopesToActiveDocument()` opts document-bound commands (editor
+  active-document commands, Find Usages, GoTo/Inspect, close-document) into a `ProxyLookup` that
+  puts the window document first with the global `ActionContext` as fallback. Focus-driven commands
+  (Build/Clean/Rebuild/Test/Run/Javadoc, Debug File) keep the default `false` and resolve against
+  the global `ActionContext`, so with editor A active and project B selected in the focused Projects
+  tree Build still targets B, matching `main`; with no editor the tree selection is used. A null
+  window scope keeps canonical commands instead of binding them to an empty lookup.
+- Review fix: nested `Command.forContext` on a `ContextSensitiveCommand` scoped view binds a new
+  view over the inner lookup with the outer context as fallback, and `DispatchingCommand.forContext`
+  forwards to both delegates and owns only the contextual children it created; region actions
+  therefore honor their region lookup. `SourceElement` returns `null` when resolution yielded only
+  the canonical command and no document-scoped view, so its direct-action fallback remains.
+- UX/architecture review: clicked or window selection drives enablement and execution rather than
+  the global selection; lookups without a required document yield disabled views; lookup listeners
+  and dynamic scopes are released on dispose/close; toggle state follows the context document
+  through a disposable listener (not an unmanaged `flatMap` binding) and detaches when the bound
+  command is disposed; `forContext` removes its lookup listener if constructing the bound view
+  fails; bound shell close commands dispose idempotently; and canonical/provider override
+  precedence is preserved.
+- Tests cover context-bound editor commands using the lookup document rather than the global
+  command, lookup changes updating enablement and toggle state, source toolbar target changes and
+  owned-view disposal, detached resolver caching/disposal plus resolver scope-following,
+  document-bound scope taking precedence with global fallback when no document exists, focus-driven
+  commands following live global selection while an editor is active, null-scope canonical
+  resolution, nested scoped views, shell close commands resolving from context, and layer/provider
+  resolution. The layer-backed `NodeContextMenuBuilder` wiring and removal of old
+  `FileContextMenuContributor`/`ElementContextMenuContributor` APIs remain T5.4.
+
+### 32. Review resolution: theme foundation
+
+- `api.theme` is the public contract owner; the old public package in `platform.theme` moves there
+  without split packages, and `platform.theme` keeps only its implementation package plus the
+  legacy `NbfxTheme` engine facade (internalized in C6-3; no public package is exported by
+  `platform.theme` since 1.2). The API module is toolkit-facing T2-FX, depends at runtime only on
+  `api.resources` and JavaFX, and owns no engine state, CSS parsing or file I/O. Its build-time
+  `@ThemeTokenRegistration` processor lives with the annotation in `api.theme` (with build-scope
+  `api.layer`/`org.openide.filesystems`/`org.openide.util` dependencies), so consumers depending
+  only on `api.theme` generate their `NbFx/ThemeTokens` layer entries.
+- One stateful engine remains: `DefaultThemeManager` wraps the existing theme engine's preferences,
+  bundled/user theme discovery, OS color-scheme following and window/scene application; legacy
+  static changes fire an internal change event so the observable `Theme` stays in sync. Public
+  mode/theme/accent changes and scope mutation are FX-thread-only and fail unknown ids
+  deterministically. Scene application preserves token-default ordering and keeps the active accent
+  overlay immediately after the theme sheet, including when no theme sheet is available.
+- Typed tokens are resolved snapshots over all registered component token stylesheets, then the
+  theme, then the active accent overlay, with alias following and bounded cycle protection; token
+  ids are CSS property names and typed accessors return empty for missing/unparseable values.
+  Malformed CSS declarations without a value are logged and skipped instead of making
+  `Theme.tokens()` throw, and remaining blank values are omitted; `length()` accepts unitless or
+  case-insensitive `px` numeric lengths but rejects `d` suffixes and exponent notation; immutable
+  token equality is symmetric with foreign implementations. `Theme.stylesheets()` lists the theme
+  plus active accent overlay in application order; scopes prepend the common control stylesheet
+  and component token defaults.
+- Accent overlays are separate light/dark CSS resources under `platform.theme` selected by the
+  effective theme mode, placed after the theme and before brand/content sheets. They define the
+  whole accent token family and are checked for WCAG AA contrast in every bundled theme; the dark
+  purple accent text was lightened during review to keep AA on canvas/hover surfaces.
+- Bundled theme CSS and the template match `.root, .nbfx-theme-scope`; token-provider docs and
+  user overlays follow the same selector so scoped subtrees get their values. Scopes add that class
+  only temporarily and remove exactly the stylesheets/classes they added, so host scenes are never
+  mutated and pre-existing entries stay. Scopes include the common control stylesheet so stock
+  controls are styled inside a host that did not install the global theme, reject off-FX mutation,
+  and must be closed; manager-following scopes subscribe through a weak invalidation listener so an
+  unreferenced scope cannot be pinned by the manager or keep being restyled.
+- UX review fixes: host-owned stylesheets/classes are preserved by scopes; unknown theme/accent ids
+  report available choices; token parsing failures and blank declarations return empty/skip rather
+  than throwing; accent changes reapply through the engine and update observable themes/scopes
+  live; scopes follow manager changes through a weak listener and are idempotent on close; the
+  registration processor moved with its annotation; public API members carry `@since 1.0`.
+- Known follow-up kept explicit: `@ThemeRegistration` is contract-only and `platform.design` has
+  not started. C6-3 migrated production call sites off the legacy static facade and internalized
+  `NbfxTheme` (section 39); `HostTheme` wiring landed in section 38; product `themePolicyId` wiring
+  landed in section 40.
+
+### 33. Review resolution: product composition follow-ups
+
+- Product/`ShellBranding` ownership is explicit: `Product` owns static window identity (base title,
+  window icons, stylesheets, root style classes); the selected `ShellBranding` still supplies the
+  behavioral hooks (`titleProperty`, minimum width/height, `emptyEditorText`, `dispose`) in both
+  product and no-product paths. The initial title is the product name (or `branding.title()`
+  without a product); later non-null `titleProperty` changes override it and a null change restores
+  the base title, while the observable's initial value is not applied as a startup override. Tests
+  cover product-only, branding-only and both, including initial-value, null and clearing changes.
+- `ProductComposition` moved from `platform.product` to `platform.shell`; `platform.shell` no
+  longer depends on `platform.product` or SnakeYAML. `platform.product` is build-time T0 tooling
+  (`tier=T0`) with no friend package; the shell test asserts the YAML/tooling classes are absent
+  from the shell runtime classpath.
+- `ResourceRef` resolution uses the owning `ModuleInfo` class loader. The descriptor loader
+  requires `ProductIdentity.id` to be a NetBeans module code-name base and uses it as the resource
+  module; missing/disabled modules and missing paths warn and skip. Tests resolve the same path
+  through two different modules and cover missing module, disabled module and missing path.
+- `ProductDescriptorTool` is wired into `ant product-validate` and `ant product-generate` on the
+  built module jars, and the annotated sample is
+  `nbfx-platform/nbfx.platform.product/sample/product.yaml`; docs state the classpath and the
+  post-`ant build` prerequisite. Numeric `version` values fail with a quoting hint.
+- Descriptor fields without a current consumer (`aboutLogo`, `about`, `tokenResources`,
+  `installerIcons`, `associations`) are documented as reserved/forward-carried with their owning
+  slices, and the reference no longer claims About icons are applied today.
+
+### 34. Review resolution: embedded shell mode
+
+- `ShellEmbedding` is a host-owned mount, not a second shell runtime: the host keeps its stage,
+  scene and theme, mounts `root()`, and calls `close()` on the JavaFX Application Thread. The
+  platform factory is resolved once from the global lookup; the supplied composition lookup is
+  explicit and can layer overrides over `Lookup.getDefault()`.
+- The embedded shell reuses the full composition path (product metadata, layout, panes, custom or
+  neutral frame, profile/policy, regions, toolbars, actions, content/window managers) and publishes
+  the per-shell context. It has no `Stage`/`Scene`/`ShellWindow`, so pane-provider contexts expose
+  no shell window and no window title/icons are set; product identity/style and stylesheets remain
+  available through `ShellContext.product()` and `ShellEmbedding.stylesheets()`.
+- Theme neutrality is enforced in the shell's own paths: the active docking runtime records whether
+  panes apply the NBFX theme (embedded false), `NbfxTabPane` only adds its component stylesheet when
+  theme-neutral; embedded primary panes defer component-stylesheet installation and removal to
+  `EmbeddedShell` (which inserts it before a host theme and tracks the scenes it inserted into),
+  custom windows use the manager's theme policy, and shell dialogs skip theme attachment through the
+  manager. Embedded mode never creates an app-owned scene, so it must not install global theme
+  listeners or change a host scene's color scheme; editor, output and popup/dialog components
+  migrated in section 39 use `ThemeManager.attachIfInstalled` and stay theme-neutral in embedded
+  hosts.
+- No session or process lifecycle is taken over: embedded open/close does not read/write `AppState`,
+  restore/save sessions, register a shutdown hook, publish `ShellWindowProvider`, dispatch global
+  `@OnUiReady`, install the application menu or call `Platform.exit`/`LifecycleManager.exit`.
+  `close()` is idempotent, detaches the root from a `Pane`/`Group` parent, removes the component
+  stylesheet from the host scene, disposes frame/regions/toolbars/windows/content/provider panes and
+  clears the active runtime. The one active shell runtime per JVM constraint is enforced when
+  opening an embedded shell (a second open fails with `IllegalStateException`), and runtime
+  disposal clears the active slot so reopening after close works. A future per-instance
+  static-free docking registry will lift the constraint in C8.
+- Review fixes: embedded startup completes the runtime startup layout so empty docked placeholders
+  collapse; embedded close calls `DockWindow.dispose()` so HIDE-policy custom windows and their
+  content are released; the embedded window manager omits the MAIN window rather than exposing the
+  host stage as closable/hideable; a failed frame setup clears its fields before rollback so frame
+  and region host are closed once. `ShellEmbedding.close()` documentation states that open content
+  is discarded without confirmation and `context()` returns null afterwards; without a product the
+  embedded path does not consult `ShellBranding` identity hooks.
+- UX review fixes: component stylesheet precedes host sheets so host themes win; product stylesheet
+  resolution is cached and missing resources warn/skip; `ShellEmbedding` exposes the stylesheet list
+  for hosts that want explicit ordering; close clears static listener/runtime/platform state and
+  removes the component stylesheet only from host scenes into which the embedded shell inserted it,
+  including a scene from which the host detached the root before close, while retaining a
+  host-owned copy; repeated host open/close cycles do not leak; custom windows and dialogs follow
+  the same theme-neutral policy as the host root.
+
+### 35. Review resolution: content sources and source routing
+
+- `api.content` 1.7 adds the neutral `ContentSource` record (`TransferKind` plus a data `Lookup`,
+  with `of(kind, Lookup)`/`of(kind, Object...)` factories) and `SourceHandler` (`sourceKinds()`,
+  default `priority()` and `canHandle()`, `open()` returning one or more `Content`s). Base content
+  remains file-optional: sources travel through lookup data (files, URIs, text, multi-file,
+  content/nodes or product-defined kinds) rather than requiring a `FileObject`.
+- `ContentManager.open(ContentSource)` is an additive default entry (source-compatible for custom
+  managers); `platform.content.DefaultContentManager` overrides it. `SourceRouter` in
+  `platform.content` discovers `SourceHandler` services from the global lookup, orders them by
+  priority then implementation class, filters by source kind and `canHandle`, and stops at the
+  first matching handler. The handler must return a non-empty, non-null list; null/empty results
+  and thrown `ContentCreationException`s fail deterministically without fallback. The manager opens
+  every returned content in order; no matching handler throws `ContentCreationException` naming the
+  source kind.
+- Review fixes: avoid type-specific file dependencies in the base API; make handler ordering
+  deterministic by priority then implementation class; validate returned lists/nulls/duplicate ids
+  so a bad handler cannot partially open content; wrap runtime handler failures in
+  `ContentCreationException` with handler/source context; reject null varargs source data; keep
+  existing custom `ContentManager` implementations compiling; and route multi-file/multi-result
+  sources through one contract instead of opening only the first content. The standalone slice
+  numbers `api.content` 1.7 from the current `main` floor.
+- Tests cover source factories/lookup data including null rejection, handler defaults,
+  file/URI/text/node/multi-file/system routing, priority/predicate/class-name ordering,
+  unknown/empty/invalid/runtime-failing handlers, multi-content opening and `MockLookup` service
+  discovery. Editor/file-open call-site migration and `Document`/`EditorProvider` integration remain
+  follow-up T4 work.
+
+### 36. Review resolution: toolkit-free explorer model
+
+- `api.nodes` 1.1 adds the M-tier explorer model: `NodeModel extends Lookup.Provider` (id, display
+  name, optional `ResourceRef` icon, child model and typed lookup), `ChildrenModel` (immutable
+  children snapshot plus change listeners and a shared empty model), functional `ChildFactory` and
+  immutable `ExplorerContext` (ordered selection copy, merged lookup and nullable focus owner).
+  The module depends only on `api.resources` and `org.openide.util.lookup`; there is no JavaFX,
+  `Action[]`, `DataObject` or `DataNode` type.
+- Defaults keep simple nodes concise: icon is `null`, children is `ChildrenModel.empty()` and the
+  lookup is `Lookup.EMPTY`. `SimpleNodeModel` and `SimpleChildrenModel` give headless products/tests
+  ready implementations; `SimpleNodeModel` maps null children/lookup to empty and rejects null or
+  blank ids/names (NPE vs IAE). `SimpleChildrenModel` rejects null nodes, returns immutable
+  snapshots, is thread-safe for snapshots, notifies only on actual list changes on the calling
+  thread and isolates/logs a failing listener so remaining observers still run. `ExplorerContext`
+  rejects null selection/lookup/selected nodes and null or duplicate selected ids, and exposes
+  `empty()`.
+- UX/architecture review: keep the model toolkit-free and headless so structure/navigator models
+  can be tested without starting JavaFX; publish selections as one immutable context instead of an
+  `Action[]`; validate unique selected node ids so one logical node cannot appear twice in a
+  selection; keep IDs and display names validated for simple nodes; document simple-node
+  null/empty normalization and listener thread/exception behaviour; and keep the public surface
+  small (no renderer or context-menu types in this slice). `NodeView`, scoped action/context-menu
+  wiring and explorer consumers remain follow-up T5 work.
+- Tests cover leaf defaults, simple node metadata/lookup/null-blank validation, child snapshot
+  immutability, single notification per change, listener removal/null rejection and failing-listener
+  isolation, functional child-factory tree traversal and `ExplorerContext`
+  copying/null/duplicate-id validation/emptiness.
+
+### 37. Review resolution: default NodeView renderer
+
+- `api.views` 1.14 adds the T2-FX `NodeView` contract (`Kind` tree/list/tree-table/table, `node()`,
+  `setRoot()`, `selection()`, `setContextMenuBuilder()`, idempotent `dispose()`),
+  `NodeContextMenuBuilder` (returns fresh items for an `ExplorerContext`) and the
+  `NodeViewFactory` platform service contract (`defaultFactory()` resolves the service). The
+  module depends on `api.nodes` 1.1.
+- `platform.nodes` registers `DefaultNodeViewFactory` as a `NodeViewFactory` service and implements
+  `DefaultNodeView` over `TreeView`, `ListView`, `TreeTableView` and `TableView`: icon/name cells
+  (with themed `ResourceRef` icons and graceful missing-resource handling), multiple selection,
+  `ExplorerContext` with merged selected/focus lookups, lazy tree/tree-table expansion with
+  `ChildrenModel` subscriptions and child refresh, context-menu builder hook, accessible control
+  and cell names and FX-thread enforcement. `setRoot(null)` and `dispose()` release subscriptions.
+- UX/architecture review fixes: tree/tree-table selection models select `TreeItem` rather than
+  `NodeModel` (mapped back to node values for `ExplorerContext`); the focus owner comes from each
+  control's focus model (with focus-model listeners), not merely the first selected node;
+  list/table selection is preserved across child-model refreshes like tree/tree-table; child
+  listeners are detached on dispose/root replacement and stale listeners ignore updates;
+  table/tree-table use one named display column; `ResourceRef` icons resolve through the owning
+  module's class loader (and missing module/resource/dark icons are skipped/logged at fine level
+  instead of breaking cells); a failing context-menu builder is logged and yields an empty menu;
+  dispose clears selection state; and the renderer is discovered through the public service so
+  product code never imports `platform.nodes`.
+- Tests cover the API contract/service discovery, all four kinds, hierarchy expansion, multiple
+  selection, focus-owner tracking, merged lookup publication, child-model refresh/detachment and
+  list/table selection preservation, context-menu population/failure, module icon resolution/dark
+  fallback, and FX-thread enforcement. Custom cells, badges, DnD, inline rename,
+  grouping/filter/sort and the layer-backed context-menu migration remain T5 follow-up.
+
+### 38. Review resolution: embedded host theme scopes
+
+- Manager-active scopes and explicit host scopes are distinct contract modes: `createScope(root)`
+  follows the manager's observable active theme; `createScope(root, theme)` is an independent
+  host-owned scope that changes only via `ThemeScope.setTheme` and never listens to global theme
+  changes. Both enforce FX-thread mutation, add common controls + component token defaults +
+  theme/accent only on their `Parent`, preserve host stylesheets/classes and close idempotently.
+- `EmbeddedShell` consumes `HostTheme` from the supplied lookup by applying an explicit scope to the
+  embedded root; it never looks up a host theme from the host scene, never writes host scene
+  stylesheets or properties, and closes the scope on `close()`/rollback. A null host theme or a
+  missing `ThemeManager` service fails construction before an active runtime is left behind.
+- Custom `Theme` implementations may declare `ResourceRef`s owned by other modules; built-in theme
+  resources use the owning theme class loader, user overlays use the documented `nbfx.themes`
+  pseudo-module, and other references resolve through the owning module's `ModuleInfo` class loader
+  (no system/context class loader fallback). Missing module/resources are logged and skipped by the
+  scope rather than throwing at apply time. Theme scopes precompute stylesheet URLs and tokens
+  before mutating the root, so a bad theme cannot leave a partially applied scope.
+- UX review: hosts publishing `HostTheme` get correctly themed stock controls and tokens inside the
+  embedded root while keeping their own scene theme untouched; absent `HostTheme` remains neutral
+  and lets the host style the scene or returned stylesheets itself. The host theme is a snapshot;
+  live host-theme changes are a follow-up to the `HostTheme` contract (observable host theme).
+  Embedded custom/floating windows, shell dialogs and popups have their own scenes and are not
+  covered by the root scope yet; the reference documents that limit and applying host theme scopes
+  per window/popup is a follow-up in the theme live-matrix slice. `api.theme` is 1.1 with
+  `createScope(Parent, Theme)` documented as `@since 1.1` in `apichanges.xml`; dependents requiring
+  the explicit scope declare the 1.1 floor.
+### 39. Review resolution: theme call-site migration and internalized runtime
+
+- `ThemeManager` separates application-wide installation from scene/dialog attachment:
+  `install()`/`dispose()`/`isInstalled()` own OS-scheme and window-following lifecycle, while
+  `attach(Window)`, `attach(Scene)` and `attach(DialogPane)` apply the active theme to a given
+  target and track live changes. `attach(Scene)` never installs application-wide following;
+  `attachIfInstalled` is a no-op for optional components when no application theme is installed,
+  keeping embedded hosts neutral. `dispose()` releases application-wide listeners, window/dialog
+  attachment listeners and tracked scenes. Attaching the same window or dialog pane again is
+  idempotent and re-applies the current theme without registering a second listener.
+- `SCENE_THEME_PROPERTY` is the public scene-property signal for components that cache resolved CSS
+  colors. `CodeEditor` and `ConsolePane` listen to it; completion/breadcrumb popups, `CodeEditor`
+  attach, and `ProjectProblemsUi` use `attachIfInstalled`; `ShellApplication` is the sole owner of
+  `install`/`dispose` for standalone windows and shell dialogs/custom windows/panes attach via the
+  manager; the internal View > Theme menu uses the manager for mode, theme and accent selection.
+  The embedded shell continues to use explicit `HostTheme` scopes and never calls install.
+  Components no longer self-install the theme: applications using editor/output/dialog modules
+  without the standalone shell must install a manager or provide a host scope, documented in the
+  release notes and `apichanges.xml`. Optional popup components own separate scenes and are not
+  covered by the embedded root host scope yet (live-matrix follow-up).
+- `platform.theme` 1.2 removes its implementation package from `<public-packages>`; consumers
+  declare `api.theme` as their compile API dependency and keep `platform.theme` 1.2 as runtime
+  implementation (the module's service and bundled resources). `NbfxTheme`, `ThemeTokenRegistry`
+  and `ThemeMenuFactory` are internal implementation; `NbfxTheme.apply(Scene)` no longer implicitly
+  installs global listeners. Existing internal theme-engine tests remain package tests and
+  `ThemeManager` tests cover lifecycle, idempotent attachment, neutral hooks and listener cleanup.
+  `api.theme` is 1.2 with `@since 1.2` on the lifecycle/signal/attachment additions and an
+  `apichanges.xml` entry; modules using them declare the 1.2 floor.
+- Review fixes: `ShellApplication.start` unbinds lifecycles (and disposes theme installation after
+  install) when manager lookup/install or `prepare()` fails. UX review: standalone
+  shell/editor/output/dialog flows keep live theme updates and dialog theming; embedded hosts and
+  their editor/popup/dialog children no longer install or mutate a host theme. In embedded mode
+  without a `HostTheme` or explicit stylesheet, component CSS tokens remain intentionally
+  unresolved until the host supplies its theme. Disposing the manager leaves later scenes and
+  detached dialog/window replacements untouched so shutdown does not re-theme host or closing
+  windows.
+
+
+### 40. Review resolution: product theme policy wiring
+
+- `ThemeManager.configure(ThemePolicy)` validates the default theme against available themes,
+  each shipped accent against built-in accent schemes, and a concrete `LIGHT`/`DARK` mode against
+  the default theme's color scheme before changing policy or selection state; invalid policies fail
+  with actionable `IllegalArgumentException` without mutating the active theme, accents or
+  `policy()`. With `SYSTEM` the OS selects light/dark and the configured default theme is used when
+  its scheme matches the OS, otherwise the matching brand palette is used. `policy()` exposes the
+  active policy; `dispose()` clears it so a stopped standalone shell does not leak policy into a
+  later embedded or neutral shell in the same JVM.
+- Fresh profiles take `defaultTheme`, `mode` and the first shipped accent (an empty shipped-accent
+  list exposes only `default`). Explicit user selections are preserved when `userSelectable` is
+  true, while selections no longer allowed by the policy fall back to policy defaults. Policy
+  defaults are written with internal selection markers distinguishing them from user choices, so
+  a later product default change applies unless the user explicitly chose a value; legacy stored
+  preferences without markers still count as user choices. Fixed policies (`userSelectable=false`)
+  force defaults and clear user-choice markers, and reject theme, mode and accent mutations with
+  `IllegalStateException`; accents outside `shippedAccents` are rejected deterministically even
+  when selection is allowed. Accent changes reapply through the engine without marking the mode as
+  a user choice.
+- `WindowThemePolicy` resolves exactly one `ThemePolicyProvider` matching
+  `Product.themePolicyId()` from the shell lookup; a missing provider fails with the policy id.
+  `ShellApplication` configures the manager before creating the main scene and releases lifecycle
+  bindings and theme installation if product resolution or policy configuration fails. Every
+  product declaring `themePolicyId` must ship a matching `ThemePolicyProvider` (documented in the
+  reference); embedded shells do not configure the application manager because the host owns the
+  theme.
+- UX review: fixed product policies expose current selections with disabled View > Theme menu
+  controls (including the accent submenu) instead of throwing on click; accent menus list only
+  shipped accents; mismatched default-theme/mode pairs are rejected instead of silently showing a
+  different palette; fresh policy defaults remain updatable across product releases without losing
+  explicit user choices. Tests cover fresh-profile seeding, policy-default updates, preserving
+  selectable user choices, legacy stored choices, fixed-policy enforcement, invalid-policy
+  no-mutation (including mismatched mode), off-FX rejection, menu disabling/filtering, SYSTEM
+  palette selection, policy clearing on dispose, startup wiring, missing-provider failure cleanup
+  and missing-provider determinism.
+- `api.theme` is 1.3 with `configure`/`policy` documented as `@since 1.3` in `apichanges.xml`;
+  dependents requiring product policy configuration declare the 1.3 floor.
+
+
 ## Consequences
 
 - Public API breaks are accepted and coordinated by domain.

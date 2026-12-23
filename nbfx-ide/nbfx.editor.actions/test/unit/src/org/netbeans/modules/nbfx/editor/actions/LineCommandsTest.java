@@ -182,6 +182,39 @@ public class LineCommandsTest {
         assertTrue(probe.highlight.get());
     }
 
+    @Test
+    public void aContextBoundCommandUsesTheLookupDocumentNotTheGlobalOne() {
+        Probe first = new Probe();
+        Probe second = new Probe();
+        SimpleObjectProperty<EditorDocument> global = new SimpleObjectProperty<>();
+        ToggleSearchHighlightCommand canonical = new ToggleSearchHighlightCommand(global);
+        // A proxy lookup gives the command a lookup whose document can change.
+        org.openide.util.lookup.ProxyLookup.Controller controller =
+                new org.openide.util.lookup.ProxyLookup.Controller();
+        org.openide.util.lookup.ProxyLookup lookup = new org.openide.util.lookup.ProxyLookup(controller);
+        Command bound = canonical.forContext(lookup);
+        assertTrue("no document in the context disables the view", bound.isDisabled());
+
+        controller.setLookups(org.openide.util.lookup.Lookups.fixed(first.document));
+        assertFalse(bound.isDisabled());
+        assertEquals(Boolean.TRUE, bound.selectedProperty().getValue());
+        bound.run();
+        assertFalse("the bound command acts on the clicked document", first.highlight.get());
+        assertTrue("the global canonical command was not the target", canonical.isDisabled());
+
+        controller.setLookups(org.openide.util.lookup.Lookups.fixed(second.document));
+        assertFalse(bound.isDisabled());
+        assertEquals(Boolean.TRUE, bound.selectedProperty().getValue());
+        bound.run();
+        assertFalse(second.highlight.get());
+        assertFalse("the first document is no longer followed", first.highlight.get());
+
+        controller.setLookups(new org.openide.util.Lookup[0]);
+        assertTrue(bound.isDisabled());
+        assertEquals(Boolean.FALSE, bound.selectedProperty().getValue());
+        bound.dispose();
+    }
+
     /** The context the provider asks for; a window of its own has its active document. */
     public static final class Context implements EditorContext {
         private final ReadOnlyObjectWrapper<EditorDocument> active = new ReadOnlyObjectWrapper<>();
@@ -221,12 +254,17 @@ public class LineCommandsTest {
     @Test
     public void aWindowOfItsOwnHasTheSameCommandsForItsDocument() {
         Probe probe = new Probe();
-        SimpleObjectProperty<EditorDocument> active = new SimpleObjectProperty<>(probe.document);
         MockServices.setServices(Context.class);
         EditorCommandsProvider provider = new EditorCommandsProvider();
+        org.openide.util.Lookup context = org.openide.util.lookup.Lookups.fixed(probe.document);
         for (String id : List.of(ActionIds.SHIFT_LINE_LEFT, ActionIds.SHIFT_LINE_RIGHT, ActionIds.COMMENT_LINES,
                 ActionIds.UNCOMMENT_LINES, ActionIds.TOGGLE_SEARCH_HIGHLIGHT)) {
-            assertEquals(id, provider.createScoped(id, active).map(Command::getId).orElse(null));
+            Command canonical = provider.createCommands().stream()
+                    .filter(command -> id.equals(command.getId())).findFirst().orElseThrow();
+            Command bound = canonical.forContext(context);
+            assertEquals(id, bound.getId());
+            assertFalse(bound.isDisabled());
+            bound.dispose();
         }
     }
 }

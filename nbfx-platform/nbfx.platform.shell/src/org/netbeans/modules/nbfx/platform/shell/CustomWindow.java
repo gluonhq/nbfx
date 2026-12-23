@@ -37,7 +37,8 @@ import org.netbeans.api.nbfx.shell.WindowId;
 import org.netbeans.api.nbfx.shell.WindowKind;
 import org.netbeans.api.nbfx.shell.WindowOptions;
 import org.netbeans.api.nbfx.shell.WindowState;
-import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
+import org.netbeans.api.nbfx.theme.ThemeManager;
+import org.openide.util.Lookup;
 
 /** Product-owned custom window backed by a JavaFX stage. */
 final class CustomWindow implements DockWindow {
@@ -54,6 +55,11 @@ final class CustomWindow implements DockWindow {
 
     CustomWindow(DefaultWindowManager owner, WindowId id, WindowOptions options,
             WindowContent content, Consumer<Stage> configure) {
+        this(owner, id, options, content, configure, true);
+    }
+
+    CustomWindow(DefaultWindowManager owner, WindowId id, WindowOptions options,
+            WindowContent content, Consumer<Stage> configure, boolean applyTheme) {
         this.owner = Objects.requireNonNull(owner, "owner");
         this.id = Objects.requireNonNull(id, "id");
         this.options = Objects.requireNonNull(options, "options");
@@ -67,7 +73,14 @@ final class CustomWindow implements DockWindow {
             Parent sceneRoot = root instanceof Parent parent ? parent : new StackPane(root);
             Scene scene = new Scene(sceneRoot, options.width(), options.height());
             scene.getStylesheets().add(NbfxTabPane.stylesheet());
-            NbfxTheme.apply(scene);
+            if (applyTheme) {
+                ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+                if (manager == null) {
+                    throw new IllegalStateException(
+                            "ThemeManager service is required to theme a custom window");
+                }
+                manager.attach(scene);
+            }
             stage.setScene(scene);
             Objects.requireNonNull(configure, "configure").accept(stage);
             stage.setWidth(options.width());

@@ -41,11 +41,11 @@ and focus/window commands. The remaining plan phases are:
 |---|---|---|
 | T0 Baseline and contracts | foundation landed | keep module/API governance and fixtures current as later slices land |
 | T1 Pure layout and metadata | runtime bridge landed (model, builder, XML, validation, normalization, node snapshots; neutral `default` and product `layoutId` layouts drive `WindowComposition` with legacy fallback) | target-only cleanup of transient `PaneRole` values, final persistence boundaries, and richer split-group/slot mapping after the docking migration |
-| T2 Product, shell regions and chrome | partial (product metadata, `platform.product` descriptor loader/provider generator/runtime composition, regions, contributions, action references, provider/frame/context, profiles landed) | embedded mode, family/variant metadata, NBM cluster/kit selection; overlays and final API-surface cleanup remain |
+| T2 Product, shell regions and chrome | partial (product metadata, build-time `platform.product` descriptor loader/provider generator with family/variant NBM cluster/kit selection plans, shell runtime composition/`ShellBranding` hooks, embedded shell mode via `ShellEmbedding`, regions, contributions, action references, provider/frame/context, profiles landed) | downstream cluster/kit build validation/template wiring (CJAP-7); overlays and final API-surface cleanup remain |
 | T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide; `api.docking` policy/request split and `platform.docking` rename landed) | public host/controller and presentation contracts, `NEW_WINDOW` semantics, remaining focus-within ordering |
-| T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router) | `ContentSource`/`SourceHandler`, `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, overlays/render-loop contract |
-| T5 Nodes and scoped actions | not started (only property model/landed property sheet; action resolve/context read exists) | `NodeModel`/children/explorer context, `NodeView`, `NodeContextMenuBuilder`, remove old context-menu contributor APIs |
-| T6 Theme, design, status and overlays | not started (legacy theme implementation only) | `api.theme`/`ThemeManager`/typed tokens/scopes, `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
+| T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router, `ContentSource`/`SourceHandler` + `SourceRouter` + `ContentManager.open(ContentSource)`) | `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, editor/file-open source wiring, render-loop contract |
+| T5 Nodes and scoped actions | partial (property model/sheet, `api.nodes` 1.1 `NodeModel`/`ChildrenModel`/`ChildFactory`/`ExplorerContext` + simple headless implementations, `api.views` 1.14 `NodeView`/`NodeContextMenuBuilder`/`NodeViewFactory` and `platform.nodes` default tree/list/tree-table/table renderer landed; action resolve/context read and T5.3 lookup-scoped action resolution landed with `createScoped` provider APIs removed) | custom cells/badges/DnD/inline rename/grouping/filter/sort, layer-backed `NodeContextMenuBuilder`, scoped consumer migration, remove old context-menu contributor APIs |
+| T6 Theme, design, status and overlays | partial (`api.theme` module and contracts, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation, embedded `HostTheme` scopes, legacy theme call-site migration and product theme-policy wiring landed; `NbfxTheme` internal behind the manager) | `@ThemeRegistration`, main/detached/dialog/popup live matrix, `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
 | T7 Services, extensions and build | not started | workspace/settings/dialogs/diagnostics/extensions modules, NBM/product packaging and templates |
 | T8 Migration, conformance and freeze | not started | consumer migration and old-API deletion, reference product, four usage scenarios, a11y/perf/leak gates and API freeze |
 
@@ -57,18 +57,41 @@ The CJAP-1 runtime layout bridge, the `api.docking`/`platform.docking` module sh
 descriptor/composition boundary are landed: `LayoutRegistry` and `Product.layoutId` select the
 first-run layout ahead of the legacy `WindowLayoutRegistry` fallback, docking policy/request contracts
 live in `api.docking`, the workspace runtime module is `platform.docking`, and `platform.product`
-loads/validates `product.yaml`, generates the API-only `ProductProvider`, resolves the optional runtime
-product, and publishes it to the shell for identity/style/icons and `ShellContext.product()`. The
-resolved `LayoutSpec` is authoritative (including the neutral layout's explicit divider and capability
-inheritance); legacy `default` trees and overridden explorer weights are fallback-only. Area matching is
-rank-ordered, namespace- and kind-safe, declared pane positions are preserved for `defaultViewRole`,
-and extra groups/slots are empty startup placeholders dropped once startup completes. The remaining
-CJAP-1/CJAP-2 exit gap before CJAP-3 is the rest of product composition: embedded mode, family/variant
-metadata and NBM cluster/kit selection. CJAP-3 (`api.theme`/design) follows once that product boundary
-is complete. The PR #308 docking-policy review was resolved: pointer/keyboard edge drops now map
-`MAIN` through `DockRoles.layoutRole` like moves and redock (neutral `nbfx:editor` vs legacy
-`nbfx:main`), with layout-backed policy tests for edge drops, group moves, cross-area and redock, and
-documented area-less target/floating semantics.
+is build-time tooling that loads/validates `product.yaml`, generates the API-only `ProductProvider` and
+resolves optional family/variant NBM cluster/kit selection plans; `platform.shell` owns the optional
+runtime product composition and publishes it for identity/style/icons and `ShellContext.product()`, with
+`ShellBranding` still supplying its behavioral hooks. Embedded mode is landed through `ShellEmbedding`:
+a host mounts the composed shell root in its own scene without owning a stage, theme or session. The
+first CJAP-4 source slice landed: `api.content` 1.7 `ContentSource`/`SourceHandler`,
+`ContentManager.open(ContentSource)` and `platform.content.SourceRouter`; editor/file-open source wiring
+and `Document`/`EditorProvider` integration remain. The T5.1 toolkit-free explorer model landed in
+`api.nodes` 1.1 (`NodeModel`/`ChildrenModel`/`ChildFactory`/`ExplorerContext` and simple headless
+implementations). The T5.2 default `NodeView` renderer landed in `api.views` 1.14/`platform.nodes`
+(tree/list/tree-table/table, selection contexts, module-resolved icons, child subscriptions, context-menu
+hook and a11y); advanced cells, DnD, rename, grouping and layer-backed context menus follow. The T5.3
+lookup-scoped action
+slice landed: `api.actions` 2.9 removes editor-document-specific `createScoped`
+provider methods; context-bound commands resolve through `Command.forContext(Lookup)`/`ActionRegistry.resolve(id, Lookup)`,
+with `SourceElement`/`IdeShellCommandResolver` building changing `ProxyLookup` contexts and shell close
+commands reading the lookup document. The resolved `LayoutSpec` is authoritative (including the neutral
+layout's explicit divider and capability inheritance); legacy `default` trees and overridden explorer
+weights are fallback-only. Area matching is rank-ordered, namespace- and kind-safe, declared pane
+positions are preserved for `defaultViewRole`, and extra groups/slots are empty startup placeholders
+dropped once startup completes. Downstream cluster/kit build validation/template wiring remains CJAP-7.
+CJAP-3 has started in parallel: `api.theme` owns the theme contracts and `platform.theme` implements
+`ThemeManager`, typed tokens, mode+accent and `ThemeScope` over the existing engine; embedded `HostTheme`
+scopes, legacy theme call-site migration (`platform.theme` 1.2 exports no package, `NbfxTheme` is
+internal, and editor/output/popup/dialog components are theme-neutral via `attachIfInstalled`) and
+product theme-policy wiring landed (standalone startup resolves `ThemePolicyProvider` by
+`Product.themePolicyId()`, configures the manager before frame/scene creation and cleans up failed
+startup; shipped accents constrain menus, fixed policies disable choices, policy defaults stay
+updatable across releases and explicit user choices survive; mismatched concrete defaultTheme/mode pairs
+are rejected, SYSTEM uses a matching-scheme default theme, and dispose clears policy); remaining CJAP-3
+work is `@ThemeRegistration`, the live matrix and `platform.design`. The PR #308
+docking-policy review was resolved: pointer/keyboard edge drops now map `MAIN` through
+`DockRoles.layoutRole` like moves and redock (neutral `nbfx:editor` vs legacy `nbfx:main`), with
+layout-backed policy tests for edge drops, group moves, cross-area and redock, and documented area-less
+target/floating semantics.
 
 ## 1. Architectural decisions
 
@@ -332,9 +355,24 @@ source.
 Landed in the product-composition slice: `platform.product` parses strict schema-1 `product.yaml`
 into validated `Product` values with source/key-path diagnostics, generates a no-arg
 `ProductProvider` using API/SPI imports only, and exposes `ProductDescriptorTool validate|generate`
-for build tooling. Runtime `ProductComposition` keeps zero/one product semantics and the shell
-publishes `Product` in `ShellContext` before frame creation; product identity/style/icons drive the
-main window with legacy `ShellBranding` only as the no-product fallback.
+for build tooling. Its follow-up moved runtime `ProductComposition` into `platform.shell` (removing
+the shell's SnakeYAML dependency), resolves `ResourceRef`s through the owning module's class loader,
+requires `ProductIdentity.id` to be a module code-name base, wires `ant product-validate|generate`
+to an annotated sample descriptor, and documents the descriptor fields still reserved for later
+slices. Product metadata drives static identity/style/icons; `ShellBranding` still supplies live
+title, minimum size, empty-editor text and disposal hooks. The shell publishes `Product` in
+`ShellContext` before frame creation.
+
+Landed in the product-variants slice: descriptors may declare one `family` and a non-empty `variants`
+list. Each variant selects existing NBM clusters (`nb.cluster.*`) and optional kit module code names
+and may replace top-level product metadata in its `product` block (omitted fields inherit the base;
+present sections replace whole sections). `ProductDescriptorLoader.loadDescriptor` returns the immutable
+`ProductDescriptor`/`ProductFamily`/`ProductVariant` model; `ProductDescriptorTool` validates all
+variants, generates a provider for a selected variant with `--variant <id>`, and emits `plan` output
+with the effective product metadata plus property-escaped `clusters=`/`kits=` properties; selection
+errors name the descriptor path, variant resource ownership follows the overriding `id`, and
+section-clearing `null` semantics are documented. Runtime `Product` and the runtime API remain
+family/variant-free; no module/dependency/feature/pack graph fields are accepted.
 
 #### T2.2 — Declarative shell regions
 
@@ -403,6 +441,36 @@ provider creation and native/undecorated startup. Action
 reader/menu/toolbar tests prove profile filtering and null/blank all-profile semantics without
 broadening other context dimensions. Full task acceptance remains: MAIN/FLOATING/CUSTOM windows
 select different chrome and restored windows retain their profile.
+
+#### T2.7 — Embedded mode
+
+- `ShellEmbedding` and `ShellEmbeddingProvider` in `api.shell` (1.31).
+- `ShellEmbedding.open()`/`open(Lookup)` compose the same product, layout, panes, frame/regions,
+  profile, toolbar and content/window services as the standalone shell, mounted as a host-owned root
+  without creating a stage or scene.
+- Theme neutrality: embedded panes/custom windows/dialogs never install or apply the application
+  theme; the component stylesheet is inserted before the host theme and `stylesheets()` exposes
+  component and resolved product sheets for explicit host ordering. Editor, output and
+  popup/dialog components use `ThemeManager.attachIfInstalled` and `SCENE_THEME_PROPERTY` so they
+  stay neutral inside an embedded host.
+- No session/AppState persistence, `ShellWindowProvider` publication, global `@OnUiReady` dispatch,
+  application-menu install or platform exit on embedded open/close; close is FX-thread-confined,
+  idempotent and releases frame/regions/toolbars/windows/content/panes/runtime.
+
+Acceptance: a host JavaFX scene embeds the neutral default shell or a product `ShellProvider` frame,
+shows the content/window services in `ShellContext`, keeps its own scene/theme (no NBFX theme applied),
+handles custom windows theme-neutrally, and closes cleanly without closing the host stage.
+
+Landed: `ShellEmbedding`/`ShellEmbeddingProvider`, `EmbeddedShell`, theme-application policy threaded
+through the active docking runtime (panes/custom windows/dialogs), explicit `ThemeManager` host-theme
+scopes, `ShellContentLifecycles` shared by full and embedded roots, and `ShellEmbeddingTest` covering
+host-theme neutrality, custom product/frame composition, custom windows, FX-thread checks, idempotent
+close and runtime cleanup. Review fixes enforce the single active runtime on open (and clear it on
+runtime dispose), complete embedded startup layout, dispose embedded windows including HIDE-policy
+custom windows, remove the component stylesheet from the host scene on close, omit the host MAIN stage
+from the embedded window manager, avoid double-closing failed frame/region setup, and document
+non-prompting close/`context()` null and no-product branding omission; tests cover reopened embedding,
+host stage isolation and cleanup.
 
 ### Phase 3 — Docking runtime and windows
 
@@ -529,6 +597,18 @@ Acceptance: code editor and non-code content coexist; no `FileObject` requiremen
 
 Acceptance: map/editor/explorer targets accept different sources; illegal drops explain why.
 
+Landed so far: `api.content` 1.7 adds `ContentSource` (`TransferKind` + data `Lookup`) and
+`SourceHandler` (source kinds, priority, `canHandle`, `open` returning a non-empty content list),
+and `ContentManager.open(ContentSource)`. `platform.content.SourceRouter` discovers handlers from
+the global lookup in deterministic priority/class order, routes files/URIs/text/content/nodes or
+product kinds, opens every content returned for multi-file results, and reports unknown/empty/
+invalid/failing sources with `ContentCreationException`. Runtime handler failures are wrapped with
+handler/source context and duplicate or null content results fail before any content opens. Tests
+cover the vocabulary, factory validation, routing/filtering/ordering, multi-file manager opening,
+failure isolation and lookup discovery. Drop
+vocabulary/router already landed; editor/file-open call-site wiring, area/group/content drop
+policies and richer async/cancellation semantics remain follow-up work.
+
 #### T4.5 — Dynamic content and persistence
 
 - Create/recreate content from state.
@@ -546,12 +626,34 @@ Acceptance: session restore with missing/unknown content is deterministic.
 
 Acceptance: structure/navigator model works headlessly.
 
+Landed: `api.nodes` 1.1 adds `NodeModel` (stable id, display name, defaults for optional
+`ResourceRef` icon, `ChildrenModel.empty()` children and `Lookup.EMPTY` lookup), `ChildrenModel`
+(immutable snapshot + change listeners + shared `empty()`), functional `ChildFactory` and immutable
+`ExplorerContext` (defensive selection copy, merged lookup, nullable focus owner, `empty()`). Added
+`SimpleNodeModel`/`SimpleChildrenModel` headless conveniences with null/blank validation, documented
+empty defaults, snapshot/listener semantics and failing-listener logging/isolation. `ExplorerContext`
+validates unique non-null selected ids. The model has no JavaFX or `Action[]`/`DataObject` type;
+tests prove a child-factory tree and selection context work headlessly. NodeView renderer and scoped
+context-menu/action consumers follow in T5.2-T5.4.
+
 #### T5.2 — NodeView renderer
 
 - Tree/list/tree-table/table.
 - Custom cells, badges, icons, DnD, inline rename, multi-select, grouping/filter/sort, a11y.
 
 Acceptance: one renderer serves all M0 explorer scenarios.
+
+Landed: `api.views` 1.14 adds `NodeView` (`TREE`/`LIST`/`TREE_TABLE`/`TABLE`, root/selection/
+context-menu/dispose contract), `NodeContextMenuBuilder` and the `NodeViewFactory` platform service.
+`platform.nodes` registers `DefaultNodeViewFactory`/`DefaultNodeView`: four JavaFX controls over
+`NodeModel` with icon/name cells (themed `ResourceRef` icons resolved through the owning module,
+missing module/resources skipped), lazy tree/tree-table expansion and `ChildrenModel`
+refresh/detachment with selection preserved across list/table refreshes, multiple selection and
+focus-model focus owner published as `ExplorerContext` with merged lookups, context-menu builder
+invocation (failures logged and shown empty), accessible names and FX-thread checks. Tests cover
+service discovery, all kinds, selection/focus/context-menu, dynamic child updates, disposal,
+module icon/missing fallback and off-FX rejection. Custom cells, badges, DnD, inline rename,
+grouping/filter/sort and layer-backed context-menu migration remain follow-up T5 work.
 
 #### T5.3 — Scoped actions
 
@@ -560,6 +662,25 @@ Acceptance: one renderer serves all M0 explorer scenarios.
 - Remove editor-document-specific scoped provider methods.
 
 Acceptance: right-click uses clicked node, not global selection.
+
+Landed: `api.actions` 2.9 removes `ActionRegistry.createScoped`/`CommandsProvider.createScoped`;
+resolution uses `ActionRegistry.resolve(id, Lookup)` and `Command.forContext(Lookup)`.
+`ActiveDocumentCommand` (and its subclasses, including toggles) binds to the `EditorDocument` in
+the supplied lookup and follows lookup/property changes; `FindUsagesCommand`, `GoToCommand`,
+`InspectMembersCommand` and the shell close-document commands use context-bound views; `SourceElement`
+and the IDE window command resolver use changing `ProxyLookup` contexts and dispose owned views
+without disposing canonical commands. Bound views remove lookup listeners on dispose (including
+partial-construction cleanup), the toggle-selected listener detaches instead of retaining a document
+binding, and shell document commands dispose idempotently. The review regression was fixed by
+making the window scope a document-first proxy over the global `ActionContext` (so Build/Run/Debug
+keep following Projects selection), keeping canonical commands when no window scope exists,
+supporting nested `forContext` with outer fallback and `DispatchingCommand.forContext` forwarding,
+and returning `null` from `SourceElement` when only the canonical command resolves. Tests cover
+clicked-context lookup over global selection, split-pane target changes, detached-window
+caching/disposal plus resolver scope-following, document-over-global precedence and fallback,
+null-scope canonical resolution, nested scoped views, shell close-command context resolution, and
+canonical preservation. T5.4's layer-backed `NodeContextMenuBuilder` wiring and old contributor-API
+removal follow.
 
 #### T5.4 — Context menus
 
@@ -578,6 +699,38 @@ Acceptance: navigator/structure context menus are declarative.
 - Remove public static `NbfxTheme`.
 
 Acceptance: main/detached/dialog/popup/scoped content update live.
+
+Landed in the theme-foundation slice: new `api.theme` 1.0 module with `Theme`, `ThemeManager`,
+`ThemeTokens`, `ThemeScope`, `HostTheme`, `ThemePolicy`/`ThemePolicyProvider` and the moved
+`ThemeMode`/`ThemeToken*` contracts; `platform.theme` implements `DefaultThemeManager`
+(observable active theme, theme/mode/accent selection, scene/window attachment, theme-neutral
+parent scopes with live updates, explicit host-theme scopes, common control styles and FX-thread
+enforcement) and typed CSS token snapshots over registered component defaults; built-in light/dark
+accent overlays (`default`, `teal`, `purple`, `amber`, AA contrast tested across all bundled themes)
+apply live through the existing engine. Review fixes moved the `@ThemeTokenRegistration` processor into
+`api.theme` with its annotation, made malformed blank CSS declarations log/skip instead of throwing,
+switched manager-following scopes to a weak listener with close/try-with-resources documentation, made
+`length()` parsing strict and `px` case-insensitive, made immutable token equality symmetric, documented
+`.root, .nbfx-theme-scope` for token defaults/template/user themes, and added `@since` tags. The embedded
+shell consumes a lookup-provided `HostTheme` through an explicit root scope without touching the host
+scene; custom theme resource references resolve through the owning module class loader (built-in theme
+resources through the theme module, user overlays through the documented pseudo-module), and explicit
+scopes validate/precompute stylesheets and tokens before mutating the root. The migration slice adds
+`ThemeManager` mode, `install`/`dispose`/`isInstalled`, `attach(DialogPane)`, `attachIfInstalled` and
+`SCENE_THEME_PROPERTY` (`api.theme` 1.2); shell windows/dialogs/custom windows/panes attach through the
+manager, editor/output/popup/dialog components use the neutral hooks, module dependencies expose only
+`api.theme` 1.2 contracts (with `platform.theme` 1.2 as runtime implementation and no exported package),
+and `NbfxTheme`/`ThemeTokenRegistry`/`ThemeMenuFactory` are internal. Review fixes made attachment
+idempotent, dispose releases window/dialog attachment listeners and tracked scenes, and startup cleans
+up failed manager lookup/install/prepare; components no longer self-install the theme (release notes and
+apichanges document the host/manager requirement and separate-scene popup limitation). Product theme
+policy wiring adds `ThemeManager.configure(ThemePolicy)`/`policy()` (`api.theme` 1.3) and
+`WindowThemePolicy`: startup resolves `ThemePolicyProvider`, rejects mismatched concrete
+defaultTheme/mode pairs (SYSTEM follows OS and uses matching-scheme defaultTheme), seeds/preserves
+selections with markers, clears policy on dispose, disables fixed-policy menu choices and limits
+accents; every product must ship a provider. Remaining: `@ThemeRegistration` discovery,
+main/detached/dialog/popup live test matrix and `platform.design`.
+matrix and `platform.design`.
 
 #### T6.2 — Default design system
 
@@ -696,6 +849,7 @@ Acceptance: CJAP API set frozen for release.
 | C2-4 | action registration/reference reuse | C2-3 |
 | C2-5 | `ShellProvider`/`ShellFrame`/region host | C2-2, C2-4 |
 | C2-6 | window chrome profiles | C2-5 |
+| C2-7 | embedded shell mode | C2-5 |
 | C3-1 | `DockRuntime` + tabbed/single hosts | C1-2 |
 | C3-2 | `WindowManager` transfer/split/float | C3-1 |
 | C3-3 | multi-window + profiles + persistence | C2-6, C3-2 |

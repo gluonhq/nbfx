@@ -38,6 +38,18 @@
                     <run-dependency><specification-version>1.3</specification-version></run-dependency>
                 </dependency>
                 <dependency>
+                    <code-name-base>org.netbeans.modules.nbfx.api.resources</code-name-base>
+                    <build-prerequisite/>
+                    <compile-dependency/>
+                    <run-dependency><specification-version>1.0</specification-version></run-dependency>
+                </dependency>
+                <dependency>
+                    <code-name-base>org.netbeans.modules.nbfx.api.theme</code-name-base>
+                    <build-prerequisite/>
+                    <compile-dependency/>
+                    <run-dependency><specification-version>1.3</specification-version></run-dependency>
+                </dependency>
+                <dependency>
                     <code-name-base>org.netbeans.modules.nbfx.api.views</code-name-base>
                     <build-prerequisite/>
                     <compile-dependency/>
@@ -76,10 +88,7 @@
                     <test-dependency><code-name-base>org.netbeans.modules.nbfx.test.fx</code-name-base><compile-dependency/></test-dependency>
                 </test-type>
             </test-dependencies>
-            <public-packages>
-                <package>org.netbeans.api.nbfx.theme</package>
-                <package>org.netbeans.modules.nbfx.platform.theme</package>
-            </public-packages>
+            <public-packages/>
         </data>
     </configuration>
 </project>

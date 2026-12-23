@@ -20,8 +20,8 @@ package org.netbeans.api.nbfx.content;
 
 /**
  * A content factory could not recreate content from its state, for example because the file or
- * resource behind it disappeared. The manager reports the failure and leaves the remaining content
- * untouched.
+ * resource behind it disappeared, or a source handler could not create content from a
+ * {@link ContentSource}. The manager reports the failure and leaves the remaining content untouched.
  *
  * @since 1.1
  */
