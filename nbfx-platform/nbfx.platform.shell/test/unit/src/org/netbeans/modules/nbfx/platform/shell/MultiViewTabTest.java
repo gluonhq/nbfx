@@ -142,7 +142,7 @@ public class MultiViewTabTest {
             Tab tab = new Tab();
             MultiViewTab elements = MultiViewTab.install(tab, document, List.of(source(), demo("history")), null);
             javafx.scene.Parent host = (javafx.scene.Parent) tab.getContent();
-            new javafx.scene.Scene(host, 800, 400);
+            JavaFxTestSupport.themed(new javafx.scene.Scene(host, 800, 400));
             host.applyCss();
 
             // Beside the buttons while the Source is shown, and gone with it.
@@ -721,7 +721,7 @@ public class MultiViewTabTest {
             MultiViewTab.install(tab, document, List.of(source(), demo("history")), null);
             javafx.scene.layout.Region host = (javafx.scene.layout.Region) tab.getContent();
             javafx.scene.layout.Pane room = new javafx.scene.layout.Pane(host);
-            new javafx.scene.Scene(room, 900, 400);
+            JavaFxTestSupport.themed(new javafx.scene.Scene(room, 900, 400));
             // Of the size it is given here, as a tab is of the size of its pane.
             host.setManaged(false);
             host.resize(900, 400);
@@ -790,7 +790,7 @@ public class MultiViewTabTest {
             javafx.scene.layout.Region host = (javafx.scene.layout.Region) tab.getContent();
             for (double width : new double[] {900, 160}) {
                 javafx.scene.layout.Pane room = new javafx.scene.layout.Pane(host);
-                javafx.scene.Scene scene = new javafx.scene.Scene(room, width, 400);
+                javafx.scene.Scene scene = JavaFxTestSupport.themed(new javafx.scene.Scene(room, width, 400));
                 scene.getStylesheets().add(MultiViewTab.class.getResource("styles.css").toExternalForm());
                 host.setManaged(false);
                 host.resize(width, 400);

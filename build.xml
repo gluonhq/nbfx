@@ -751,7 +751,7 @@ metabuild.hash=${nbfx.nbbuild.hash}
     </target>
 
     <target name="test" depends="bootstrap,-test-qa"
-            description="Run the unit tests of every nbfx module (-Dtest.modules=nbfx-platform/* to filter)">
+            description="Run the unit tests of every nbfx module (-Dtest.modules=nbfx-platform/* to filter; -Dtest.show.output=true to see output as it is printed)">
         <!-- Use the module build files, not bare directories: a stale empty module directory left
              in the sync overlay must not be picked up. Modules without test/unit/src no-op in their
              test-unit target, so this keeps the gate independent of a hand-maintained module list. -->
@@ -771,8 +771,12 @@ metabuild.hash=${nbfx.nbbuild.hash}
             <fileset dir="${nbfx.sub.dir}" includes="nbfx-*/*/build/test/unit/results/TEST-*.xml"/>
         </delete>
         <!-- Continue after a module failure; TestResults checks every module's XML and then fails. -->
+        <!-- What a test prints is in the log once, after its suite, and not as it is printed too
+             (patch 0030). To follow a test that hangs: -Dtest.show.output=true. -->
+        <property name="test.show.output" value="false"/>
         <subant buildpath="${nbfx.test.module.path}" target="test-unit" failonerror="false" inheritall="false">
             <property name="netbeans.dest.dir" location="${nbfx.sub.dir}/nbbuild/netbeans"/>
+            <property name="test.show.output" value="${test.show.output}"/>
         </subant>
         <exec executable="${java.home}/bin/java" failonerror="false" resultproperty="nbfx.test.results.result">
             <arg value="nbfx-tests/tools/TestResults.java"/>

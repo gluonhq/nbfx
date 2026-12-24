@@ -180,7 +180,7 @@ public class OutputOptionsPanelTest {
             OutputOptionsPanel panel = new OutputOptionsPanel(settings);
             // In a window, as the page follows the theme only there.
             StackPane window = new StackPane(panel.getComponent());
-            Scene scene = new Scene(window, 600, 500);
+            Scene scene = JavaFxTestSupport.themed(new Scene(window, 600, 500));
             panel.load();
             assertFalse("a colour picked can be dropped", panel.resetButton(ERROR).isDisable());
             assertTrue("a colour of the theme is not one picked", panel.resetButton(TEXT).isDisable());

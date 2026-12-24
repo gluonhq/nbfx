@@ -19,13 +19,20 @@
 package org.netbeans.modules.nbfx.test.fx;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import javafx.application.Platform;
+import javafx.collections.ListChangeListener;
+import javafx.collections.ObservableList;
+import javafx.scene.Scene;
 import javafx.stage.Window;
+import org.netbeans.api.nbfx.theme.ThemeManager;
+import org.openide.util.Lookup;
+import org.openide.util.lookup.Lookups;
 
 /**
  * Starts the headless JavaFX toolkit once per test JVM and runs tasks on the JavaFX thread.
@@ -36,6 +43,8 @@ import javafx.stage.Window;
 public final class JavaFxTestSupport {
 
     private static final AtomicBoolean FX_STARTED = new AtomicBoolean();
+    /** Whether the windows that tests show are given the theme. */
+    private static volatile boolean themed = true;
 
     private JavaFxTestSupport() {
     }
@@ -118,6 +127,35 @@ public final class JavaFxTestSupport {
         onFx(() -> List.copyOf(Window.getWindows()).forEach(Window::hide));
     }
 
+    /**
+     * Gives {@code scene} the theme, for a scene that a test lays out without showing it in a
+     * window: one shown in a window has it without asking. Called on the JavaFX thread. Does
+     * nothing where the test has no theme on its class path.
+     *
+     * @param <S>   the type of the scene
+     * @param scene the scene
+     * @return {@code scene}
+     */
+    public static <S extends Scene> S themed(S scene) {
+        try {
+            Themed.attach(scene);
+        } catch (LinkageError noThemeApi) {
+            // As for a window: nothing to give it.
+        }
+        return scene;
+    }
+
+    /**
+     * Whether the windows shown from now on are given the theme; they are unless a test says
+     * otherwise. For a test of what gives a window its theme, or of a window that is to have
+     * none: it turns this off before it shows its windows, and on again after itself.
+     *
+     * @param on whether windows are themed as they are shown
+     */
+    public static void setWindowsThemed(boolean on) {
+        themed = on;
+    }
+
     private static void ensureFxStarted() throws InterruptedException {
         if (FX_STARTED.compareAndSet(false, true)) {
             CountDownLatch latch = new CountDownLatch(1);
@@ -128,6 +166,69 @@ public final class JavaFxTestSupport {
             // Tests show and hide stages: hiding the last one must not shut the toolkit down, or
             // whatever a later test posts to the FX thread is dropped and the test times out.
             Platform.setImplicitExit(false);
+            onFx(JavaFxTestSupport::themeWindows);
+        }
+    }
+
+    /**
+     * Gives every window a test shows the theme, as the application gives it to its windows: the
+     * stylesheets of the modules only name the colours of the theme, and a scene without it logs
+     * a warning for each colour of each node it cannot resolve - thousands for one editor. A
+     * test that wants a theme of its own attaches it as before, over this one.
+     * <p>
+     * Where the test has no theme on its class path - the test of a module that has no use for
+     * one - windows are left as they are.
+     */
+    private static void themeWindows() {
+        try {
+            Themed.follow(Window.getWindows());
+        } catch (LinkageError noThemeApi) {
+            // Neither the theme API nor a lookup here: nothing to give the windows.
+        }
+    }
+
+    /** Apart, so that a test without the theme API on its class path never loads it. */
+    private static final class Themed {
+
+        private static void follow(ObservableList<Window> windows) {
+            // Asked for here, where their absence is expected, and not when a window is shown.
+            Objects.requireNonNull(ThemeManager.class.getName());
+            Objects.requireNonNull(Lookups.class.getName());
+            windows.forEach(Themed::theme);
+            windows.addListener((ListChangeListener<Window>) change -> {
+                while (change.next()) {
+                    change.getAddedSubList().forEach(Themed::theme);
+                }
+            });
+        }
+
+        /** Themes the scene of {@code window}, the one it has and the ones it is given. */
+        private static void theme(Window window) {
+            if (window.getProperties().putIfAbsent(Themed.class, Boolean.TRUE) != null) {
+                return;
+            }
+            window.sceneProperty().subscribe(scene -> {
+                if (scene != null && themed) {
+                    attach(scene);
+                }
+            });
+        }
+
+        private static void attach(Scene scene) {
+            ThemeManager manager = manager();
+            if (manager != null) {
+                manager.attach(scene);
+            }
+        }
+
+        /**
+         * The theme manager: the one of the default lookup, or - a test may have put services of
+         * its own in the place of that - the one registered on the class path.
+         */
+        private static ThemeManager manager() {
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            return manager != null ? manager
+                    : Lookups.metaInfServices(JavaFxTestSupport.class.getClassLoader()).lookup(ThemeManager.class);
         }
     }
 }

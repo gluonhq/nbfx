@@ -1354,7 +1354,7 @@ public class GitBrowserActionsTest {
                 pane.getStyleClass().add("git-commit");
                 pane.getStylesheets().add(GitBrowserActions.class.getResource("vcs.css").toExternalForm());
                 pane.setStyle("-fx-font-size: " + (i == 0 ? 13 : 26) + "px;");
-                new javafx.scene.Scene(pane, 800, 600);
+                JavaFxTestSupport.themed(new javafx.scene.Scene(pane, 800, 600));
                 pane.applyCss();
                 pane.layout();
                 heights[i] = list.view().getFixedCellSize();
