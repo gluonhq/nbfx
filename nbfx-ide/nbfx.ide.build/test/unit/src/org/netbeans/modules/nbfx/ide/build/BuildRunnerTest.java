@@ -41,6 +41,7 @@ import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.ConsoleRun;
 import org.netbeans.api.nbfx.output.OutputConsole;
 import org.netbeans.modules.nbfx.project.ui.api.BuildActionProvider;
+import org.netbeans.modules.nbfx.test.fx.EscapeSequenceVectors;
 import org.netbeans.modules.nbfx.project.ui.api.ProjectPropertiesDisplayer;
 import org.netbeans.modules.nbfx.project.ui.api.BuildOutput;
 import org.netbeans.modules.nbfx.project.ui.api.BuildProgress;
@@ -149,6 +150,17 @@ public class BuildRunnerTest {
     @After
     public void removeConsoles() {
         MockLookup.setInstances();
+    }
+
+    /**
+     * What a line is classified by is what the Output window shows of it: the lines both read,
+     * each by a reader of its own.
+     */
+    @Test
+    public void aLineIsReadAsTheOutputWindowShowsIt() {
+        for (EscapeSequenceVectors.Line line : EscapeSequenceVectors.lines()) {
+            assertEquals(line.what(), line.shown(), ProcessRunner.plain(line.written()));
+        }
     }
 
     /** The kind of a line is asked for by what the line says, not by how its tool coloured it. */
@@ -441,6 +453,21 @@ public class BuildRunnerTest {
                 RerunWith.arguments(" test --tests 'a b' ", "javafx.args=--mode dark\r\n\n  -Dstyle.color=never \n"));
         assertEquals(List.of("run"), RerunWith.arguments("run", ""));
         assertEquals(List.of(), RerunWith.arguments("", null));
+
+        // Nothing to run is not run, but by Ant, which has a default target.
+        assertTrue(RerunWith.runs("maven", "clean verify"));
+        assertFalse(RerunWith.runs("maven", ""));
+        assertFalse(RerunWith.runs("gradle", "   "));
+        assertFalse(RerunWith.runs(null, null));
+        assertTrue(RerunWith.runs("ant", ""));
+        // The properties are -D for every tool: system properties, as Gradle calls them.
+        assertEquals("Properties:", RerunWith.message("RerunWith.properties", "maven"));
+        assertEquals("System Properties:", RerunWith.message("RerunWith.properties", "gradle"));
+        assertEquals("Properties:", RerunWith.message("RerunWith.properties", null));
+        assertEquals("Tasks:", RerunWith.message("RerunWith.command", "gradle"));
+        assertEquals("Command:", RerunWith.message("RerunWith.command", "make"));
+        assertEquals("Nothing to run: enter at least one goal", RerunWith.message("RerunWith.empty", "maven"));
+        assertEquals("Nothing to run: enter at least one word", RerunWith.message("RerunWith.empty", "make"));
     }
 
     /** The tool of a build, for the words of the dialog, is that of its project type, or else of its marker files. */
@@ -531,6 +558,23 @@ public class BuildRunnerTest {
         assertNotNull(settings);
         settings.run();
         assertEquals(List.of(dir), shown);
+
+        // Where there are none to show, as in a folder that is no project, there is no action.
+        Path project = dir.resolve("project");
+        MockLookup.setInstances(new ProjectPropertiesDisplayer() {
+            @Override
+            public void show(Path at) {
+                shown.add(at);
+            }
+
+            @Override
+            public boolean canShow(Path at) {
+                return at.equals(project);
+            }
+        });
+        assertNull(provider.settings(dir));
+        assertNotNull(provider.settings(project));
+        assertEquals("asking shows nothing", List.of(dir), shown);
     }
 
     /** Closing a project takes the re-run actions of the builds under its folder away. */

@@ -27,6 +27,11 @@
     -fx-prompt-text-fill: -nbfx-text-faint;
 }
 
+/* Why OK waits for a command. */
+.rerun-with .rerun-with-hint {
+    -fx-text-fill: -nbfx-danger;
+}
+
 .rerun-with .text-area:focused {
     -fx-background-color: -nbfx-accent, -nbfx-surface;
 }

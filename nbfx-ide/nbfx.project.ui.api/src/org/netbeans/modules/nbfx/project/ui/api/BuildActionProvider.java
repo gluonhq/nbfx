@@ -140,6 +140,6 @@ public interface BuildActionProvider {
      */
     default Runnable settings(Path dir) {
         ProjectPropertiesDisplayer displayer = Lookup.getDefault().lookup(ProjectPropertiesDisplayer.class);
-        return displayer == null || dir == null ? null : () -> displayer.show(dir);
+        return displayer == null || dir == null || !displayer.canShow(dir) ? null : () -> displayer.show(dir);
     }
 }

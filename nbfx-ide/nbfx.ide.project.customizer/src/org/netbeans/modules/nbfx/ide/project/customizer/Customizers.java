@@ -50,14 +50,20 @@ public final class Customizers {
     }
 
     /**
-     * One panel for each id, in the order of {@code panels}: of two with the same id the later one
-     * stays, where it is. So a project type that has a category of its own for an id - its
-     * <em>General</em>, at its own position - takes the place of the type-agnostic one, which
-     * comes first, and the category is not listed twice.
+     * One panel for each id, in the order of {@code panels}: of two with the same id, the one of
+     * a project type - with a {@link CustomizerPanel#projectTypeId() type id} - stays and the
+     * type-agnostic one goes, whichever comes first; of two of the same sort the later one stays.
+     * The one that stays is where it was in the order. So a project type that has a category of
+     * its own for an id - its <em>General</em> - takes the place of the type-agnostic one
+     * wherever each is positioned, and the category is not listed twice.
      */
     static List<CustomizerPanel> distinct(List<CustomizerPanel> panels) {
         Map<String, CustomizerPanel> byId = new LinkedHashMap<>();
         for (CustomizerPanel panel : panels) {
+            CustomizerPanel there = byId.get(panel.id());
+            if (there != null && there.projectTypeId() != null && panel.projectTypeId() == null) {
+                continue;
+            }
             byId.remove(panel.id());
             byId.put(panel.id(), panel);
         }

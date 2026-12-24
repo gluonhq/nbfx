@@ -266,6 +266,65 @@ public class OutputViewTest {
     }
 
     /**
+     * The matches follow what changes under them without a new search: the lines that go from
+     * the start move the ones left, and what is being typed is looked in as it is typed. The
+     * same filter set again looks at nothing.
+     */
+    @Test
+    public void theMatchesFollowTheLinesThatGoAndWhatIsBeingTyped() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleTextModel model = new ConsoleTextModel();
+            AtomicInteger changes = new AtomicInteger();
+            model.setOnMatchesChanged(changes::incrementAndGet);
+            StringBuilder lines = new StringBuilder();
+            for (int i = 0; i < 300; i++) {
+                lines.append(i == 250 ? "needle\n" : "hay\n");
+            }
+            model.append(lines.toString(), OutputKind.NORMAL);
+            model.setFind(Pattern.compile("needle"));
+            assertEquals(List.of(new ConsoleTextModel.Match(250, 0, 6)), model.matches());
+            model.setCurrentMatch(model.matches().get(0));
+
+            // No match is among the lines that go, and the one there is has another paragraph.
+            model.limitLines(100);
+            assertEquals(101, model.size());
+            assertEquals(List.of(new ConsoleTextModel.Match(50, 0, 6)), model.matches());
+            assertEquals(new ConsoleTextModel.Match(50, 0, 6), model.currentMatch());
+            assertEquals("told, as the match moved", 1, changes.get());
+
+            // What is being typed, at the end of the last line.
+            int last = model.size() - 1;
+            model.setInput("a nee");
+            assertEquals(1, model.matches().size());
+            assertEquals(1, changes.get());
+            model.setInput("a needle");
+            assertEquals(List.of(new ConsoleTextModel.Match(50, 0, 6), new ConsoleTextModel.Match(last, 2, 8)),
+                    model.matches());
+            assertEquals(2, changes.get());
+            model.setCurrentMatch(model.matches().get(1));
+            model.setInput("a needl");
+            assertEquals(1, model.matches().size());
+            assertNull("the match that went is not the current one", model.currentMatch());
+            assertEquals(3, changes.get());
+            model.setInput("");
+            assertEquals(3, changes.get());
+
+            // The same filter again: the lines shown are not looked at again, nor is the view told.
+            model.setFilter(Pattern.compile("needle", Pattern.CASE_INSENSITIVE));
+            int told = changes.get();
+            AtomicInteger shown = new AtomicInteger();
+            model.addListener(change -> shown.incrementAndGet());
+            model.setFilter(Pattern.compile("needle", Pattern.CASE_INSENSITIVE));
+            assertEquals(told, changes.get());
+            assertEquals(0, shown.get());
+            model.setFilter(Pattern.compile("needle"));
+            assertEquals("other flags are another filter", told + 1, changes.get());
+            assertTrue(shown.get() > 0);
+            return null;
+        });
+    }
+
+    /**
      * The find bar of a console: the key of Find opens it, what is typed is selected where it is
      * found, the keys go from match to match around the ends, and Esc closes it.
      */
@@ -345,6 +404,19 @@ public class OutputViewTest {
                 Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.F3, false, false, false, false));
                 assertTrue(bar.isOpen());
                 assertEquals(3, pane.textModel().matches().size());
+                assertEquals("and goes to the next match from the caret", TextPos.ofLeading(1, 0), area.getSelection().getMin());
+
+                // With the selection on a match, it goes on from it in the direction asked.
+                bar.close();
+                assertEquals(TextPos.ofLeading(1, 0), area.getSelection().getMin());
+                bar.findNext();
+                assertTrue(bar.isOpen());
+                assertEquals("the next one, and not the one selected again", TextPos.ofLeading(2, 0), area.getSelection().getMin());
+                bar.close();
+                bar.findPrevious();
+                assertTrue(bar.isOpen());
+                assertEquals(TextPos.ofLeading(1, 0), area.getSelection().getMin());
+                assertEquals("1 of 3 matches", bar.counterText());
 
                 // Find on a selection of one line looks for it.
                 area.select(TextPos.ofLeading(0, 0), TextPos.ofLeading(0, 9));
@@ -849,6 +921,60 @@ public class OutputViewTest {
                 run.startRun(null, first::add);
                 assertEquals("the pane is told of no run any more", "k", model.input());
             } finally {
+                stage.hide();
+            }
+            return null;
+        });
+    }
+
+    /**
+     * What takes the input of a run is the run's, and may fail: the failure stays there, out of
+     * the event loop, and the console goes on taking what is typed.
+     */
+    @Test
+    public void aRunWhoseInputFailsLeavesTheConsoleAsItIs() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleRegistry output = new ConsoleRegistry();
+            OutputView view = new OutputView(output, new OutputSettings());
+            Stage stage = new Stage();
+            stage.setScene(themed(new Scene(view, 600, 300)));
+            stage.show();
+            Thread.UncaughtExceptionHandler handler = Thread.currentThread().getUncaughtExceptionHandler();
+            List<Throwable> uncaught = new ArrayList<>();
+            Thread.currentThread().setUncaughtExceptionHandler((thread, thrown) -> uncaught.add(thrown));
+            try {
+                ConsolePanel run = output.console("Run");
+                ConsolePane pane = (ConsolePane) view.tabs().getTabs().get(0).getContent();
+                RichTextArea area = pane.textArea();
+                List<String> asked = new ArrayList<>();
+                run.startRun(null, new ConsoleInput() {
+                    @Override
+                    public void write(String text) {
+                        asked.add(text);
+                        throw new IllegalStateException("the process went");
+                    }
+
+                    @Override
+                    public void end() {
+                        asked.add("<end>");
+                        throw new IllegalStateException("closed already");
+                    }
+                });
+
+                type(area, "a");
+                Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ENTER, false, false, false, false));
+                assertEquals(List.of("a\n"), asked);
+                assertEquals("entered, as far as the console goes", "a\n", run.text());
+                assertEquals("", pane.textModel().input());
+                Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.D, false, true, false, false));
+                assertEquals(List.of("a\n", "<end>"), asked);
+
+                // The console goes on: what is typed next is taken as before.
+                type(area, "b");
+                assertEquals("b", pane.textModel().input());
+                assertEquals("nothing got out to the event loop", List.of(), uncaught);
+            } finally {
+                Thread.currentThread().setUncaughtExceptionHandler(handler);
                 stage.hide();
             }
             return null;

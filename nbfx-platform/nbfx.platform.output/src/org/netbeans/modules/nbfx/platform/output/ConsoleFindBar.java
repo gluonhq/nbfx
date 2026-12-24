@@ -170,11 +170,13 @@ final class ConsoleFindBar extends HBox {
         area.requestFocus();
     }
 
-    /** Goes to the match after the selection, the first one from the last; opens the bar when it is closed. */
+    /**
+     * Goes to the match after the selection, the first one from the last. A closed bar is opened
+     * first, on what was looked for last: the match is the next one from the selection then too,
+     * and not the one the selection may already be.
+     */
     void findNext() {
-        if (reopened()) {
-            return;
-        }
+        reopen();
         List<Match> matches = text.matches();
         if (matches.isEmpty()) {
             return;
@@ -190,11 +192,9 @@ final class ConsoleFindBar extends HBox {
         select(found);
     }
 
-    /** Goes to the match before the selection, the last one from the first; opens the bar when it is closed. */
+    /** Goes to the match before the selection, the last one from the first; a closed bar is opened first, as for the next. */
     void findPrevious() {
-        if (reopened()) {
-            return;
-        }
+        reopen();
         List<Match> matches = text.matches();
         if (matches.isEmpty()) {
             return;
@@ -211,15 +211,14 @@ final class ConsoleFindBar extends HBox {
         select(found);
     }
 
-    /** Opens the bar when it is closed, on what was looked for last, at its match from the selection. */
-    private boolean reopened() {
+    /** Opens the bar when it is closed, on what was looked for last; the selection is left where it is. */
+    private void reopen() {
         if (isOpen()) {
-            return false;
+            return;
         }
         setManaged(true);
         setVisible(true);
-        search();
-        return true;
+        search(false);
     }
 
     /**
@@ -227,6 +226,11 @@ final class ConsoleFindBar extends HBox {
      * the selection starts: the match grows with what is typed, and does not jump to the next.
      */
     private void search() {
+        search(true);
+    }
+
+    /** Looks for what the field has; with {@code select}, goes to its first match from where the selection starts. */
+    private void search(boolean select) {
         if (!isOpen()) {
             return;
         }
@@ -244,7 +248,7 @@ final class ConsoleFindBar extends HBox {
         TextPos from = area.getSelection() == null ? TextPos.ZERO : area.getSelection().getMin();
         text.setFind(pattern);
         List<Match> matches = text.matches();
-        if (!matches.isEmpty()) {
+        if (select && !matches.isEmpty()) {
             Match found = matches.get(0);
             for (Match match : matches) {
                 if (compare(match.line(), match.start(), from) >= 0) {
