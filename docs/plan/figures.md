@@ -12,7 +12,7 @@ Every number the plan states is derived here from the tree. Regenerate with
 | of those, subtree exports (`<subpackages>`) | 15 |
 | modules with `arch.xml` | 28 |
 | modules with `apichanges.xml` | 23 |
-| distinct `OpenIDE-Module-Specification-Version` values | 12: 1.0, 1.1, 1.13, 1.14, 1.16, 1.2, 1.3, 1.31, 1.4, 1.5, 1.7, 2.10 |
+| distinct `OpenIDE-Module-Specification-Version` values | 12: 1.0, 1.1, 1.13, 1.15, 1.16, 1.2, 1.3, 1.31, 1.4, 1.5, 1.7, 2.10 |
 | public `Fx*` types (total) | 4 |
 | public `Fx*` types in exporting modules | 0 |
 | files constructing TreeView/TreeTableView/TableView/ListView | 33 |
