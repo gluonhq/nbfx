@@ -140,6 +140,7 @@ hooks.
 | `0012-ignored-binaries` | `nbbuild/antsrc/…/extlibs/ignored-binaries` | allow the bundled JavaFX jars **and native libs** |
 | `0013-rat-exclusions` | `nbbuild/rat-exclusions.txt` | exclude the nbfx dirs from Rat |
 | `0020-javadoc` (optional) | `nbbuild/build.properties`, `nbbuild/javadoctools/*` | `com.gluonhq.*` javadoc entries |
+| `0030-test-output` | `nbbuild/templates/common.xml` | `test.show.output` (default `true`, as upstream): whether a unit test's output is shown as it is printed, besides after its suite |
 
 Patch hygiene: the submodule is pinned; `ant patches` applies with `git apply --3way` and stamps the
 revision. `ant patches-check` verifies every patch still applies, and `ant update-upstream` bumps the
@@ -192,7 +193,10 @@ Any property can be overridden with `-Dname=value` (e.g. `-Dnbfx.overlay=symlink
 headless test properties as the module tests. All modules run even after a failure; `TestResults` then
 checks every module's JUnit XML and fails once at the end, so CI can upload the complete result set.
 Narrow the run for the local loop with `-Dtest.modules=nbfx-platform/*` or
-`-Dtest.modules=nbfx-ide/*`. The IDE's headless scenario is part of this suite (it lives in `ide.workbench`; the launcher is now in
+`-Dtest.modules=nbfx-ide/*`. What a test prints is in the log once, after its suite; to see it as it is
+printed - to follow a test that hangs - add `-Dtest.show.output=true`, and it is there twice. Windows
+shown by a test that uses `JavaFxTestSupport` have the theme, as those of the application; a scene
+laid out without a window takes it with `JavaFxTestSupport.themed(scene)`. The IDE's headless scenario is part of this suite (it lives in `ide.workbench`; the launcher is now in
 the platform). `ant platform-test` runs the platform modules only; `ant appshell-conformance` runs the
 platform-only fixture separately.
 

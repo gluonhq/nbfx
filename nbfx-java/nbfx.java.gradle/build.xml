@@ -19,5 +19,6 @@
 
 -->
 <project basedir="." default="build" name="nbfx-java/nbfx.java.gradle">
+    <property file="../../nbfx-tests/test-suite.properties"/>
     <import file="../../nbbuild/templates/projectized.xml"/>
 </project>

@@ -851,7 +851,7 @@ public class DiffPaneEditorsTest {
             javafx.scene.layout.Region root = (javafx.scene.layout.Region) panel.getNode();
             javafx.scene.Node label = root.lookup(".diff-placeholder");
             // In a scene, so that the label has the skin it is measured by.
-            new javafx.scene.Scene(new javafx.scene.layout.StackPane(root), 600, 400);
+            JavaFxTestSupport.themed(new javafx.scene.Scene(new javafx.scene.layout.StackPane(root), 600, 400));
             root.applyCss();
             // Nothing said yet: no label that is empty, and none that takes room.
             assertNull(panel.message());

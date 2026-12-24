@@ -236,7 +236,7 @@ public class ShellToolBarsTest {
                 assertEquals(11, tools.size());
 
                 javafx.scene.layout.Pane room = new javafx.scene.layout.Pane(container);
-                javafx.scene.Scene scene = new javafx.scene.Scene(room, 1200, 200);
+                javafx.scene.Scene scene = JavaFxTestSupport.themed(new javafx.scene.Scene(room, 1200, 200));
                 scene.getStylesheets().add(ShellToolBars.class.getResource("styles.css").toExternalForm());
                 container.setManaged(false);
                 container.resize(1200, 60);
@@ -443,7 +443,7 @@ public class ShellToolBarsTest {
             // As a window has them: below the menu bar, over the rest.
             javafx.scene.layout.BorderPane window = new javafx.scene.layout.BorderPane(center);
             window.setTop(new javafx.scene.layout.VBox(new javafx.scene.control.MenuBar(), container));
-            new javafx.scene.Scene(window, 1200, 400);
+            JavaFxTestSupport.themed(new javafx.scene.Scene(window, 1200, 400));
             window.resize(1200, 400);
             window.applyCss();
             window.layout();
@@ -567,7 +567,8 @@ public class ShellToolBarsTest {
 
     private static ToolBarContainer container(ToolBar... bars) {
         ToolBarContainer container = new ToolBarContainer(bars);
-        javafx.scene.Scene scene = new javafx.scene.Scene(new javafx.scene.layout.Pane(container), 1200, 200);
+        javafx.scene.Scene scene = JavaFxTestSupport.themed(
+                new javafx.scene.Scene(new javafx.scene.layout.Pane(container), 1200, 200));
         scene.getStylesheets().add(ShellToolBars.class.getResource("styles.css").toExternalForm());
         container.setManaged(false);
         return container;

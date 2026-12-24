@@ -35,6 +35,7 @@ import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 import org.netbeans.api.nbfx.theme.ThemeMode;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
@@ -153,10 +154,19 @@ public class NbfxThemeInstallTest {
         }
     }
 
+    /** What themes a window is what is tested here: the windows of these tests are given no theme as they are shown. */
+    @Before
+    public void leaveWindowsToTheInstallation() {
+        unthemed = JavaFxTestSupport.windowsUnthemed();
+    }
+
+    private JavaFxTestSupport.Unthemed unthemed;
+
     @After
     public void tearDown() throws InterruptedException {
         NbfxTheme.dispose();
         JavaFxTestSupport.hideWindows();
+        unthemed.close();
         NbPreferences.forModule(NbfxTheme.class).remove("themeMode");
     }
 
