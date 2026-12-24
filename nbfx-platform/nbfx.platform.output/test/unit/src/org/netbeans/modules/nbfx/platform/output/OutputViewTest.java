@@ -928,6 +928,60 @@ public class OutputViewTest {
     }
 
     /**
+     * What takes the input of a run is the run's, and may fail: the failure stays there, out of
+     * the event loop, and the console goes on taking what is typed.
+     */
+    @Test
+    public void aRunWhoseInputFailsLeavesTheConsoleAsItIs() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleRegistry output = new ConsoleRegistry();
+            OutputView view = new OutputView(output, new OutputSettings());
+            Stage stage = new Stage();
+            stage.setScene(themed(new Scene(view, 600, 300)));
+            stage.show();
+            Thread.UncaughtExceptionHandler handler = Thread.currentThread().getUncaughtExceptionHandler();
+            List<Throwable> uncaught = new ArrayList<>();
+            Thread.currentThread().setUncaughtExceptionHandler((thread, thrown) -> uncaught.add(thrown));
+            try {
+                ConsolePanel run = output.console("Run");
+                ConsolePane pane = (ConsolePane) view.tabs().getTabs().get(0).getContent();
+                RichTextArea area = pane.textArea();
+                List<String> asked = new ArrayList<>();
+                run.startRun(null, new ConsoleInput() {
+                    @Override
+                    public void write(String text) {
+                        asked.add(text);
+                        throw new IllegalStateException("the process went");
+                    }
+
+                    @Override
+                    public void end() {
+                        asked.add("<end>");
+                        throw new IllegalStateException("closed already");
+                    }
+                });
+
+                type(area, "a");
+                Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ENTER, false, false, false, false));
+                assertEquals(List.of("a\n"), asked);
+                assertEquals("entered, as far as the console goes", "a\n", run.text());
+                assertEquals("", pane.textModel().input());
+                Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.D, false, true, false, false));
+                assertEquals(List.of("a\n", "<end>"), asked);
+
+                // The console goes on: what is typed next is taken as before.
+                type(area, "b");
+                assertEquals("b", pane.textModel().input());
+                assertEquals("nothing got out to the event loop", List.of(), uncaught);
+            } finally {
+                Thread.currentThread().setUncaughtExceptionHandler(handler);
+                stage.hide();
+            }
+            return null;
+        });
+    }
+
+    /**
      * While a run reads input, what is typed in the text of its console is shown at its end,
      * where it is edited, and Enter gives it to the run and, as input, to the console. Without
      * such a run the console takes no input.

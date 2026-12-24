@@ -316,7 +316,20 @@ final class ConsolePane extends StackPane {
         text.setInput("");
         area.select(text.end());
         console.append(line, OutputKind.INPUT);
-        input.write(line);
+        hand(() -> input.write(line));
+    }
+
+    /**
+     * Hands the run its input, or the end of it: what takes it is the run's own and may fail -
+     * a process that went, a stream that was closed -, which is logged, as a link that fails
+     * to open is, and is not an error of the Output window. The console goes on.
+     */
+    private static void hand(Runnable toTheRun) {
+        try {
+            toTheRun.run();
+        } catch (RuntimeException ex) {
+            Logger.getLogger(ConsolePane.class.getName()).log(Level.WARNING, "The input of a run failed to take it", ex);
+        }
     }
 
     /**
@@ -358,7 +371,7 @@ final class ConsolePane extends StackPane {
             if (!pending.isEmpty()) {
                 return false;
             }
-            input.end();
+            hand(input::end);
         } else if (event.isShortcutDown() || event.isAltDown() || event.isMetaDown() || event.isControlDown()) {
             return false;
         } else if (event.getCode() == KeyCode.ENTER) {
