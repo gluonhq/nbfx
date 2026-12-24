@@ -164,6 +164,10 @@ public class SourceLinksTest {
         assertNull(SourceLinks.find("see file://elsewhere" + foo + ":3\n", dir));
         assertNull(SourceLinks.find("see FILE://Elsewhere" + spaced + ":1\n", dir));
         assertNull(SourceLinks.fileOf("file://elsewhere" + foo));
+        // A path of this machine after the file of another is a link as any other.
+        assertPlace("compare file://elsewhere/share/x with " + foo + ":3\n", foo + ":3", foo, 3, 0);
+        assertPlace("compare file://elsewhere/share/x with file://" + foo + ":3\n", "file://" + foo + ":3", foo, 3, 0);
+        assertPlace("compare file://elsewhere/share/x with " + spaced + ":1\n", spaced + ":1", spaced, 1, 0);
         // The scheme is written in either case.
         assertPlace("see FILE://" + spaced.toString().replace(" ", "%20") + ":1\n",
                 "FILE://" + spaced.toString().replace(" ", "%20") + ":1", spaced, 1, 0);
