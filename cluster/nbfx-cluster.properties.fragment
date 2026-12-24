@@ -57,6 +57,7 @@ nb.cluster.nbfx-platform=\
         nbfx.api.dialogs,\
         nbfx.api.docking,\
         nbfx.api.editor,\
+        nbfx.api.execution,\
         nbfx.api.language,\
         nbfx.api.layer,\
         nbfx.api.layout,\
@@ -77,6 +78,7 @@ nb.cluster.nbfx-platform=\
         nbfx.platform.content,\
         nbfx.platform.docking,\
         nbfx.platform.editor,\
+        nbfx.platform.execution,\
         nbfx.platform.launcher,\
         nbfx.platform.macos,\
         nbfx.platform.menus,\
