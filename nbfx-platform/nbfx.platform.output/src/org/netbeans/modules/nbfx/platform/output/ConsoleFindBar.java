@@ -124,6 +124,11 @@ final class ConsoleFindBar extends HBox {
         return isVisible();
     }
 
+    /** Forgets what was typed and waits: the pane of the bar is going, and nothing is to be done in it later. */
+    void dispose() {
+        typing.cancel();
+    }
+
     /** Whether what was typed is not looked for yet: in a long output it is when the typing pauses. */
     boolean isTypingPending() {
         return typing.isWaiting();
@@ -158,8 +163,9 @@ final class ConsoleFindBar extends HBox {
         setManaged(true);
         setVisible(true);
         if (selected != null && !selected.equals(field.getText())) {
-            // Looked for as it is set.
+            // Looked for as it is set: at once, as it was asked for and not typed.
             field.setText(selected);
+            typing.settle();
         } else if (!wasOpen) {
             search();
         }

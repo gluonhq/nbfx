@@ -158,6 +158,9 @@ final class ConsolePane extends StackPane {
 
     /** Stops following the console and the shared settings; called when the tab goes away. */
     void dispose() {
+        // What was typed in a bar a moment ago is not looked for in a pane that is gone.
+        findBar.dispose();
+        filterBar.dispose();
         OutputCommands.deactivate(this);
         console.detach();
         runSubscription.unsubscribe();

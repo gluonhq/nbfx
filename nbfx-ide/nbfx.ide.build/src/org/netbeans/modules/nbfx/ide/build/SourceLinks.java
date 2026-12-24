@@ -99,7 +99,10 @@ final class SourceLinks {
      * Whether a path is a file, and where the source of a class is, as found out a moment ago:
      * the lines of a build ask the same again and again - every warning of a file, every frame
      * of a stack trace that repeats - and each asking is a look at the disk, on the thread that
-     * reads the output. Good for a short while, as a build writes files too.
+     * reads the output. Good for a short while, as a build writes files too: for that while a
+     * file the build has just written is no link yet, and one it has just deleted still is -
+     * followed, it opens nothing - and a class that had no source has none, until the answer is
+     * old or the open projects change.
      */
     private static final int RECENT_ANSWERS = 512;
     private static final long RECENT_MILLIS = 2_000;

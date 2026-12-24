@@ -487,13 +487,60 @@ public class OutputViewTest {
                 assertEquals(1, model.matches().size());
                 assertEquals(TextPos.ofLeading(3000, 0), pane.textArea().getSelection().getMin());
 
-                // An output of a usual length is looked in at each key.
-                run.clear();
+                // Enter in the filter bar goes on to the lines of what was typed, not of what was.
+                find.close();
+                pane.filter();
+                filter.field().setText("needle 4");
+                assertTrue(filter.isTypingPending());
+                Event.fireEvent(filter.field(), new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ENTER,
+                        false, false, false, false));
+                assertFalse(filter.isTypingPending());
+                assertEquals(1, model.shownLineCount());
+                filter.close();
+                // Find opened on what is selected looks for it at once: it was asked for, not typed.
+                pane.textArea().select(TextPos.ofLeading(2000, 0), TextPos.ofLeading(2000, 6));
+                find.open();
+                assertEquals("needle", find.field().getText());
+                assertFalse(find.isTypingPending());
+                assertEquals(6, model.matches().size());
+                // A pane that goes does nothing later for what was typed in its bars.
+                find.field().setText("hay");
+                assertTrue(find.isTypingPending());
+                pane.dispose();
+                assertFalse(find.isTypingPending());
+                pause(3 * (int) TypingPause.PAUSE.toMillis());
+                assertEquals(6, model.matches().size());
+            } finally {
+                stage.hide();
+            }
+            return null;
+        });
+    }
+
+    /** An output of a usual length is looked in at each key, as it always was. */
+    @Test
+    public void inAnOutputOfAUsualLengthTheBarsDoNotWait() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleRegistry output = new ConsoleRegistry();
+            OutputView view = new OutputView(output, new OutputSettings());
+            Stage stage = new Stage();
+            stage.setScene(themed(new Scene(view, 600, 300)));
+            stage.show();
+            try {
+                ConsolePanel run = output.console("Run");
                 run.append("needle\n");
+                ConsolePane pane = (ConsolePane) view.tabs().getTabs().get(0).getContent();
                 pause(300);
+                ConsoleFindBar find = pane.findBar();
+                find.open();
                 find.field().setText("need");
                 assertFalse(find.isTypingPending());
-                assertEquals(1, model.matches().size());
+                assertEquals(1, pane.textModel().matches().size());
+                ConsoleFilterBar filter = pane.filterBar();
+                pane.filter();
+                filter.field().setText("hay");
+                assertFalse(filter.isTypingPending());
+                assertEquals(0, pane.textModel().shownLineCount());
             } finally {
                 stage.hide();
             }

@@ -143,6 +143,11 @@ final class ConsoleFilterBar extends HBox {
         area.requestFocus();
     }
 
+    /** Forgets what was typed and waits: the pane of the bar is going, and nothing is to be done in it later. */
+    void dispose() {
+        typing.cancel();
+    }
+
     /** Whether what was typed is not the filter yet: in a long output it is when the typing pauses. */
     boolean isTypingPending() {
         return typing.isWaiting();
@@ -193,7 +198,9 @@ final class ConsoleFilterBar extends HBox {
         if (event.getCode() == KeyCode.ESCAPE) {
             close();
         } else if (event.getCode() == KeyCode.ENTER) {
-            // The lines are there already: on to them.
+            // On to the lines, which are those of what was typed: not of what was, to change
+            // under the user when the typing has paused.
+            typing.settle();
             area.requestFocus();
         } else {
             return;

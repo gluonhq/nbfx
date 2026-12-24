@@ -96,6 +96,29 @@ public class DebugOutputTest {
         pump.join(TimeUnit.SECONDS.toMillis(20));
         assertEquals("Hello\nName: Duke\n", console.text());
 
+        // A carriage return alone ends a line, also the one the output ends with, and where
+        // what is read is cut between it and its line feed there is one line break.
+        Console progress = new Console();
+        DebugSession.pump(new StringReader("10%\r20%\r\n30%\r"), progress);
+        assertEquals("10%\n20%\n30%\n", progress.text());
+        Console cut = new Console();
+        java.util.Iterator<String> pieces = java.util.List.of("a\r", "\nb\r", "c").iterator();
+        DebugSession.pump(new java.io.Reader() {
+            @Override
+            public int read(char[] chars, int offset, int length) {
+                if (!pieces.hasNext()) {
+                    return -1;
+                }
+                String piece = pieces.next();
+                piece.getChars(0, piece.length(), chars, offset);
+                return piece.length();
+            }
+
+            @Override
+            public void close() {
+            }
+        }, cut);
+        assertEquals("a\nb\nc", cut.text());
         // With no console the output is read to its end all the same.
         DebugSession.pump(new StringReader("nobody reads this\n"), null);
     }

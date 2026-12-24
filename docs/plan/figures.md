@@ -18,7 +18,7 @@ Every number the plan states is derived here from the tree. Regenerate with
 | files constructing TreeView/TreeTableView/TableView/ListView | 33 |
 | files mentioning a TreeView/TreeTableView/TableView/ListView | 44 |
 | `.subscribe(` call sites | 235 |
-| files mentioning `dispose()` | 86 |
+| files mentioning `dispose()` | 88 |
 | modules importing `org.netbeans.api.java.source` | 5: nbfx.java.editor, nbfx.java.model, nbfx.java.navigation, nbfx.java.navigation.structure, nbfx.java.usages |
 | files importing `org.netbeans.api.java.source` | 47 |
 | files touching the Java semantic surface (`java.source`, `api.java.*`, `com.sun.source`, `libs.javacapi`) | 63 |
