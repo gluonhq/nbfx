@@ -21,6 +21,8 @@ package org.netbeans.modules.nbfx.ide.debug;
 import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.OutputConsole;
 import java.io.BufferedReader;
+import java.io.Reader;
+import java.io.Writer;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -328,20 +330,79 @@ public final class DebugSession {
     }
 
     private static void startPump(BufferedReader reader, ConsolePanel console) {
-        Thread thread = new Thread(() -> {
-            try {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    if (console != null) {
-                        console.append(line + "\n");
-                    }
-                }
-            } catch (IOException ex) {
-                LOG.log(Level.FINE, "Debuggee output ended", ex);
-            }
-        }, "nbfx-debug-output");
+        Thread thread = new Thread(() -> pump(reader, console), "nbfx-debug-output");
         thread.setDaemon(true);
         thread.start();
+    }
+
+    /**
+     * Gives {@code console} what the debuggee writes, until it writes no more: through a writer
+     * of the console, as any stream is given to one. The text is there as it is written, and
+     * not a line at a time - a question the debuggee asks, with no line break after it, shows.
+     * Without a console the output is read all the same: a process whose output nobody reads
+     * stops when its buffer is full.
+     * <p>
+     * A carriage return alone ends a line, as it did when the output was read a line at a
+     * time: what a debuggee writes over itself with - a progress, {@code 10%\r20%} - is one
+     * line after another here, where a console has no line to write over.
+     * <p>
+     * The writer holds the console for as long as the debuggee writes: closed in the Output
+     * window meanwhile, the console still takes what comes, as it did when it was appended to.
+     */
+    static void pump(Reader reader, ConsolePanel console) {
+        try (Writer lines = new LineBreaks(console == null ? Writer.nullWriter() : console.writer())) {
+            reader.transferTo(lines);
+        } catch (IOException ex) {
+            LOG.log(Level.FINE, "Debuggee output ended", ex);
+        }
+    }
+
+    /**
+     * Writes a carriage return that no line feed follows as a line feed, and the rest as it is:
+     * a writer of a console drops every carriage return, which is right for the one of a
+     * {@code \r\n} and joins what a lone one separates. Closing it flushes and leaves the
+     * writer it writes to open.
+     */
+    private static final class LineBreaks extends Writer {
+
+        private final Writer out;
+        /** Whether the last character was a carriage return, not written yet: a line feed may follow. */
+        private boolean returned;
+
+        LineBreaks(Writer out) {
+            this.out = out;
+        }
+
+        @Override
+        public void write(char[] chars, int offset, int length) throws IOException {
+            StringBuilder text = new StringBuilder(length + 1);
+            for (int i = offset; i < offset + length; i++) {
+                char c = chars[i];
+                if (returned && c != '\n') {
+                    text.append('\n');
+                }
+                returned = c == '\r';
+                if (!returned) {
+                    text.append(c);
+                }
+            }
+            out.write(text.toString());
+        }
+
+        @Override
+        public void flush() throws IOException {
+            out.flush();
+        }
+
+        /** The carriage return the output ended with, if it did, ends its line. */
+        @Override
+        public void close() throws IOException {
+            if (returned) {
+                returned = false;
+                out.write('\n');
+            }
+            out.flush();
+        }
     }
 
     private static ConsolePanel console(LaunchRequest request) {

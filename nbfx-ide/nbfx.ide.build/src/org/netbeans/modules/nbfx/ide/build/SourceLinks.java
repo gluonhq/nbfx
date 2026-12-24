@@ -30,8 +30,6 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Comparator;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import java.util.logging.Level;
@@ -98,8 +96,23 @@ final class SourceLinks {
     /** The most places a relative path with spaces is looked for from, the nearest to its end: each is a look at the disk. */
     private static final int MAX_STARTS = 12;
 
-    /** The most to wait for the JavaFX thread to give the open projects, the first time they are asked for. */
-    private static final long PROJECTS_WAIT_MILLIS = 2_000;
+    /**
+     * Whether a path is a file, and where the source of a class is, as found out a moment ago:
+     * the lines of a build ask the same again and again - every warning of a file, every frame
+     * of a stack trace that repeats - and each asking is a look at the disk, on the thread that
+     * reads the output. Good for a short while, as a build writes files too: for that while a
+     * file the build has just written is no link yet, and one it has just deleted still is -
+     * followed, it opens nothing - and a class that had no source has none, until the answer is
+     * old or the open projects change.
+     */
+    private static final int RECENT_ANSWERS = 512;
+    private static final long RECENT_MILLIS = 2_000;
+    private static final Recent<Path, Boolean> FILES = new Recent<>(RECENT_ANSWERS, RECENT_MILLIS);
+    private static final Recent<Frame, Path> SOURCES = new Recent<>(RECENT_ANSWERS, RECENT_MILLIS);
+
+    /** The source asked for of a frame: the file, by the package of its class, for a build in a folder. */
+    private record Frame(String relative, Path dir) {
+    }
 
     /** Where a {@code file:} URI starts: its scheme is written in either case. */
     private static final Pattern FILE_URI = Pattern.compile("\\bfile:(?=/)", Pattern.CASE_INSENSITIVE);
@@ -344,7 +357,7 @@ final class SourceLinks {
 
     private static boolean isFile(String path, Path dir) {
         Path file = resolve(path, dir);
-        return file != null && Files.isRegularFile(file);
+        return file != null && FILES.get(file, Files::isRegularFile);
     }
 
     /** {@code path} as a path, against {@code dir} when it is relative; {@code null} when it is none, or relative with no folder. */
@@ -376,6 +389,11 @@ final class SourceLinks {
         }
         int packageEnd = className.lastIndexOf('.');
         String relative = (packageEnd < 0 ? "" : className.substring(0, packageEnd).replace('.', '/') + "/") + fileName;
+        return SOURCES.get(new Frame(relative, dir), frame -> sourceIn(registry, relative, dir));
+    }
+
+    /** The file {@code relative} in a source root of an open project of {@code registry}, of the project {@code dir} is in first. */
+    private static Path sourceIn(ProjectRegistry registry, String relative, Path dir) {
         for (OpenProject project : nearestFirst(openProjects(registry), dir)) {
             for (ProjectSourceRoots roots : Lookup.getDefault().lookupAll(ProjectSourceRoots.class)) {
                 for (SourceRoot root : roots.roots(project)) {
@@ -422,8 +440,10 @@ final class SourceLinks {
 
     /**
      * The open projects, for a thread that is not the JavaFX one: a copy of the list of
-     * {@code registry}, taken on the JavaFX thread and kept up to date there. The first time,
-     * the JavaFX thread is asked for it and waited for, a moment at most.
+     * {@code registry}, taken on the JavaFX thread and kept up to date there. The thread that
+     * asks never waits for the JavaFX one: a build has the copy taken as it starts, on that
+     * thread ({@link #watchProjects()}), and where none was, the JavaFX thread is asked for it
+     * and there is no project until it has answered.
      */
     static List<OpenProject> openProjects(ProjectRegistry registry) {
         synchronized (WATCH) {
@@ -439,10 +459,13 @@ final class SourceLinks {
                 watched = registry;
                 ObservableList<OpenProject> projects = registry.getOpenProjects();
                 open = List.copyOf(projects);
+                SOURCES.clear();
                 projects.addListener((InvalidationListener) changed -> {
                     synchronized (WATCH) {
                         if (watched == registry) {
                             open = List.copyOf(projects);
+                            // Where a class was found a moment ago is of the projects there were.
+                            SOURCES.clear();
                         }
                     }
                 });
@@ -454,30 +477,36 @@ final class SourceLinks {
         } else if (Platform.isFxApplicationThread()) {
             watch.run();
         } else {
-            CountDownLatch watching = new CountDownLatch(1);
             try {
-                Platform.runLater(() -> {
-                    try {
-                        watch.run();
-                    } finally {
-                        watching.countDown();
-                    }
-                });
-                if (!watching.await(PROJECTS_WAIT_MILLIS, TimeUnit.MILLISECONDS)) {
-                    // The JavaFX thread is busy: no project for now, and the copy once it is not.
-                    return List.of();
-                }
+                // No project for now, and the copy once the JavaFX thread has taken it.
+                Platform.runLater(watch);
+                return List.of();
             } catch (IllegalStateException notStarted) {
                 // The toolkit is there and not started: no JavaFX thread yet, either.
                 watch.run();
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                return List.of();
             }
         }
         synchronized (WATCH) {
             return watched == registry ? open : List.of();
         }
+    }
+
+    /**
+     * Takes the copy of the open projects that the links of a build are found with, so that it
+     * is there before the first line of the build: called as a build starts, on the JavaFX
+     * thread, where the list is read. Without a project registry there is nothing to take.
+     */
+    static void watchProjects() {
+        ProjectRegistry registry = Lookup.getDefault().lookup(ProjectRegistry.class);
+        if (registry != null) {
+            openProjects(registry);
+        }
+    }
+
+    /** Forgets what was found out a moment ago: for tests, which change files and projects faster than a build does. */
+    static void forgetRecent() {
+        FILES.clear();
+        SOURCES.clear();
     }
 
     /** Whether there is a JavaFX toolkit to ask: there is none where a build runs with no window, as in a test. */

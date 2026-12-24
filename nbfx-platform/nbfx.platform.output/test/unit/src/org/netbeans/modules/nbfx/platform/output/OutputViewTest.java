@@ -431,6 +431,132 @@ public class OutputViewTest {
         });
     }
 
+    /**
+     * In a long output what is typed in the find bar or the filter bar is acted on when the
+     * typing pauses, and not at each key: every line is looked at for it. What needs the result
+     * before that - going to a match - has it at once, and a bar that closes forgets it.
+     */
+    @Test
+    public void inALongOutputTheBarsWaitForTheTypingToPause() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleRegistry output = new ConsoleRegistry();
+            OutputView view = new OutputView(output, new OutputSettings());
+            Stage stage = new Stage();
+            stage.setScene(themed(new Scene(view, 600, 300)));
+            stage.show();
+            try {
+                ConsolePanel run = output.console("Run");
+                StringBuilder lines = new StringBuilder();
+                for (int i = 0; i <= TypingPause.LONG_OUTPUT; i++) {
+                    lines.append(i % 1000 == 0 ? "needle " : "hay ").append(i).append('\n');
+                }
+                run.append(lines.toString());
+                ConsolePane pane = (ConsolePane) view.tabs().getTabs().get(0).getContent();
+                // The output is delivered to the view in its own turn.
+                pause(300);
+                ConsoleTextModel model = pane.textModel();
+                assertTrue(model.lineCount() > TypingPause.LONG_OUTPUT);
+
+                ConsoleFilterBar filter = pane.filterBar();
+                pane.filter();
+                filter.field().setText("n");
+                filter.field().setText("needle");
+                assertTrue("not at each key", filter.isTypingPending());
+                assertFalse(model.isFiltered());
+                pause(3 * (int) TypingPause.PAUSE.toMillis());
+                assertFalse(filter.isTypingPending());
+                assertTrue(model.isFiltered());
+                assertEquals(6, model.shownLineCount());
+                // A bar that closes forgets what was typed last.
+                filter.field().setText("hay");
+                assertTrue(filter.isTypingPending());
+                filter.close();
+                assertFalse(filter.isTypingPending());
+                pause(3 * (int) TypingPause.PAUSE.toMillis());
+                assertFalse(model.isFiltered());
+
+                ConsoleFindBar find = pane.findBar();
+                pane.textArea().select(TextPos.ZERO);
+                find.open();
+                find.field().setText("needle 3");
+                assertTrue(find.isTypingPending());
+                assertEquals(List.of(), model.matches());
+                // Going to a match does not wait for the pause.
+                find.findNext();
+                assertFalse(find.isTypingPending());
+                assertEquals(1, model.matches().size());
+                assertEquals(TextPos.ofLeading(3000, 0), pane.textArea().getSelection().getMin());
+
+                // Enter in the filter bar goes on to the lines of what was typed, not of what was.
+                find.close();
+                pane.filter();
+                filter.field().setText("needle 4");
+                assertTrue(filter.isTypingPending());
+                Event.fireEvent(filter.field(), new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ENTER,
+                        false, false, false, false));
+                assertFalse(filter.isTypingPending());
+                assertEquals(1, model.shownLineCount());
+                filter.close();
+                // Find opened on what is selected looks for it at once: it was asked for, not typed.
+                pane.textArea().select(TextPos.ofLeading(2000, 0), TextPos.ofLeading(2000, 6));
+                find.open();
+                assertEquals("needle", find.field().getText());
+                assertFalse(find.isTypingPending());
+                assertEquals(6, model.matches().size());
+                // A pane that goes does nothing later for what was typed in its bars.
+                find.field().setText("hay");
+                assertTrue(find.isTypingPending());
+                pane.dispose();
+                assertFalse(find.isTypingPending());
+                pause(3 * (int) TypingPause.PAUSE.toMillis());
+                assertEquals(6, model.matches().size());
+            } finally {
+                stage.hide();
+            }
+            return null;
+        });
+    }
+
+    /** An output of a usual length is looked in at each key, as it always was. */
+    @Test
+    public void inAnOutputOfAUsualLengthTheBarsDoNotWait() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleRegistry output = new ConsoleRegistry();
+            OutputView view = new OutputView(output, new OutputSettings());
+            Stage stage = new Stage();
+            stage.setScene(themed(new Scene(view, 600, 300)));
+            stage.show();
+            try {
+                ConsolePanel run = output.console("Run");
+                run.append("needle\n");
+                ConsolePane pane = (ConsolePane) view.tabs().getTabs().get(0).getContent();
+                pause(300);
+                ConsoleFindBar find = pane.findBar();
+                find.open();
+                find.field().setText("need");
+                assertFalse(find.isTypingPending());
+                assertEquals(1, pane.textModel().matches().size());
+                ConsoleFilterBar filter = pane.filterBar();
+                pane.filter();
+                filter.field().setText("hay");
+                assertFalse(filter.isTypingPending());
+                assertEquals(0, pane.textModel().shownLineCount());
+            } finally {
+                stage.hide();
+            }
+            return null;
+        });
+    }
+
+    /** Lets the JavaFX thread go on for {@code millis}: deliveries and pauses happen meanwhile. */
+    private static void pause(int millis) {
+        Object key = new Object();
+        javafx.animation.PauseTransition wait = new javafx.animation.PauseTransition(javafx.util.Duration.millis(millis));
+        wait.setOnFinished(e -> javafx.application.Platform.exitNestedEventLoop(key, null));
+        wait.play();
+        javafx.application.Platform.enterNestedEventLoop(key);
+    }
+
     /** With a filter only the lines that have it are paragraphs, of the text there is and of what is appended; none is lost. */
     @Test
     public void theModelShowsTheLinesThatPassTheFilter() throws Exception {
