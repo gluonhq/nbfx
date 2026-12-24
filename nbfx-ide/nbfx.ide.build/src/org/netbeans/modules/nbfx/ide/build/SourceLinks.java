@@ -19,14 +19,19 @@
 package org.netbeans.modules.nbfx.ide.build;
 
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
@@ -42,9 +47,11 @@ import org.netbeans.api.nbfx.project.OpenProject;
 import org.netbeans.api.nbfx.project.ProjectRegistry;
 import org.netbeans.api.nbfx.project.ProjectSourceRoots;
 import org.netbeans.api.nbfx.project.SourceRoot;
+import org.netbeans.api.queries.FileEncodingQuery;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 import org.openide.util.Lookup;
+import org.openide.util.RequestProcessor;
 
 /**
  * The places in source files that the output of a build names, as links of its console: the
@@ -89,8 +96,44 @@ final class SourceLinks {
     /** The most places a relative path with spaces is looked for from, the nearest to its end: each is a look at the disk. */
     private static final int MAX_STARTS = 12;
 
-    /** The most to wait for the JavaFX thread to give the open projects, the first time they are asked for. */
-    private static final long PROJECTS_WAIT_MILLIS = 2_000;
+    /**
+     * Whether a path is a file, and where the source of a class is, as found out a moment ago:
+     * the lines of a build ask the same again and again - every warning of a file, every frame
+     * of a stack trace that repeats - and each asking is a look at the disk, on the thread that
+     * reads the output. Good for a short while, as a build writes files too: for that while a
+     * file the build has just written is no link yet, and one it has just deleted still is -
+     * followed, it opens nothing - and a class that had no source has none, until the answer is
+     * old or the open projects change.
+     */
+    private static final int RECENT_ANSWERS = 512;
+    private static final long RECENT_MILLIS = 2_000;
+    private static final Recent<Path, Boolean> FILES = new Recent<>(RECENT_ANSWERS, RECENT_MILLIS);
+    private static final Recent<Frame, Path> SOURCES = new Recent<>(RECENT_ANSWERS, RECENT_MILLIS);
+
+    /** The source asked for of a frame: the file, by the package of its class, for a build in a folder. */
+    private record Frame(String relative, Path dir) {
+    }
+
+    /** Where a {@code file:} URI starts: its scheme is written in either case. */
+    private static final Pattern FILE_URI = Pattern.compile("\\bfile:(?=/)", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * A {@code file:} URI of another machine: with a host that is not {@code localhost}. It is
+     * no link: its file is not here, and to see whether it is there - as a share, where there
+     * are shares - is to ask the network, for a name the output of a build gives, on the thread
+     * that reads that output.
+     */
+    private static final Pattern REMOTE_URI = Pattern.compile("\\bfile://(?!localhost/)[^/\\s]+/\\S*", Pattern.CASE_INSENSITIVE);
+
+    /** The link whose file is being read to be opened: a link followed after it takes its place. */
+    private static final AtomicLong OPENING = new AtomicLong();
+    private static RequestProcessor.Task opening;
+
+    /** The scheme of a {@code file:} URI, and the slashes of it that are not of the path found after them. */
+    private static final Pattern FILE_SCHEME = Pattern.compile("\\bfile:/{0,3}$", Pattern.CASE_INSENSITIVE);
+
+    /** Reads the file a link leads to, which is not for the JavaFX thread the link is followed on. */
+    private static final RequestProcessor OPENER = new RequestProcessor("nbfx-output-link", 1);
 
     /** What is left, before a relative path, of the escape sequence that colours it. */
     private static final Pattern COLOUR_END = Pattern.compile("^\\[[0-9;]*m");
@@ -182,12 +225,62 @@ final class SourceLinks {
         if (number == 0) {
             return null;
         }
-        int start = pathStart(line, pathEnd, dir);
+        int place = column == null ? 0 : Integer.parseInt(column);
+        // The file of another machine is no link, nor is the path of it a file of this one:
+        // no path is looked for in what is written of such a URI, up to its first blank. A path
+        // of this machine after it on the line is a link as any other.
+        BitSet remote = new BitSet();
+        Matcher other = REMOTE_URI.matcher(line).region(0, pathEnd);
+        while (other.find()) {
+            remote.set(other.start(), other.end());
+        }
+        // A file: URI first, read as one: its path may be written with escapes, after a host.
+        Matcher uri = FILE_URI.matcher(line).region(0, pathEnd);
+        while (uri.find()) {
+            Path named = remote.get(uri.start()) ? null : fileOf(line.substring(uri.start(), pathEnd));
+            if (named != null && Files.isRegularFile(named)) {
+                return new Place(uri.start(), location.end(), named, number, place);
+            }
+        }
+        int start = pathStart(line, pathEnd, dir, remote);
         if (start < 0) {
             return null;
         }
         Path file = resolve(line.substring(start, pathEnd), dir);
-        return new Place(start, location.end(), file, number, column == null ? 0 : Integer.parseInt(column));
+        // A path after file: that is no URI - with a blank in it, as it is - is a link from its
+        // scheme all the same, and not from its second slash.
+        Matcher scheme = FILE_SCHEME.matcher(line).region(0, start);
+        if (scheme.find()) {
+            start = scheme.start();
+        }
+        return new Place(start, location.end(), file, number, place);
+    }
+
+    /**
+     * The file the {@code file:} URI {@code text} names, or {@code null} when it is no such URI
+     * or names none here: its path with the escapes read - {@code %20}, a character not of
+     * ASCII -, when it has no host or {@code localhost}. One with another host names no file
+     * here.
+     */
+    static Path fileOf(String text) {
+        try {
+            URI uri = new URI(text);
+            String path = uri.getPath();
+            if (!"file".equalsIgnoreCase(uri.getScheme()) || path == null || path.isEmpty()) {
+                return null;
+            }
+            String host = uri.getHost();
+            if (host != null && !host.isEmpty() && !host.equalsIgnoreCase("localhost")) {
+                return null;
+            }
+            // A drive letter comes after a slash: /C:/work is C:/work.
+            if (path.matches("/[A-Za-z]:.*") && java.io.File.separatorChar == '\\') {
+                path = path.substring(1);
+            }
+            return Path.of(path).normalize();
+        } catch (URISyntaxException | InvalidPathException ex) {
+            return null;
+        }
     }
 
     /**
@@ -196,8 +289,11 @@ final class SourceLinks {
      * letter, which finds a path with spaces - or else relative to {@code dir}: the last word
      * or, for a path with spaces, the first of the words before it from which it is a file.
      */
-    private static int pathStart(String line, int end, Path dir) {
+    private static int pathStart(String line, int end, Path dir, BitSet remote) {
         for (int i = 0; i < end; i++) {
+            if (remote.get(i)) {
+                continue;
+            }
             char c = line.charAt(i);
             boolean root = c == '/' && (i == 0 || line.charAt(i - 1) != '/')
                     || i + 2 < end && line.charAt(i + 1) == ':' && (line.charAt(i + 2) == '\\' || line.charAt(i + 2) == '/')
@@ -211,7 +307,7 @@ final class SourceLinks {
         }
         // The last word: the path as it is written most, with one look at the disk.
         int last = wordStart(line, end, end);
-        if (last < end && isFile(line.substring(last, end), dir)) {
+        if (last < end && !remote.get(last) && isFile(line.substring(last, end), dir)) {
             return last;
         }
         // With spaces in it, the path starts at an earlier word: the first from which it is a file.
@@ -231,7 +327,7 @@ final class SourceLinks {
         }
         for (int i = starts.size() - 1; i >= 0; i--) {
             int start = starts.get(i);
-            if (isFile(line.substring(start, end), dir)) {
+            if (!remote.get(start) && isFile(line.substring(start, end), dir)) {
                 return start;
             }
         }
@@ -261,7 +357,7 @@ final class SourceLinks {
 
     private static boolean isFile(String path, Path dir) {
         Path file = resolve(path, dir);
-        return file != null && Files.isRegularFile(file);
+        return file != null && FILES.get(file, Files::isRegularFile);
     }
 
     /** {@code path} as a path, against {@code dir} when it is relative; {@code null} when it is none, or relative with no folder. */
@@ -293,6 +389,11 @@ final class SourceLinks {
         }
         int packageEnd = className.lastIndexOf('.');
         String relative = (packageEnd < 0 ? "" : className.substring(0, packageEnd).replace('.', '/') + "/") + fileName;
+        return SOURCES.get(new Frame(relative, dir), frame -> sourceIn(registry, relative, dir));
+    }
+
+    /** The file {@code relative} in a source root of an open project of {@code registry}, of the project {@code dir} is in first. */
+    private static Path sourceIn(ProjectRegistry registry, String relative, Path dir) {
         for (OpenProject project : nearestFirst(openProjects(registry), dir)) {
             for (ProjectSourceRoots roots : Lookup.getDefault().lookupAll(ProjectSourceRoots.class)) {
                 for (SourceRoot root : roots.roots(project)) {
@@ -339,8 +440,10 @@ final class SourceLinks {
 
     /**
      * The open projects, for a thread that is not the JavaFX one: a copy of the list of
-     * {@code registry}, taken on the JavaFX thread and kept up to date there. The first time,
-     * the JavaFX thread is asked for it and waited for, a moment at most.
+     * {@code registry}, taken on the JavaFX thread and kept up to date there. The thread that
+     * asks never waits for the JavaFX one: a build has the copy taken as it starts, on that
+     * thread ({@link #watchProjects()}), and where none was, the JavaFX thread is asked for it
+     * and there is no project until it has answered.
      */
     static List<OpenProject> openProjects(ProjectRegistry registry) {
         synchronized (WATCH) {
@@ -356,10 +459,13 @@ final class SourceLinks {
                 watched = registry;
                 ObservableList<OpenProject> projects = registry.getOpenProjects();
                 open = List.copyOf(projects);
+                SOURCES.clear();
                 projects.addListener((InvalidationListener) changed -> {
                     synchronized (WATCH) {
                         if (watched == registry) {
                             open = List.copyOf(projects);
+                            // Where a class was found a moment ago is of the projects there were.
+                            SOURCES.clear();
                         }
                     }
                 });
@@ -371,30 +477,36 @@ final class SourceLinks {
         } else if (Platform.isFxApplicationThread()) {
             watch.run();
         } else {
-            CountDownLatch watching = new CountDownLatch(1);
             try {
-                Platform.runLater(() -> {
-                    try {
-                        watch.run();
-                    } finally {
-                        watching.countDown();
-                    }
-                });
-                if (!watching.await(PROJECTS_WAIT_MILLIS, TimeUnit.MILLISECONDS)) {
-                    // The JavaFX thread is busy: no project for now, and the copy once it is not.
-                    return List.of();
-                }
+                // No project for now, and the copy once the JavaFX thread has taken it.
+                Platform.runLater(watch);
+                return List.of();
             } catch (IllegalStateException notStarted) {
                 // The toolkit is there and not started: no JavaFX thread yet, either.
                 watch.run();
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                return List.of();
             }
         }
         synchronized (WATCH) {
             return watched == registry ? open : List.of();
         }
+    }
+
+    /**
+     * Takes the copy of the open projects that the links of a build are found with, so that it
+     * is there before the first line of the build: called as a build starts, on the JavaFX
+     * thread, where the list is read. Without a project registry there is nothing to take.
+     */
+    static void watchProjects() {
+        ProjectRegistry registry = Lookup.getDefault().lookup(ProjectRegistry.class);
+        if (registry != null) {
+            openProjects(registry);
+        }
+    }
+
+    /** Forgets what was found out a moment ago: for tests, which change files and projects faster than a build does. */
+    static void forgetRecent() {
+        FILES.clear();
+        SOURCES.clear();
     }
 
     /** Whether there is a JavaFX toolkit to ask: there is none where a build runs with no window, as in a test. */
@@ -411,6 +523,11 @@ final class SourceLinks {
      * The link to {@code place}: it opens the file in the editor with the caret there. It holds
      * the path and the numbers only. A file that is gone by then, or has fewer lines, opens
      * nothing or at its end.
+     * <p>
+     * The file is read, to tell where the line is in it, off the thread the link is followed
+     * on - the JavaFX thread -, in the encoding the editor reads it in; the editor opens once
+     * that is known. Another link followed meanwhile takes its place: the last one followed is
+     * the one that opens.
      */
     static OutputLink link(Place place) {
         Path file = place.file();
@@ -421,18 +538,76 @@ final class SourceLinks {
 
     private static void open(Path file, int line, int column) {
         ContentManager editors = Lookup.getDefault().lookup(ContentManager.class);
-        FileObject source = FileUtil.toFileObject(file.toFile());
-        if (editors == null || source == null) {
+        if (editors == null) {
             return;
         }
-        int offset;
-        try {
-            offset = offset(source.asText(), line, column);
-        } catch (IOException ex) {
-            Logger.getLogger(SourceLinks.class.getName()).log(Level.FINE, "Cannot read " + file, ex);
-            offset = 0;
+        open(editors, () -> FileUtil.toFileObject(file.toFile()), line, column);
+    }
+
+    /** Opens in {@code editors} the file {@code file} gives, if any, at its line and column: read, and found, off the calling thread. */
+    static void open(ContentManager editors, Supplier<FileObject> file, int line, int column) {
+        synchronized (OPENING) {
+            long mine = OPENING.incrementAndGet();
+            if (opening != null) {
+                // Not started yet: it never is. Reading, it finds out when it is done.
+                opening.cancel();
+            }
+            opening = OPENER.post(() -> open(editors, file, line, column, mine));
         }
-        editors.openFile(source, offset, offset);
+    }
+
+    private static void open(ContentManager editors, Supplier<FileObject> file, int line, int column, long mine) {
+        {
+            FileObject source = file.get();
+            if (source == null) {
+                return;
+            }
+            int offset = offsetIn(source, line, column);
+            Runnable show = () -> {
+                if (OPENING.get() == mine) {
+                    editors.openFile(source, offset, offset);
+                }
+            };
+            if (!hasToolkit()) {
+                // No JavaFX thread to open it on, as in a test.
+                show.run();
+                return;
+            }
+            try {
+                Platform.runLater(show);
+            } catch (IllegalStateException notStarted) {
+                show.run();
+            }
+        }
+    }
+
+    /**
+     * The offset of column {@code column} of line {@code line} in {@code source} as the editor
+     * has it: read in the encoding of the file, with its line breaks as one character each. 0
+     * for a file that cannot be read.
+     * <p>
+     * The bytes are read as the editor reads them ({@code FileObject.asText}), so what the
+     * encoding makes of a byte order mark - a character, or nothing - it makes here too.
+     */
+    static int offsetIn(FileObject source, int line, int column) {
+        try {
+            String text = new String(source.asBytes(), encodingOf(source));
+            // A line break is one character in the editor, however the file writes it.
+            return offset(text.replace("\r\n", "\n").replace('\r', '\n'), line, column);
+        } catch (IOException ex) {
+            Logger.getLogger(SourceLinks.class.getName()).log(Level.FINE, "Cannot read " + source, ex);
+            return 0;
+        }
+    }
+
+    /** The encoding the editor reads {@code source} in; UTF-8 where nothing can tell, as with no project system. */
+    private static Charset encodingOf(FileObject source) {
+        try {
+            return FileEncodingQuery.getEncoding(source);
+        } catch (RuntimeException | LinkageError ex) {
+            Logger.getLogger(SourceLinks.class.getName()).log(Level.FINE, "No encoding for " + source, ex);
+            return StandardCharsets.UTF_8;
+        }
     }
 
     /** The offset in {@code text} of column {@code column} of line {@code line}, both from 1; of the start of the line without a column. */

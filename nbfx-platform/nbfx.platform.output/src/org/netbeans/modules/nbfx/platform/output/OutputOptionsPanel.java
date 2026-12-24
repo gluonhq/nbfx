@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.platform.output;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -70,6 +71,8 @@ public final class OutputOptionsPanel implements OptionsPanelController {
     private final CheckBox wrap = new CheckBox(message("Options.wrapText"));
     private final Spinner<Integer> lines = new Spinner<>(OutputSettings.MIN_LINE_LIMIT,
             OutputSettings.MAX_LINE_LIMIT, OutputSettings.DEFAULT_LINE_LIMIT, 1000);
+    /** Says why what is typed for the lines kept is not the value: out of its limits, or no number. */
+    private final Label linesNote = new Label();
     private final Button themeColours = new Button(message("Options.themeColours"));
     /** By theme token: what picks the colour, and a node drawn in the colour of the theme, to read it from. */
     private final Map<String, ColorPicker> pickers = new LinkedHashMap<>();
@@ -120,8 +123,12 @@ public final class OutputOptionsPanel implements OptionsPanelController {
                 commitLines();
             }
         });
+        // Said as it is typed, and still there once the value was put within its limits.
+        lines.getEditor().textProperty().subscribe(typed -> linesNote.setText(linesNote(typed)));
+        linesNote.setStyle("-fx-text-fill: -nbfx-output-error;");
         grid.add(label("Options.lineLimit", lines), 0, 2);
         grid.add(lines, 1, 2);
+        grid.add(linesNote, 2, 2, 2, 1);
 
         Label colours = new Label(message("Options.colours"));
         colours.setStyle("-fx-font-weight: bold;");
@@ -270,15 +277,45 @@ public final class OutputOptionsPanel implements OptionsPanelController {
         return NO_THEME;
     }
 
-    /** Makes what is typed for the lines kept the value, within its limits; what is no number is dropped. */
+    /**
+     * Makes what is typed for the lines kept the value, within its limits; what is no number is
+     * dropped. When the value is not what was typed, the note beside it goes on saying why.
+     */
     private void commitLines() {
-        try {
-            int typed = Integer.parseInt(lines.getEditor().getText().replaceAll("[\\s,._]", ""));
-            lines.getValueFactory().setValue(OutputSettings.clampLines(typed));
-        } catch (NumberFormatException notANumber) {
-            // Shown again as it was.
+        String why = linesNote(lines.getEditor().getText());
+        Long typed = lineCount(lines.getEditor().getText());
+        if (typed != null) {
+            lines.getValueFactory().setValue((int) Math.max(OutputSettings.MIN_LINE_LIMIT,
+                    Math.min(OutputSettings.MAX_LINE_LIMIT, typed)));
         }
         lines.getEditor().setText(lines.getValueFactory().getConverter().toString(lines.getValue()));
+        linesNote.setText(why);
+    }
+
+    /** The number typed as {@code text}, with or without separators of thousands; {@code null} when it is none. */
+    private static Long lineCount(String text) {
+        String digits = text == null ? "" : text.replaceAll("[\\s,._]", "");
+        if (!digits.matches("[+-]?\\d+")) {
+            return null;
+        }
+        // However many digits: more than a long holds is still a number, and too many lines.
+        BigInteger count = new BigInteger(digits);
+        return count.min(BigInteger.valueOf(Long.MAX_VALUE)).max(BigInteger.valueOf(Long.MIN_VALUE)).longValue();
+    }
+
+    /** Why {@code typed} is not a value for the lines kept: no number, or out of the limits; empty when it is one. */
+    static String linesNote(String typed) {
+        Long count = lineCount(typed);
+        if (count == null) {
+            return message("Options.lineLimit.invalid");
+        }
+        if (count < OutputSettings.MIN_LINE_LIMIT) {
+            return NbBundle.getMessage(OutputOptionsPanel.class, "Options.lineLimit.low", OutputSettings.MIN_LINE_LIMIT);
+        }
+        if (count > OutputSettings.MAX_LINE_LIMIT) {
+            return NbBundle.getMessage(OutputOptionsPanel.class, "Options.lineLimit.high", OutputSettings.MAX_LINE_LIMIT);
+        }
+        return "";
     }
 
     private static Color opaque(Color colour) {
@@ -307,6 +344,10 @@ public final class OutputOptionsPanel implements OptionsPanelController {
 
     CheckBox wrapBox() {
         return wrap;
+    }
+
+    String linesNoteText() {
+        return linesNote.getText();
     }
 
     Spinner<Integer> linesSpinner() {

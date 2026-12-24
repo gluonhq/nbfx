@@ -23,6 +23,7 @@ import static org.junit.Assert.assertSame;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.Test;
+import org.netbeans.modules.nbfx.test.fx.EscapeSequenceVectors;
 
 /**
  * Verifies what is left of the text written to a console once its escape sequences are read, and
@@ -72,6 +73,19 @@ public class AnsiParserTest {
             how.add("inverse");
         }
         return "{" + String.join(",", how) + "}";
+    }
+
+    /**
+     * What is shown of a line is what the build runner classifies it by: the lines both read,
+     * each by a reader of its own.
+     */
+    @Test
+    public void aLineIsShownAsTheBuildRunnerReadsIt() {
+        for (EscapeSequenceVectors.Line line : EscapeSequenceVectors.lines()) {
+            StringBuilder shown = new StringBuilder();
+            new AnsiParser().feed(line.written(), (text, style) -> shown.append(text));
+            assertEquals(line.what(), line.shown(), shown.toString());
+        }
     }
 
     @Test

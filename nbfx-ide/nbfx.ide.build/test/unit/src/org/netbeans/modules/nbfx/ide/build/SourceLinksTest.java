@@ -20,7 +20,9 @@ package org.netbeans.modules.nbfx.ide.build;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
@@ -31,6 +33,7 @@ import javafx.collections.FXCollections;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.ConsoleRun;
 import org.netbeans.api.nbfx.output.OutputKind;
@@ -112,6 +115,7 @@ public class SourceLinksTest {
 
     @Before
     public void createSources() throws IOException {
+        SourceLinks.forgetRecent();
         dir = Files.createTempDirectory("nbfx-source-links").toRealPath();
         foo = dir.resolve("src/main/java/org/example/Foo.java");
         Files.createDirectories(foo.getParent());
@@ -147,7 +151,33 @@ public class SourceLinksTest {
         assertPlace("[WARNING] " + foo + ":[4] deprecated\n", foo + ":[4]", foo, 4, 0);
         // A line and a column, as kotlinc and others write them.
         assertPlace("e: " + foo + ":3:7 Unresolved reference\n", foo + ":3:7", foo, 3, 7);
-        assertPlace("e: file://" + foo + ":3:7 Unresolved reference\n", "//" + foo + ":3:7", foo, 3, 7);
+        assertPlace("e: file://" + foo + ":3:7 Unresolved reference\n", "file://" + foo + ":3:7", foo, 3, 7);
+        assertPlace("see file:" + foo + ":3\n", "file:" + foo + ":3", foo, 3, 0);
+        assertPlace("profile:" + foo + ":3\n", foo + ":3", foo, 3, 0);
+        // A URI is read as one: its escapes, and a host that is this machine.
+        String escaped = "file://" + spaced.toString().replace(" ", "%20");
+        assertPlace("w: " + escaped + ":1:2 unused\n", escaped + ":1:2", spaced, 1, 2);
+        assertPlace("see file://localhost" + foo + ":3\n", "file://localhost" + foo + ":3", foo, 3, 0);
+        assertPlace("see file://LOCALHOST" + spaced.toString().replace(" ", "%20") + ":[1,2]\n",
+                "file://LOCALHOST" + spaced.toString().replace(" ", "%20") + ":[1,2]", spaced, 1, 2);
+        assertNull("another host has no file here", SourceLinks.find("see file://elsewhere/no/such/Foo.java:3\n", dir));
+        // Nor is its path taken for a file of this machine, as a URI or with a blank in it.
+        assertNull(SourceLinks.find("see file://elsewhere" + foo + ":3\n", dir));
+        assertNull(SourceLinks.find("see FILE://Elsewhere" + spaced + ":1\n", dir));
+        assertNull(SourceLinks.fileOf("file://elsewhere" + foo));
+        // A path of this machine after the file of another is a link as any other.
+        assertPlace("compare file://elsewhere/share/x with " + foo + ":3\n", foo + ":3", foo, 3, 0);
+        assertPlace("compare file://elsewhere/share/x with file://" + foo + ":3\n", "file://" + foo + ":3", foo, 3, 0);
+        assertPlace("compare file://elsewhere/share/x with " + spaced + ":1\n", spaced + ":1", spaced, 1, 0);
+        // The scheme is written in either case.
+        assertPlace("see FILE://" + spaced.toString().replace(" ", "%20") + ":1\n",
+                "FILE://" + spaced.toString().replace(" ", "%20") + ":1", spaced, 1, 0);
+        assertPlace("see File://localhost" + foo + ":3\n", "File://localhost" + foo + ":3", foo, 3, 0);
+        assertPlace("see File://" + spaced + ":1\n", "File://" + spaced + ":1", spaced, 1, 0);
+        assertEquals(spaced, SourceLinks.fileOf("file://" + spaced.toString().replace(" ", "%20")));
+        assertEquals(dir.resolve("caf\u00e9.java"), SourceLinks.fileOf("file://" + dir + "/caf%C3%A9.java"));
+        assertNull(SourceLinks.fileOf("http://localhost/Foo.java"));
+        assertNull(SourceLinks.fileOf("file:not a uri"));
         // A path with spaces is found by the file being there.
         assertPlace(spaced + ":1: warning: [serial] no serialVersionUID\n", spaced + ":1", spaced, 1, 0);
         // Relative to the folder of the build.
@@ -301,6 +331,135 @@ public class SourceLinksTest {
         Recorder edges = new Recorder();
         SourceLinks.append(edges, dir, foo + ":3", OutputKind.NORMAL);
         assertEquals(List.of("{" + foo + ":3}"), edges.calls);
+    }
+
+    /**
+     * A link opens the editor where its line is in the file as the editor has it - in the
+     * encoding of the file, a line break one character -, and reads the file off the thread
+     * it is followed on.
+     */
+    @Test
+    public void aLinkOpensTheEditorAtItsPlaceOffTheThreadItIsFollowedOn() throws Exception {
+        Path source = dir.resolve("Crlf.java");
+        Files.write(source, "// caf\u00e9\r\ntwo\r\nthree\r\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        LocalFileSystem files = new LocalFileSystem();
+        files.setRootDirectory(dir.toFile());
+        FileObject file = files.getRoot().getFileObject("Crlf.java");
+        assertEquals("// caf\u00e9\ntwo\n".length() + 2, SourceLinks.offsetIn(file, 3, 3));
+
+        List<Object> opened = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        ContentManager editors = (ContentManager) java.lang.reflect.Proxy.newProxyInstance(
+                ContentManager.class.getClassLoader(), new Class<?>[] {ContentManager.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("openFile") && args.length == 3) {
+                        opened.add(args[0]);
+                        opened.add(args[1]);
+                        opened.add(Thread.currentThread());
+                        done.countDown();
+                    }
+                    return null;
+                });
+
+        SourceLinks.open(editors, () -> file, 3, 3);
+        assertTrue(done.await(20, java.util.concurrent.TimeUnit.SECONDS));
+        assertEquals(file, opened.get(0));
+        assertEquals("// caf\u00e9\ntwo\n".length() + 2, opened.get(1));
+        assertNotSame("read off the thread the link is followed on", Thread.currentThread(), opened.get(2));
+
+        // A file whose lines end with a carriage return alone, as the editor reads those too.
+        Files.write(dir.resolve("Cr.java"), "one\rtwo\rthree\r".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        files.refresh(false);
+        assertEquals("one\ntwo\n".length() + 2, SourceLinks.offsetIn(files.getRoot().getFileObject("Cr.java"), 3, 3));
+    }
+
+    /** Of the links followed while the file of one is read, the last is the one that opens. */
+    @Test
+    public void theLastLinkFollowedIsTheOneThatOpens() throws Exception {
+        Files.writeString(dir.resolve("First.java"), "first\n");
+        Files.writeString(dir.resolve("Last.java"), "last\n");
+        LocalFileSystem files = new LocalFileSystem();
+        files.setRootDirectory(dir.toFile());
+        FileObject first = files.getRoot().getFileObject("First.java");
+        FileObject last = files.getRoot().getFileObject("Last.java");
+        List<Object> opened = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        ContentManager editors = (ContentManager) java.lang.reflect.Proxy.newProxyInstance(
+                ContentManager.class.getClassLoader(), new Class<?>[] {ContentManager.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("openFile") && args.length == 3) {
+                        opened.add(args[0]);
+                        if (args[0].equals(last)) {
+                            done.countDown();
+                        }
+                    }
+                    return null;
+                });
+        java.util.concurrent.CountDownLatch reading = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch followed = new java.util.concurrent.CountDownLatch(1);
+
+        // The first is being read when the others are followed; the second never starts.
+        SourceLinks.open(editors, () -> {
+            reading.countDown();
+            try {
+                followed.await(20, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+            return first;
+        }, 1, 0);
+        assertTrue(reading.await(20, java.util.concurrent.TimeUnit.SECONDS));
+        SourceLinks.open(editors, () -> {
+            opened.add("the second was read");
+            return first;
+        }, 1, 0);
+        SourceLinks.open(editors, () -> last, 1, 0);
+        followed.countDown();
+
+        assertTrue(done.await(20, java.util.concurrent.TimeUnit.SECONDS));
+        assertEquals(List.of(last), opened);
+    }
+
+    /**
+     * What a line asks of the disk is asked once for a burst of lines: the answer of a moment
+     * ago is given again, for a short while and for the paths asked last.
+     */
+    @Test
+    public void whatWasFoundOutAMomentAgoIsNotAskedAgain() throws Exception {
+        long[] now = {0};
+        List<String> asked = new ArrayList<>();
+        Recent<String, Boolean> recent = new Recent<>(2, 1_000, () -> now[0]);
+        java.util.function.Function<String, Boolean> find = key -> {
+            asked.add(key);
+            return key.startsWith("a") ? Boolean.TRUE : null;
+        };
+
+        assertEquals(Boolean.TRUE, recent.get("a", find));
+        assertEquals(Boolean.TRUE, recent.get("a", find));
+        assertNull(recent.get("b", find));
+        assertNull("no answer is an answer", recent.get("b", find));
+        assertEquals(List.of("a", "b"), asked);
+        // For a short while only: the build writes files too.
+        now[0] = 999_999_999L;
+        recent.get("a", find);
+        assertEquals(2, asked.size());
+        now[0] = 1_000_000_000L;
+        recent.get("a", find);
+        assertEquals(List.of("a", "b", "a"), asked);
+        // Only so many are kept, the ones asked last: "b" goes for "c".
+        recent.get("c", find);
+        recent.get("a", find);
+        recent.get("b", find);
+        assertEquals(List.of("a", "b", "a", "c", "b"), asked);
+        recent.clear();
+        recent.get("b", find);
+        assertEquals(6, asked.size());
+
+        // A file that comes to be is a link once the answer of before is old: at once, forgotten.
+        Path late = dir.resolve("Late.java");
+        assertNull(SourceLinks.find(late + ":1: error: x\n", dir));
+        Files.writeString(late, "class Late {\n}\n");
+        assertNull("for a moment still", SourceLinks.find(late + ":1: error: x\n", dir));
+        SourceLinks.forgetRecent();
+        assertNotNull(SourceLinks.find(late + ":1: error: x\n", dir));
     }
 
     @Test

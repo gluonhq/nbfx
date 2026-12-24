@@ -41,6 +41,13 @@ public final class CustomizerDisplayer implements ProjectPropertiesDisplayer {
         }
     }
 
+    /** Whether there is a project at {@code dir} with a category of properties to show. */
+    @Override
+    public boolean canShow(Path dir) {
+        Project project = projectAt(dir);
+        return project != null && !Customizers.panelsFor(project).isEmpty();
+    }
+
     static Project projectAt(Path dir) {
         FileObject folder = dir == null ? null : FileUtil.toFileObject(dir.toFile());
         if (folder == null || !folder.isFolder()) {
