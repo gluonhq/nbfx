@@ -24,7 +24,6 @@ import java.util.List;
 import java.util.Map;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
-import javafx.beans.value.WeakChangeListener;
 import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
@@ -77,8 +76,13 @@ public final class OutputOptionsPanel implements OptionsPanelController {
     private final Map<String, Region> probes = new LinkedHashMap<>();
     /** By theme token: drops the colour picked, enabled while there is one. */
     private final Map<String, Button> resets = new LinkedHashMap<>();
-    /** Kept in a field: the settings, which outlive the page, hold it weakly. */
+    /**
+     * Follows the theme of the settings, which outlive the page, only while the page is in a
+     * window: a page that was closed leaves nothing in them.
+     */
     private final ChangeListener<String> themeListener = (obs, was, now) -> themeChanged();
+    /** The theme the colours picked are of. */
+    private String theme;
     /** The colours picked, not yet those of the consoles. */
     private final Map<String, Color> picked = new LinkedHashMap<>();
     /** Whether the page shows the settings: only then has it anything to apply. */
@@ -165,11 +169,14 @@ public final class OutputOptionsPanel implements OptionsPanelController {
         Label note = new Label(message("Options.colours.note"));
         note.setWrapText(true);
         grid.add(note, 0, row, 4, 1);
-        settings.themeProperty().addListener(new WeakChangeListener<>(themeListener));
 
         // The theme is the window's: its colours can be read once the page is in one.
         grid.sceneProperty().subscribe(scene -> {
+            settings.themeProperty().removeListener(themeListener);
             if (scene != null) {
+                settings.themeProperty().addListener(themeListener);
+                // The theme may be another since the page was last in a window.
+                themeChanged();
                 Platform.runLater(this::showColours);
             }
         });
@@ -196,6 +203,7 @@ public final class OutputOptionsPanel implements OptionsPanelController {
         lines.getValueFactory().setValue(OutputSettings.clampLines(settings.lineLimitProperty().get()));
         picked.clear();
         picked.putAll(settings.coloursProperty().get());
+        theme = settings.themeProperty().get();
         showColours();
         loaded = true;
     }
@@ -223,9 +231,10 @@ public final class OutputOptionsPanel implements OptionsPanelController {
      * was picked for the other and not applied is dropped, as it was picked to be read on it.
      */
     private void themeChanged() {
-        if (!loaded) {
+        if (!loaded || settings.themeProperty().get().equals(theme)) {
             return;
         }
+        theme = settings.themeProperty().get();
         picked.clear();
         picked.putAll(settings.coloursProperty().get());
         showColours();

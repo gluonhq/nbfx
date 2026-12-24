@@ -20,6 +20,7 @@ package org.netbeans.modules.nbfx.platform.output;
 
 import java.util.prefs.Preferences;
 import org.openide.util.NbPreferences;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import java.util.ArrayList;
 import java.util.List;
@@ -177,6 +178,9 @@ public class OutputOptionsPanelTest {
             settings.setTheme("light");
             settings.setColours(Map.of(ERROR, Color.web("#102030")));
             OutputOptionsPanel panel = new OutputOptionsPanel(settings);
+            // In a window, as the page follows the theme only there.
+            StackPane window = new StackPane(panel.getComponent());
+            Scene scene = new Scene(window, 600, 500);
             panel.load();
             assertFalse("a colour picked can be dropped", panel.resetButton(ERROR).isDisable());
             assertTrue("a colour of the theme is not one picked", panel.resetButton(TEXT).isDisable());
@@ -202,6 +206,16 @@ public class OutputOptionsPanelTest {
             assertEquals("what was not applied was dropped", Map.of(TEXT, Color.web("#445566")), settings.coloursProperty().get());
             assertEquals(Color.web("#445566"), panel.picker(TEXT).getValue());
             assertTrue(panel.resetButton(ERROR).isDisable());
+
+            // Out of its window the page follows nothing, and back in one it has the theme there is.
+            window.getChildren().clear();
+            settings.setTheme("dark");
+            assertFalse("as it was left", panel.resetButton(TEXT).isDisable());
+            window.getChildren().add(panel.getComponent());
+            assertTrue(panel.resetButton(TEXT).isDisable());
+            assertFalse(panel.resetButton(ERROR).isDisable());
+            assertEquals(Color.web("#AABBCC"), panel.picker(ERROR).getValue());
+            assertNotNull(scene);
             return null;
         });
     }
