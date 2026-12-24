@@ -395,6 +395,13 @@ final class GitHistoryTable {
                 && flow.getLastVisibleCell() != null
                 && (index < flow.getFirstVisibleCell().getIndex() || index > flow.getLastVisibleCell().getIndex())) {
             view.scrollTo(index);
+            // The table puts the row at its top, and for one of the last, which cannot be there,
+            // may stop a row short of the end: the row is then just below what is shown. Laid out
+            // now, to see where it came to be, and moved by what is missing of it.
+            view.layout();
+            if (flow.getLastVisibleCell() != null && index > flow.getLastVisibleCell().getIndex()) {
+                flow.scrollTo(index);
+            }
         }
     }
 
