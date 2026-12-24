@@ -31,6 +31,7 @@ import org.junit.rules.TemporaryFolder;
 import org.netbeans.api.nbfx.actions.ActionContext;
 import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.junit.MockServices;
+import org.netbeans.modules.nbfx.ide.vcs.model.VcsStatus;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
@@ -522,6 +523,34 @@ public class GitToolBarTest {
     }
 
     @Test
+    public void theFilesOfAnotherRepositoryChangingDoNotHaveTheOneSelectedReadAgain() throws Exception {
+        Path repository = repository("repo");
+        Path another = repository("another");
+        File inside = Files.writeString(repository.resolve("App.java"), "class App {}").toFile();
+        Path elsewhere = Files.writeString(another.resolve("Lib.java"), "class Lib {}");
+        INFOS.put(repository, info(repository, "main", null, true));
+        GitSelection selection = selection();
+        GitCommand create = command(GitCommand.CREATE_BRANCH, selection.noBranchProperty());
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(repository));
+        select(FileUtil.toFileObject(inside));
+        await("read", () -> !create.isDisabled());
+        assertEquals(List.of(repository), READ);
+
+        // The cache is asked about each for the first time, and tells of it when it is read.
+        List<Path> told = new java.util.concurrent.CopyOnWriteArrayList<>();
+        cache.addRepositoryListener(told::add);
+        cache.statusOf(elsewhere);
+        await("another one read", () -> told.contains(another));
+        JavaFxTestSupport.onFx(() -> { });
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals("not read for what changed in another", List.of(repository), READ);
+
+        cache.statusOf(inside.toPath());
+        await("its own read", () -> told.contains(repository));
+        await("read again", () -> List.of(repository, repository).equals(READ));
+    }
+
+    @Test
     public void onABarPullFromAndPushToNeedABranchAndIgnoreAndUnignoreSomethingSelected() throws Exception {
         Path repository = repository("repo");
         File inside = Files.writeString(repository.resolve("App.java"), "class App {}").toFile();
@@ -612,6 +641,11 @@ public class GitToolBarTest {
     /** The repositories read, in the order they were. */
     private static final List<Path> READ = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final List<GitSelection> selections = new java.util.ArrayList<>();
+    /**
+     * The state of the files a selection of a test is told of: not that of the IDE, which keeps
+     * the repositories of the tests before, and tells of them when it finds them gone.
+     */
+    private final GitStatusCache cache = new GitStatusCache(root -> new VcsStatus(List.of()));
 
     /** A selection of its own, which reads {@link #INFOS}; let go of after the test. */
     private GitSelection selection() throws InterruptedException {
@@ -622,7 +656,7 @@ public class GitToolBarTest {
                 throw new java.io.IOException("not a git repository");
             }
             return info;
-        })));
+        }), cache));
         selections.add(selection);
         return selection;
     }
