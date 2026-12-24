@@ -20,7 +20,9 @@ package org.netbeans.modules.nbfx.ide.build;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
@@ -31,6 +33,7 @@ import javafx.collections.FXCollections;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.ConsoleRun;
 import org.netbeans.api.nbfx.output.OutputKind;
@@ -147,7 +150,9 @@ public class SourceLinksTest {
         assertPlace("[WARNING] " + foo + ":[4] deprecated\n", foo + ":[4]", foo, 4, 0);
         // A line and a column, as kotlinc and others write them.
         assertPlace("e: " + foo + ":3:7 Unresolved reference\n", foo + ":3:7", foo, 3, 7);
-        assertPlace("e: file://" + foo + ":3:7 Unresolved reference\n", "//" + foo + ":3:7", foo, 3, 7);
+        assertPlace("e: file://" + foo + ":3:7 Unresolved reference\n", "file://" + foo + ":3:7", foo, 3, 7);
+        assertPlace("see file:" + foo + ":3\n", "file:" + foo + ":3", foo, 3, 0);
+        assertPlace("profile:" + foo + ":3\n", foo + ":3", foo, 3, 0);
         // A path with spaces is found by the file being there.
         assertPlace(spaced + ":1: warning: [serial] no serialVersionUID\n", spaced + ":1", spaced, 1, 0);
         // Relative to the folder of the build.
@@ -301,6 +306,40 @@ public class SourceLinksTest {
         Recorder edges = new Recorder();
         SourceLinks.append(edges, dir, foo + ":3", OutputKind.NORMAL);
         assertEquals(List.of("{" + foo + ":3}"), edges.calls);
+    }
+
+    /**
+     * A link opens the editor where its line is in the file as the editor has it - in the
+     * encoding of the file, a line break one character -, and reads the file off the thread
+     * it is followed on.
+     */
+    @Test
+    public void aLinkOpensTheEditorAtItsPlaceOffTheThreadItIsFollowedOn() throws Exception {
+        Path source = dir.resolve("Crlf.java");
+        Files.write(source, "// caf\u00e9\r\ntwo\r\nthree\r\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        LocalFileSystem files = new LocalFileSystem();
+        files.setRootDirectory(dir.toFile());
+        FileObject file = files.getRoot().getFileObject("Crlf.java");
+        assertEquals("// caf\u00e9\ntwo\n".length() + 2, SourceLinks.offsetIn(file, 3, 3));
+
+        List<Object> opened = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        ContentManager editors = (ContentManager) java.lang.reflect.Proxy.newProxyInstance(
+                ContentManager.class.getClassLoader(), new Class<?>[] {ContentManager.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("openFile") && args.length == 3) {
+                        opened.add(args[0]);
+                        opened.add(args[1]);
+                        opened.add(Thread.currentThread());
+                        done.countDown();
+                    }
+                    return null;
+                });
+
+        SourceLinks.open(editors, () -> file, 3, 3);
+        assertTrue(done.await(20, java.util.concurrent.TimeUnit.SECONDS));
+        assertEquals(file, opened.get(0));
+        assertEquals("// caf\u00e9\ntwo\n".length() + 2, opened.get(1));
+        assertNotSame("read off the thread the link is followed on", Thread.currentThread(), opened.get(2));
     }
 
     @Test

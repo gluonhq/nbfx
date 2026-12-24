@@ -19,6 +19,8 @@
 package org.netbeans.modules.nbfx.ide.build;
 
 import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -27,6 +29,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
@@ -42,9 +45,11 @@ import org.netbeans.api.nbfx.project.OpenProject;
 import org.netbeans.api.nbfx.project.ProjectRegistry;
 import org.netbeans.api.nbfx.project.ProjectSourceRoots;
 import org.netbeans.api.nbfx.project.SourceRoot;
+import org.netbeans.api.queries.FileEncodingQuery;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 import org.openide.util.Lookup;
+import org.openide.util.RequestProcessor;
 
 /**
  * The places in source files that the output of a build names, as links of its console: the
@@ -91,6 +96,12 @@ final class SourceLinks {
 
     /** The most to wait for the JavaFX thread to give the open projects, the first time they are asked for. */
     private static final long PROJECTS_WAIT_MILLIS = 2_000;
+
+    /** The scheme of a {@code file:} URI, and the slashes of it that are not of the path found after them. */
+    private static final Pattern FILE_SCHEME = Pattern.compile("\\bfile:/{0,3}$");
+
+    /** Reads the file a link leads to, which is not for the JavaFX thread the link is followed on. */
+    private static final RequestProcessor OPENER = new RequestProcessor("nbfx-output-link", 1);
 
     /** What is left, before a relative path, of the escape sequence that colours it. */
     private static final Pattern COLOUR_END = Pattern.compile("^\\[[0-9;]*m");
@@ -187,6 +198,11 @@ final class SourceLinks {
             return null;
         }
         Path file = resolve(line.substring(start, pathEnd), dir);
+        // A path written as a file: URI is a link from its scheme, and not from its second slash.
+        Matcher scheme = FILE_SCHEME.matcher(line).region(0, start);
+        if (scheme.find()) {
+            start = scheme.start();
+        }
         return new Place(start, location.end(), file, number, column == null ? 0 : Integer.parseInt(column));
     }
 
@@ -411,6 +427,10 @@ final class SourceLinks {
      * The link to {@code place}: it opens the file in the editor with the caret there. It holds
      * the path and the numbers only. A file that is gone by then, or has fewer lines, opens
      * nothing or at its end.
+     * <p>
+     * The file is read, to tell where the line is in it, off the thread the link is followed
+     * on - the JavaFX thread -, in the encoding the editor reads it in; the editor opens once
+     * that is known.
      */
     static OutputLink link(Place place) {
         Path file = place.file();
@@ -421,18 +441,57 @@ final class SourceLinks {
 
     private static void open(Path file, int line, int column) {
         ContentManager editors = Lookup.getDefault().lookup(ContentManager.class);
-        FileObject source = FileUtil.toFileObject(file.toFile());
-        if (editors == null || source == null) {
+        if (editors == null) {
             return;
         }
-        int offset;
+        open(editors, () -> FileUtil.toFileObject(file.toFile()), line, column);
+    }
+
+    /** Opens in {@code editors} the file {@code file} gives, if any, at its line and column: read, and found, off the calling thread. */
+    static void open(ContentManager editors, Supplier<FileObject> file, int line, int column) {
+        OPENER.post(() -> {
+            FileObject source = file.get();
+            if (source == null) {
+                return;
+            }
+            int offset = offsetIn(source, line, column);
+            Runnable show = () -> editors.openFile(source, offset, offset);
+            if (!hasToolkit()) {
+                // No JavaFX thread to open it on, as in a test.
+                show.run();
+                return;
+            }
+            try {
+                Platform.runLater(show);
+            } catch (IllegalStateException notStarted) {
+                show.run();
+            }
+        });
+    }
+
+    /**
+     * The offset of column {@code column} of line {@code line} in {@code source} as the editor
+     * has it: read in the encoding of the file, with its line breaks as one character each. 0
+     * for a file that cannot be read.
+     */
+    static int offsetIn(FileObject source, int line, int column) {
         try {
-            offset = offset(source.asText(), line, column);
+            String text = new String(source.asBytes(), encodingOf(source));
+            return offset(text.replace("\r\n", "\n"), line, column);
         } catch (IOException ex) {
-            Logger.getLogger(SourceLinks.class.getName()).log(Level.FINE, "Cannot read " + file, ex);
-            offset = 0;
+            Logger.getLogger(SourceLinks.class.getName()).log(Level.FINE, "Cannot read " + source, ex);
+            return 0;
         }
-        editors.openFile(source, offset, offset);
+    }
+
+    /** The encoding the editor reads {@code source} in; UTF-8 where nothing can tell, as with no project system. */
+    private static Charset encodingOf(FileObject source) {
+        try {
+            return FileEncodingQuery.getEncoding(source);
+        } catch (RuntimeException | LinkageError ex) {
+            Logger.getLogger(SourceLinks.class.getName()).log(Level.FINE, "No encoding for " + source, ex);
+            return StandardCharsets.UTF_8;
+        }
     }
 
     /** The offset in {@code text} of column {@code column} of line {@code line}, both from 1; of the start of the line without a column. */
