@@ -95,13 +95,32 @@ public class OutputOptionsPanelTest {
             assertEquals("-nbfx-output-text: #445566; -nbfx-output-error: #102030;", settings.colourStyle());
 
             // The lines kept stay within their limits, and what is no number is not a value.
+            assertEquals("", panel.linesNoteText());
             panel.linesSpinner().getEditor().setText("7");
-            panel.apply();
-            assertEquals(OutputSettings.MIN_LINE_LIMIT, settings.lineLimitProperty().get());
-            panel.linesSpinner().getEditor().setText("many");
+            assertEquals("said as it is typed", "At least 100 lines are kept", panel.linesNoteText());
             panel.apply();
             assertEquals(OutputSettings.MIN_LINE_LIMIT, settings.lineLimitProperty().get());
             assertEquals("100", panel.linesSpinner().getEditor().getText());
+            assertEquals("and still said: the value is not what was typed", "At least 100 lines are kept", panel.linesNoteText());
+            panel.linesSpinner().getEditor().setText("many");
+            assertEquals("Not a number of lines", panel.linesNoteText());
+            panel.apply();
+            assertEquals(OutputSettings.MIN_LINE_LIMIT, settings.lineLimitProperty().get());
+            assertEquals("100", panel.linesSpinner().getEditor().getText());
+            assertEquals("Not a number of lines", panel.linesNoteText());
+            panel.linesSpinner().getEditor().setText("99999999999");
+            assertEquals("At most 1,000,000 lines are kept", panel.linesNoteText());
+            panel.apply();
+            assertEquals("more than an int holds is still more than the most", OutputSettings.MAX_LINE_LIMIT, settings.lineLimitProperty().get());
+            panel.linesSpinner().getEditor().setText("9".repeat(40));
+            assertEquals("more than a long holds, too", "At most 1,000,000 lines are kept", panel.linesNoteText());
+            panel.linesSpinner().getEditor().setText("-" + "9".repeat(40));
+            assertEquals("At least 100 lines are kept", panel.linesNoteText());
+            panel.linesSpinner().getEditor().setText("2,000");
+            assertEquals("", panel.linesNoteText());
+            panel.apply();
+            assertEquals(2000, settings.lineLimitProperty().get());
+            assertEquals("", panel.linesNoteText());
 
             // The colours of the theme again.
             panel.themeColoursButton().fire();
@@ -180,7 +199,7 @@ public class OutputOptionsPanelTest {
             OutputOptionsPanel panel = new OutputOptionsPanel(settings);
             // In a window, as the page follows the theme only there.
             StackPane window = new StackPane(panel.getComponent());
-            Scene scene = new Scene(window, 600, 500);
+            Scene scene = JavaFxTestSupport.themed(new Scene(window, 600, 500));
             panel.load();
             assertFalse("a colour picked can be dropped", panel.resetButton(ERROR).isDisable());
             assertTrue("a colour of the theme is not one picked", panel.resetButton(TEXT).isDisable());

@@ -20,5 +20,6 @@
 -->
 <project basedir="." default="build" name="nbfx-ide/nbfx.ide.workbench">
     <property file="../../nbfx-tests/test-fx.properties"/>
+    <property file="../../nbfx-tests/test-suite.properties"/>
     <import file="../../nbbuild/templates/projectized.xml"/>
 </project>

@@ -160,7 +160,7 @@ Workspace / Settings / Diagnostics / Contributions
 | `platform.design` | neutral design system |
 | `platform.nodes` | NodeView/property sheet |
 | `platform.theme` | theme engine, `ThemeManager`/`ThemeScope` implementation, bundled themes, accent overlays and registered-theme resolution; no exported package (`NbfxTheme` is internal) |
-| `platform.product` | autoload-only build-time product descriptor loading, validation, provider generation and family/variant NBM cluster/kit selection plans (no runtime shell dependency; downstream cluster/kit build validation/template wiring and packaging follow) |
+| `platform.product` | build-time product descriptor loading, validation, provider generation and family/variant NBM cluster/kit selection plans (no runtime shell dependency; downstream cluster/kit build validation/template wiring and packaging follow) |
 | `platform.workspaces` | workspace implementation |
 | `platform.settings` | settings implementation |
 | `platform.dialogs` | dialogs/notifications/About |
@@ -237,10 +237,8 @@ rather than aborting startup.
 Product metadata owns static window identity when present. `ShellBranding` remains the behavioral
 overlay for hooks `Product` has no fields for: a live `titleProperty` (later non-null changes override
 the base title; a null change restores it; its initial value is not a startup override), minimum
-window width/height, `emptyEditorText` and `dispose`. The shell applies `emptyEditorText` from its
-own context lookup to the main editor placeholder, so branding contributed by the shell/product
-lookup is honored. Without a product the selected branding also supplies static title, icons,
-stylesheets and root style classes.
+window width/height, `emptyEditorText` and `dispose`. Without a product the selected branding also
+supplies static title, icons, stylesheets and root style classes.
 
 ### 5.2 Product identity
 
@@ -345,9 +343,9 @@ public record DesktopAssociation(
 
 ### 5.7 Build metadata
 
-The single product metadata source is `product.yaml`. `nbfx.platform.product` is a T0 autoload-only
-build-time tooling module; `platform.shell` does not depend on it, so the YAML parser is not part of
-the shell runtime closure.
+The single product metadata source is `product.yaml`. `nbfx.platform.product` is a T0 build-time
+implementation module; `platform.shell` does not depend on it, so the YAML parser is not part of the
+shell runtime closure.
 
 - **Descriptor loading** — `ProductDescriptorLoader` parses schema `1` strictly (unknown keys,
   duplicate keys, wrong types and malformed values fail with the descriptor source and key path) and
@@ -367,10 +365,8 @@ the shell runtime closure.
   parallel module graph.
 - **Provider generation** — `ProductProviderGenerator` emits the public no-argument
   `ProductProvider` implementation for a validated product (the base metadata or a selected
-  variant's effective metadata). The generated provider package must be the product module
-  code-name base or a subpackage of it, so provider resources resolve through the declared owning
-  module. The generated class imports only `api.product`, `api.resources` and
-  `org.openide.util.lookup`; product modules never depend on `platform.product` or another T0
+  variant's effective metadata). The generated class imports only `api.product`, `api.resources`
+  and `org.openide.util.lookup`; product modules never depend on `platform.product` or another T0
   module at compile time.
 - **Build tooling** — `ProductDescriptorTool validate <product.yaml>` validates the base product and
   all variants. `ProductDescriptorTool generate <product.yaml> <output.java> <package> <ClassName>
@@ -382,8 +378,7 @@ the shell runtime closure.
   `Properties.load`), and selection errors name the descriptor path. `ant product-validate
   -Dproduct.descriptor=<product.yaml>` and `ant product-generate ...` run the tool on the built
   `platform.product`, `api.product`, `api.resources` and SnakeYAML jars after `ant build`; the
-  annotated sample is `nbfx-platform/nbfx.platform.product/sample/product.yaml`, and a test loads
-  and validates that sample so it cannot drift from the schema.
+  annotated sample is `nbfx-platform/nbfx.platform.product/sample/product.yaml`.
 - **Runtime composition** — `platform.shell` owns the internal `ProductComposition.resolve(Lookup)`
   with zero/one/duplicate/null-provider semantics and uses it for first-run layout, main profile
   policy and shell presentation.
@@ -1061,8 +1056,7 @@ public enum WindowClosePolicy {
 ```
 
 `REDOCK` is valid for floating shell windows. Custom product windows support `HIDE` and
-`CLOSE_CONTENT`. An `icon` `ResourceRef` requires an installed, enabled owning module; a missing or
-disabled module is logged and the icon is skipped.
+`CLOSE_CONTENT`.
 
 ### 8.5 Chrome profiles
 
@@ -1599,9 +1593,7 @@ a `ProxyLookup` over that document or node), and views remain disabled while the
 required document. The IDE window resolver binds commands whose `scopesToActiveDocument()` is true
 to the window document first plus the global `ActionContext` fallback; focus-driven commands keep
 following the global `ActionContext` (Build/Run still follow the focused Projects selection while
-an editor is open). Commands registered through `@ActionRegistration` keep that global default too:
-only a command overriding `scopesToActiveDocument()` to return `true` receives the window-document
-scope. `DispatchingCommand.forContext` forwards context to both delegates and owns the
+an editor is open). `DispatchingCommand.forContext` forwards context to both delegates and owns the
 contextual children it creates, and region actions rebind against their region lookup. A null
 window scope keeps canonical commands. There is no editor-document-specific `createScoped` provider API: callers
 resolve against their context lookup and dispose non-canonical views they own (for example
@@ -1683,10 +1675,8 @@ public interface ContentManager {
 The default `open(ContentSource)` keeps older custom managers source-compatible; the platform
 `platform.content.DefaultContentManager` implements it through `SourceRouter`. A source is opened
 into one or more contents (for multi-file or multi-result handlers), all registered with the
-manager; the first resulting content is activated even if another content was active. If a
-resulting id is already open, the existing content is reused and the handler-created duplicate is
-closed and disposed instead of leaking or replacing it. A source no handler accepts or a handler
-that returns no content reports a `ContentCreationException` with the source kind/handler context.
+manager; a source no handler accepts or a handler that returns no content reports a
+`ContentCreationException` with the source kind/handler context.
 
 ### 11.5 `EditorDocument` and `EditorService`
 
@@ -1727,18 +1717,14 @@ handling predicate. `platform.content.SourceRouter.open(source)` discovers handl
 (higher priority first, class-name tie-break), consults only handlers whose kinds contain the source
 kind and whose `canHandle` accepts it, and stops at the first handler that owns the source. That
 handler must return a non-empty list of non-null contents with unique non-null ids; an empty/null,
-duplicate or null-id result, a null `sourceKinds()` set, a throwing `priority()`/`sourceKinds()`/
-`canHandle()`, a runtime failure or a thrown `ContentCreationException` fails the open without
-falling through to another handler and before any content is registered. Runtime failures are
-wrapped in `ContentCreationException` naming the handler and source kind. No matching handler
+duplicate or null-id result, a runtime failure or a thrown `ContentCreationException` fails the open
+without falling through to another handler and before any content is registered. Runtime failures
+are wrapped in `ContentCreationException` naming the handler and source kind. No matching handler
 returns empty from the router and makes `ContentManager.open(source)` throw
-`ContentCreationException` naming the source kind. Each returned content is opened in order; the
-first result is activated, and a duplicate id reuses the already-open content while closing and
-disposing the newly created candidate. Handlers currently run synchronously on the caller's
-thread and must not block it; background loading and cancellation remain the next T4 source
-wiring step. Tests cover file/URI/text/node routing, priority/predicate/class-name ordering,
-multi-file/duplicate opening, invalid results, runtime/checked handler failures and lookup
-discovery.
+`ContentCreationException` naming the source kind. Each returned content is opened in order, so
+the first becomes active when the manager was empty. Tests cover file/URI/text/node routing,
+priority/predicate/class-name ordering, multi-file opening, invalid results, runtime and checked
+handler failures and lookup discovery.
 
 ## 12. Views
 
@@ -1807,8 +1793,6 @@ public interface NodeModel extends Lookup.Provider {
     default ResourceRef icon() { return null; }
     default ChildrenModel children() { return ChildrenModel.empty(); }
     @Override default Lookup getLookup() { return Lookup.EMPTY; }
-    default void addChangeListener(Runnable listener) {}
-    default void removeChangeListener(Runnable listener) {}
 }
 
 public interface ChildrenModel {
@@ -1836,14 +1820,12 @@ public record ExplorerContext(
 ```
 
 `NodeModel` defaults make leaves and lookup-free nodes ergonomic; `children()` returns
-`ChildrenModel.empty()` by default and `icon()` may be `null`. Display name/icon changes notify node
-listeners on the changing thread; `ChildrenModel.children()` must be a cheap, non-blocking immutable
-snapshot, with asynchronous loaders publishing replacement snapshots and listeners allowed from any
-thread (consumers marshal to FX). `empty()` is a shared immutable child model. `SimpleNodeModel`
-keeps immutable id/children/lookup, supports mutable display name/icon with listener isolation and
-provides `withFactory` as the lazy `ChildFactory` consumer. `SimpleChildrenModel` validates unique
-child ids, defensively copies input, notifies on the calling thread and logs failing listeners
-without stopping the others.
+`ChildrenModel.empty()` by default and `icon()` may be `null`. `ChildrenModel.children()` returns an
+immutable snapshot and listeners are notified when it changes; `empty()` is a shared immutable
+child model. `SimpleNodeModel` (immutable id/display name/icon/children/lookup; null children/lookup map to
+empty, null id/name throw NPE, blank id/name throw IAE) and `SimpleChildrenModel` (mutable child
+snapshot with listener notifications on the calling thread; one failing listener is logged and
+does not stop the others) are headless convenience implementations alongside the interfaces.
 `ExplorerContext` defensively copies its selection, requires non-null selection/lookup with no null
 nodes and unique non-null selected node ids, allows a nullable `focusOwner`, and has an `empty()`
 value. No `Action[]`, no JavaFX and no `DataObject`/`DataNode`.
@@ -1858,8 +1840,6 @@ public interface NodeView {
     Node node();
     void setRoot(NodeModel root);
     ExplorerContext selection();
-    ReadOnlyObjectProperty<ExplorerContext> selectionProperty();
-    void setActivationHandler(Consumer<NodeModel> handler);
     void setContextMenuBuilder(NodeContextMenuBuilder builder);
     default void dispose() {}
 }
@@ -1882,15 +1862,12 @@ descendants; list/table kinds show the root's children. All kinds support multip
 preserve selection when child models refresh; the focus owner comes from the control's focus model
 when focused. Selection and focused node lookups are published as `ExplorerContext`; `ResourceRef`
 icons resolve through the owning module class loader (with optional `_dark` themed drawings and
-missing module/resource skip), controls expose kind-specific accessible roles/names, and an
-optional `NodeContextMenuBuilder` supplies fresh `MenuItem`s on menu opening (builder failures are
-logged and yield an empty menu). `selectionProperty()` publishes selection/focus changes, node
-metadata listeners refresh visible cells (coalesced from non-FX threads), and an optional
-activation handler handles Enter/double-click. Mutations and selection reads run on the JavaFX
-Application Thread; `setRoot(null)` detaches subscriptions, `dispose()` is idempotent, clears
-root/items/selection and blocks late expansion or updates from resubscribing. The default renderer
-provides icon/name cells today; custom cells, badges, DnD, inline rename, grouping/filter/sort and
-the layer-backed context-menu migration remain follow-up work.
+missing module/resource skip), controls expose accessible names, and an optional
+`NodeContextMenuBuilder` supplies fresh `MenuItem`s on menu opening (builder failures are logged
+and yield an empty menu). Mutations and selection reads run on the JavaFX Application Thread;
+`setRoot(null)` clears and `dispose()` is idempotent and clears selection state. The default
+renderer provides icon/name cells today; custom cells, badges, DnD, inline rename,
+grouping/filter/sort and the layer-backed context-menu migration remain follow-up work.
 
 ## 14. Styling and theming
 

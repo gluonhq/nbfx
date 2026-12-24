@@ -774,11 +774,8 @@ split/minimize/maximize/drop behavior and tests are preserved.
   changing `ProxyLookup` contexts from their active-document observables and dispose only scoped
   views they own; canonical commands are never disposed. The obsolete `ScopedLayerCommand` is
   removed and detached-window scoped-command ownership stays with the existing sink.
-- Review fix: layer-registered commands follow the global `ActionContext` unless they override
-  `Command.scopesToActiveDocument()` to return `true`; the old `ScopedLayerCommand` document
-  binding is not retained by default. `Command.scopesToActiveDocument()` opts document-bound
-  commands (editor active-document commands, Find Usages, GoTo/Inspect, close-document) into a
-  `ProxyLookup` that
+- Review fix: `Command.scopesToActiveDocument()` opts document-bound commands (editor
+  active-document commands, Find Usages, GoTo/Inspect, close-document) into a `ProxyLookup` that
   puts the window document first with the global `ActionContext` as fallback. Focus-driven commands
   (Build/Clean/Rebuild/Test/Run/Javadoc, Debug File) keep the default `false` and resolve against
   the global `ActionContext`, so with editor A active and project B selected in the focused Projects
@@ -875,12 +872,6 @@ split/minimize/maximize/drop behavior and tests are preserved.
 - Descriptor fields without a current consumer (`aboutLogo`, `about`, `tokenResources`,
   `installerIcons`, `associations`) are documented as reserved/forward-carried with their owning
   slices, and the reference no longer claims About icons are applied today.
-- Follow-up fixes: `platform.product` is autoload-only build tooling so SnakeYAML is not loaded in
-  the runtime shell; the provider generator requires its package to be in the product module
-  code-name namespace; `emptyEditorText` is selected from the shell context lookup and applied to
-  the main editor placeholder; `ProductIdentity`/`ResourceRef`/`WindowOptions` document module
-  ownership; invalid variant family ids report `$.family.id`; and the sample descriptor is loaded
-  and validated by a test.
 
 ### 34. Review resolution: embedded shell mode
 
@@ -937,12 +928,10 @@ split/minimize/maximize/drop behavior and tests are preserved.
   managers); `platform.content.DefaultContentManager` overrides it. `SourceRouter` in
   `platform.content` discovers `SourceHandler` services from the global lookup, orders them by
   priority then implementation class, filters by source kind and `canHandle`, and stops at the
-  first matching handler. The handler must return a non-empty, non-null list; null/empty results,
-  throwing `priority()`/`sourceKinds()` and a null `sourceKinds()` set fail deterministically
-  without fallback. The manager opens every returned content in order, activates the first result
-  even if another content was active, and on a duplicate id reuses the open instance while
-  closing/disposing the newly created candidate; no matching handler throws
-  `ContentCreationException` naming the source kind.
+  first matching handler. The handler must return a non-empty, non-null list; null/empty results
+  and thrown `ContentCreationException`s fail deterministically without fallback. The manager opens
+  every returned content in order; no matching handler throws `ContentCreationException` naming the
+  source kind.
 - Review fixes: avoid type-specific file dependencies in the base API; make handler ordering
   deterministic by priority then implementation class; validate returned lists/nulls/duplicate ids
   so a bad handler cannot partially open content; wrap runtime handler failures in
@@ -983,10 +972,6 @@ split/minimize/maximize/drop behavior and tests are preserved.
   immutability, single notification per change, listener removal/null rejection and failing-listener
   isolation, functional child-factory tree traversal and `ExplorerContext`
   copying/null/duplicate-id validation/emptiness.
-- Follow-up fixes: `NodeModel` exposes metadata change listeners, `SimpleNodeModel` supports mutable
-  display name/icon and the lazy `withFactory` consumer of `ChildFactory`; `ChildrenModel` documents
-  non-blocking snapshots and cross-thread listeners; `SimpleChildrenModel` rejects duplicate ids and
-  copies input defensively.
 
 ### 37. Review resolution: default NodeView renderer
 
@@ -1016,10 +1001,6 @@ split/minimize/maximize/drop behavior and tests are preserved.
   list/table selection preservation, context-menu population/failure, module icon resolution/dark
   fallback, and FX-thread enforcement. Custom cells, badges, DnD, inline rename,
   grouping/filter/sort and the layer-backed context-menu migration remain T5 follow-up.
-- Follow-up fixes: `NodeView.selectionProperty()` and `setActivationHandler` expose observable
-  selection and Enter/double-click activation; `dispose()` clears roots/items and guards late
-  expansion or metadata callbacks; node metadata refreshes are coalesced off FX, resolved icons are
-  cached including missing dark variants, and controls carry kind-specific accessible roles/names.
 
 ### 38. Review resolution: embedded host theme scopes
 

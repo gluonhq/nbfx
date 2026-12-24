@@ -23,6 +23,8 @@ import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javafx.collections.ListChangeListener;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
@@ -51,6 +53,8 @@ import org.openide.util.Exceptions;
  * @since 1.0
  */
 public final class ShellMenuBar {
+
+    private static final Logger LOG = Logger.getLogger(ShellMenuBar.class.getName());
 
     private static final String DYNAMIC_EXT = LayerPaths.DYNAMIC_SUFFIX.startsWith(".")
             ? LayerPaths.DYNAMIC_SUFFIX.substring(1) : LayerPaths.DYNAMIC_SUFFIX;
@@ -228,7 +232,7 @@ public final class ShellMenuBar {
             int position = intAttribute(child, "position", Integer.MAX_VALUE);
             boolean separatorBefore = Boolean.TRUE.equals(child.getAttribute("separatorBefore"));
             String displayName = stringAttribute(child, "displayName", "");
-            DynamicMenu content = createDynamic(factoryName);
+            DynamicMenu content = createDynamic(factoryName, child);
             Menu submenu = null;
             if (content != null && !displayName.isEmpty()) {
                 submenu = new Menu(displayName);
@@ -253,7 +257,7 @@ public final class ShellMenuBar {
         return entries;
     }
 
-    private DynamicMenu createDynamic(String factoryName) {
+    private DynamicMenu createDynamic(String factoryName, FileObject entry) {
         for (DynamicMenu.Factory factory : context.lookup().lookupAll(DynamicMenu.Factory.class)) {
             if (factory.factoryId().equals(factoryName)) {
                 try {
@@ -264,8 +268,10 @@ public final class ShellMenuBar {
                 }
             }
         }
-        Exceptions.printStackTrace(new IllegalStateException(
-                "No DynamicMenu.Factory registered for " + factoryName));
+        // Said in a line: what is missing is a registration, and where this was called from says
+        // nothing about it - a menu is read for each menu bar, in every window.
+        LOG.log(Level.WARNING, "No DynamicMenu.Factory registered for {0}, which {1} asks for",
+                new Object[] {factoryName, entry.getPath()});
         return null;
     }
 

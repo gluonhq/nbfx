@@ -160,7 +160,16 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
         TextPos start = TextPos.ofLeading(last, oldEnd.offset() - input.length());
         input = value;
         if (lineOf(last) == lines.size() - 1) {
+            // What is looked for is looked for in what is being typed as well: before the
+            // paragraph is told, so that it is drawn with the matches it has now.
+            boolean found = find != null && findFrom(last);
+            if (found && current != null && current.line() == last && !matches.contains(current)) {
+                current = null;
+            }
             fireChangeEvent(start, oldEnd, value.length(), 0, 0);
+            if (found) {
+                onMatchesChanged.run();
+            }
         }
     }
 
@@ -400,6 +409,11 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
         if (pattern == null && filter == null) {
             return;
         }
+        if (pattern != null && filter != null && pattern.flags() == filter.flags()
+                && pattern.pattern().equals(filter.pattern())) {
+            // The same filter again shows the same lines: nothing to look at again.
+            return;
+        }
         TextPos oldEnd = end();
         filter = pattern;
         if (pattern == null) {
@@ -577,16 +591,14 @@ final class ConsoleTextModel extends StyledTextModelViewOnlyBase {
         if (!matches.isEmpty() && gone > 0) {
             int paragraphs = gone;
             int kept = paragraphs == Integer.MAX_VALUE ? matches.size() : firstMatchFrom(paragraphs);
-            boolean found = kept > 0;
             matches.subList(0, kept).clear();
             matches.replaceAll(match -> new Match(match.line() - paragraphs, match.start(), match.end()));
             if (current != null) {
                 current = current.line() < paragraphs ? null
                         : new Match(current.line() - paragraphs, current.start(), current.end());
             }
-            if (found) {
-                onMatchesChanged.run();
-            }
+            // Told even when no match went: those left are in other paragraphs now.
+            onMatchesChanged.run();
         }
         if (shown != null) {
             onShownChanged.run();
