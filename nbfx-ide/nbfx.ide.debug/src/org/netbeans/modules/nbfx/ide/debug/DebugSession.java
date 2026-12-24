@@ -21,6 +21,8 @@ package org.netbeans.modules.nbfx.ide.debug;
 import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.OutputConsole;
 import java.io.BufferedReader;
+import java.io.Reader;
+import java.io.Writer;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -328,20 +330,27 @@ public final class DebugSession {
     }
 
     private static void startPump(BufferedReader reader, ConsolePanel console) {
-        Thread thread = new Thread(() -> {
-            try {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    if (console != null) {
-                        console.append(line + "\n");
-                    }
-                }
-            } catch (IOException ex) {
-                LOG.log(Level.FINE, "Debuggee output ended", ex);
-            }
-        }, "nbfx-debug-output");
+        Thread thread = new Thread(() -> pump(reader, console), "nbfx-debug-output");
         thread.setDaemon(true);
         thread.start();
+    }
+
+    /**
+     * Gives {@code console} what the debuggee writes, until it writes no more: through a writer
+     * of the console, as any stream is given to one. The text is there as it is written, and
+     * not a line at a time - a question the debuggee asks, with no line break after it, shows.
+     * Without a console the output is read all the same: a process whose output nobody reads
+     * stops when its buffer is full.
+     * <p>
+     * The writer holds the console for as long as the debuggee writes: closed in the Output
+     * window meanwhile, the console still takes what comes, as it did when it was appended to.
+     */
+    static void pump(Reader reader, ConsolePanel console) {
+        try {
+            reader.transferTo(console == null ? Writer.nullWriter() : console.writer());
+        } catch (IOException ex) {
+            LOG.log(Level.FINE, "Debuggee output ended", ex);
+        }
     }
 
     private static ConsolePanel console(LaunchRequest request) {
