@@ -27,6 +27,7 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
@@ -113,15 +114,23 @@ final class SourceLinks {
     private record Frame(String relative, Path dir) {
     }
 
-    /** Where a {@code file:} URI starts. */
-    private static final Pattern FILE_URI = Pattern.compile("\\bfile:(?=/)");
+    /** Where a {@code file:} URI starts: its scheme is written in either case. */
+    private static final Pattern FILE_URI = Pattern.compile("\\bfile:(?=/)", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * A {@code file:} URI of another machine: with a host that is not {@code localhost}. It is
+     * no link: its file is not here, and to see whether it is there - as a share, where there
+     * are shares - is to ask the network, for a name the output of a build gives, on the thread
+     * that reads that output.
+     */
+    private static final Pattern REMOTE_URI = Pattern.compile("\\bfile://(?!localhost/)[^/\\s]+/\\S*", Pattern.CASE_INSENSITIVE);
 
     /** The link whose file is being read to be opened: a link followed after it takes its place. */
     private static final AtomicLong OPENING = new AtomicLong();
     private static RequestProcessor.Task opening;
 
     /** The scheme of a {@code file:} URI, and the slashes of it that are not of the path found after them. */
-    private static final Pattern FILE_SCHEME = Pattern.compile("\\bfile:/{0,3}$");
+    private static final Pattern FILE_SCHEME = Pattern.compile("\\bfile:/{0,3}$", Pattern.CASE_INSENSITIVE);
 
     /** Reads the file a link leads to, which is not for the JavaFX thread the link is followed on. */
     private static final RequestProcessor OPENER = new RequestProcessor("nbfx-output-link", 1);
@@ -217,15 +226,23 @@ final class SourceLinks {
             return null;
         }
         int place = column == null ? 0 : Integer.parseInt(column);
+        // The file of another machine is no link, nor is the path of it a file of this one:
+        // no path is looked for in what is written of such a URI, up to its first blank. A path
+        // of this machine after it on the line is a link as any other.
+        BitSet remote = new BitSet();
+        Matcher other = REMOTE_URI.matcher(line).region(0, pathEnd);
+        while (other.find()) {
+            remote.set(other.start(), other.end());
+        }
         // A file: URI first, read as one: its path may be written with escapes, after a host.
         Matcher uri = FILE_URI.matcher(line).region(0, pathEnd);
         while (uri.find()) {
-            Path named = fileOf(line.substring(uri.start(), pathEnd));
+            Path named = remote.get(uri.start()) ? null : fileOf(line.substring(uri.start(), pathEnd));
             if (named != null && Files.isRegularFile(named)) {
                 return new Place(uri.start(), location.end(), named, number, place);
             }
         }
-        int start = pathStart(line, pathEnd, dir);
+        int start = pathStart(line, pathEnd, dir, remote);
         if (start < 0) {
             return null;
         }
@@ -242,8 +259,8 @@ final class SourceLinks {
     /**
      * The file the {@code file:} URI {@code text} names, or {@code null} when it is no such URI
      * or names none here: its path with the escapes read - {@code %20}, a character not of
-     * ASCII -, on this machine when it has no host or {@code localhost}, and on the host as a
-     * share otherwise, which only Windows has a path for.
+     * ASCII -, when it has no host or {@code localhost}. One with another host names no file
+     * here.
      */
     static Path fileOf(String text) {
         try {
@@ -254,7 +271,7 @@ final class SourceLinks {
             }
             String host = uri.getHost();
             if (host != null && !host.isEmpty() && !host.equalsIgnoreCase("localhost")) {
-                return Path.of("//" + host + path).normalize();
+                return null;
             }
             // A drive letter comes after a slash: /C:/work is C:/work.
             if (path.matches("/[A-Za-z]:.*") && java.io.File.separatorChar == '\\') {
@@ -272,8 +289,11 @@ final class SourceLinks {
      * letter, which finds a path with spaces - or else relative to {@code dir}: the last word
      * or, for a path with spaces, the first of the words before it from which it is a file.
      */
-    private static int pathStart(String line, int end, Path dir) {
+    private static int pathStart(String line, int end, Path dir, BitSet remote) {
         for (int i = 0; i < end; i++) {
+            if (remote.get(i)) {
+                continue;
+            }
             char c = line.charAt(i);
             boolean root = c == '/' && (i == 0 || line.charAt(i - 1) != '/')
                     || i + 2 < end && line.charAt(i + 1) == ':' && (line.charAt(i + 2) == '\\' || line.charAt(i + 2) == '/')
@@ -287,7 +307,7 @@ final class SourceLinks {
         }
         // The last word: the path as it is written most, with one look at the disk.
         int last = wordStart(line, end, end);
-        if (last < end && isFile(line.substring(last, end), dir)) {
+        if (last < end && !remote.get(last) && isFile(line.substring(last, end), dir)) {
             return last;
         }
         // With spaces in it, the path starts at an earlier word: the first from which it is a file.
@@ -307,7 +327,7 @@ final class SourceLinks {
         }
         for (int i = starts.size() - 1; i >= 0; i--) {
             int start = starts.get(i);
-            if (isFile(line.substring(start, end), dir)) {
+            if (!remote.get(start) && isFile(line.substring(start, end), dir)) {
                 return start;
             }
         }
@@ -565,6 +585,9 @@ final class SourceLinks {
      * The offset of column {@code column} of line {@code line} in {@code source} as the editor
      * has it: read in the encoding of the file, with its line breaks as one character each. 0
      * for a file that cannot be read.
+     * <p>
+     * The bytes are read as the editor reads them ({@code FileObject.asText}), so what the
+     * encoding makes of a byte order mark - a character, or nothing - it makes here too.
      */
     static int offsetIn(FileObject source, int line, int column) {
         try {
