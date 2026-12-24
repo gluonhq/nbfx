@@ -36,4 +36,17 @@ public interface ProjectPropertiesDisplayer {
      * @param dir the folder of the project
      */
     void show(Path dir);
+
+    /**
+     * Whether {@link #show} would show anything for {@code dir}: a project is there, and it has
+     * properties to show. An action that shows them is offered only then, and not for a folder
+     * that is no project. Defaults to {@code true}. Called on the user interface thread; it does
+     * not show anything.
+     *
+     * @param dir the folder of the project
+     * @since 1.4
+     */
+    default boolean canShow(Path dir) {
+        return true;
+    }
 }

@@ -26,6 +26,22 @@
         <apidef name="nbfx_project_ui_api">NetBeansFX Project UI API</apidef>
     </apidefs>
     <changes>
+        <change id="canshowproperties">
+            <api name="nbfx_project_ui_api"/>
+            <summary>The properties of a project are offered only where there are some to show.</summary>
+            <version major="1" minor="4"/>
+            <date day="24" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ProjectPropertiesDisplayer.canShow(Path)</code>, a default method that
+                tells whether <code>show</code> would show anything for a folder. The default
+                <code>BuildActionProvider.settings(Path)</code> gives no action where it would
+                not, so <em>Build Tool Settings</em> is not enabled for a folder that is no
+                project, where it did nothing.
+            </description>
+            <class package="org.netbeans.modules.nbfx.project.ui.api" name="ProjectPropertiesDisplayer"/>
+        </change>
         <change id="buildarguments">
             <api name="nbfx_project_ui_api"/>
             <summary>A build runs again with other arguments, and its tool shows its settings.</summary>

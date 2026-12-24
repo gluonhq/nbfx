@@ -441,6 +441,19 @@ public class BuildRunnerTest {
                 RerunWith.arguments(" test --tests 'a b' ", "javafx.args=--mode dark\r\n\n  -Dstyle.color=never \n"));
         assertEquals(List.of("run"), RerunWith.arguments("run", ""));
         assertEquals(List.of(), RerunWith.arguments("", null));
+
+        // Nothing to run is not run, but by Ant, which has a default target.
+        assertTrue(RerunWith.runs("maven", "clean verify"));
+        assertFalse(RerunWith.runs("maven", ""));
+        assertFalse(RerunWith.runs("gradle", "   "));
+        assertFalse(RerunWith.runs(null, null));
+        assertTrue(RerunWith.runs("ant", ""));
+        // The properties are -D for every tool: system properties, as Gradle calls them.
+        assertEquals("Properties:", RerunWith.message("RerunWith.properties", "maven"));
+        assertEquals("System Properties:", RerunWith.message("RerunWith.properties", "gradle"));
+        assertEquals("Properties:", RerunWith.message("RerunWith.properties", null));
+        assertEquals("Tasks:", RerunWith.message("RerunWith.command", "gradle"));
+        assertEquals("Command:", RerunWith.message("RerunWith.command", "make"));
     }
 
     /** The tool of a build, for the words of the dialog, is that of its project type, or else of its marker files. */
@@ -531,6 +544,23 @@ public class BuildRunnerTest {
         assertNotNull(settings);
         settings.run();
         assertEquals(List.of(dir), shown);
+
+        // Where there are none to show, as in a folder that is no project, there is no action.
+        Path project = dir.resolve("project");
+        MockLookup.setInstances(new ProjectPropertiesDisplayer() {
+            @Override
+            public void show(Path at) {
+                shown.add(at);
+            }
+
+            @Override
+            public boolean canShow(Path at) {
+                return at.equals(project);
+            }
+        });
+        assertNull(provider.settings(dir));
+        assertNotNull(provider.settings(project));
+        assertEquals("asking shows nothing", List.of(dir), shown);
     }
 
     /** Closing a project takes the re-run actions of the builds under its folder away. */

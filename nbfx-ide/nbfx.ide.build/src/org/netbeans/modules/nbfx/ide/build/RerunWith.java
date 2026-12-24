@@ -26,8 +26,11 @@ import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import javafx.application.Platform;
+import javafx.event.ActionEvent;
 import javafx.geometry.HPos;
 import javafx.geometry.VPos;
+import javafx.scene.Node;
+import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.DialogPane;
@@ -50,7 +53,10 @@ import org.openide.util.NbBundle;
  * One dialog for every tool, in two parts as NetBeans asks for them: a line with what the tool
  * runs - the goals of Maven, the tasks of Gradle, the targets of Ant, with the options that go
  * with them, as on the tool's command line - and the properties of the build, one
- * {@code name=value} a line, which are its {@code -Dname=value} arguments.
+ * {@code name=value} a line, which are its {@code -Dname=value} arguments: for Gradle those
+ * are system properties and are called so, its project properties being {@code -P} options of
+ * the line. Reset puts back what the build ran. Nothing to run is not run: OK waits for a
+ * command, except for Ant, which runs the default target of the build file without one.
  */
 final class RerunWith {
 
@@ -122,6 +128,14 @@ final class RerunWith {
         return arguments;
     }
 
+    /**
+     * Whether {@code tool} has something to run with {@code command} as its line: any tool with
+     * a goal, a task or a target there, and Ant with none, for the default target.
+     */
+    static boolean runs(String tool, String command) {
+        return "ant".equalsIgnoreCase(tool) || command != null && !Arguments.parse(command).isEmpty();
+    }
+
     private static boolean isProperty(String argument) {
         return argument.startsWith(PROPERTY) && argument.length() > PROPERTY.length();
     }
@@ -146,7 +160,7 @@ final class RerunWith {
         properties.setPrefColumnCount(40);
         properties.setPromptText(message("RerunWith.properties.prompt"));
         properties.setId("rerun-with-properties");
-        Label propertiesLabel = new Label(message("RerunWith.properties"));
+        Label propertiesLabel = new Label(message("RerunWith.properties", tool));
         propertiesLabel.setLabelFor(properties);
 
         GridPane grid = new GridPane();
@@ -170,7 +184,16 @@ final class RerunWith {
         pane.setContent(grid);
         pane.getStyleClass().add("rerun-with");
         pane.getStylesheets().add(Objects.requireNonNull(RerunWith.class.getResource("build.css")).toExternalForm());
-        pane.getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        ButtonType reset = new ButtonType(message("RerunWith.reset"), ButtonBar.ButtonData.LEFT);
+        pane.getButtonTypes().addAll(reset, ButtonType.OK, ButtonType.CANCEL);
+        // Reset puts back what the build ran, and the dialog stays.
+        pane.lookupButton(reset).addEventFilter(ActionEvent.ACTION, event -> {
+            command.setText(command(arguments));
+            properties.setText(properties(arguments));
+            event.consume();
+        });
+        Node ok = pane.lookupButton(ButtonType.OK);
+        command.textProperty().subscribe(text -> ok.setDisable(!runs(tool, text)));
         Platform.runLater(() -> {
             command.requestFocus();
             command.end();
@@ -181,14 +204,19 @@ final class RerunWith {
 
     /** How {@code tool} calls what it runs: its goals, its tasks, its targets. */
     private static String commandLabel(String tool) {
+        return message("RerunWith.command", tool);
+    }
+
+    /** The message {@code key} as {@code tool} has it - {@code key.maven}, {@code key.gradle} -, or else as any tool does. */
+    static String message(String key, String tool) {
         if (tool != null) {
             try {
-                return message("RerunWith.command." + tool.toLowerCase(Locale.ROOT));
+                return message(key + "." + tool.toLowerCase(Locale.ROOT));
             } catch (MissingResourceException ex) {
-                // A tool this dialog has no word for.
+                // A tool this dialog has no word of its own for.
             }
         }
-        return message("RerunWith.command");
+        return message(key);
     }
 
     private static String message(String key) {
