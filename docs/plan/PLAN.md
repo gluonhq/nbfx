@@ -99,7 +99,7 @@ truth; there is no parallel composition format.
 ```
 clusters (build order, dependencies downward only):
 
-  nbfx-libs      bundled external libraries            (jline, async-profiler, javafx, jgit, jacoco, jna)
+  nbfx-libs      bundled external libraries            (async-profiler, javafx, jgit, jacoco, jna)
       │
   nbfx-platform  AppShell + platform services + APIs    org.netbeans.modules.nbfx.platform.*
       │
@@ -360,7 +360,7 @@ plugin implements is not yet in its API/SPI packages.
 | `api.progress` | M | **landed** | `Progress`, `Progress.Handle`, `Cancellation`, task tree, determinate progress |
 | `api.output` | M | **landed (#171, #172, #332, #334, #336, #338)** | `OutputConsole`, `ConsolePanel`, `ConsoleRun` (re-run, and a run that ends by identity), `OutputKind` (text coloured by kind through theme tokens); the escape sequences of the text are read by the Output window, with no API for them (#328); `OutputLink` and `ConsolePanel.append(String, OutputKind, OutputLink)` (1.2, #332): the writer says what text is a link; `ConsoleInput`, `ConsolePanel.startRun(Runnable, ConsoleInput)` and `OutputKind.INPUT` (1.3, #334): a run reads what the user types; `ConsolePanel.setRerunWith(Runnable)` and `setToolSettings(Runnable)` (1.4, #336): the tool of a console gives its actions; `OutputWriter`, `ConsolePanel.writer()` and `writer(OutputKind)` (1.5, #338): what prints to a writer writes to a console. Folds are not in the contract: they wait for code folding in the text control |
 | `api.execution` | M | **partial (#354)** | `ExecutionService`, `ExecutionDescriptor`, `ExecutionOutput`, `ExecutionHandle` (1.0, #354): a process started through the service, what it writes taken a line at a time — the start of an unended line once nothing more comes — its standard input written to and closed, the process stopped with the processes it started, its end told after the last of its output. Processes on pipes; `PtySupport` comes with the terminal (#345) |
-| `api.terminal` | M | **planned — M2** | `TerminalModel`, `PtyProcess`, `TerminalSession`; M1 decides the VT parser/library and scope |
+| `api.terminal` | M | **planned — M2** | `TerminalModel`, `PtyProcess`, `TerminalSession`; the VT model is our own and the scope is `xterm-256color` on macOS and Linux (Decision 36) |
 | `api.language` | M | **landed** | `LanguageId`, `LanguageRegistration`, `Languages`, neutral `ElementRef`/`SourceLocation`/`SourceElementKind`/`SourceTypeKind`/`ElementModifiers` — the one language registry and the neutral element vocabulary ([Appendix I](appendix/I-language-soundness.md)) |
 | `api.elements` | dissolved | **dissolved** | neutral `SourceElementKind`/`SourceTypeKind`/`SourceLocation`/`ElementModifiers` → `api.language` (no `java.lang.reflect.Modifier` bits); Java conversion (`SourceModifiers`, `JavaElementTypes`) → `java.elements`; FX `ElementIcons` → `api.editor` |
 | `api.nodes` | M | **partial — property contract + explorer model landed (1.1)** | `PropertyModel`, `PropertySetModel`, `PropertiesProvider`, `PropertyListener`, `PropertySubscription`, `SimplePropertyModel`/`SimplePropertySetModel`; explorer model `NodeModel`, `ChildrenModel`, `ChildFactory`, `ExplorerContext`, `SimpleNodeModel`, `SimpleChildrenModel` (toolkit-free, typed Lookup, no `Action[]`); the public `NodeView` tree/list/tree-table/table renderer contract remains in `api.views`/`platform.nodes` |
@@ -429,8 +429,8 @@ generated, per-module report (`build/api-audit.txt`); it is a report, not a gate
 | `platform.options` | options window (categories, tabs, search, validity) | **T0** implementation; the panel SPI and displayer live in `api.options` (#162); no public package, spec, arch or apichanges |
 | `platform.nodes` | FX node views + generic property sheet; project/editor property contributors live in `ide.workbench` | property sheet on `api.nodes`/`api.property` landed; `api.nodes` 1.1 explorer model and `platform.nodes` default `NodeViewFactory`/`DefaultNodeView` (tree/list/tree-table/table, selection contexts, icons, child subscriptions, context-menu hook, a11y) landed; advanced cells/DnD/rename/grouping/filter/sort remain M1; T0 implementation with no public package |
 | `platform.output` | Output window and console service behind `api.output` | **T0** implementation (#171): pane-styled console tabs, tool bar (re-run, stop), read-only `RichTextArea` over a line model coloured by `OutputKind` through `-nbfx-output-*` theme tokens and by the SGR escape sequences of its text (#328: the 16 named colours as `-nbfx-output-ansi-*` tokens, the other sequences dropped), NetBeans' context menu (copy, find, filter, wrap, font size, save, clear, close), a find bar (#329) and a filter bar (#330) under the text, the last 50,000 lines kept and a fast output taken in batches (#331), the links of its writers underlined in `-nbfx-output-link`, opened with a click or Enter (#332), what is typed for a run that reads input shown and edited at the end of the text, the area still read-only (#334), Re-run With and Build Tool Settings in the tool bar and the context menu, enabled when the tool of the console gives them (#336), an Output page in the Options window for the font, the wrapping, the lines kept and the colours of the text, opened by Settings in the context menu (#337); no public package, spec, arch or apichanges; **window parity M1** (§11 W3b) |
-| `platform.execution` | process launcher, pumps, PTY (JLine), cancellation | **T0** implementation (#354): the service behind `api.execution`, a process of the system on pipes with a daemon thread for each stream and one for what is written to it; no public package, spec, arch or apichanges. The steps of a build run as processes and the debuggee of a debug session start through it (`ide.build`, `ide.debug`, #354). PTY with the terminal |
-| `platform.terminal` | VT/xterm model + FX renderer + tabs | planned — M2, after the VT parser/library decision in M1 |
+| `platform.execution` | process launcher, pumps, PTY (JDK foreign function API, Decision 36), cancellation | **T0** implementation (#354): the service behind `api.execution`, a process of the system on pipes with a daemon thread for each stream and one for what is written to it; no public package, spec, arch or apichanges. The steps of a build run as processes and the debuggee of a debug session start through it (`ide.build`, `ide.debug`, #354). PTY with the terminal |
+| `platform.terminal` | VT/xterm model + FX renderer + tabs | planned — M2: our own headless model, then a Canvas view (Decision 36) |
 | `platform.quicksearch` | command palette + providers | planned — M1, after `api.search` is redesigned |
 | `platform.credentials` | keyring service + unlock prompt | planned — M1 |
 | `platform.favorites` | favourites view | planned — M1 |
@@ -512,8 +512,8 @@ platform AppShell starts without them.
 | `javafx.scenebuilder` | embedded SceneBuilder (kit 26.0.0) |
 | `libs.javafx` | bundled JavaFX runtime |
 
-**Deferred — created only when the owning step lands, never before:** `libs.jline` (execution/terminal,
-M1/M2), `libs.asyncprofiler.<os>-<arch>` (profiler, M2), `libs.jgit` (Git, M1 — reuse NetBeans' jgit modules),
+**Deferred — created only when the owning step lands, never before:** `libs.asyncprofiler.<os>-<arch>`
+(profiler, M2), `libs.jgit` (Git, M1 — reuse NetBeans' jgit modules),
 `libs.jacoco` (coverage, M2 — reuse the shipped `org.jacoco.core`). A `libs.*` module exists only when the step
 that needs it starts ([Appendix G](appendix/G-licences-and-notices.md) rule 6).
 
@@ -552,7 +552,7 @@ works), `partial` (the API/SPI is not yet the contract a plugin can implement), 
 | Progress | `platform.progress` + `api.progress` | landed |
 | Output | `platform.output` + `api.output` | output UI landed (tabs, tool bar, rich-text console, context menu); `platform.output` is T0 and the console contract is `api.output` (#171, landed with #338); window parity landed but for **folds** (#327; folds are #345) |
 | Execution | `platform.execution` + `api.execution` | the service and its contract landed for processes, and builds and debug sessions start theirs through it (#354); the PTY comes with the terminal (#345) |
-| Terminal | `platform.terminal` + `api.terminal` | planned — M2; M1 chooses the VT parser/library |
+| Terminal | `platform.terminal` + `api.terminal` | planned — M2; own VT model, PTY through the JDK, macOS and Linux first (Decision 36) |
 | Quick search | `platform.quicksearch` + `api.search` | **API partial; search contract + palette M1** |
 | Theme/branding/design | `platform.theme` + `api.theme` + `platform.design` | legacy light/dark/token/OS landed; CJAP-3 foundation landed: `api.theme` contracts, `DefaultThemeManager`, live mode+accent, typed `ThemeTokens` and `ThemeScope`, embedded `HostTheme` scopes, migrated/internalized theme call sites (public `NbfxTheme` removed from the exported surface), product theme-policy wiring and `@ThemeRegistration` discovery; remaining: the neutral replaceable `platform.design` |
 | Credentials | `platform.credentials` | planned — M1 |
@@ -1357,7 +1357,7 @@ in the side decorator, once the text control folds), `feature/settings-ui`
 `feature/templates`, `feature/credentials`, `feature/favorites`, `feature/indexing` (reuse
 `parsing.api`/`parsing.indexing`; index-on-open with progress, cancellation and a memory budget —
 [Appendix D.5](appendix/D-bridge-and-retirement-matrix.md#d5-the-indexing-workstream-currently-missing)).
-`feature/terminal` stays M2 until the VT parser/library decision; process execution does not depend on it.
+`feature/terminal` stays M2; its VT parser/library decision is Decision 36. Process execution does not depend on it.
 
 `feature/shell` acceptance: a platform-only `ShellApplication` shows menus, tool bars and a status bar from
 registrations with no IDE class; `ShellChrome` exposes no concrete `MenuBar`/`ToolBarContainer`/`StatusBar`
@@ -1566,6 +1566,34 @@ Order and the per-proposal credibility test are in [H.8](appendix/H-upstream-pro
     (live-data cockpit, architecture/knowledge workbench, document editor/vault, geospatial/EO workbench)
     on a platform-only distribution, with no T0 imports and no visible platform default feel. Product names
     are deliberately abstracted in the plan; the scenarios define the contracts.
+36. **The terminal is our own model on a PTY opened with the JDK.** This is the VT parser/library and
+    scope decision that M1 owed (#345); it revises the choices archived in
+    `archive/15-output-and-terminal.md`.
+    - **Parser and model**: a headless VT/xterm model of our own in `platform.terminal`, with no third-party
+      emulator library. NetBeans' `lib.terminalemulator` (Apache-2.0, bound to Swing) is the reference for
+      the interpreters and is ported where it fits. JediTerm is not used: its UI is Swing and its sources
+      mix LGPLv3 and Apache-2.0.
+    - **PTY**: opened and given to the child with the JDK's foreign function API (`posix_openpt`,
+      `posix_spawn` with its own session), in `platform.execution`, behind a PTY mode of `api.execution`;
+      no native library and no helper binary. **`libs.jline` is not created**: the JLine in the tree is
+      Graal's shaded copy with the `exec` provider alone, and a PTY pair is of no use to
+      `ProcessBuilder`, which cannot make it the controlling terminal of a child. pty4j (EPL-1.0) and
+      `dlight.nativeexecution` (its dependencies) stay ruled out. A spike started a shell on a new
+      terminal this way on macOS arm64; **the choice is conditional on the same spike running on Linux**,
+      and falls back to a decision here if it does not.
+    - **Platforms**: macOS and Linux in M2. Windows (ConPTY, through the same API) is a named follow-up
+      after M2; until then Run on Windows stays in the Output window.
+    - **Scope for M2**: what a program written for `xterm-256color` needs — cursor movement and erase,
+      scroll regions, the alternate screen, SGR with the 16, 256 and true colours, the common DEC private
+      modes, the window title and hyperlinks (OSC), bracketed paste, resize. Out of scope: mouse
+      reporting, remote/SSH sessions, images.
+    - **Renderer**: a Canvas grid over the model, in two steps (the headless model, then the view); not
+      the rich text area of the Output window.
+    - **Acceptance**: a shell, `vim` and `top` render and respond; a Java program run in the terminal has
+      `System.console() != null` and reads what is typed; Gradle's rich console draws, which is what
+      Gradle's own colours wait for (#345).
+
+    Decision 8 stands: Run defaults to the terminal, the Output window stays the home of builds.
 
 ## 14. Open questions
 
@@ -1603,7 +1631,7 @@ Order and the per-proposal credibility test are in [H.8](appendix/H-upstream-pro
 | D — [Bridge and retirement matrix](appendix/D-bridge-and-retirement-matrix.md) | every upstream module (Swing API bridges, the 50 editor/Java modules (`figures.md`), the indexing dependency, the compiler choice) with mechanism, owner, milestone and exemptions, plus the retirement matrix per milestone |
 | E — [Contracts](appendix/E-contracts.md) | threading per SPI, disposal/ownership + the leak test, accessibility, error/logging, the precise `Lookup` rule, the plugin allowlist, and the removal of the generic-`C` factories |
 | F — [Node and view migration](appendix/F-node-and-view-migration.md) | the 25 tree/table/list view files, today's item models, the target `api.nodes` model, and the migration order |
-| G — [Licences and notices](appendix/G-licences-and-notices.md) | JavaFX 27 (GPLv2+CE), async-profiler, JLine, jgit, JaCoCo; the NOTICE rules and the `check-licences` guard |
+| G — [Licences and notices](appendix/G-licences-and-notices.md) | JavaFX 27 (GPLv2+CE), async-profiler, jgit, JaCoCo; the NOTICE rules and the `check-licences` guard |
 | H — [Upstream proposals](appendix/H-upstream-proposals.md) | the Swing-free API agenda for upstream NetBeans (`java.source`, `api.progress`, `openide.awt`, `openide.nodes`, the editor SPI, the `nbbuild` checks, the friend APIs) and where nbfx prototypes each one first |
 | I — [Language soundness](appendix/I-language-soundness.md) | the second-implementation test: the four holes (core `switch`, unscoped providers, the Java-shaped `api.elements`, missing servers/build-less capabilities), the `api.language` design and core freeze, the Groovy/PHP/web spikes, and the measured reuse ratio across the other clusters |
 
