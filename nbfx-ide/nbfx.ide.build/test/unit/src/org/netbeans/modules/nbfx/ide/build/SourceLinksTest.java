@@ -160,6 +160,15 @@ public class SourceLinksTest {
         assertPlace("see file://LOCALHOST" + spaced.toString().replace(" ", "%20") + ":[1,2]\n",
                 "file://LOCALHOST" + spaced.toString().replace(" ", "%20") + ":[1,2]", spaced, 1, 2);
         assertNull("another host has no file here", SourceLinks.find("see file://elsewhere/no/such/Foo.java:3\n", dir));
+        // Nor is its path taken for a file of this machine, as a URI or with a blank in it.
+        assertNull(SourceLinks.find("see file://elsewhere" + foo + ":3\n", dir));
+        assertNull(SourceLinks.find("see FILE://Elsewhere" + spaced + ":1\n", dir));
+        assertNull(SourceLinks.fileOf("file://elsewhere" + foo));
+        // The scheme is written in either case.
+        assertPlace("see FILE://" + spaced.toString().replace(" ", "%20") + ":1\n",
+                "FILE://" + spaced.toString().replace(" ", "%20") + ":1", spaced, 1, 0);
+        assertPlace("see File://localhost" + foo + ":3\n", "File://localhost" + foo + ":3", foo, 3, 0);
+        assertPlace("see File://" + spaced + ":1\n", "File://" + spaced + ":1", spaced, 1, 0);
         assertEquals(spaced, SourceLinks.fileOf("file://" + spaced.toString().replace(" ", "%20")));
         assertEquals(dir.resolve("caf\u00e9.java"), SourceLinks.fileOf("file://" + dir + "/caf%C3%A9.java"));
         assertNull(SourceLinks.fileOf("http://localhost/Foo.java"));

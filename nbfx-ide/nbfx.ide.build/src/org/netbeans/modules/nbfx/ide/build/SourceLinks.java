@@ -100,15 +100,23 @@ final class SourceLinks {
     /** The most to wait for the JavaFX thread to give the open projects, the first time they are asked for. */
     private static final long PROJECTS_WAIT_MILLIS = 2_000;
 
-    /** Where a {@code file:} URI starts. */
-    private static final Pattern FILE_URI = Pattern.compile("\\bfile:(?=/)");
+    /** Where a {@code file:} URI starts: its scheme is written in either case. */
+    private static final Pattern FILE_URI = Pattern.compile("\\bfile:(?=/)", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * A {@code file:} URI of another machine: with a host that is not {@code localhost}. It is
+     * no link: its file is not here, and to see whether it is there - as a share, where there
+     * are shares - is to ask the network, for a name the output of a build gives, on the thread
+     * that reads that output.
+     */
+    private static final Pattern REMOTE_URI = Pattern.compile("\\bfile://(?!localhost/)[^/\\s]+/", Pattern.CASE_INSENSITIVE);
 
     /** The link whose file is being read to be opened: a link followed after it takes its place. */
     private static final AtomicLong OPENING = new AtomicLong();
     private static RequestProcessor.Task opening;
 
     /** The scheme of a {@code file:} URI, and the slashes of it that are not of the path found after them. */
-    private static final Pattern FILE_SCHEME = Pattern.compile("\\bfile:/{0,3}$");
+    private static final Pattern FILE_SCHEME = Pattern.compile("\\bfile:/{0,3}$", Pattern.CASE_INSENSITIVE);
 
     /** Reads the file a link leads to, which is not for the JavaFX thread the link is followed on. */
     private static final RequestProcessor OPENER = new RequestProcessor("nbfx-output-link", 1);
@@ -204,6 +212,10 @@ final class SourceLinks {
             return null;
         }
         int place = column == null ? 0 : Integer.parseInt(column);
+        // The file of another machine is no link, nor is the path of it a file of this one.
+        if (REMOTE_URI.matcher(line).region(0, pathEnd).find()) {
+            return null;
+        }
         // A file: URI first, read as one: its path may be written with escapes, after a host.
         Matcher uri = FILE_URI.matcher(line).region(0, pathEnd);
         while (uri.find()) {
@@ -229,8 +241,8 @@ final class SourceLinks {
     /**
      * The file the {@code file:} URI {@code text} names, or {@code null} when it is no such URI
      * or names none here: its path with the escapes read - {@code %20}, a character not of
-     * ASCII -, on this machine when it has no host or {@code localhost}, and on the host as a
-     * share otherwise, which only Windows has a path for.
+     * ASCII -, when it has no host or {@code localhost}. One with another host names no file
+     * here.
      */
     static Path fileOf(String text) {
         try {
@@ -241,7 +253,7 @@ final class SourceLinks {
             }
             String host = uri.getHost();
             if (host != null && !host.isEmpty() && !host.equalsIgnoreCase("localhost")) {
-                return Path.of("//" + host + path).normalize();
+                return null;
             }
             // A drive letter comes after a slash: /C:/work is C:/work.
             if (path.matches("/[A-Za-z]:.*") && java.io.File.separatorChar == '\\') {
