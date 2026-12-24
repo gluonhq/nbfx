@@ -115,6 +115,7 @@ public class SourceLinksTest {
 
     @Before
     public void createSources() throws IOException {
+        SourceLinks.forgetRecent();
         dir = Files.createTempDirectory("nbfx-source-links").toRealPath();
         foo = dir.resolve("src/main/java/org/example/Foo.java");
         Files.createDirectories(foo.getParent());
@@ -402,6 +403,50 @@ public class SourceLinksTest {
 
         assertTrue(done.await(20, java.util.concurrent.TimeUnit.SECONDS));
         assertEquals(List.of(last), opened);
+    }
+
+    /**
+     * What a line asks of the disk is asked once for a burst of lines: the answer of a moment
+     * ago is given again, for a short while and for the paths asked last.
+     */
+    @Test
+    public void whatWasFoundOutAMomentAgoIsNotAskedAgain() throws Exception {
+        long[] now = {0};
+        List<String> asked = new ArrayList<>();
+        Recent<String, Boolean> recent = new Recent<>(2, 1_000, () -> now[0]);
+        java.util.function.Function<String, Boolean> find = key -> {
+            asked.add(key);
+            return key.startsWith("a") ? Boolean.TRUE : null;
+        };
+
+        assertEquals(Boolean.TRUE, recent.get("a", find));
+        assertEquals(Boolean.TRUE, recent.get("a", find));
+        assertNull(recent.get("b", find));
+        assertNull("no answer is an answer", recent.get("b", find));
+        assertEquals(List.of("a", "b"), asked);
+        // For a short while only: the build writes files too.
+        now[0] = 999_999_999L;
+        recent.get("a", find);
+        assertEquals(2, asked.size());
+        now[0] = 1_000_000_000L;
+        recent.get("a", find);
+        assertEquals(List.of("a", "b", "a"), asked);
+        // Only so many are kept, the ones asked last: "b" goes for "c".
+        recent.get("c", find);
+        recent.get("a", find);
+        recent.get("b", find);
+        assertEquals(List.of("a", "b", "a", "c", "b"), asked);
+        recent.clear();
+        recent.get("b", find);
+        assertEquals(6, asked.size());
+
+        // A file that comes to be is a link once the answer of before is old: at once, forgotten.
+        Path late = dir.resolve("Late.java");
+        assertNull(SourceLinks.find(late + ":1: error: x\n", dir));
+        Files.writeString(late, "class Late {\n}\n");
+        assertNull("for a moment still", SourceLinks.find(late + ":1: error: x\n", dir));
+        SourceLinks.forgetRecent();
+        assertNotNull(SourceLinks.find(late + ":1: error: x\n", dir));
     }
 
     @Test

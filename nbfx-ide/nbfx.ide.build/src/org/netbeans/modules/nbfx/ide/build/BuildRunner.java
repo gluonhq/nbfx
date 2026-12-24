@@ -412,6 +412,9 @@ public final class BuildRunner {
      * names - a compiler error, the frame of a stack trace - are {@linkplain SourceLinks links}.
      */
     private static BuildOutput output(ConsolePanel console, Path dir) {
+        // The projects its stack frames are looked for in, taken now: this is the user interface
+        // thread, and the thread that reads the output is not to wait for it.
+        SourceLinks.watchProjects();
         return new BuildOutput() {
             @Override
             public void clear() {
