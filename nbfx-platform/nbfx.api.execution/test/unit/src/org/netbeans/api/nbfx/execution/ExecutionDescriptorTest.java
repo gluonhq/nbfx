@@ -81,6 +81,70 @@ public class ExecutionDescriptorTest {
     }
 
     @Test
+    public void aDescriptorWithAPseudoTerminalHasItsSizeAndItsErrorsMerged() {
+        ExecutionDescriptor pipes = ExecutionDescriptor.of(List.of("tool"), DIR);
+        assertFalse(pipes.isPty());
+        assertEquals(0, pipes.ptyColumns());
+        assertEquals(0, pipes.ptyRows());
+
+        ExecutionDescriptor terminal = pipes.withPty(132, 43).withEnvironment(Map.of("A", "b"));
+        assertTrue(terminal.isPty());
+        assertEquals(132, terminal.ptyColumns());
+        assertEquals(43, terminal.ptyRows());
+        assertTrue("a terminal is one stream", terminal.errorsMerged());
+        assertEquals(Map.of("A", "b"), terminal.environment());
+        assertNotEquals(terminal, terminal.withPty(80, 24));
+        assertEquals(terminal, pipes.withEnvironment(Map.of("A", "b")).withPty(132, 43));
+
+        // Back on pipes, its errors are apart again, as they were asked.
+        assertEquals(pipes.withEnvironment(Map.of("A", "b")), terminal.withoutPty());
+        assertFalse(terminal.withoutPty().errorsMerged());
+        assertTrue(terminal.withErrorsMerged(true).withoutPty().errorsMerged());
+        assertThrows(IllegalArgumentException.class, () -> pipes.withPty(0, 24));
+        assertThrows(IllegalArgumentException.class, () -> pipes.withPty(80, -1));
+    }
+
+    @Test
+    public void aServiceHasNoPseudoTerminalsAndAHandleNoSizeUnlessTheySaySo() throws Exception {
+        ExecutionHandle handle = new ExecutionHandle() {
+            @Override
+            public long pid() {
+                return 1;
+            }
+
+            @Override
+            public boolean isRunning() {
+                return false;
+            }
+
+            @Override
+            public void write(String text) {
+            }
+
+            @Override
+            public void closeInput() {
+            }
+
+            @Override
+            public void stop() {
+            }
+
+            @Override
+            public int waitFor() {
+                return 0;
+            }
+
+            @Override
+            public void onExit(java.util.function.IntConsumer listener) {
+            }
+        };
+        ExecutionService service = (descriptor, output) -> handle;
+        assertFalse(service.isPtySupported());
+        // Nothing to resize, and nothing fails.
+        service.start(ExecutionDescriptor.of(List.of("tool"), DIR), text -> { }).resize(80, 24);
+    }
+
+    @Test
     public void errorsAreOutputForAnOutputThatDoesNotTellThemApart() {
         StringBuilder taken = new StringBuilder();
         ExecutionOutput output = taken::append;
