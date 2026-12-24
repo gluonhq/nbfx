@@ -60,6 +60,8 @@ final class ConsoleFilterBar extends HBox {
     private final Button close = new Button("\u2715");
     /** Whether what is typed is not a regular expression, with that asked for. */
     private boolean invalid;
+    /** What is typed is acted on at once, or in a long output when the typing pauses. */
+    private final TypingPause typing;
 
     ConsoleFilterBar(RichTextArea area, ConsoleTextModel text) {
         this.area = area;
@@ -86,7 +88,8 @@ final class ConsoleFilterBar extends HBox {
         close.setAccessibleText(message("TIP_CloseFilter"));
         getChildren().addAll(label, field, matchCase, regex, spacer, counter, close);
 
-        field.textProperty().subscribe(value -> filter());
+        typing = new TypingPause(text::lineCount, this::filter);
+        field.textProperty().subscribe(value -> typing.typed());
         matchCase.selectedProperty().subscribe(value -> filter());
         regex.selectedProperty().subscribe(value -> filter());
         close.setOnAction(e -> close());
@@ -133,14 +136,21 @@ final class ConsoleFilterBar extends HBox {
         if (!isOpen()) {
             return;
         }
+        typing.cancel();
         setVisible(false);
         setManaged(false);
         apply(null);
         area.requestFocus();
     }
 
+    /** Whether what was typed is not the filter yet: in a long output it is when the typing pauses. */
+    boolean isTypingPending() {
+        return typing.isWaiting();
+    }
+
     /** Shows the lines that have what the field has, as the toggles say; all of them for an empty field. */
     private void filter() {
+        typing.cancel();
         if (!isOpen()) {
             return;
         }

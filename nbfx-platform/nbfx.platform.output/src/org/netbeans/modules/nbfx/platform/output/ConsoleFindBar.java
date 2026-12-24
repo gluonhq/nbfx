@@ -78,6 +78,8 @@ final class ConsoleFindBar extends HBox {
     private final Button close = new Button("\u2715");
     /** Whether what is typed is not a regular expression, with that asked for. */
     private boolean invalid;
+    /** What is typed is acted on at once, or in a long output when the typing pauses. */
+    private final TypingPause typing;
 
     ConsoleFindBar(RichTextArea area, ConsoleTextModel text) {
         this.area = area;
@@ -105,7 +107,8 @@ final class ConsoleFindBar extends HBox {
         getChildren().addAll(label, field, previous, next, new Separator(Orientation.VERTICAL),
                 matchCase, regex, spacer, counter, close);
 
-        field.textProperty().subscribe(value -> search());
+        typing = new TypingPause(text::lineCount, this::search);
+        field.textProperty().subscribe(value -> typing.typed());
         matchCase.selectedProperty().subscribe(value -> search());
         regex.selectedProperty().subscribe(value -> search());
         previous.setOnAction(e -> findPrevious());
@@ -119,6 +122,11 @@ final class ConsoleFindBar extends HBox {
     /** Whether the bar is shown. */
     boolean isOpen() {
         return isVisible();
+    }
+
+    /** Whether what was typed is not looked for yet: in a long output it is when the typing pauses. */
+    boolean isTypingPending() {
+        return typing.isWaiting();
     }
 
     /** The field what is looked for is typed in, for tests. */
@@ -164,6 +172,7 @@ final class ConsoleFindBar extends HBox {
         if (!isOpen()) {
             return;
         }
+        typing.cancel();
         setVisible(false);
         setManaged(false);
         text.setFind(null);
@@ -177,6 +186,8 @@ final class ConsoleFindBar extends HBox {
      */
     void findNext() {
         reopen();
+        // What was typed last is what is looked for, even if it still waited for a pause.
+        typing.settle();
         List<Match> matches = text.matches();
         if (matches.isEmpty()) {
             return;
@@ -195,6 +206,7 @@ final class ConsoleFindBar extends HBox {
     /** Goes to the match before the selection, the last one from the first; a closed bar is opened first, as for the next. */
     void findPrevious() {
         reopen();
+        typing.settle();
         List<Match> matches = text.matches();
         if (matches.isEmpty()) {
             return;
@@ -231,6 +243,7 @@ final class ConsoleFindBar extends HBox {
 
     /** Looks for what the field has; with {@code select}, goes to its first match from where the selection starts. */
     private void search(boolean select) {
+        typing.cancel();
         if (!isOpen()) {
             return;
         }
