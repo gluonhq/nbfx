@@ -2375,6 +2375,11 @@ public class GitHistoryPaneTest {
         GitHistoryPane pane = show(List.of("src"), new GitHistory(many, false));
         await(() -> pane.rows().size() == 80);
         JavaFxTestSupport.onFx(() -> {
+            // With the theme, as the application shows it: the table, a pixel shorter with it,
+            // stopped a row short of its last one (#349).
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            assertNotNull("ThemeManager service", manager);
+            manager.attach(pane.getScene());
             pane.setDiffMode(true);
             pane.applyCss();
             pane.layout();
@@ -2388,6 +2393,7 @@ public class GitHistoryPaneTest {
             pane.applyCss();
             pane.layout();
             assertTrue("the commit selected is not in view", visibleInTable(pane, 79));
+            assertTrue("the commit selected is cut by the end of the table", wholeInTable(pane, 79));
             // One that is in view is left where it is: the table does not jump.
             int first = firstVisibleInTable(pane);
             pane.table().select(new CommitRow(many.get(78), false));
@@ -2402,6 +2408,16 @@ public class GitHistoryPaneTest {
                 (javafx.scene.control.skin.VirtualFlow<?>) pane.table().view().lookup(".virtual-flow");
         return flow.getFirstVisibleCell() != null && flow.getFirstVisibleCell().getIndex() <= index
                 && index <= flow.getLastVisibleCell().getIndex();
+    }
+
+    /** Whether the row {@code index} is in the table with nothing of it below what is shown. */
+    private static boolean wholeInTable(GitHistoryPane pane, int index) {
+        javafx.scene.control.skin.VirtualFlow<?> flow =
+                (javafx.scene.control.skin.VirtualFlow<?>) pane.table().view().lookup(".virtual-flow");
+        return flow.lookupAll(".tree-table-row-cell").stream()
+                .map(javafx.scene.control.IndexedCell.class::cast)
+                .filter(cell -> cell.isVisible() && cell.getIndex() == index)
+                .anyMatch(cell -> cell.getLayoutY() >= 0 && cell.getLayoutY() + cell.getHeight() <= flow.getHeight());
     }
 
     private static int firstVisibleInTable(GitHistoryPane pane) {
