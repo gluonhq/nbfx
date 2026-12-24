@@ -86,11 +86,8 @@ public class ShellEmbeddingTest {
     @Test
     public void mountsInHostSceneWithoutInstallingTheme() throws InterruptedException {
         // The windows of a host are themed by the host, or not at all: not by the test support.
-        JavaFxTestSupport.setWindowsThemed(false);
-        try {
+        try (JavaFxTestSupport.Unthemed unthemed = JavaFxTestSupport.windowsUnthemed()) {
             mountsInHostScene();
-        } finally {
-            JavaFxTestSupport.setWindowsThemed(true);
         }
     }
 

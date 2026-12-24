@@ -20,11 +20,15 @@ package org.netbeans.modules.nbfx.test.fx;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.ServiceConfigurationError;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javafx.application.Platform;
 import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
@@ -43,8 +47,9 @@ import org.openide.util.lookup.Lookups;
 public final class JavaFxTestSupport {
 
     private static final AtomicBoolean FX_STARTED = new AtomicBoolean();
-    /** Whether the windows that tests show are given the theme. */
-    private static volatile boolean themed = true;
+    private static final AtomicBoolean THEME_FAILED = new AtomicBoolean();
+    /** How many tests have asked for windows without the theme and not ended yet: themed at 0. */
+    private static final AtomicInteger UNTHEMED = new AtomicInteger();
 
     private JavaFxTestSupport() {
     }
@@ -145,15 +150,40 @@ public final class JavaFxTestSupport {
         return scene;
     }
 
+    /** Says once that the theme could not be given: every window after it would say the same. */
+    private static void themeFailed(Throwable failure) {
+        if (THEME_FAILED.compareAndSet(false, true)) {
+            Logger.getLogger(JavaFxTestSupport.class.getName())
+                    .log(Level.WARNING, "The windows of tests are shown without the theme", failure);
+        }
+    }
+
     /**
-     * Whether the windows shown from now on are given the theme; they are unless a test says
-     * otherwise. For a test of what gives a window its theme, or of a window that is to have
-     * none: it turns this off before it shows its windows, and on again after itself.
+     * Leaves the windows shown from now on without the theme, until what is returned is closed:
+     * for a test of what gives a window its theme, or of a window that is to have none. It is
+     * for the whole test JVM - every window shown meanwhile, by whatever test - so it is closed
+     * by the test that asked, however that ends: in a {@code try} with it as its resource, or
+     * taken in a {@code @Before} method and closed in the {@code @After} one.
      *
-     * @param on whether windows are themed as they are shown
+     * @return what gives windows the theme again when closed; closing it again does nothing
      */
-    public static void setWindowsThemed(boolean on) {
-        themed = on;
+    public static Unthemed windowsUnthemed() {
+        UNTHEMED.incrementAndGet();
+        AtomicBoolean open = new AtomicBoolean(true);
+        return () -> {
+            if (open.compareAndSet(true, false)) {
+                UNTHEMED.decrementAndGet();
+            }
+        };
+    }
+
+    /** The time in which the windows of tests are shown without the theme; see {@link #windowsUnthemed()}. */
+    @FunctionalInterface
+    public interface Unthemed extends AutoCloseable {
+
+        /** Ends it: windows shown from now on have the theme, unless another test asked too. */
+        @Override
+        void close();
     }
 
     private static void ensureFxStarted() throws InterruptedException {
@@ -190,6 +220,9 @@ public final class JavaFxTestSupport {
     /** Apart, so that a test without the theme API on its class path never loads it. */
     private static final class Themed {
 
+        /** The services registered on the class path, once they were needed; used on the JavaFX thread. */
+        private static Lookup registered;
+
         private static void follow(ObservableList<Window> windows) {
             // Asked for here, where their absence is expected, and not when a window is shown.
             Objects.requireNonNull(ThemeManager.class.getName());
@@ -208,16 +241,21 @@ public final class JavaFxTestSupport {
                 return;
             }
             window.sceneProperty().subscribe(scene -> {
-                if (scene != null && themed) {
+                if (scene != null && UNTHEMED.get() == 0) {
                     attach(scene);
                 }
             });
         }
 
+        /** A theme service that cannot be made or fails is said, and the test goes on without it. */
         private static void attach(Scene scene) {
-            ThemeManager manager = manager();
-            if (manager != null) {
-                manager.attach(scene);
+            try {
+                ThemeManager manager = manager();
+                if (manager != null) {
+                    manager.attach(scene);
+                }
+            } catch (RuntimeException | ServiceConfigurationError failure) {
+                themeFailed(failure);
             }
         }
 
@@ -227,8 +265,14 @@ public final class JavaFxTestSupport {
          */
         private static ThemeManager manager() {
             ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
-            return manager != null ? manager
-                    : Lookups.metaInfServices(JavaFxTestSupport.class.getClassLoader()).lookup(ThemeManager.class);
+            if (manager == null) {
+                if (registered == null) {
+                    // Looked for once: it is asked for at each scene of such a test.
+                    registered = Lookups.metaInfServices(JavaFxTestSupport.class.getClassLoader());
+                }
+                manager = registered.lookup(ThemeManager.class);
+            }
+            return manager;
         }
     }
 }

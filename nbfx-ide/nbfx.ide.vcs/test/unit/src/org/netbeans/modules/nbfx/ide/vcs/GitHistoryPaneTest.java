@@ -2362,11 +2362,8 @@ public class GitHistoryPaneTest {
         // Shown without the theme, as before windows were given it: with it the table stops a
         // row short of its last one - scrollTo(79) leaves rows 72 to 78 in view, in a list a
         // pixel shorter - and the last commit selected stays out of view (#349).
-        JavaFxTestSupport.setWindowsThemed(false);
-        try {
+        try (JavaFxTestSupport.Unthemed unthemed = JavaFxTestSupport.windowsUnthemed()) {
             aRowFarDownIsBroughtIntoView();
-        } finally {
-            JavaFxTestSupport.setWindowsThemed(true);
         }
     }
 

@@ -157,14 +157,16 @@ public class NbfxThemeInstallTest {
     /** What themes a window is what is tested here: the windows of these tests are given no theme as they are shown. */
     @Before
     public void leaveWindowsToTheInstallation() {
-        JavaFxTestSupport.setWindowsThemed(false);
+        unthemed = JavaFxTestSupport.windowsUnthemed();
     }
+
+    private JavaFxTestSupport.Unthemed unthemed;
 
     @After
     public void tearDown() throws InterruptedException {
         NbfxTheme.dispose();
         JavaFxTestSupport.hideWindows();
-        JavaFxTestSupport.setWindowsThemed(true);
+        unthemed.close();
         NbPreferences.forModule(NbfxTheme.class).remove("themeMode");
     }
 
