@@ -112,6 +112,10 @@ public class OutputOptionsPanelTest {
             assertEquals("At most 1,000,000 lines are kept", panel.linesNoteText());
             panel.apply();
             assertEquals("more than an int holds is still more than the most", OutputSettings.MAX_LINE_LIMIT, settings.lineLimitProperty().get());
+            panel.linesSpinner().getEditor().setText("9".repeat(40));
+            assertEquals("more than a long holds, too", "At most 1,000,000 lines are kept", panel.linesNoteText());
+            panel.linesSpinner().getEditor().setText("-" + "9".repeat(40));
+            assertEquals("At least 100 lines are kept", panel.linesNoteText());
             panel.linesSpinner().getEditor().setText("2,000");
             assertEquals("", panel.linesNoteText());
             panel.apply();

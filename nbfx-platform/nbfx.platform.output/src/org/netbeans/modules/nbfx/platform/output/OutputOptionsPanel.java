@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.platform.output;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -293,11 +294,13 @@ public final class OutputOptionsPanel implements OptionsPanelController {
 
     /** The number typed as {@code text}, with or without separators of thousands; {@code null} when it is none. */
     private static Long lineCount(String text) {
-        try {
-            return Long.valueOf(text == null ? "" : text.replaceAll("[\\s,._]", ""));
-        } catch (NumberFormatException notANumber) {
+        String digits = text == null ? "" : text.replaceAll("[\\s,._]", "");
+        if (!digits.matches("[+-]?\\d+")) {
             return null;
         }
+        // However many digits: more than a long holds is still a number, and too many lines.
+        BigInteger count = new BigInteger(digits);
+        return count.min(BigInteger.valueOf(Long.MAX_VALUE)).max(BigInteger.valueOf(Long.MIN_VALUE)).longValue();
     }
 
     /** Why {@code typed} is not a value for the lines kept: no number, or out of the limits; empty when it is one. */

@@ -173,12 +173,18 @@ final class RerunWith {
         fields.setFillWidth(true);
         grid.getColumnConstraints().addAll(labels, fields);
         RowConstraints line = new RowConstraints();
+        RowConstraints hint = new RowConstraints();
         RowConstraints area = new RowConstraints();
         area.setVgrow(Priority.ALWAYS);
         area.setValignment(VPos.TOP);
-        grid.getRowConstraints().addAll(line, area);
+        grid.getRowConstraints().addAll(line, hint, area);
+        // Why OK waits, under the line it waits for.
+        Label empty = new Label(message("RerunWith.empty", tool));
+        empty.getStyleClass().add("rerun-with-hint");
+        empty.setId("rerun-with-empty");
         grid.addRow(0, commandLabel, command);
-        grid.addRow(1, propertiesLabel, properties);
+        grid.add(empty, 1, 1);
+        grid.addRow(2, propertiesLabel, properties);
 
         DialogPane pane = dialog.getDialogPane();
         pane.setContent(grid);
@@ -193,7 +199,12 @@ final class RerunWith {
             event.consume();
         });
         Node ok = pane.lookupButton(ButtonType.OK);
-        command.textProperty().subscribe(text -> ok.setDisable(!runs(tool, text)));
+        command.textProperty().subscribe(text -> {
+            boolean runs = runs(tool, text);
+            ok.setDisable(!runs);
+            empty.setVisible(!runs);
+            empty.setManaged(!runs);
+        });
         Platform.runLater(() -> {
             command.requestFocus();
             command.end();

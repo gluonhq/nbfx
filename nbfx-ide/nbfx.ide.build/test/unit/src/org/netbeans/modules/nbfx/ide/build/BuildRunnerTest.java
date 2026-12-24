@@ -466,6 +466,8 @@ public class BuildRunnerTest {
         assertEquals("Properties:", RerunWith.message("RerunWith.properties", null));
         assertEquals("Tasks:", RerunWith.message("RerunWith.command", "gradle"));
         assertEquals("Command:", RerunWith.message("RerunWith.command", "make"));
+        assertEquals("Nothing to run: enter at least one goal", RerunWith.message("RerunWith.empty", "maven"));
+        assertEquals("Nothing to run: enter at least one word", RerunWith.message("RerunWith.empty", "make"));
     }
 
     /** The tool of a build, for the words of the dialog, is that of its project type, or else of its marker files. */

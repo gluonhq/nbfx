@@ -153,6 +153,17 @@ public class SourceLinksTest {
         assertPlace("e: file://" + foo + ":3:7 Unresolved reference\n", "file://" + foo + ":3:7", foo, 3, 7);
         assertPlace("see file:" + foo + ":3\n", "file:" + foo + ":3", foo, 3, 0);
         assertPlace("profile:" + foo + ":3\n", foo + ":3", foo, 3, 0);
+        // A URI is read as one: its escapes, and a host that is this machine.
+        String escaped = "file://" + spaced.toString().replace(" ", "%20");
+        assertPlace("w: " + escaped + ":1:2 unused\n", escaped + ":1:2", spaced, 1, 2);
+        assertPlace("see file://localhost" + foo + ":3\n", "file://localhost" + foo + ":3", foo, 3, 0);
+        assertPlace("see file://LOCALHOST" + spaced.toString().replace(" ", "%20") + ":[1,2]\n",
+                "file://LOCALHOST" + spaced.toString().replace(" ", "%20") + ":[1,2]", spaced, 1, 2);
+        assertNull("another host has no file here", SourceLinks.find("see file://elsewhere/no/such/Foo.java:3\n", dir));
+        assertEquals(spaced, SourceLinks.fileOf("file://" + spaced.toString().replace(" ", "%20")));
+        assertEquals(dir.resolve("caf\u00e9.java"), SourceLinks.fileOf("file://" + dir + "/caf%C3%A9.java"));
+        assertNull(SourceLinks.fileOf("http://localhost/Foo.java"));
+        assertNull(SourceLinks.fileOf("file:not a uri"));
         // A path with spaces is found by the file being there.
         assertPlace(spaced + ":1: warning: [serial] no serialVersionUID\n", spaced + ":1", spaced, 1, 0);
         // Relative to the folder of the build.
@@ -340,6 +351,57 @@ public class SourceLinksTest {
         assertEquals(file, opened.get(0));
         assertEquals("// caf\u00e9\ntwo\n".length() + 2, opened.get(1));
         assertNotSame("read off the thread the link is followed on", Thread.currentThread(), opened.get(2));
+
+        // A file whose lines end with a carriage return alone, as the editor reads those too.
+        Files.write(dir.resolve("Cr.java"), "one\rtwo\rthree\r".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        files.refresh(false);
+        assertEquals("one\ntwo\n".length() + 2, SourceLinks.offsetIn(files.getRoot().getFileObject("Cr.java"), 3, 3));
+    }
+
+    /** Of the links followed while the file of one is read, the last is the one that opens. */
+    @Test
+    public void theLastLinkFollowedIsTheOneThatOpens() throws Exception {
+        Files.writeString(dir.resolve("First.java"), "first\n");
+        Files.writeString(dir.resolve("Last.java"), "last\n");
+        LocalFileSystem files = new LocalFileSystem();
+        files.setRootDirectory(dir.toFile());
+        FileObject first = files.getRoot().getFileObject("First.java");
+        FileObject last = files.getRoot().getFileObject("Last.java");
+        List<Object> opened = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        ContentManager editors = (ContentManager) java.lang.reflect.Proxy.newProxyInstance(
+                ContentManager.class.getClassLoader(), new Class<?>[] {ContentManager.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("openFile") && args.length == 3) {
+                        opened.add(args[0]);
+                        if (args[0].equals(last)) {
+                            done.countDown();
+                        }
+                    }
+                    return null;
+                });
+        java.util.concurrent.CountDownLatch reading = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch followed = new java.util.concurrent.CountDownLatch(1);
+
+        // The first is being read when the others are followed; the second never starts.
+        SourceLinks.open(editors, () -> {
+            reading.countDown();
+            try {
+                followed.await(20, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+            return first;
+        }, 1, 0);
+        assertTrue(reading.await(20, java.util.concurrent.TimeUnit.SECONDS));
+        SourceLinks.open(editors, () -> {
+            opened.add("the second was read");
+            return first;
+        }, 1, 0);
+        SourceLinks.open(editors, () -> last, 1, 0);
+        followed.countDown();
+
+        assertTrue(done.await(20, java.util.concurrent.TimeUnit.SECONDS));
+        assertEquals(List.of(last), opened);
     }
 
     @Test

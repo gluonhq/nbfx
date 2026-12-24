@@ -19,6 +19,8 @@
 package org.netbeans.modules.nbfx.ide.build;
 
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -29,6 +31,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -96,6 +99,13 @@ final class SourceLinks {
 
     /** The most to wait for the JavaFX thread to give the open projects, the first time they are asked for. */
     private static final long PROJECTS_WAIT_MILLIS = 2_000;
+
+    /** Where a {@code file:} URI starts. */
+    private static final Pattern FILE_URI = Pattern.compile("\\bfile:(?=/)");
+
+    /** The link whose file is being read to be opened: a link followed after it takes its place. */
+    private static final AtomicLong OPENING = new AtomicLong();
+    private static RequestProcessor.Task opening;
 
     /** The scheme of a {@code file:} URI, and the slashes of it that are not of the path found after them. */
     private static final Pattern FILE_SCHEME = Pattern.compile("\\bfile:/{0,3}$");
@@ -193,17 +203,54 @@ final class SourceLinks {
         if (number == 0) {
             return null;
         }
+        int place = column == null ? 0 : Integer.parseInt(column);
+        // A file: URI first, read as one: its path may be written with escapes, after a host.
+        Matcher uri = FILE_URI.matcher(line).region(0, pathEnd);
+        while (uri.find()) {
+            Path named = fileOf(line.substring(uri.start(), pathEnd));
+            if (named != null && Files.isRegularFile(named)) {
+                return new Place(uri.start(), location.end(), named, number, place);
+            }
+        }
         int start = pathStart(line, pathEnd, dir);
         if (start < 0) {
             return null;
         }
         Path file = resolve(line.substring(start, pathEnd), dir);
-        // A path written as a file: URI is a link from its scheme, and not from its second slash.
+        // A path after file: that is no URI - with a blank in it, as it is - is a link from its
+        // scheme all the same, and not from its second slash.
         Matcher scheme = FILE_SCHEME.matcher(line).region(0, start);
         if (scheme.find()) {
             start = scheme.start();
         }
-        return new Place(start, location.end(), file, number, column == null ? 0 : Integer.parseInt(column));
+        return new Place(start, location.end(), file, number, place);
+    }
+
+    /**
+     * The file the {@code file:} URI {@code text} names, or {@code null} when it is no such URI
+     * or names none here: its path with the escapes read - {@code %20}, a character not of
+     * ASCII -, on this machine when it has no host or {@code localhost}, and on the host as a
+     * share otherwise, which only Windows has a path for.
+     */
+    static Path fileOf(String text) {
+        try {
+            URI uri = new URI(text);
+            String path = uri.getPath();
+            if (!"file".equalsIgnoreCase(uri.getScheme()) || path == null || path.isEmpty()) {
+                return null;
+            }
+            String host = uri.getHost();
+            if (host != null && !host.isEmpty() && !host.equalsIgnoreCase("localhost")) {
+                return Path.of("//" + host + path).normalize();
+            }
+            // A drive letter comes after a slash: /C:/work is C:/work.
+            if (path.matches("/[A-Za-z]:.*") && java.io.File.separatorChar == '\\') {
+                path = path.substring(1);
+            }
+            return Path.of(path).normalize();
+        } catch (URISyntaxException | InvalidPathException ex) {
+            return null;
+        }
     }
 
     /**
@@ -430,7 +477,8 @@ final class SourceLinks {
      * <p>
      * The file is read, to tell where the line is in it, off the thread the link is followed
      * on - the JavaFX thread -, in the encoding the editor reads it in; the editor opens once
-     * that is known.
+     * that is known. Another link followed meanwhile takes its place: the last one followed is
+     * the one that opens.
      */
     static OutputLink link(Place place) {
         Path file = place.file();
@@ -449,13 +497,28 @@ final class SourceLinks {
 
     /** Opens in {@code editors} the file {@code file} gives, if any, at its line and column: read, and found, off the calling thread. */
     static void open(ContentManager editors, Supplier<FileObject> file, int line, int column) {
-        OPENER.post(() -> {
+        synchronized (OPENING) {
+            long mine = OPENING.incrementAndGet();
+            if (opening != null) {
+                // Not started yet: it never is. Reading, it finds out when it is done.
+                opening.cancel();
+            }
+            opening = OPENER.post(() -> open(editors, file, line, column, mine));
+        }
+    }
+
+    private static void open(ContentManager editors, Supplier<FileObject> file, int line, int column, long mine) {
+        {
             FileObject source = file.get();
             if (source == null) {
                 return;
             }
             int offset = offsetIn(source, line, column);
-            Runnable show = () -> editors.openFile(source, offset, offset);
+            Runnable show = () -> {
+                if (OPENING.get() == mine) {
+                    editors.openFile(source, offset, offset);
+                }
+            };
             if (!hasToolkit()) {
                 // No JavaFX thread to open it on, as in a test.
                 show.run();
@@ -466,7 +529,7 @@ final class SourceLinks {
             } catch (IllegalStateException notStarted) {
                 show.run();
             }
-        });
+        }
     }
 
     /**
@@ -477,7 +540,8 @@ final class SourceLinks {
     static int offsetIn(FileObject source, int line, int column) {
         try {
             String text = new String(source.asBytes(), encodingOf(source));
-            return offset(text.replace("\r\n", "\n"), line, column);
+            // A line break is one character in the editor, however the file writes it.
+            return offset(text.replace("\r\n", "\n").replace('\r', '\n'), line, column);
         } catch (IOException ex) {
             Logger.getLogger(SourceLinks.class.getName()).log(Level.FINE, "Cannot read " + source, ex);
             return 0;
