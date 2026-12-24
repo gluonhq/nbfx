@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.platform.content;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +33,7 @@ import org.netbeans.api.nbfx.content.ContentCreationException;
 import org.netbeans.api.nbfx.content.ContentManager;
 import org.netbeans.api.nbfx.content.ContentSource;
 import org.netbeans.api.nbfx.content.SourceHandler;
+import org.openide.util.Lookup;
 
 /**
  * The per-application content manager: keeps the open content by identity, owns close and dispose,
@@ -53,7 +55,7 @@ public final class DefaultContentManager implements ContentManager {
 
     /** Creates a manager whose source routing uses the global lookup on each open. */
     public DefaultContentManager() {
-        this(SourceRouter::discover);
+        this(() -> List.copyOf(Lookup.getDefault().lookupAll(SourceHandler.class)));
     }
 
     DefaultContentManager(Supplier<List<SourceHandler>> sourceHandlers) {
@@ -66,8 +68,39 @@ public final class DefaultContentManager implements ContentManager {
         SourceRouter.ResolvedSource resolved = SourceRouter.open(source, sourceHandlers.get())
                 .orElseThrow(() -> new ContentCreationException(
                         "No source handler for " + source.kind().value()));
-        for (Content content : resolved.contents()) {
-            open(content);
+        List<Content> duplicates = new ArrayList<>();
+        Content primary = null;
+        synchronized (lock) {
+            for (Content content : resolved.contents()) {
+                Content existing = open.putIfAbsent(content.id(), content);
+                if (existing != null) {
+                    duplicates.add(content);
+                } else {
+                    existing = content;
+                }
+                if (primary == null) {
+                    primary = existing;
+                }
+            }
+        }
+        RuntimeException cleanupFailure = null;
+        for (Content duplicate : duplicates) {
+            try {
+                duplicate.close();
+            } catch (RuntimeException ex) {
+                cleanupFailure = cleanupFailure == null ? ex : cleanupFailure;
+            }
+            try {
+                duplicate.dispose();
+            } catch (RuntimeException ex) {
+                cleanupFailure = cleanupFailure == null ? ex : cleanupFailure;
+            }
+        }
+        if (primary != null && active.get() != primary) {
+            active.set(primary);
+        }
+        if (cleanupFailure != null) {
+            throw cleanupFailure;
         }
     }
 
