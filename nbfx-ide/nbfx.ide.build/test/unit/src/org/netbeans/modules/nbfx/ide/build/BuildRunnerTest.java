@@ -41,6 +41,7 @@ import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.ConsoleRun;
 import org.netbeans.api.nbfx.output.OutputConsole;
 import org.netbeans.modules.nbfx.project.ui.api.BuildActionProvider;
+import org.netbeans.modules.nbfx.test.fx.EscapeSequenceVectors;
 import org.netbeans.modules.nbfx.project.ui.api.ProjectPropertiesDisplayer;
 import org.netbeans.modules.nbfx.project.ui.api.BuildOutput;
 import org.netbeans.modules.nbfx.project.ui.api.BuildProgress;
@@ -149,6 +150,17 @@ public class BuildRunnerTest {
     @After
     public void removeConsoles() {
         MockLookup.setInstances();
+    }
+
+    /**
+     * What a line is classified by is what the Output window shows of it: the lines both read,
+     * each by a reader of its own.
+     */
+    @Test
+    public void aLineIsReadAsTheOutputWindowShowsIt() {
+        for (EscapeSequenceVectors.Line line : EscapeSequenceVectors.lines()) {
+            assertEquals(line.what(), line.shown(), ProcessRunner.plain(line.written()));
+        }
     }
 
     /** The kind of a line is asked for by what the line says, not by how its tool coloured it. */
