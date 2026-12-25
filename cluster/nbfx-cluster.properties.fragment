@@ -89,6 +89,7 @@ nb.cluster.nbfx-platform=\
         nbfx.platform.progress,\
         nbfx.platform.shell,\
         nbfx.platform.status,\
+        nbfx.platform.terminal,\
         nbfx.platform.theme,\
         nbfx.platform.wizard
 
