@@ -18,7 +18,6 @@
  */
 package org.netbeans.modules.nbfx.platform.terminal;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -51,12 +50,64 @@ public final class TerminalScreen {
         int charset;
     }
 
+    /** The last lines that scrolled off, up to a limit: adding one past it drops the oldest. */
+    private static final class Ring {
+
+        private final TerminalLine[] kept;
+        private int first;
+        private int size;
+
+        Ring(int limit) {
+            kept = new TerminalLine[limit];
+        }
+
+        int size() {
+            return size;
+        }
+
+        boolean isEmpty() {
+            return size == 0;
+        }
+
+        TerminalLine get(int index) {
+            if (index < 0 || index >= size) {
+                throw new IndexOutOfBoundsException(index);
+            }
+            return kept[(first + index) % kept.length];
+        }
+
+        void addLast(TerminalLine line) {
+            if (kept.length == 0) {
+                return;
+            }
+            if (size == kept.length) {
+                kept[first] = line;
+                first = (first + 1) % kept.length;
+            } else {
+                kept[(first + size++) % kept.length] = line;
+            }
+        }
+
+        TerminalLine removeLast() {
+            int at = (first + --size) % kept.length;
+            TerminalLine line = kept[at];
+            kept[at] = null;
+            return line;
+        }
+
+        void clear() {
+            Arrays.fill(kept, null);
+            first = 0;
+            size = 0;
+        }
+    }
+
     /** The DEC special graphics, for the characters {@code `} to {@code ~}: the lines a program draws boxes with. */
     private static final String GRAPHICS =
             "\u25C6\u2592\u2409\u240C\u240D\u240A\u00B0\u00B1\u2424\u240B\u2518\u2510\u250C\u2514\u253C\u23BA\u23BB\u2500\u23BC\u23BD\u251C\u2524\u2534\u252C\u2502\u2264\u2265\u03C0\u2260\u00A3\u00B7";
 
     private final int scrollbackLimit;
-    private final ArrayDeque<TerminalLine> scrollback = new ArrayDeque<>();
+    private final Ring scrollback;
     private final List<String> links = new ArrayList<>();
 
     private int columns;
@@ -106,6 +157,7 @@ public final class TerminalScreen {
         this.columns = columns;
         this.rows = rows;
         this.scrollbackLimit = Math.max(0, scrollbackLimit);
+        scrollback = new Ring(this.scrollbackLimit);
         lines = blank(rows);
         other = blank(rows);
         bottom = rows - 1;
@@ -150,7 +202,16 @@ public final class TerminalScreen {
 
     /** The lines that scrolled off the top of the main screen, the oldest first. */
     public List<TerminalLine> scrollback() {
-        return List.copyOf(scrollback);
+        List<TerminalLine> all = new ArrayList<>(scrollback.size());
+        for (int i = 0; i < scrollback.size(); i++) {
+            all.add(scrollback.get(i));
+        }
+        return all;
+    }
+
+    /** The line {@code index} of those that scrolled off the top of the main screen, 0 the oldest. */
+    public TerminalLine scrollbackLine(int index) {
+        return scrollback.get(index);
     }
 
     public int cursorRow() {
@@ -403,12 +464,6 @@ public final class TerminalScreen {
     }
 
     private void keep(TerminalLine line) {
-        if (scrollbackLimit == 0) {
-            return;
-        }
-        if (scrollback.size() == scrollbackLimit) {
-            scrollback.removeFirst();
-        }
         scrollback.addLast(line);
     }
 
@@ -828,8 +883,8 @@ public final class TerminalScreen {
             second[i].resize(columns);
             main[i].resize(columns);
         }
-        for (TerminalLine line : scrollback) {
-            line.resize(columns);
+        for (int i = 0; i < scrollback.size(); i++) {
+            scrollback.get(i).resize(columns);
         }
         this.rows = rows;
         lines = alternate ? second : main;

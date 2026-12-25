@@ -1,0 +1,268 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+package org.netbeans.modules.nbfx.platform.terminal;
+
+import java.util.ArrayList;
+import java.util.List;
+import javafx.scene.Scene;
+import javafx.scene.image.WritableImage;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.paint.Color;
+import javafx.stage.Stage;
+import org.junit.After;
+import org.junit.Test;
+import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertTrue;
+
+/** The view of a terminal: its size in cells, what it draws, what its keys send, its selection and its scrollback. */
+public class TerminalViewTest {
+
+    private static final String ESC = "\u001B";
+    /** Two of the colours of the default theme, as its style sheet has them. */
+    private static final String RED = "#C62828";
+    private static final String BRIGHT_GREEN = "#1E8540";
+
+    /** A connection that keeps what it is asked. */
+    private static final class Connected implements TerminalSession.Connection {
+
+        final List<String> asked = new ArrayList<>();
+
+        @Override
+        public synchronized void write(String text) {
+            asked.add("write " + text);
+        }
+
+        @Override
+        public synchronized void resize(int columns, int rows) {
+            asked.add("resize " + columns + "x" + rows);
+        }
+
+        @Override
+        public void close() {
+        }
+
+        synchronized List<String> asked() {
+            return List.copyOf(asked);
+        }
+    }
+
+    private TerminalView view;
+    private TerminalSession session;
+    private final Connected connected = new Connected();
+
+    @After
+    public void hide() throws InterruptedException {
+        JavaFxTestSupport.hideWindows();
+    }
+
+    /** Shows a view of a session of 80 by 24 in a window that fits {@code columns} by {@code rows} cells, and a bit. */
+    private void show(int columns, int rows) throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            view = new TerminalView();
+            session = new TerminalSession(80, 24, 100);
+            session.attach(connected);
+            view.setSession(session);
+            Stage stage = new Stage();
+            stage.setScene(new Scene(view, columns * view.cellWidth() + 20 + view.cellWidth() / 2,
+                    rows * view.cellHeight() + view.cellHeight() / 2));
+            stage.show();
+            view.requestFocus();
+        });
+        JavaFxTestSupport.flush();
+        JavaFxTestSupport.onFx(() -> {
+            view.applyCss();
+            view.layout();
+            view.drawNow();
+        });
+    }
+
+    private static KeyEvent pressed(KeyCode code, boolean shift, boolean control, boolean alt, boolean meta) {
+        return new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code, shift, control, alt, meta);
+    }
+
+    private static KeyEvent typed(String character) {
+        return new KeyEvent(KeyEvent.KEY_TYPED, character, "", KeyCode.UNDEFINED, false, false, false, false);
+    }
+
+    @Test
+    public void theTerminalIsAsManyCellsAsFitInTheView() throws Exception {
+        show(40, 10);
+        int[] size = session.read(screen -> new int[] {screen.columns(), screen.rows()});
+        assertEquals(10, size[1]);
+        // The scroll bar takes its width of the columns.
+        assertTrue("columns: " + size[0], size[0] <= 41 && size[0] >= 38);
+        assertEquals(List.of("resize " + size[0] + "x10"), connected.asked());
+    }
+
+    @Test
+    public void whatIsOnTheScreenIsDrawnInItsColours() throws Exception {
+        show(40, 10);
+        Color[] colors = JavaFxTestSupport.onFx(() -> {
+            session.output(ESC + "[48;2;10;200;30m" + "    " + ESC + "[0m" + "\r\n" + ESC + "[38;2;200;10;30m" + "\u2588\u2588");
+            view.drawNow();
+            WritableImage image = view.snapshot(null, null);
+            double w = view.cellWidth();
+            double h = view.cellHeight();
+            return new Color[] {
+                image.getPixelReader().getColor((int) (2 * w), (int) (h / 2)),
+                image.getPixelReader().getColor((int) (w), (int) (h + h / 2)),
+                image.getPixelReader().getColor((int) (10 * w), (int) (5 * h)),
+            };
+        });
+        assertEquals("a background of red, green and blue", Color.rgb(10, 200, 30), colors[0]);
+        // A glyph is drawn smoothed: its colour within a little.
+        Color block = colors[1];
+        assertTrue("a full block in a foreground of red, green and blue: " + block,
+                Math.abs(block.getRed() - 200 / 255.0) < 0.05 && Math.abs(block.getGreen() - 10 / 255.0) < 0.05
+                        && Math.abs(block.getBlue() - 30 / 255.0) < 0.05);
+        assertEquals("the background of the terminal is the editor's, of the theme", Color.WHITE, colors[2]);
+    }
+
+    /** The named colours are the theme's, the ones the Output window draws with, and not those of xterm. */
+    @Test
+    public void theNamedColoursAreThoseOfTheTheme() throws Exception {
+        show(40, 10);
+        Color[] colors = JavaFxTestSupport.onFx(() -> {
+            session.output(ESC + "[41m" + "    " + ESC + "[0m" + "\r\n" + ESC + "[102m" + "    " + ESC + "[0m");
+            view.drawNow();
+            WritableImage image = view.snapshot(null, null);
+            double w = view.cellWidth();
+            double h = view.cellHeight();
+            return new Color[] {
+                image.getPixelReader().getColor((int) (2 * w), (int) (h / 2)),
+                image.getPixelReader().getColor((int) (2 * w), (int) (h + h / 2)),
+            };
+        });
+        assertEquals("red", Color.web(RED), colors[0]);
+        assertEquals("bright green", Color.web(BRIGHT_GREEN), colors[1]);
+    }
+
+    @Test
+    public void theKeysPressedAndTheCharactersTypedAreSent() throws Exception {
+        show(40, 10);
+        JavaFxTestSupport.onFx(() -> {
+            connected.asked.clear();
+            view.fireEvent(typed("l"));
+            view.fireEvent(typed("s"));
+            view.fireEvent(pressed(KeyCode.ENTER, false, false, false, false));
+            // Enter also types a carriage return, which its key sent already.
+            view.fireEvent(typed("\r"));
+            view.fireEvent(pressed(KeyCode.UP, false, false, false, false));
+            view.fireEvent(pressed(KeyCode.C, false, true, false, false));
+            view.fireEvent(pressed(KeyCode.TAB, false, false, false, false));
+            // The program asks for the arrows as an application reads them.
+            session.output(ESC + "[?1h");
+            view.fireEvent(pressed(KeyCode.UP, false, false, false, false));
+        });
+        assertEquals(List.of("write l", "write s", "write \r", "write " + ESC + "[A", "write \u0003", "write \t",
+                "write " + ESC + "OA"), connected.asked());
+    }
+
+    @Test
+    public void onceTheSessionEndedEnterStartsAgainAndNothingElseIsSent() throws Exception {
+        show(40, 10);
+        int[] started = {0};
+        JavaFxTestSupport.onFx(() -> {
+            connected.asked.clear();
+            view.setOnEnterWhenEnded(() -> started[0]++);
+            view.fireEvent(pressed(KeyCode.ENTER, false, false, false, false));
+            assertEquals("running: Enter is a key like any other", 0, started[0]);
+            session.ended("[ended]");
+            view.fireEvent(typed("x"));
+            view.fireEvent(pressed(KeyCode.UP, false, false, false, false));
+            view.fireEvent(pressed(KeyCode.ENTER, false, false, false, false));
+            view.drawNow();
+        });
+        assertEquals(1, started[0]);
+        assertEquals(List.of("write \r"), connected.asked());
+    }
+
+    @Test
+    public void theSelectionIsCopiedAndTheClipboardPasted() throws Exception {
+        show(20, 4);
+        String[] texts = JavaFxTestSupport.onFx(() -> {
+            int columns = session.read(TerminalScreen::columns);
+            session.output("first line\r\nsecond   \r\n" + "x".repeat(columns) + "yz\r\nlast");
+            String[] found = new String[4];
+            found[0] = view.selectedText();
+            // From the middle of a line to the middle of the next: the blanks at the end of a line are not text.
+            view.select(0, 6, 1, 3);
+            found[1] = view.selectedText();
+            // A line that goes on in the next is one line.
+            view.select(1, 0, 4, 2);
+            found[2] = view.selectedText();
+            view.copy();
+            found[3] = Clipboard.getSystemClipboard().getString();
+            view.drawNow();
+
+            connected.asked.clear();
+            ClipboardContent content = new ClipboardContent();
+            content.putString("echo one\necho two");
+            Clipboard.getSystemClipboard().setContent(content);
+            view.paste();
+            return found;
+        });
+        assertEquals("", texts[0]);
+        assertEquals("line\nsec", texts[1]);
+        assertEquals("second\n" + "x".repeat(session.read(TerminalScreen::columns)) + "yz\nla", texts[2]);
+        assertEquals(texts[2], texts[3]);
+        assertEquals(List.of("write echo one\recho two"), connected.asked());
+        assertEquals("pasting ends the selection", "", JavaFxTestSupport.onFx(() -> view.selectedText()));
+    }
+
+    @Test
+    public void theViewScrollsBackOverWhatScrolledOffAndTypingBringsItToTheBottom() throws Exception {
+        show(20, 4);
+        Color[] marks = JavaFxTestSupport.onFx(() -> {
+            // The first line has a mark in a colour of its own, which scrolls off.
+            StringBuilder output = new StringBuilder(ESC + "[48;2;1;2;3m" + "  " + ESC + "[0m");
+            for (int i = 0; i < 10; i++) {
+                output.append("\r\nline ").append(i);
+            }
+            session.output(output.toString());
+            view.drawNow();
+            Color atBottom = view.snapshot(null, null).getPixelReader().getColor(2, 2);
+            view.scrollBack(1000);
+            view.drawNow();
+            Color atTop = view.snapshot(null, null).getPixelReader().getColor(2, 2);
+            assertEquals("no further back than what is kept", 7, view.scrolledBack());
+            view.fireEvent(typed("x"));
+            view.drawNow();
+            return new Color[] {atBottom, atTop};
+        });
+        assertNotEquals(Color.rgb(1, 2, 3), marks[0]);
+        assertEquals(Color.rgb(1, 2, 3), marks[1]);
+        assertEquals(0, (int) JavaFxTestSupport.onFx(() -> view.scrolledBack()));
+        // The alternate screen has nothing to scroll back over.
+        JavaFxTestSupport.onFx(() -> {
+            session.output(ESC + "[?1049h");
+            view.scrollBack(5);
+            view.drawNow();
+        });
+        assertEquals(0, (int) JavaFxTestSupport.onFx(() -> view.scrolledBack()));
+        assertFalse(session.isEnded());
+    }
+}

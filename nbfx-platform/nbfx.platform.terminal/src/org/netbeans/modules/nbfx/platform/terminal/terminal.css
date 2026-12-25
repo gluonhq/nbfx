@@ -1,0 +1,50 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+/* Output view */
+
+/* The terminal is drawn on a canvas, which has no styles: the view reads the colours of the theme
+   from children styled with them. The sixteen named colours and the text are those of the Output
+   window, made to be read on the background of the editor. */
+.terminal-view {
+    -fx-background-color: -nbfx-editor-bg;
+}
+.terminal-view > .terminal-color-0 { -fx-background-color: -nbfx-output-ansi-black; }
+.terminal-view > .terminal-color-1 { -fx-background-color: -nbfx-output-ansi-red; }
+.terminal-view > .terminal-color-2 { -fx-background-color: -nbfx-output-ansi-green; }
+.terminal-view > .terminal-color-3 { -fx-background-color: -nbfx-output-ansi-yellow; }
+.terminal-view > .terminal-color-4 { -fx-background-color: -nbfx-output-ansi-blue; }
+.terminal-view > .terminal-color-5 { -fx-background-color: -nbfx-output-ansi-magenta; }
+.terminal-view > .terminal-color-6 { -fx-background-color: -nbfx-output-ansi-cyan; }
+.terminal-view > .terminal-color-7 { -fx-background-color: -nbfx-output-ansi-white; }
+.terminal-view > .terminal-color-8 { -fx-background-color: -nbfx-output-ansi-bright-black; }
+.terminal-view > .terminal-color-9 { -fx-background-color: -nbfx-output-ansi-bright-red; }
+.terminal-view > .terminal-color-10 { -fx-background-color: -nbfx-output-ansi-bright-green; }
+.terminal-view > .terminal-color-11 { -fx-background-color: -nbfx-output-ansi-bright-yellow; }
+.terminal-view > .terminal-color-12 { -fx-background-color: -nbfx-output-ansi-bright-blue; }
+.terminal-view > .terminal-color-13 { -fx-background-color: -nbfx-output-ansi-bright-magenta; }
+.terminal-view > .terminal-color-14 { -fx-background-color: -nbfx-output-ansi-bright-cyan; }
+.terminal-view > .terminal-color-15 { -fx-background-color: -nbfx-output-ansi-bright-white; }
+.terminal-view > .terminal-color-foreground { -fx-background-color: -nbfx-output-text; }
+.terminal-view > .terminal-color-background { -fx-background-color: -nbfx-editor-bg; }
+.terminal-view > .terminal-color-selection { -fx-background-color: -nbfx-editor-selection; }
+
+/* What the view says where there are no terminals. */
+.terminal-empty {
+    -fx-text-fill: -nbfx-text-muted;
+}
