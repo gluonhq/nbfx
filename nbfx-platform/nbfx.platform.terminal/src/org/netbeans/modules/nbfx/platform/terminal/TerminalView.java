@@ -20,6 +20,8 @@ package org.netbeans.modules.nbfx.platform.terminal;
 
 import java.util.Objects;
 import javafx.animation.AnimationTimer;
+import javafx.beans.property.ReadOnlyStringProperty;
+import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.geometry.Orientation;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
@@ -82,6 +84,7 @@ public final class TerminalView extends Region {
         }
     };
 
+    private final ReadOnlyStringWrapper title = new ReadOnlyStringWrapper(this, "title", "");
     private TerminalSession session;
     private Runnable onEnterWhenEnded;
     /** How many lines above the last ones the view shows: 0 at the bottom. */
@@ -204,6 +207,11 @@ public final class TerminalView extends Region {
         this.onEnterWhenEnded = onEnterWhenEnded;
     }
 
+    /** The title the program in the terminal gave it, as last drawn; empty when it gave none. */
+    public ReadOnlyStringProperty titleProperty() {
+        return title.getReadOnlyProperty();
+    }
+
     /** The width of a cell, for whoever sizes the view in columns. */
     public double cellWidth() {
         return cellWidth;
@@ -300,6 +308,8 @@ public final class TerminalView extends Region {
     private void draw(TerminalScreen screen) {
         int kept = screen.isAlternate() ? 0 : screen.scrollbackSize();
         scrolledBack = Math.max(0, Math.min(scrolledBack, kept));
+        String named = screen.title();
+        title.set(named == null ? "" : named);
         adjusting = true;
         scrollBar.setVisible(kept > 0);
         scrollBar.setMax(kept);

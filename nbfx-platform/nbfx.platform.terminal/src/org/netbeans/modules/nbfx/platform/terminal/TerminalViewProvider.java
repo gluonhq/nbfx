@@ -18,18 +18,19 @@
  */
 package org.netbeans.modules.nbfx.platform.terminal;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import java.util.logging.Level;
-import java.util.logging.Logger;
+import javafx.beans.property.SimpleStringProperty;
+import javafx.beans.property.StringProperty;
+import javafx.beans.value.ObservableValue;
 import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.layout.StackPane;
 import org.netbeans.api.nbfx.execution.ExecutionDescriptor;
 import org.netbeans.api.nbfx.execution.ExecutionService;
+import org.netbeans.api.nbfx.view.ViewManager;
 import org.netbeans.api.nbfx.view.ViewProvider;
 import org.netbeans.api.nbfx.views.DockLocation;
 import org.netbeans.api.nbfx.views.ViewRegistration;
@@ -39,24 +40,29 @@ import org.openide.util.lookup.ServiceProvider;
 
 /**
  * The Terminal view: a dockable tab, opening along the bottom of the main area by default, with
- * a terminal that runs the shell of the user in their home folder. The shell starts when the
- * view is first shown; once it has ended, Enter starts another.
+ * the terminals of the application, each running the shell of the user. Shown for the first
+ * time, or with no terminal left, it opens one in the home folder of the user; once a shell
+ * has ended, Enter in its terminal starts another.
  * <p>
  * Where the execution service has no pseudo-terminals the view says so.
  */
 @ServiceProvider(service = ViewProvider.class)
 @ViewRegistration(id = TerminalViewProvider.ID, displayName = "Terminal",
+        iconName = "org/netbeans/modules/nbfx/platform/terminal/terminal.png",
         location = DockLocation.CENTER_BOTTOM, position = 40)
 public final class TerminalViewProvider implements ViewProvider {
 
     /** The stable id of the view, used by the layout persistence and the view manager. */
     public static final String ID = "terminal";
 
-    private static final Logger LOG = Logger.getLogger(TerminalViewProvider.class.getName());
     /** The lines a terminal keeps of what scrolled off. */
     private static final int SCROLLBACK = 10_000;
 
     private Node view;
+    /** The terminals, or {@code null} before the view is made and where there are no pseudo-terminals. */
+    private TerminalPane pane;
+    private final StringProperty title = new SimpleStringProperty(this, "title",
+            NbBundle.getMessage(TerminalViewProvider.class, "Terminal.title"));
 
     @Override
     public String getId() {
@@ -73,49 +79,110 @@ public final class TerminalViewProvider implements ViewProvider {
         return DockLocation.CENTER_BOTTOM;
     }
 
+    /** The tab title: the view's once there is one, the plain name of the view until then. */
+    @Override
+    public ObservableValue<String> titleProperty() {
+        return title;
+    }
+
+    /** The view, with a terminal in the home folder when it is made by being shown. */
     @Override
     public synchronized Node getView() {
+        boolean made = view == null;
+        Node content = content();
+        if (made && pane != null) {
+            pane.open(home());
+        }
+        return content;
+    }
+
+    /** The view, made without a terminal: whoever asks opens the one it wants. */
+    private synchronized Node content() {
         if (view == null) {
-            view = create();
+            ExecutionService execution = Lookup.getDefault().lookup(ExecutionService.class);
+            if (execution == null || !execution.isPtySupported()) {
+                Label none = new Label(NbBundle.getMessage(TerminalViewProvider.class, "Terminal.unsupported"));
+                none.getStyleClass().add("terminal-empty");
+                StackPane unsupported = new StackPane(none);
+                unsupported.getStylesheets().add(TerminalViewProvider.class.getResource("terminal.css").toExternalForm());
+                view = unsupported;
+            } else {
+                pane = new TerminalPane(directory -> TerminalSession.start(execution, shell(directory), 80, 24,
+                        SCROLLBACK, exit -> NbBundle.getMessage(TerminalViewProvider.class, "Terminal.ended", exit)),
+                        home());
+                title.bind(pane.titleProperty());
+                view = pane;
+            }
         }
         return view;
     }
 
-    private static Node create() {
+    /** Whether the view has terminals on this system. Any thread. */
+    static boolean isSupported() {
         ExecutionService execution = Lookup.getDefault().lookup(ExecutionService.class);
-        if (execution == null || !execution.isPtySupported()) {
-            Label none = new Label(NbBundle.getMessage(TerminalViewProvider.class, "Terminal.unsupported"));
-            none.getStyleClass().add("terminal-empty");
-            return new StackPane(none);
-        }
-        TerminalView terminal = new TerminalView();
-        Runnable start = () -> {
-            try {
-                terminal.setSession(TerminalSession.start(execution, shell(), 80, 24, SCROLLBACK,
-                        exit -> NbBundle.getMessage(TerminalViewProvider.class, "Terminal.ended", exit)));
-            } catch (IOException ex) {
-                LOG.log(Level.INFO, "The shell of the terminal did not start", ex);
-                TerminalSession failed = new TerminalSession(80, 24, 0);
-                failed.ended(NbBundle.getMessage(TerminalViewProvider.class, "Terminal.failed", ex.getMessage()));
-                terminal.setSession(failed);
-            }
-        };
-        terminal.setOnEnterWhenEnded(start);
-        start.run();
-        return terminal;
+        return execution != null && execution.isPtySupported();
     }
 
     /**
-     * The shell of the user, as a terminal starts it: the one {@code SHELL} names, as a login
-     * shell so that it reads what sets up the user's environment, in their home folder.
+     * Brings the view on screen with the keyboard in its terminal, opening one in the home
+     * folder if it has none. Must run on the JavaFX Application Thread.
      */
-    static ExecutionDescriptor shell() {
+    public void show() {
+        content();
+        if (pane != null && pane.tabs().getTabs().isEmpty()) {
+            pane.open(home());
+        }
+        reveal();
+        if (pane != null) {
+            pane.focusTerminal();
+        }
+    }
+
+    /**
+     * Opens another terminal in {@code directory}, or in the home folder when that is no
+     * folder, and brings the view on screen. Must run on the JavaFX Application Thread.
+     */
+    public void open(Path directory) {
+        content();
+        if (pane == null) {
+            return;
+        }
+        reveal();
+        pane.open(Files.isDirectory(directory) ? directory : home());
+    }
+
+    private void reveal() {
+        ViewManager manager = Lookup.getDefault().lookup(ViewManager.class);
+        if (manager != null) {
+            manager.show(this);
+        }
+    }
+
+    /** The registered instance, or {@code null} when there is none. */
+    static TerminalViewProvider instance() {
+        return Lookup.getDefault().lookupAll(ViewProvider.class).stream()
+                .filter(TerminalViewProvider.class::isInstance)
+                .map(TerminalViewProvider.class::cast)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private static Path home() {
+        Path home = Path.of(System.getProperty("user.home", "."));
+        return Files.isDirectory(home) ? home : Path.of(".").toAbsolutePath().normalize();
+    }
+
+    /**
+     * The shell of the user in {@code directory}, as a terminal starts it: the one
+     * {@code SHELL} names, as a login shell so that it reads what sets up the user's
+     * environment.
+     */
+    static ExecutionDescriptor shell(Path directory) {
         String shell = System.getenv("SHELL");
         if (shell == null || shell.isBlank() || !Files.isExecutable(Path.of(shell))) {
             shell = "/bin/sh";
         }
-        Path home = Path.of(System.getProperty("user.home", "."));
-        return ExecutionDescriptor.of(List.of(shell, "-l"), Files.isDirectory(home) ? home : Path.of("."))
+        return ExecutionDescriptor.of(List.of(shell, "-l"), directory)
                 .withEnvironment(Map.of("TERM_PROGRAM", "nbfx", "COLORTERM", "truecolor"));
     }
 }
