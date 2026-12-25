@@ -120,3 +120,48 @@
 .tool-bar.terminal-toolbar > .container > .terminal-tool-button:disabled {
     -fx-opacity: 0.4;
 }
+
+/* The scroll bar over what scrolled off: the one of the editor and of the consoles of the Output view. */
+.terminal-view > .scroll-bar:vertical {
+    -fx-padding: 0;
+}
+
+.terminal-view > .scroll-bar:vertical,
+.terminal-view > .scroll-bar:vertical:focused {
+    -fx-background-color: -nbfx-track;
+}
+
+.terminal-view > .scroll-bar:vertical > .track {
+    -fx-background-color: -nbfx-track;
+    -fx-border-width: 0;
+    -fx-background-radius: 0;
+    -fx-border-radius: 0;
+    -fx-background-insets: 0;
+}
+
+.terminal-view > .scroll-bar:vertical > .increment-button,
+.terminal-view > .scroll-bar:vertical > .decrement-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0em;
+    -fx-padding: 0 5 0 5;
+}
+
+.terminal-view > .scroll-bar:vertical > .increment-button > .increment-arrow,
+.terminal-view > .scroll-bar:vertical > .decrement-button > .decrement-arrow {
+    -fx-shape: " ";
+    -fx-padding: 0;
+}
+
+.terminal-view > .scroll-bar:vertical > .thumb {
+    -fx-background-color: transparent, -nbfx-thumb;
+    -fx-background-insets: 0, 2;
+    -fx-background-radius: 20;
+}
+
+.terminal-view > .scroll-bar:vertical:hover > .thumb {
+    -fx-background-color: transparent, -nbfx-thumb-hover;
+}
+
+.terminal-view > .scroll-bar:vertical:pressed > .thumb {
+    -fx-background-color: transparent, -nbfx-thumb-pressed;
+}
