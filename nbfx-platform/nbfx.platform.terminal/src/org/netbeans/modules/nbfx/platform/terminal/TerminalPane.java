@@ -86,6 +86,14 @@ final class TerminalPane extends BorderPane {
         tabs.pseudoClassStateChanged(TERMINAL_TABS, true);
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.ALL_TABS);
         tabs.setTabDragPolicy(TabPane.TabDragPolicy.REORDER);
+        // The keyboard is for the terminal in front, never for the tabs: the pane the view is
+        // docked in looks for what takes it, and a tab header that is pressed takes it too.
+        tabs.setFocusTraversable(false);
+        tabs.focusedProperty().subscribe(focused -> {
+            if (focused) {
+                Platform.runLater(this::focusTerminal);
+            }
+        });
         empty.getStyleClass().add("terminal-empty");
         StackPane.setAlignment(empty, Pos.CENTER);
         // Of the tabs and what is said without them, the one hidden takes no room.

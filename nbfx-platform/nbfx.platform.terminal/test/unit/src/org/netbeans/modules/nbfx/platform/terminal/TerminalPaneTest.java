@@ -184,6 +184,56 @@ public class TerminalPaneTest {
         assertEquals(List.of(Path.of("/work/project")), started);
     }
 
+    @Test
+    public void theKeyboardIsForTheTerminalInFrontAndNotForItsTabs() throws Exception {
+        show();
+        Tab[] tab = new Tab[1];
+        JavaFxTestSupport.onFx(() -> {
+            tab[0] = pane.open(Path.of("/work/project"));
+            assertFalse("the pane the view is docked in gives the keyboard to the terminal", pane.tabs().isFocusTraversable());
+            // As a press on a tab header does.
+            pane.tabs().requestFocus();
+        });
+        JavaFxTestSupport.flush();
+        JavaFxTestSupport.onFx(() -> {
+            assertTrue("the terminal has the keyboard", tab[0].getContent().isFocused());
+            // A press in the terminal stays there: the tabs around it do not hear of it.
+            boolean[] heard = {false};
+            pane.tabs().addEventHandler(javafx.scene.input.MouseEvent.MOUSE_PRESSED, event -> heard[0] = true);
+            TerminalView view = (TerminalView) tab[0].getContent();
+            view.contextMenu().show(view, 10, 10);
+            assertTrue(view.contextMenu().isShowing());
+            view.fireEvent(new javafx.scene.input.MouseEvent(javafx.scene.input.MouseEvent.MOUSE_PRESSED, 5, 5, 5, 5,
+                    javafx.scene.input.MouseButton.PRIMARY, 1, false, false, false, false, true, false, false, false,
+                    false, false, null));
+            assertFalse(heard[0]);
+            assertFalse("a press in the terminal closes its menu", view.contextMenu().isShowing());
+            assertTrue(view.isFocused());
+        });
+    }
+
+    /** Closing the tab of the view ends its terminals, and the view shown again has a new one. */
+    @Test
+    public void theViewClosedEndsItsTerminalsAndShownAgainStartsANewOne() throws Exception {
+        org.junit.Assume.assumeTrue("needs pseudo-terminals", TerminalViewProvider.isSupported());
+        TerminalViewProvider provider = TerminalViewProvider.instance();
+        JavaFxTestSupport.onFx(() -> {
+            TerminalPane shown = (TerminalPane) provider.getView();
+            try {
+                assertEquals("shown for the first time, a terminal", 1, shown.tabs().getTabs().size());
+                TerminalSession first = ((TerminalView) shown.tabs().getTabs().get(0).getContent()).getSession();
+                provider.viewClosed();
+                assertEquals(0, shown.tabs().getTabs().size());
+                provider.show();
+                assertEquals(1, shown.tabs().getTabs().size());
+                TerminalSession second = ((TerminalView) shown.tabs().getTabs().get(0).getContent()).getSession();
+                assertTrue("another terminal", first != second);
+            } finally {
+                provider.viewClosed();
+            }
+        });
+    }
+
     /** What the module registers: the service, and Window ▸ Terminal with its icon and Shortcut+9. */
     @Test
     public void thePlatformRegistersTheServiceAndTheCommandOfTheView() throws Exception {

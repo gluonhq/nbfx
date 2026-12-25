@@ -84,6 +84,7 @@ public final class TerminalView extends Region {
         }
     };
 
+    private final ContextMenu menu = new ContextMenu();
     private final ReadOnlyStringWrapper title = new ReadOnlyStringWrapper(this, "title", "");
     private TerminalSession session;
     private Runnable onEnterWhenEnded;
@@ -168,12 +169,18 @@ public final class TerminalView extends Region {
         copy.setOnAction(event -> copy());
         MenuItem paste = new MenuItem(NbBundle.getMessage(TerminalView.class, "Terminal.paste"));
         paste.setOnAction(event -> paste());
-        ContextMenu menu = new ContextMenu(copy, paste);
+        menu.getItems().setAll(copy, paste);
         menu.setOnShowing(event -> copy.setDisable(selectedText().isEmpty()));
         setOnContextMenuRequested(event -> {
+            if (!isFocused()) {
+                requestFocus();
+            }
+            menu.hide();
             menu.show(this, event.getScreenX(), event.getScreenY());
             event.consume();
         });
+        // A press in the terminal is not one outside its window: the menu does not hide by itself.
+        addEventFilter(MouseEvent.MOUSE_PRESSED, event -> menu.hide());
     }
 
     private static Color[] defaults() {
@@ -493,6 +500,8 @@ public final class TerminalView extends Region {
 
     private void mousePressed(MouseEvent event) {
         requestFocus();
+        // The press is the terminal's: a tab pane it is in would take the keyboard for itself.
+        event.consume();
         if (session == null || event.getButton() != MouseButton.PRIMARY) {
             return;
         }
@@ -619,6 +628,11 @@ public final class TerminalView extends Region {
     /** How many lines above the last ones the view shows. */
     int scrolledBack() {
         return scrolledBack;
+    }
+
+    /** The menu of the terminal, for tests. */
+    ContextMenu contextMenu() {
+        return menu;
     }
 
     /** Draws now what a frame would draw: for a test, which has no frames to wait for. */

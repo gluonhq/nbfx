@@ -26,6 +26,8 @@ import java.nio.CharBuffer;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -187,6 +189,16 @@ final class PtyExecution implements ExecutionHandle {
                 check((int) Posix.ACTIONS_ADDDUP2.invoke(actions, 0, 1), "dup2");
                 check((int) Posix.ACTIONS_ADDDUP2.invoke(actions, 0, 2), "dup2");
                 String directory = descriptor.directory().toAbsolutePath().toString();
+                if (Posix.MAC) {
+                    // macOS does the file actions before it makes the session: the terminal opened
+                    // above is then not the controlling one, and a program that does not open it
+                    // again - zsh - is left without one: no job control, and an interrupt key that
+                    // interrupts nothing. A shell opens the terminal once more, as the leader of
+                    // the session this time, and becomes the command. It would say on the terminal
+                    // that the command is not there: that is an error of the start, found here.
+                    requireExecutable(command.get(0), descriptor);
+                    command.addAll(0, List.of("/bin/sh", "-c", "exec \"$@\" 0<>\"$0\" 1>&0 2>&0", slave));
+                }
                 if (Posix.ACTIONS_ADDCHDIR != null) {
                     check((int) Posix.ACTIONS_ADDCHDIR.invoke(actions, arena.allocateFrom(directory)), "chdir");
                 } else {
@@ -223,6 +235,27 @@ final class PtyExecution implements ExecutionHandle {
     private static void check(int failed, String what) throws IOException {
         if (failed != 0) {
             throw new IOException("Cannot start a process on a pseudo-terminal (" + what + "): error " + failed);
+        }
+    }
+
+    /** Fails unless {@code name} is a program that can be run: a file, or one found on the path of the process. */
+    private static void requireExecutable(String name, ExecutionDescriptor descriptor) throws IOException {
+        boolean found;
+        if (name.indexOf('/') >= 0) {
+            found = Files.isExecutable(descriptor.directory().toAbsolutePath().resolve(name));
+        } else {
+            String path = descriptor.environment().getOrDefault("PATH", System.getenv("PATH"));
+            found = false;
+            for (String folder : (path == null ? "/usr/bin:/bin" : path).split(":")) {
+                if (!folder.isEmpty() && Files.isExecutable(Path.of(folder, name))) {
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (!found) {
+            throw new IOException("Cannot run \"" + name + "\" in " + descriptor.directory().toAbsolutePath()
+                    + ": No such file or directory");
         }
     }
 

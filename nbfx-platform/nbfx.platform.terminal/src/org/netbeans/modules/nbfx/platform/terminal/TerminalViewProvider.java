@@ -96,6 +96,17 @@ public final class TerminalViewProvider implements ViewProvider {
         return content;
     }
 
+    /**
+     * The tab of the view was closed: what runs in its terminals ends with it, and the view
+     * shown again starts with a new one.
+     */
+    @Override
+    public void viewClosed() {
+        if (pane != null) {
+            pane.closeAll();
+        }
+    }
+
     /** The view, made without a terminal: whoever asks opens the one it wants. */
     private synchronized Node content() {
         if (view == null) {
