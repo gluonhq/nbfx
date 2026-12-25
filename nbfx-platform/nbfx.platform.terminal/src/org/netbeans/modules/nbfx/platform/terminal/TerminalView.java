@@ -1,0 +1,642 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+package org.netbeans.modules.nbfx.platform.terminal;
+
+import java.util.Objects;
+import javafx.animation.AnimationTimer;
+import javafx.beans.property.ReadOnlyStringProperty;
+import javafx.beans.property.ReadOnlyStringWrapper;
+import javafx.geometry.Orientation;
+import javafx.scene.canvas.Canvas;
+import javafx.scene.canvas.GraphicsContext;
+import javafx.scene.control.ContextMenu;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.ScrollBar;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
+import javafx.scene.input.ScrollEvent;
+import javafx.scene.layout.Background;
+import javafx.scene.layout.Region;
+import javafx.scene.paint.Color;
+import javafx.scene.paint.Paint;
+import javafx.scene.text.Font;
+import javafx.scene.text.FontPosture;
+import javafx.scene.text.FontWeight;
+import javafx.scene.text.Text;
+import org.openide.util.NbBundle;
+
+/**
+ * Draws a terminal and types into it: the screen of a {@link TerminalSession} as a grid of
+ * cells on a canvas, the keys pressed sent to its program, a selection to copy and a
+ * scroll bar over the lines that scrolled off. The terminal is as many columns and rows as fit
+ * in the view, and follows its size.
+ * <p>
+ * The colours are the theme's: the sixteen named ones and the text of the Output window, on
+ * the background of the editor. They are read from the style sheet through children styled
+ * with them, as a canvas has no styles of its own. The screen is drawn again, when the session
+ * has something new, once for a frame.
+ */
+public final class TerminalView extends Region {
+
+    private static final boolean MAC = System.getProperty("os.name", "").toLowerCase().contains("mac");
+    private static final String[] FAMILIES = {"Menlo", "Consolas", "DejaVu Sans Mono", "Liberation Mono"};
+    private static final double FONT_SIZE = 13;
+    /** The levels of red, green and blue of the 216 colours of the palette after the sixteen named ones. */
+    private static final int[] CUBE = {0, 95, 135, 175, 215, 255};
+    private static final int FOREGROUND = 16;
+    private static final int BACKGROUND = 17;
+    private static final int SELECTION = 18;
+    private static final Color[] DEFAULTS = defaults();
+
+    private final Canvas canvas = new Canvas();
+    private final ScrollBar scrollBar = new ScrollBar();
+    /** Children that take the colours of the theme: the sixteen named ones, the text, the background, the selection. */
+    private final Region[] swatches = new Region[19];
+    private final Color[] palette = new Color[256];
+    private final Font[] fonts = new Font[4];
+    private final double cellWidth;
+    private final double cellHeight;
+    private final double baseline;
+    private final AnimationTimer timer = new AnimationTimer() {
+        @Override
+        public void handle(long now) {
+            drawIfChanged();
+        }
+    };
+
+    private final ContextMenu menu = new ContextMenu();
+    private final ReadOnlyStringWrapper title = new ReadOnlyStringWrapper(this, "title", "");
+    private TerminalSession session;
+    private Runnable onEnterWhenEnded;
+    /** How many lines above the last ones the view shows: 0 at the bottom. */
+    private int scrolledBack;
+    private long drawn = -1;
+    private boolean redraw = true;
+    private boolean adjusting;
+    /** The two ends of the selection, each a line - counted from the oldest kept - and a column; -1 without one. */
+    private int anchorLine = -1;
+    private int anchorColumn;
+    private int headLine;
+    private int headColumn;
+
+    public TerminalView() {
+        getStyleClass().add("terminal-view");
+        getStylesheets().add(Objects.requireNonNull(TerminalView.class.getResource("terminal.css")).toExternalForm());
+        setFocusTraversable(true);
+
+        String family = "monospaced";
+        for (String candidate : FAMILIES) {
+            if (Font.getFamilies().contains(candidate)) {
+                family = candidate;
+                break;
+            }
+        }
+        fonts[0] = Font.font(family, FONT_SIZE);
+        fonts[1] = Font.font(family, FontWeight.BOLD, FONT_SIZE);
+        fonts[2] = Font.font(family, FontPosture.ITALIC, FONT_SIZE);
+        fonts[3] = Font.font(family, FontWeight.BOLD, FontPosture.ITALIC, FONT_SIZE);
+        Text measure = new Text("W");
+        measure.setFont(fonts[0]);
+        cellWidth = measure.getLayoutBounds().getWidth();
+        cellHeight = Math.ceil(measure.getLayoutBounds().getHeight());
+        baseline = measure.getBaselineOffset();
+
+        for (int i = 0; i < swatches.length; i++) {
+            Region swatch = new Region();
+            swatch.setManaged(false);
+            swatch.setMouseTransparent(true);
+            swatch.getStyleClass().add("terminal-color-" + (i < 16 ? String.valueOf(i)
+                    : i == FOREGROUND ? "foreground" : i == BACKGROUND ? "background" : "selection"));
+            swatch.backgroundProperty().addListener((observable, old, now) -> redraw = true);
+            swatches[i] = swatch;
+        }
+        for (int i = 16; i < 232; i++) {
+            int c = i - 16;
+            palette[i] = Color.rgb(CUBE[c / 36], CUBE[c / 6 % 6], CUBE[c % 6]);
+        }
+        for (int i = 232; i < 256; i++) {
+            palette[i] = Color.grayRgb(8 + 10 * (i - 232));
+        }
+
+        scrollBar.setOrientation(Orientation.VERTICAL);
+        scrollBar.setFocusTraversable(false);
+        scrollBar.setVisible(false);
+        scrollBar.valueProperty().addListener((observable, old, now) -> {
+            if (!adjusting) {
+                scrolledBack = (int) Math.round(scrollBar.getMax() - now.doubleValue());
+                redraw = true;
+            }
+        });
+        getChildren().addAll(swatches);
+        getChildren().addAll(canvas, scrollBar);
+
+        addEventHandler(KeyEvent.KEY_PRESSED, this::keyPressed);
+        addEventHandler(KeyEvent.KEY_TYPED, this::keyTyped);
+        addEventHandler(MouseEvent.MOUSE_PRESSED, this::mousePressed);
+        addEventHandler(MouseEvent.MOUSE_DRAGGED, this::mouseDragged);
+        addEventHandler(ScrollEvent.SCROLL, this::scrolled);
+        focusedProperty().addListener((observable, old, now) -> redraw = true);
+        sceneProperty().addListener((observable, old, now) -> {
+            if (now == null) {
+                timer.stop();
+            } else {
+                redraw = true;
+                timer.start();
+            }
+        });
+
+        MenuItem copy = new MenuItem(NbBundle.getMessage(TerminalView.class, "Terminal.copy"));
+        copy.setOnAction(event -> copy());
+        MenuItem paste = new MenuItem(NbBundle.getMessage(TerminalView.class, "Terminal.paste"));
+        paste.setOnAction(event -> paste());
+        menu.getItems().setAll(copy, paste);
+        menu.setOnShowing(event -> copy.setDisable(selectedText().isEmpty()));
+        setOnContextMenuRequested(event -> {
+            if (!isFocused()) {
+                requestFocus();
+            }
+            menu.hide();
+            menu.show(this, event.getScreenX(), event.getScreenY());
+            event.consume();
+        });
+        // A press in the terminal is not one outside its window: the menu does not hide by itself.
+        addEventFilter(MouseEvent.MOUSE_PRESSED, event -> menu.hide());
+    }
+
+    private static Color[] defaults() {
+        // The colours of xterm, for a view with no theme: on white.
+        int[] rgb = {0x000000, 0xCD0000, 0x00CD00, 0xCDCD00, 0x0000EE, 0xCD00CD, 0x00CDCD, 0xE5E5E5,
+            0x7F7F7F, 0xFF0000, 0x00FF00, 0xFFFF00, 0x5C5CFF, 0xFF00FF, 0x00FFFF, 0xFFFFFF,
+            0x000000, 0xFFFFFF, 0x89BCED};
+        Color[] colors = new Color[rgb.length];
+        for (int i = 0; i < rgb.length; i++) {
+            colors[i] = Color.rgb(rgb[i] >> 16, rgb[i] >> 8 & 0xFF, rgb[i] & 0xFF);
+        }
+        return colors;
+    }
+
+    /** Shows {@code session}, and types into it; {@code null} shows nothing. */
+    public void setSession(TerminalSession session) {
+        this.session = session;
+        scrolledBack = 0;
+        anchorLine = -1;
+        drawn = -1;
+        redraw = true;
+        requestLayout();
+    }
+
+    public TerminalSession getSession() {
+        return session;
+    }
+
+    /** What Enter does once what ran in the terminal has ended: start it again, say. */
+    public void setOnEnterWhenEnded(Runnable onEnterWhenEnded) {
+        this.onEnterWhenEnded = onEnterWhenEnded;
+    }
+
+    /** The title the program in the terminal gave it, as last drawn; empty when it gave none. */
+    public ReadOnlyStringProperty titleProperty() {
+        return title.getReadOnlyProperty();
+    }
+
+    /** The width of a cell, for whoever sizes the view in columns. */
+    public double cellWidth() {
+        return cellWidth;
+    }
+
+    /** The height of a cell, for whoever sizes the view in rows. */
+    public double cellHeight() {
+        return cellHeight;
+    }
+
+    @Override
+    protected double computePrefWidth(double height) {
+        return snappedLeftInset() + 80 * cellWidth + scrollBar.prefWidth(-1) + snappedRightInset();
+    }
+
+    @Override
+    protected double computePrefHeight(double width) {
+        return snappedTopInset() + 24 * cellHeight + snappedBottomInset();
+    }
+
+    @Override
+    protected double computeMinWidth(double height) {
+        return 0;
+    }
+
+    @Override
+    protected double computeMinHeight(double width) {
+        return 0;
+    }
+
+    @Override
+    protected void layoutChildren() {
+        double x = snappedLeftInset();
+        double y = snappedTopInset();
+        double bar = snapSizeX(scrollBar.prefWidth(-1));
+        double width = Math.max(0, getWidth() - x - snappedRightInset() - bar);
+        double height = Math.max(0, getHeight() - y - snappedBottomInset());
+        canvas.relocate(x, y);
+        canvas.setWidth(width);
+        canvas.setHeight(height);
+        scrollBar.resizeRelocate(x + width, y, bar, height);
+        if (session != null && width >= cellWidth && height >= cellHeight) {
+            session.resize((int) (width / cellWidth), (int) (height / cellHeight));
+        }
+        redraw = true;
+    }
+
+    private void drawIfChanged() {
+        if (session == null) {
+            if (redraw) {
+                redraw = false;
+                GraphicsContext g = canvas.getGraphicsContext2D();
+                g.setFill(color(BACKGROUND));
+                g.fillRect(0, 0, canvas.getWidth(), canvas.getHeight());
+            }
+            return;
+        }
+        long revision = session.revision();
+        if (!redraw && revision == drawn) {
+            return;
+        }
+        drawn = revision;
+        redraw = false;
+        session.read(screen -> {
+            draw(screen);
+            return null;
+        });
+    }
+
+    /** The colour of the theme for {@code swatch}, or that of xterm before the style sheet is applied or without a theme. */
+    private Color color(int swatch) {
+        Background background = swatches[swatch].getBackground();
+        if (background != null && !background.getFills().isEmpty()) {
+            Paint fill = background.getFills().get(0).getFill();
+            if (fill instanceof Color color) {
+                return color;
+            }
+        }
+        return DEFAULTS[swatch];
+    }
+
+    private Color resolve(int color, int whenDefault) {
+        if (CellStyle.isRgb(color)) {
+            int rgb = CellStyle.rgb(color);
+            return Color.rgb(rgb >> 16, rgb >> 8 & 0xFF, rgb & 0xFF);
+        }
+        if (CellStyle.isIndexed(color)) {
+            int index = CellStyle.index(color);
+            return index < 16 ? color(index) : palette[index];
+        }
+        return color(whenDefault);
+    }
+
+    private void draw(TerminalScreen screen) {
+        int kept = screen.isAlternate() ? 0 : screen.scrollbackSize();
+        scrolledBack = Math.max(0, Math.min(scrolledBack, kept));
+        String named = screen.title();
+        title.set(named == null ? "" : named);
+        adjusting = true;
+        scrollBar.setVisible(kept > 0);
+        scrollBar.setMax(kept);
+        scrollBar.setVisibleAmount(kept == 0 ? 0 : (double) screen.rows() * kept / (kept + screen.rows()));
+        scrollBar.setBlockIncrement(Math.max(1, screen.rows() - 1));
+        scrollBar.setValue(kept - scrolledBack);
+        adjusting = false;
+
+        GraphicsContext g = canvas.getGraphicsContext2D();
+        int defaultForeground = screen.isReverseVideo() ? BACKGROUND : FOREGROUND;
+        int defaultBackground = screen.isReverseVideo() ? FOREGROUND : BACKGROUND;
+        Color ground = color(defaultBackground);
+        Color selection = color(SELECTION);
+        g.setFill(ground);
+        g.fillRect(0, 0, canvas.getWidth(), canvas.getHeight());
+        int first = kept - scrolledBack;
+        for (int row = 0; row < screen.rows(); row++) {
+            int number = first + row;
+            TerminalLine line = number < kept ? screen.scrollbackLine(number) : screen.line(number - kept);
+            double y = row * cellHeight;
+            int columns = Math.min(line.columns(), screen.columns());
+            // The backgrounds first, a stretch of one colour at a time: a glyph may reach out of its cell.
+            int from = 0;
+            Color running = null;
+            for (int column = 0; column <= columns; column++) {
+                Color back = null;
+                if (column < columns) {
+                    if (isSelected(first + row, column)) {
+                        back = selection;
+                    } else {
+                        boolean inverse = (line.attributes(column) & CellStyle.INVERSE) != 0;
+                        int own = inverse ? line.foreground(column) : line.background(column);
+                        if (inverse || !CellStyle.isDefault(own)) {
+                            back = resolve(own, inverse ? defaultForeground : defaultBackground);
+                        }
+                    }
+                }
+                if (!Objects.equals(back, running)) {
+                    if (running != null) {
+                        fillCells(g, running, from, column, y);
+                    }
+                    running = back;
+                    from = column;
+                }
+            }
+            for (int column = 0; column < columns; column++) {
+                short attributes = line.attributes(column);
+                if ((attributes & (CellStyle.WIDE_REST | CellStyle.HIDDEN)) != 0) {
+                    continue;
+                }
+                int codePoint = line.codePoint(column);
+                boolean decorated = (attributes & (CellStyle.UNDERLINE | CellStyle.STRIKETHROUGH)) != 0;
+                if (codePoint == ' ' && !decorated) {
+                    continue;
+                }
+                boolean inverse = (attributes & CellStyle.INVERSE) != 0;
+                Color fore = resolve(inverse ? line.background(column) : line.foreground(column),
+                        inverse ? defaultBackground : defaultForeground);
+                if ((attributes & CellStyle.FAINT) != 0) {
+                    fore = fore.deriveColor(0, 1, 1, 0.6);
+                }
+                g.setFill(fore);
+                double x = column * cellWidth;
+                int cells = (attributes & CellStyle.WIDE) != 0 ? 2 : 1;
+                if (codePoint != ' ') {
+                    g.setFont(fonts[((attributes & CellStyle.BOLD) != 0 ? 1 : 0) + ((attributes & CellStyle.ITALIC) != 0 ? 2 : 0)]);
+                    g.fillText(line.text(column), x, y + baseline, cells * cellWidth);
+                }
+                if ((attributes & CellStyle.UNDERLINE) != 0) {
+                    g.fillRect(x, y + baseline + 1, cells * cellWidth, 1);
+                }
+                if ((attributes & CellStyle.STRIKETHROUGH) != 0) {
+                    g.fillRect(x, y + Math.round(cellHeight / 2), cells * cellWidth, 1);
+                }
+            }
+        }
+        if (screen.isCursorVisible() && scrolledBack == 0 && !session.isEnded()) {
+            drawCursor(g, screen, color(defaultForeground), ground);
+        }
+    }
+
+    private void fillCells(GraphicsContext g, Color color, int from, int to, double y) {
+        double left = Math.round(from * cellWidth);
+        g.setFill(color);
+        g.fillRect(left, y, Math.round(to * cellWidth) - left, cellHeight);
+    }
+
+    /** The cursor: a block, a line under its cell or a bar before it, as the program asked; hollow without the focus. */
+    private void drawCursor(GraphicsContext g, TerminalScreen screen, Color fore, Color ground) {
+        int column = screen.cursorColumn();
+        TerminalLine line = screen.line(screen.cursorRow());
+        if ((line.attributes(column) & CellStyle.WIDE_REST) != 0 && column > 0) {
+            column--;
+        }
+        int cells = (line.attributes(column) & CellStyle.WIDE) != 0 ? 2 : 1;
+        double x = Math.round(column * cellWidth);
+        double y = screen.cursorRow() * cellHeight;
+        double width = Math.round((column + cells) * cellWidth) - x;
+        if (!isFocused()) {
+            g.setStroke(fore);
+            g.setLineWidth(1);
+            g.strokeRect(x + 0.5, y + 0.5, width - 1, cellHeight - 1);
+            return;
+        }
+        g.setFill(fore);
+        int shape = screen.cursorShape();
+        if (shape == 3 || shape == 4) {
+            g.fillRect(x, y + cellHeight - 2, width, 2);
+        } else if (shape == 5 || shape == 6) {
+            g.fillRect(x, y, 2, cellHeight);
+        } else {
+            g.fillRect(x, y, width, cellHeight);
+            if (line.codePoint(column) != ' ') {
+                g.setFill(ground);
+                g.setFont(fonts[(line.attributes(column) & CellStyle.BOLD) != 0 ? 1 : 0]);
+                g.fillText(line.text(column), column * cellWidth, y + baseline, cells * cellWidth);
+            }
+        }
+    }
+
+    // ---- Keys ----
+
+    private void keyPressed(KeyEvent event) {
+        if (session == null) {
+            return;
+        }
+        KeyCode code = event.getCode();
+        boolean clipboardKeys = MAC ? event.isMetaDown() : event.isControlDown() && event.isShiftDown();
+        if (clipboardKeys && code == KeyCode.C) {
+            copy();
+            event.consume();
+            return;
+        }
+        if (clipboardKeys && code == KeyCode.V) {
+            paste();
+            event.consume();
+            return;
+        }
+        if (event.isMetaDown()) {
+            // A shortcut of the application.
+            return;
+        }
+        if (session.isEnded()) {
+            if (code == KeyCode.ENTER && onEnterWhenEnded != null) {
+                onEnterWhenEnded.run();
+                event.consume();
+            }
+            return;
+        }
+        boolean[] modes = session.read(screen -> new boolean[] {screen.isApplicationCursorKeys(), screen.isNewLineMode()});
+        // On a Mac the Option key types characters of its own; elsewhere Alt makes a command of a key.
+        String sent = KeyEncoder.pressed(code, event.isShiftDown(), event.isAltDown() && !MAC, event.isControlDown(),
+                modes[0], modes[1]);
+        if (sent != null) {
+            type(sent);
+            event.consume();
+        }
+    }
+
+    private void keyTyped(KeyEvent event) {
+        if (session == null || session.isEnded() || event.isMetaDown() || event.isControlDown() && !event.isAltDown()) {
+            // Control with a key was sent when the key was pressed; Control with Alt types a character on some keyboards.
+            return;
+        }
+        String sent = KeyEncoder.typed(event.getCharacter(), event.isAltDown() && !event.isControlDown() && !MAC);
+        if (sent != null) {
+            type(sent);
+            event.consume();
+        }
+    }
+
+    /** What is typed goes to the program, and the view shows where it is typed: the bottom, with no selection. */
+    private void type(String text) {
+        scrolledBack = 0;
+        anchorLine = -1;
+        redraw = true;
+        session.type(text);
+    }
+
+    // ---- Selection, clipboard, scrolling ----
+
+    private void mousePressed(MouseEvent event) {
+        requestFocus();
+        // The press is the terminal's: a tab pane it is in would take the keyboard for itself.
+        event.consume();
+        if (session == null || event.getButton() != MouseButton.PRIMARY) {
+            return;
+        }
+        int[] cell = cellAt(event.getX(), event.getY());
+        anchorLine = cell[0];
+        anchorColumn = cell[1];
+        headLine = cell[0];
+        headColumn = cell[1];
+        redraw = true;
+    }
+
+    private void mouseDragged(MouseEvent event) {
+        if (session == null || anchorLine < 0 || event.getButton() != MouseButton.PRIMARY) {
+            return;
+        }
+        int[] cell = cellAt(event.getX(), event.getY());
+        headLine = cell[0];
+        headColumn = cell[1];
+        redraw = true;
+    }
+
+    /** The line, counted from the oldest kept, and the column under a point of the view. */
+    private int[] cellAt(double x, double y) {
+        return session.read(screen -> {
+            int kept = screen.isAlternate() ? 0 : screen.scrollbackSize();
+            int row = Math.max(0, Math.min(screen.rows() - 1, (int) ((y - canvas.getLayoutY()) / cellHeight)));
+            int column = Math.max(0, Math.min(screen.columns(), (int) Math.round((x - canvas.getLayoutX()) / cellWidth)));
+            return new int[] {kept - Math.min(scrolledBack, kept) + row, column};
+        });
+    }
+
+    /** Whether the cell is between the two ends of the selection, the first included and the last not. */
+    private boolean isSelected(int line, int column) {
+        if (anchorLine < 0 || anchorLine == headLine && anchorColumn == headColumn) {
+            return false;
+        }
+        boolean forward = anchorLine < headLine || anchorLine == headLine && anchorColumn <= headColumn;
+        int fromLine = forward ? anchorLine : headLine;
+        int fromColumn = forward ? anchorColumn : headColumn;
+        int toLine = forward ? headLine : anchorLine;
+        int toColumn = forward ? headColumn : anchorColumn;
+        return (line > fromLine || line == fromLine && column >= fromColumn)
+                && (line < toLine || line == toLine && column < toColumn);
+    }
+
+    /** Selects from a line and a column to before another, the lines counted from the oldest kept. */
+    void select(int fromLine, int fromColumn, int toLine, int toColumn) {
+        anchorLine = fromLine;
+        anchorColumn = fromColumn;
+        headLine = toLine;
+        headColumn = toColumn;
+        redraw = true;
+    }
+
+    /** The text selected: its lines without the blanks at their ends, and one that goes on in the next joined to it. */
+    public String selectedText() {
+        if (session == null || anchorLine < 0) {
+            return "";
+        }
+        return session.read(screen -> {
+            int kept = screen.isAlternate() ? 0 : screen.scrollbackSize();
+            int first = Math.min(anchorLine, headLine);
+            int last = Math.min(Math.max(anchorLine, headLine), kept + screen.rows() - 1);
+            StringBuilder text = new StringBuilder();
+            for (int number = first; number <= last; number++) {
+                TerminalLine line = number < kept ? screen.scrollbackLine(number) : screen.line(number - kept);
+                StringBuilder selected = new StringBuilder();
+                boolean toTheEnd = false;
+                for (int column = 0; column < line.columns(); column++) {
+                    if (isSelected(number, column) && (line.attributes(column) & CellStyle.WIDE_REST) == 0) {
+                        selected.append(line.text(column));
+                        toTheEnd = column == line.columns() - 1;
+                    }
+                }
+                boolean goesOn = line.isWrapped() && toTheEnd;
+                text.append(goesOn ? selected : selected.toString().stripTrailing());
+                if (number < last && !goesOn) {
+                    text.append('\n');
+                }
+            }
+            return text.toString();
+        });
+    }
+
+    /** Puts the text selected on the clipboard; nothing without a selection. */
+    public void copy() {
+        String text = selectedText();
+        if (!text.isEmpty()) {
+            ClipboardContent content = new ClipboardContent();
+            content.putString(text);
+            Clipboard.getSystemClipboard().setContent(content);
+        }
+    }
+
+    /** Sends the text of the clipboard to the program, as pasted. */
+    public void paste() {
+        if (session == null || session.isEnded()) {
+            return;
+        }
+        String text = Clipboard.getSystemClipboard().getString();
+        if (text != null && !text.isEmpty()) {
+            scrolledBack = 0;
+            anchorLine = -1;
+            redraw = true;
+            session.paste(text);
+        }
+    }
+
+    private void scrolled(ScrollEvent event) {
+        if (session == null || event.getDeltaY() == 0) {
+            return;
+        }
+        int lines = (int) Math.signum(event.getDeltaY()) * Math.max(1, (int) Math.abs(event.getDeltaY() / cellHeight));
+        scrollBack(lines);
+        event.consume();
+    }
+
+    /** Shows {@code lines} further back in what scrolled off, or forward for a negative number: never past either end. */
+    void scrollBack(int lines) {
+        scrolledBack = Math.max(0, scrolledBack + lines);
+        redraw = true;
+    }
+
+    /** How many lines above the last ones the view shows. */
+    int scrolledBack() {
+        return scrolledBack;
+    }
+
+    /** The menu of the terminal, for tests. */
+    ContextMenu contextMenu() {
+        return menu;
+    }
+
+    /** Draws now what a frame would draw: for a test, which has no frames to wait for. */
+    void drawNow() {
+        drawIfChanged();
+    }
+}
