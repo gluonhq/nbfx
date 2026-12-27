@@ -18,17 +18,22 @@
  */
 package org.netbeans.modules.nbfx.platform.terminal;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import javafx.animation.AnimationTimer;
 import javafx.beans.InvalidationListener;
 import javafx.beans.property.ReadOnlyStringProperty;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.geometry.Orientation;
+import javafx.scene.Node;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.SeparatorMenuItem;
+import javafx.scene.control.TextInputDialog;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.control.ScrollBar;
@@ -70,12 +75,13 @@ public final class TerminalView extends Region {
     private static final int FOREGROUND = 16;
     private static final int BACKGROUND = 17;
     private static final int SELECTION = 18;
+    private static final int MATCH = 19;
     private static final Color[] DEFAULTS = defaults();
 
     private final Canvas canvas = new Canvas();
     private final ScrollBar scrollBar = new ScrollBar();
-    /** Children that take the colours of the theme: the sixteen named ones, the text, the background, the selection. */
-    private final Region[] swatches = new Region[19];
+    /** Children that take the colours of the theme: the sixteen named ones, the text, the background, the selection, what was found. */
+    private final Region[] swatches = new Region[20];
     private final Color[] palette = new Color[256];
     private final Font[] fonts = new Font[4];
     private double cellWidth;
@@ -107,6 +113,19 @@ public final class TerminalView extends Region {
     private int anchorColumn;
     private int headLine;
     private int headColumn;
+    private final TerminalFindBar findBar = new TerminalFindBar(this);
+    /** What is looked for while the find bar is open, or null; and whether as it is typed, capitals and all. */
+    private String sought;
+    private boolean soughtMatchCase;
+    /** Where it is, in the order of the text; found again whenever the terminal has something new. */
+    private List<Match> matches = List.of();
+    private long searched = -1;
+    /** The title the user gave the terminal, in place of the one its program gives it; null without one. */
+    private String givenTitle;
+
+    /** A stretch of text that was found: from a line and a column to before another, the lines counted from the oldest kept. */
+    record Match(int fromLine, int fromColumn, int toLine, int toColumn) {
+    }
 
     /** A view with settings of its own, that nothing changes. */
     public TerminalView() {
@@ -127,7 +146,8 @@ public final class TerminalView extends Region {
             swatch.setManaged(false);
             swatch.setMouseTransparent(true);
             swatch.getStyleClass().add("terminal-color-" + (i < 16 ? String.valueOf(i)
-                    : i == FOREGROUND ? "foreground" : i == BACKGROUND ? "background" : "selection"));
+                    : i == FOREGROUND ? "foreground" : i == BACKGROUND ? "background"
+                    : i == SELECTION ? "selection" : "match"));
             swatch.backgroundProperty().addListener((observable, old, now) -> redraw = true);
             swatches[i] = swatch;
         }
@@ -149,7 +169,7 @@ public final class TerminalView extends Region {
             }
         });
         getChildren().addAll(swatches);
-        getChildren().addAll(canvas, scrollBar);
+        getChildren().addAll(canvas, scrollBar, findBar);
 
         addEventHandler(KeyEvent.KEY_PRESSED, this::keyPressed);
         addEventHandler(KeyEvent.KEY_TYPED, this::keyTyped);
@@ -186,8 +206,16 @@ public final class TerminalView extends Region {
         MenuItem options = item("Terminal.settings", null, TerminalView::showSettings);
         MenuItem clear = item("Terminal.clear", new KeyCodeCombination(KeyCode.L, keys), this::clear);
         MenuItem close = item("Terminal.close", null, () -> run(onClose));
+        MenuItem find = item("Terminal.find", new KeyCodeCombination(KeyCode.F, keys), this::openFind);
+        MenuItem next = item("Terminal.findNext", new KeyCodeCombination(KeyCode.G, keys), this::findNext);
+        KeyCombination.Modifier[] back = MAC
+                ? new KeyCombination.Modifier[] {KeyCombination.META_DOWN, KeyCombination.SHIFT_DOWN}
+                : new KeyCombination.Modifier[] {KeyCombination.CONTROL_DOWN, KeyCombination.SHIFT_DOWN, KeyCombination.ALT_DOWN};
+        MenuItem previous = item("Terminal.findPrevious", new KeyCodeCombination(KeyCode.G, back), this::findPrevious);
+        MenuItem setTitle = item("Terminal.setTitle", null, this::askForTitle);
         menu.getItems().setAll(newTab, new SeparatorMenuItem(), copy, paste, new SeparatorMenuItem(),
-                larger, smaller, options, new SeparatorMenuItem(), clear, close);
+                find, next, previous, new SeparatorMenuItem(),
+                larger, smaller, options, new SeparatorMenuItem(), setTitle, clear, close);
         menu.setOnShowing(event -> {
             newTab.setDisable(onNewTerminal == null);
             copy.setDisable(selectedText().isEmpty());
@@ -197,8 +225,14 @@ public final class TerminalView extends Region {
             options.setDisable(OptionsDisplayer.getDefault() == null);
             clear.setDisable(session == null);
             close.setDisable(onClose == null);
+            find.setDisable(session == null);
+            next.setDisable(session == null);
+            previous.setDisable(session == null);
         });
         setOnContextMenuRequested(event -> {
+            if (inFindBar(event.getTarget())) {
+                return;
+            }
             if (!isFocused()) {
                 requestFocus();
             }
@@ -266,7 +300,7 @@ public final class TerminalView extends Region {
         // The colours of xterm, for a view with no theme: on white.
         int[] rgb = {0x000000, 0xCD0000, 0x00CD00, 0xCDCD00, 0x0000EE, 0xCD00CD, 0x00CDCD, 0xE5E5E5,
             0x7F7F7F, 0xFF0000, 0x00FF00, 0xFFFF00, 0x5C5CFF, 0xFF00FF, 0x00FFFF, 0xFFFFFF,
-            0x000000, 0xFFFFFF, 0x89BCED};
+            0x000000, 0xFFFFFF, 0x89BCED, 0xFFB442};
         Color[] colors = new Color[rgb.length];
         for (int i = 0; i < rgb.length; i++) {
             colors[i] = Color.rgb(rgb[i] >> 16, rgb[i] >> 8 & 0xFF, rgb[i] & 0xFF);
@@ -344,7 +378,10 @@ public final class TerminalView extends Region {
         double y = snappedTopInset();
         double bar = snapSizeX(scrollBar.prefWidth(-1));
         double width = Math.max(0, getWidth() - x - snappedRightInset() - bar);
-        double height = Math.max(0, getHeight() - y - snappedBottomInset());
+        double all = Math.max(0, getWidth() - x - snappedRightInset());
+        double under = findBar.isManaged() ? Math.min(snapSizeY(findBar.prefHeight(all)), getHeight()) : 0;
+        double height = Math.max(0, getHeight() - y - snappedBottomInset() - under);
+        findBar.resizeRelocate(x, y + height, all, under);
         canvas.relocate(x, y);
         canvas.setWidth(width);
         canvas.setHeight(height);
@@ -372,6 +409,12 @@ public final class TerminalView extends Region {
         drawn = revision;
         redraw = false;
         session.read(screen -> {
+            if (sought != null && searched != revision) {
+                // The terminal has something new: what is looked for is where it now is.
+                searched = revision;
+                matches = search(screen);
+                showFound();
+            }
             draw(screen);
             return null;
         });
@@ -379,7 +422,7 @@ public final class TerminalView extends Region {
 
     /** The colour of the theme for {@code swatch}, or that of xterm before the style sheet is applied or without a theme. */
     private Color color(int swatch) {
-        if (swatch >= FOREGROUND) {
+        if (swatch >= FOREGROUND && swatch <= SELECTION) {
             Color picked = settings.coloursProperty().get().get(swatch == FOREGROUND ? TerminalSettings.FOREGROUND
                     : swatch == BACKGROUND ? TerminalSettings.BACKGROUND : TerminalSettings.SELECTION);
             if (picked != null) {
@@ -412,7 +455,7 @@ public final class TerminalView extends Region {
         int kept = screen.isAlternate() ? 0 : screen.scrollbackSize();
         scrolledBack = Math.max(0, Math.min(scrolledBack, kept));
         String named = screen.title();
-        title.set(named == null ? "" : named);
+        title.set(givenTitle != null ? givenTitle : named == null ? "" : named);
         adjusting = true;
         scrollBar.setVisible(kept > 0);
         scrollBar.setMax(kept);
@@ -429,6 +472,8 @@ public final class TerminalView extends Region {
         g.setFill(ground);
         g.fillRect(0, 0, canvas.getWidth(), canvas.getHeight());
         int first = kept - scrolledBack;
+        Color found = color(MATCH);
+        boolean[][] marked = marked(first, screen.rows(), screen.columns());
         for (int row = 0; row < screen.rows(); row++) {
             int number = first + row;
             TerminalLine line = number < kept ? screen.scrollbackLine(number) : screen.line(number - kept);
@@ -442,6 +487,8 @@ public final class TerminalView extends Region {
                 if (column < columns) {
                     if (isSelected(first + row, column)) {
                         back = selection;
+                    } else if (marked != null && marked[row][column]) {
+                        back = found;
                     } else {
                         boolean inverse = (line.attributes(column) & CellStyle.INVERSE) != 0;
                         int own = inverse ? line.foreground(column) : line.background(column);
@@ -541,6 +588,24 @@ public final class TerminalView extends Region {
         }
         KeyCode code = event.getCode();
         boolean clipboardKeys = MAC ? event.isMetaDown() : event.isControlDown() && event.isShiftDown();
+        if (clipboardKeys && code == KeyCode.F) {
+            openFind();
+            event.consume();
+            return;
+        }
+        if (clipboardKeys && code == KeyCode.G) {
+            if (MAC ? event.isShiftDown() : event.isAltDown()) {
+                findPrevious();
+            } else {
+                findNext();
+            }
+            event.consume();
+            return;
+        }
+        if (event.getTarget() != this) {
+            // Typed in the find bar: not for the program.
+            return;
+        }
         if (clipboardKeys && code == KeyCode.C) {
             copy();
             event.consume();
@@ -587,7 +652,8 @@ public final class TerminalView extends Region {
     }
 
     private void keyTyped(KeyEvent event) {
-        if (session == null || session.isEnded() || event.isMetaDown() || event.isControlDown() && !event.isAltDown()) {
+        if (session == null || session.isEnded() || event.getTarget() != this
+                || event.isMetaDown() || event.isControlDown() && !event.isAltDown()) {
             // Control with a key was sent when the key was pressed; Control with Alt types a character on some keyboards.
             return;
         }
@@ -609,6 +675,9 @@ public final class TerminalView extends Region {
     // ---- Selection, clipboard, scrolling ----
 
     private void mousePressed(MouseEvent event) {
+        if (inFindBar(event.getTarget())) {
+            return;
+        }
         requestFocus();
         // The press is the terminal's: a tab pane it is in would take the keyboard for itself.
         event.consume();
@@ -624,7 +693,7 @@ public final class TerminalView extends Region {
     }
 
     private void mouseDragged(MouseEvent event) {
-        if (session == null || anchorLine < 0 || event.getButton() != MouseButton.PRIMARY) {
+        if (session == null || anchorLine < 0 || event.getButton() != MouseButton.PRIMARY || inFindBar(event.getTarget())) {
             return;
         }
         int[] cell = cellAt(event.getX(), event.getY());
@@ -729,8 +798,263 @@ public final class TerminalView extends Region {
         }
     }
 
+    // ---- Find ----
+
+    private boolean inFindBar(Object target) {
+        for (Node node = target instanceof Node at ? at : null; node != null && node != this; node = node.getParent()) {
+            if (node == findBar) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Shows the find bar under the terminal, with the keyboard: what is typed in it is looked for. */
+    public void openFind() {
+        if (session == null) {
+            return;
+        }
+        findBar.open();
+        requestLayout();
+    }
+
+    /** Hides the find bar, takes the marks off the text and gives the terminal the keyboard. */
+    public void closeFind() {
+        findBar.close();
+        sought = null;
+        matches = List.of();
+        redraw = true;
+        requestLayout();
+        requestFocus();
+    }
+
+    /**
+     * Looks for {@code text} in what the terminal shows and in what scrolled off it, a line that
+     * goes on in the next as one; every place it is at is marked, and the first of them from the
+     * top of what is shown - or the one already selected - is selected and shown.
+     */
+    void find(String text, boolean matchCase) {
+        sought = text == null || text.isEmpty() ? null : text;
+        soughtMatchCase = matchCase;
+        redraw = true;
+        if (session == null || sought == null) {
+            matches = List.of();
+            findBar.showCount(-1, 0);
+            return;
+        }
+        int[] top = session.read(screen -> {
+            searched = session.revision();
+            matches = search(screen);
+            int kept = screen.isAlternate() ? 0 : screen.scrollbackSize();
+            return new int[] {kept - Math.min(scrolledBack, kept)};
+        });
+        int at = current();
+        if (at < 0 && !matches.isEmpty()) {
+            Match selected = selection();
+            int from = selected != null ? selected.fromLine() : top[0];
+            int column = selected != null ? selected.fromColumn() : 0;
+            at = 0;
+            for (int i = 0; i < matches.size(); i++) {
+                Match match = matches.get(i);
+                if (match.fromLine() > from || match.fromLine() == from && match.fromColumn() >= column) {
+                    at = i;
+                    break;
+                }
+            }
+            goTo(matches.get(at));
+        }
+        showFound();
+    }
+
+    /** Goes to the match after the selection, the first one from the last; opens the bar when it is closed. */
+    public void findNext() {
+        step(true);
+    }
+
+    /** Goes to the match before the selection, the last one from the first; opens the bar when it is closed. */
+    public void findPrevious() {
+        step(false);
+    }
+
+    private void step(boolean forward) {
+        if (session == null) {
+            return;
+        }
+        if (!findBar.isVisible()) {
+            // On what was looked for last.
+            openFind();
+            return;
+        }
+        if (matches.isEmpty()) {
+            return;
+        }
+        int at = current();
+        if (at < 0) {
+            Match selected = selection();
+            at = forward ? -1 : matches.size();
+            if (selected != null) {
+                for (int i = 0; i < matches.size(); i++) {
+                    Match match = matches.get(i);
+                    boolean before = match.fromLine() < selected.fromLine()
+                            || match.fromLine() == selected.fromLine() && match.fromColumn() < selected.fromColumn();
+                    if (before) {
+                        at = forward ? i : i + 1;
+                    }
+                }
+            }
+        }
+        at = Math.floorMod(at + (forward ? 1 : -1), matches.size());
+        goTo(matches.get(at));
+        showFound();
+    }
+
+    /** Selects a match, so that Copy takes it, and scrolls it into what is shown. */
+    private void goTo(Match match) {
+        select(match.fromLine(), match.fromColumn(), match.toLine(), match.toColumn());
+        session.read(screen -> {
+            int kept = screen.isAlternate() ? 0 : screen.scrollbackSize();
+            int first = kept - Math.min(scrolledBack, kept);
+            if (match.fromLine() < first || match.toLine() >= first + screen.rows()) {
+                int wanted = Math.max(0, Math.min(kept, match.fromLine() - screen.rows() / 2));
+                scrolledBack = kept - wanted;
+            }
+            return null;
+        });
+    }
+
+    /** The selection as a match is: from its first end to its last; null without one. */
+    private Match selection() {
+        if (anchorLine < 0 || anchorLine == headLine && anchorColumn == headColumn) {
+            return null;
+        }
+        boolean forward = anchorLine < headLine || anchorLine == headLine && anchorColumn <= headColumn;
+        return forward ? new Match(anchorLine, anchorColumn, headLine, headColumn)
+                : new Match(headLine, headColumn, anchorLine, anchorColumn);
+    }
+
+    /** Which of the matches the selection is, or -1. */
+    private int current() {
+        Match selected = selection();
+        return selected == null ? -1 : matches.indexOf(selected);
+    }
+
+    private void showFound() {
+        findBar.showCount(current(), matches.size());
+    }
+
+    /** The matches, for tests. */
+    List<Match> matches() {
+        return matches;
+    }
+
+    /** The find bar, for tests. */
+    TerminalFindBar findBar() {
+        return findBar;
+    }
+
+    /** Where what is looked for is in the lines of a screen: a line that goes on in the next is one with it. */
+    private List<Match> search(TerminalScreen screen) {
+        List<Match> all = new ArrayList<>();
+        int kept = screen.isAlternate() ? 0 : screen.scrollbackSize();
+        int total = kept + screen.rows();
+        int length = sought.length();
+        StringBuilder text = new StringBuilder();
+        int[] lines = new int[256];
+        int[] columns = new int[256];
+        int number = 0;
+        while (number < total) {
+            text.setLength(0);
+            boolean goesOn = true;
+            while (goesOn && number < total) {
+                TerminalLine line = number < kept ? screen.scrollbackLine(number) : screen.line(number - kept);
+                goesOn = line.isWrapped();
+                int end = goesOn ? line.columns() : line.length();
+                for (int column = 0; column < end; column++) {
+                    if ((line.attributes(column) & CellStyle.WIDE_REST) != 0) {
+                        continue;
+                    }
+                    String cell = line.text(column);
+                    if (text.length() + cell.length() > lines.length) {
+                        lines = Arrays.copyOf(lines, 2 * (text.length() + cell.length()));
+                        columns = Arrays.copyOf(columns, lines.length);
+                    }
+                    for (int i = 0; i < cell.length(); i++) {
+                        lines[text.length() + i] = number;
+                        columns[text.length() + i] = column;
+                    }
+                    text.append(cell);
+                }
+                number++;
+            }
+            String whole = text.toString();
+            for (int at = 0; at + length <= whole.length(); at++) {
+                if (whole.regionMatches(!soughtMatchCase, at, sought, 0, length)) {
+                    int last = at + length - 1;
+                    int lastLine = lines[last];
+                    TerminalLine line = lastLine < kept ? screen.scrollbackLine(lastLine) : screen.line(lastLine - kept);
+                    int width = (line.attributes(columns[last]) & CellStyle.WIDE) != 0 ? 2 : 1;
+                    all.add(new Match(lines[at], columns[at], lastLine, columns[last] + width));
+                    at = last;
+                }
+            }
+        }
+        return all;
+    }
+
+    /** The cells of the rows shown that are of a match; null with none. */
+    private boolean[][] marked(int first, int rows, int columns) {
+        if (matches.isEmpty()) {
+            return null;
+        }
+        boolean[][] marked = new boolean[rows][columns + 1];
+        for (Match match : matches) {
+            if (match.toLine() < first || match.fromLine() >= first + rows) {
+                continue;
+            }
+            for (int line = Math.max(first, match.fromLine()); line <= Math.min(first + rows - 1, match.toLine()); line++) {
+                int from = line == match.fromLine() ? match.fromColumn() : 0;
+                int to = line == match.toLine() ? match.toColumn() : columns;
+                for (int column = from; column < Math.min(to, columns); column++) {
+                    marked[line - first][column] = true;
+                }
+            }
+        }
+        return marked;
+    }
+
+    // ---- Title ----
+
+    /**
+     * Names the terminal, in place of the name its program gives it; a blank name, or none, gives
+     * it that one back.
+     */
+    public void setTitle(String name) {
+        givenTitle = name == null || name.isBlank() ? null : name.strip();
+        if (givenTitle != null) {
+            title.set(givenTitle);
+        } else {
+            String named = session == null ? null : session.read(TerminalScreen::title);
+            title.set(named == null ? "" : named);
+        }
+    }
+
+    /** Asks for the name of the terminal. */
+    private void askForTitle() {
+        // Only a title the user gave is to be edited: the empty field says whose title the terminal otherwise has.
+        TextInputDialog dialog = new TextInputDialog(givenTitle != null ? givenTitle : "");
+        if (getScene() != null) {
+            dialog.initOwner(getScene().getWindow());
+        }
+        dialog.setTitle(NbBundle.getMessage(TerminalView.class, "Terminal.setTitle.title"));
+        dialog.setHeaderText(null);
+        dialog.setContentText(NbBundle.getMessage(TerminalView.class, "Terminal.setTitle.label"));
+        dialog.getEditor().setPromptText(NbBundle.getMessage(TerminalView.class, "Terminal.setTitle.prompt"));
+        dialog.showAndWait().ifPresent(this::setTitle);
+        requestFocus();
+    }
+
     private void scrolled(ScrollEvent event) {
-        if (session == null || event.getDeltaY() == 0) {
+        if (session == null || event.getDeltaY() == 0 || inFindBar(event.getTarget())) {
             return;
         }
         int lines = (int) Math.signum(event.getDeltaY()) * Math.max(1, (int) Math.abs(event.getDeltaY() / cellHeight));

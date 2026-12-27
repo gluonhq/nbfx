@@ -44,6 +44,7 @@ public class TerminalViewTest {
     /** Two of the colours of the default theme, as its style sheet has them. */
     private static final String RED = "#C62828";
     private static final String BRIGHT_GREEN = "#1E8540";
+    private static final boolean MAC = System.getProperty("os.name").toLowerCase().contains("mac");
 
     /** A connection that keeps what it is asked. */
     private static final class Connected implements TerminalSession.Connection {
@@ -301,5 +302,88 @@ public class TerminalViewTest {
         });
         assertEquals(0, (int) JavaFxTestSupport.onFx(() -> view.scrolledBack()));
         assertFalse(session.isEnded());
+    }
+
+    /** The find bar: what is typed is marked wherever it is, also in what scrolled off, and the keys go from one to the next. */
+    @Test
+    public void whatIsTypedInTheFindBarIsFoundMarkedAndGoneTo() throws Exception {
+        show(20, 4);
+        JavaFxTestSupport.onFx(() -> {
+            StringBuilder output = new StringBuilder("An Error first");
+            for (int i = 0; i < 8; i++) {
+                output.append("\r\nline ").append(i);
+            }
+            // The last one goes on in the next line: found as one.
+            output.append("\r\nthis is long text error");
+            session.output(output.toString());
+            view.drawNow();
+            view.fireEvent(pressed(KeyCode.F, !MAC, !MAC, false, MAC));
+            assertTrue(view.findBar().isVisible());
+            view.layout();
+            assertTrue("the bar is under the terminal", view.findBar().getHeight() > 0);
+            view.findBar().field().setText("error");
+            assertEquals(2, view.matches().size());
+            assertEquals(new TerminalView.Match(0, 3, 0, 8), view.matches().get(0));
+            // The window fits twenty columns and a bit: the word begins at the end of one line and ends in the next.
+            int columns = session.read(TerminalScreen::columns);
+            assertTrue(columns > 18 && columns < 23);
+            assertEquals("across the end of a line", new TerminalView.Match(9, 18, 10, 23 - columns), view.matches().get(1));
+            // From the top of what is shown: the one at the bottom, selected for Copy.
+            assertEquals("error", view.selectedText());
+            assertEquals("2 of 2 matches", view.findBar().counterText());
+            assertEquals(0, view.scrolledBack());
+            // The next is the first, which scrolled off: the view goes back to it.
+            view.findBar().field().fireEvent(pressed(KeyCode.ENTER, false, false, false, false));
+            assertEquals("Error", view.selectedText());
+            assertEquals("1 of 2 matches", view.findBar().counterText());
+            assertTrue(view.scrolledBack() > 0);
+            view.findBar().field().fireEvent(pressed(KeyCode.ENTER, true, false, false, false));
+            assertEquals("2 of 2 matches", view.findBar().counterText());
+            // As it is typed, capitals and all.
+            view.findBar().matchCaseToggle().setSelected(true);
+            assertEquals(1, view.matches().size());
+            view.findBar().field().setText("Errors");
+            assertEquals("No matches", view.findBar().counterText());
+            // What the program writes next is looked in too.
+            view.findBar().matchCaseToggle().setSelected(false);
+            view.findBar().field().setText("line 7");
+            assertEquals(1, view.matches().size());
+            session.output("\r\nLINE 7 again");
+            view.drawNow();
+            assertEquals(2, view.matches().size());
+            // The match is drawn in the colour of what is found.
+            view.findBar().field().setText("again");
+            view.drawNow();
+        });
+        JavaFxTestSupport.flush();
+        JavaFxTestSupport.onFx(() -> {
+            // What is typed in the bar is not for the program.
+            List<String> before = connected.asked();
+            view.findBar().field().fireEvent(typed("x"));
+            view.findBar().field().fireEvent(pressed(KeyCode.LEFT, false, false, false, false));
+            assertEquals(before, connected.asked());
+            // Escape closes the bar: no marks, and the keyboard is the terminal's.
+            view.findBar().field().fireEvent(pressed(KeyCode.ESCAPE, false, false, false, false));
+            assertFalse(view.findBar().isVisible());
+            assertTrue(view.matches().isEmpty());
+            assertTrue(view.isFocused());
+        });
+    }
+
+    @Test
+    public void aTitleGivenToTheTerminalReplacesTheOneOfItsProgram() throws Exception {
+        show(20, 4);
+        JavaFxTestSupport.onFx(() -> {
+            session.output(ESC + "]0;vim" + "\u0007");
+            view.drawNow();
+            assertEquals("vim", view.titleProperty().get());
+            view.setTitle("  build  ");
+            assertEquals("build", view.titleProperty().get());
+            session.output(ESC + "]0;top" + "\u0007");
+            view.drawNow();
+            assertEquals("the program does not rename it", "build", view.titleProperty().get());
+            view.setTitle(" ");
+            assertEquals("top", view.titleProperty().get());
+        });
     }
 }
