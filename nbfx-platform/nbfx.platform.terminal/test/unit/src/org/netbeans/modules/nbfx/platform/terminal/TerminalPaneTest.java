@@ -146,7 +146,7 @@ public class TerminalPaneTest {
         assertEquals(List.of(Path.of("/home/duke"), Path.of("/home/duke")), started);
     }
 
-    /** The menu of a terminal: New Tab, Copy, Paste, the three of Find, Larger Font, Smaller Font, Settings..., Set Title..., Clear, Close. */
+    /** The menu of a terminal: New Tab, Copy, Paste, Select All, the three of Find, Larger Font, Smaller Font, Settings..., Set Title..., Clear, Close. */
     @Test
     public void theMenuOfATerminalOpensAnotherChangesTheFontAndClosesIt() throws Exception {
         show();
@@ -155,19 +155,20 @@ public class TerminalPaneTest {
             TerminalView view = (TerminalView) tab.getContent();
             List<String> items = view.contextMenu().getItems().stream()
                     .map(item -> item instanceof javafx.scene.control.SeparatorMenuItem ? "-" : item.getText()).toList();
-            assertEquals(List.of("New Tab", "-", "Copy", "Paste", "-", "Find...", "Find Next", "Find Previous", "-",
+            assertEquals(List.of("New Tab", "-", "Copy", "Paste", "Select All", "-", "Find...", "Find Next",
+                    "Find Previous", "-",
                     "Larger Font", "Smaller Font", "Settings...", "-", "Set Title...", "Clear", "Close"), items);
             double width = view.cellWidth();
-            view.contextMenu().getItems().get(9).fire();
-            assertTrue("a larger font, a larger cell", view.cellWidth() > width);
             view.contextMenu().getItems().get(10).fire();
+            assertTrue("a larger font, a larger cell", view.cellWidth() > width);
+            view.contextMenu().getItems().get(11).fire();
             assertEquals(width, view.cellWidth(), 0);
             view.contextMenu().getItems().get(0).fire();
             assertEquals(2, pane.tabs().getTabs().size());
             // A title given to a terminal names its tab.
             view.setTitle("server");
             assertEquals("server", tab.getText());
-            view.contextMenu().getItems().get(15).fire();
+            view.contextMenu().getItems().get(16).fire();
             assertEquals(1, pane.tabs().getTabs().size());
             assertFalse(pane.tabs().getTabs().contains(tab));
         });

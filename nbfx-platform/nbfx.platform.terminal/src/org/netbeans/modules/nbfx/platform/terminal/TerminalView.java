@@ -87,12 +87,24 @@ public final class TerminalView extends Region {
     private double cellWidth;
     private double cellHeight;
     private double baseline;
+    /**
+     * Where the first row is drawn, down from the top of the canvas. With lines scrolled off, the
+     * rows stand on the bottom of the view and the room that is no whole row is above them, with
+     * the end of the line before them in it: as the view grows or shrinks, the text stays where
+     * it is and a line comes in or goes out at the top, a pixel at a time. With nothing scrolled
+     * off, the text begins at the top.
+     */
+    private double gridTop;
     private final TerminalSettings settings;
     /** The font and the colours follow the settings while the view is in a window. */
     private final InvalidationListener settingsListener = observable -> applySettings();
     private final AnimationTimer timer = new AnimationTimer() {
         @Override
         public void handle(long now) {
+            if (dragging && now - dragScrolled >= DRAG_SCROLL_NANOS) {
+                dragScrolled = now;
+                scrollWithTheDrag();
+            }
             drawIfChanged();
         }
     };
@@ -113,6 +125,14 @@ public final class TerminalView extends Region {
     private int anchorColumn;
     private int headLine;
     private int headColumn;
+    /** Whether the mouse is dragged with its button down, and where it last was: past the top or the bottom, the view scrolls. */
+    private boolean dragging;
+    private double dragX;
+    private double dragY;
+    private long dragScrolled;
+    private static final long DRAG_SCROLL_NANOS = 40_000_000L;
+    /** The characters of a word, with letters and digits: those of a path, of an address and of an option. */
+    private static final String WORD_CHARACTERS = "_-./~@%+#=:?&";
     private final TerminalFindBar findBar = new TerminalFindBar(this);
     /** What is looked for while the find bar is open, or null; and whether as it is typed, capitals and all. */
     private String sought;
@@ -175,6 +195,7 @@ public final class TerminalView extends Region {
         addEventHandler(KeyEvent.KEY_TYPED, this::keyTyped);
         addEventHandler(MouseEvent.MOUSE_PRESSED, this::mousePressed);
         addEventHandler(MouseEvent.MOUSE_DRAGGED, this::mouseDragged);
+        addEventHandler(MouseEvent.MOUSE_RELEASED, event -> dragging = false);
         addEventHandler(ScrollEvent.SCROLL, this::scrolled);
         focusedProperty().addListener((observable, old, now) -> redraw = true);
         sceneProperty().addListener((observable, old, now) -> {
@@ -201,6 +222,7 @@ public final class TerminalView extends Region {
         MenuItem newTab = item("Terminal.newTab", null, () -> run(onNewTerminal));
         MenuItem copy = item("Terminal.copy", new KeyCodeCombination(KeyCode.C, keys), this::copy);
         MenuItem paste = item("Terminal.paste", new KeyCodeCombination(KeyCode.V, keys), this::paste);
+        MenuItem selectAll = item("Terminal.selectAll", new KeyCodeCombination(KeyCode.A, keys), this::selectAll);
         MenuItem larger = item("Terminal.largerFont", new KeyCodeCombination(KeyCode.UP, keys), settings::largerFont);
         MenuItem smaller = item("Terminal.smallerFont", new KeyCodeCombination(KeyCode.DOWN, keys), settings::smallerFont);
         MenuItem options = item("Terminal.settings", null, TerminalView::showSettings);
@@ -213,7 +235,7 @@ public final class TerminalView extends Region {
                 : new KeyCombination.Modifier[] {KeyCombination.CONTROL_DOWN, KeyCombination.SHIFT_DOWN, KeyCombination.ALT_DOWN};
         MenuItem previous = item("Terminal.findPrevious", new KeyCodeCombination(KeyCode.G, back), this::findPrevious);
         MenuItem setTitle = item("Terminal.setTitle", null, this::askForTitle);
-        menu.getItems().setAll(newTab, new SeparatorMenuItem(), copy, paste, new SeparatorMenuItem(),
+        menu.getItems().setAll(newTab, new SeparatorMenuItem(), copy, paste, selectAll, new SeparatorMenuItem(),
                 find, next, previous, new SeparatorMenuItem(),
                 larger, smaller, options, new SeparatorMenuItem(), setTitle, clear, close);
         menu.setOnShowing(event -> {
@@ -226,6 +248,7 @@ public final class TerminalView extends Region {
             clear.setDisable(session == null);
             close.setDisable(onClose == null);
             find.setDisable(session == null);
+            selectAll.setDisable(session == null);
             next.setDisable(session == null);
             previous.setDisable(session == null);
         });
@@ -390,6 +413,10 @@ public final class TerminalView extends Region {
             session.resize((int) (width / cellWidth), (int) (height / cellHeight));
         }
         redraw = true;
+        if (getScene() != null) {
+            // A canvas of another size is blank: drawn now, and not a frame later.
+            drawIfChanged();
+        }
     }
 
     private void drawIfChanged() {
@@ -473,11 +500,14 @@ public final class TerminalView extends Region {
         g.fillRect(0, 0, canvas.getWidth(), canvas.getHeight());
         int first = kept - scrolledBack;
         Color found = color(MATCH);
-        boolean[][] marked = marked(first, screen.rows(), screen.columns());
-        for (int row = 0; row < screen.rows(); row++) {
+        gridTop = kept > 0 ? Math.max(0, Math.floor(canvas.getHeight() - screen.rows() * cellHeight)) : 0;
+        // The end of the line before the first row, in the room above it.
+        int above = gridTop > 0 && first > 0 ? 1 : 0;
+        boolean[][] marked = marked(first - above, screen.rows() + above, screen.columns());
+        for (int row = -above; row < screen.rows(); row++) {
             int number = first + row;
             TerminalLine line = number < kept ? screen.scrollbackLine(number) : screen.line(number - kept);
-            double y = row * cellHeight;
+            double y = gridTop + row * cellHeight;
             int columns = Math.min(line.columns(), screen.columns());
             // The backgrounds first, a stretch of one colour at a time: a glyph may reach out of its cell.
             int from = 0;
@@ -487,7 +517,7 @@ public final class TerminalView extends Region {
                 if (column < columns) {
                     if (isSelected(first + row, column)) {
                         back = selection;
-                    } else if (marked != null && marked[row][column]) {
+                    } else if (marked != null && marked[row + above][column]) {
                         back = found;
                     } else {
                         boolean inverse = (line.attributes(column) & CellStyle.INVERSE) != 0;
@@ -556,7 +586,7 @@ public final class TerminalView extends Region {
         }
         int cells = (line.attributes(column) & CellStyle.WIDE) != 0 ? 2 : 1;
         double x = Math.round(column * cellWidth);
-        double y = screen.cursorRow() * cellHeight;
+        double y = gridTop + screen.cursorRow() * cellHeight;
         double width = Math.round((column + cells) * cellWidth) - x;
         if (!isFocused()) {
             g.setStroke(fore);
@@ -588,6 +618,11 @@ public final class TerminalView extends Region {
         }
         KeyCode code = event.getCode();
         boolean clipboardKeys = MAC ? event.isMetaDown() : event.isControlDown() && event.isShiftDown();
+        if (clipboardKeys && code == KeyCode.A && event.getTarget() == this) {
+            selectAll();
+            event.consume();
+            return;
+        }
         if (clipboardKeys && code == KeyCode.F) {
             openFind();
             event.consume();
@@ -684,9 +719,157 @@ public final class TerminalView extends Region {
         if (session == null || event.getButton() != MouseButton.PRIMARY) {
             return;
         }
+        dragging = false;
+        if (event.getClickCount() == 2) {
+            selectWordAt(event.getX(), event.getY());
+            return;
+        }
+        if (event.getClickCount() >= 3) {
+            selectLineAt(event.getY());
+            return;
+        }
         int[] cell = cellAt(event.getX(), event.getY());
         anchorLine = cell[0];
         anchorColumn = cell[1];
+        headLine = cell[0];
+        headColumn = cell[1];
+        redraw = true;
+    }
+
+    /** The line, counted from the oldest kept, and the column of the cell a point of the view is in. */
+    private int[] cellUnder(TerminalScreen screen, double x, double y) {
+        int kept = screen.isAlternate() ? 0 : screen.scrollbackSize();
+        int row = Math.max(0, Math.min(screen.rows() - 1, (int) ((y - canvas.getLayoutY() - gridTop) / cellHeight)));
+        int column = Math.max(0, Math.min(screen.columns() - 1, (int) ((x - canvas.getLayoutX()) / cellWidth)));
+        return new int[] {kept - Math.min(scrolledBack, kept) + row, column};
+    }
+
+    private static TerminalLine lineAt(TerminalScreen screen, int number) {
+        int kept = screen.isAlternate() ? 0 : screen.scrollbackSize();
+        return number < kept ? screen.scrollbackLine(number) : screen.line(number - kept);
+    }
+
+    private static boolean isWordCell(TerminalLine line, int column) {
+        int codePoint = line.codePoint(column);
+        return (line.attributes(column) & CellStyle.WIDE_REST) != 0 || Character.isLetterOrDigit(codePoint)
+                || WORD_CHARACTERS.indexOf(codePoint) >= 0;
+    }
+
+    /**
+     * Selects the word at a point of the view: its letters and digits with the characters of a
+     * path or an address, over the end of a line that goes on in the next. Anything else there
+     * is selected alone, and a blank not at all.
+     */
+    void selectWordAt(double x, double y) {
+        if (session == null) {
+            return;
+        }
+        session.read(screen -> {
+            int[] cell = cellUnder(screen, x, y);
+            int total = (screen.isAlternate() ? 0 : screen.scrollbackSize()) + screen.rows();
+            TerminalLine line = lineAt(screen, cell[0]);
+            if (cell[1] >= line.columns()) {
+                return null;
+            }
+            if (!isWordCell(line, cell[1])) {
+                if (line.codePoint(cell[1]) == ' ') {
+                    anchorLine = -1;
+                } else {
+                    select(cell[0], cell[1], cell[0], cell[1] + ((line.attributes(cell[1]) & CellStyle.WIDE) != 0 ? 2 : 1));
+                }
+                redraw = true;
+                return null;
+            }
+            int fromLine = cell[0];
+            int fromColumn = cell[1];
+            while (true) {
+                if (fromColumn > 0) {
+                    if (!isWordCell(lineAt(screen, fromLine), fromColumn - 1)) {
+                        break;
+                    }
+                    fromColumn--;
+                } else if (fromLine > 0 && lineAt(screen, fromLine - 1).isWrapped()
+                        && isWordCell(lineAt(screen, fromLine - 1), lineAt(screen, fromLine - 1).columns() - 1)) {
+                    fromLine--;
+                    fromColumn = lineAt(screen, fromLine).columns() - 1;
+                } else {
+                    break;
+                }
+            }
+            int toLine = cell[0];
+            int toColumn = cell[1] + 1;
+            while (true) {
+                TerminalLine at = lineAt(screen, toLine);
+                if (toColumn < at.columns()) {
+                    if (!isWordCell(at, toColumn)) {
+                        break;
+                    }
+                    toColumn++;
+                } else if (at.isWrapped() && toLine + 1 < total && isWordCell(lineAt(screen, toLine + 1), 0)) {
+                    toLine++;
+                    toColumn = 1;
+                } else {
+                    break;
+                }
+            }
+            select(fromLine, fromColumn, toLine, toColumn);
+            return null;
+        });
+    }
+
+    /** Selects the line at a height of the view, with those it goes on in and those it goes on from. */
+    void selectLineAt(double y) {
+        if (session == null) {
+            return;
+        }
+        session.read(screen -> {
+            int total = (screen.isAlternate() ? 0 : screen.scrollbackSize()) + screen.rows();
+            int first = cellUnder(screen, 0, y)[0];
+            int last = first;
+            while (first > 0 && lineAt(screen, first - 1).isWrapped()) {
+                first--;
+            }
+            while (last + 1 < total && lineAt(screen, last).isWrapped()) {
+                last++;
+            }
+            select(first, 0, last, lineAt(screen, last).columns());
+            return null;
+        });
+    }
+
+    /** Selects all the terminal has: what scrolled off it and what it shows, to the last line with something. */
+    public void selectAll() {
+        if (session == null) {
+            return;
+        }
+        session.read(screen -> {
+            int last = (screen.isAlternate() ? 0 : screen.scrollbackSize()) + screen.rows() - 1;
+            while (last > 0 && lineAt(screen, last).length() == 0) {
+                last--;
+            }
+            select(0, 0, last, lineAt(screen, last).columns());
+            return null;
+        });
+    }
+
+    /**
+     * With the mouse dragged past the top or the bottom of the terminal, shows a line further -
+     * more of them the further the mouse is - and the selection goes with it.
+     */
+    void scrollWithTheDrag() {
+        if (session == null || !dragging || anchorLine < 0) {
+            return;
+        }
+        double top = canvas.getLayoutY();
+        double bottom = top + canvas.getHeight();
+        double past = dragY < top ? top - dragY : dragY > bottom ? dragY - bottom : 0;
+        if (past == 0) {
+            return;
+        }
+        int lines = 1 + (int) (past / (2 * cellHeight));
+        int kept = session.read(screen -> screen.isAlternate() ? 0 : screen.scrollbackSize());
+        scrolledBack = Math.max(0, Math.min(kept, scrolledBack + (dragY < top ? lines : -lines)));
+        int[] cell = cellAt(dragX, dragY);
         headLine = cell[0];
         headColumn = cell[1];
         redraw = true;
@@ -696,6 +879,13 @@ public final class TerminalView extends Region {
         if (session == null || anchorLine < 0 || event.getButton() != MouseButton.PRIMARY || inFindBar(event.getTarget())) {
             return;
         }
+        if (event.getClickCount() > 1) {
+            // A word or a line was selected by the press: a hand that moves between clicks does not undo it.
+            return;
+        }
+        dragging = true;
+        dragX = event.getX();
+        dragY = event.getY();
         int[] cell = cellAt(event.getX(), event.getY());
         headLine = cell[0];
         headColumn = cell[1];
@@ -706,7 +896,7 @@ public final class TerminalView extends Region {
     private int[] cellAt(double x, double y) {
         return session.read(screen -> {
             int kept = screen.isAlternate() ? 0 : screen.scrollbackSize();
-            int row = Math.max(0, Math.min(screen.rows() - 1, (int) ((y - canvas.getLayoutY()) / cellHeight)));
+            int row = Math.max(0, Math.min(screen.rows() - 1, (int) ((y - canvas.getLayoutY() - gridTop) / cellHeight)));
             int column = Math.max(0, Math.min(screen.columns(), (int) Math.round((x - canvas.getLayoutX()) / cellWidth)));
             return new int[] {kept - Math.min(scrolledBack, kept) + row, column};
         });
@@ -1071,6 +1261,11 @@ public final class TerminalView extends Region {
     /** How many lines above the last ones the view shows. */
     int scrolledBack() {
         return scrolledBack;
+    }
+
+    /** How far down from the top of the view its first row is drawn, for tests. */
+    double gridTop() {
+        return gridTop;
     }
 
     /** The menu of the terminal, for tests. */

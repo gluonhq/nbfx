@@ -26,6 +26,8 @@ import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.paint.Color;
 import javafx.stage.Stage;
 import org.junit.After;
@@ -280,13 +282,24 @@ public class TerminalViewTest {
             for (int i = 0; i < 10; i++) {
                 output.append("\r\nline ").append(i);
             }
+            assertEquals("with nothing scrolled off, the text begins at the top", 0, view.gridTop(), 0);
             session.output(output.toString());
             view.drawNow();
-            Color atBottom = view.snapshot(null, null).getPixelReader().getColor(2, 2);
+            // The rows stand on the bottom of the view: the half row of room is above them.
+            double top = view.gridTop();
+            assertEquals(view.getHeight() - 4 * view.cellHeight(), top, 1);
+            assertTrue(top > 2);
+            Color atBottom = view.snapshot(null, null).getPixelReader().getColor(2, (int) top + 2);
             view.scrollBack(1000);
             view.drawNow();
-            Color atTop = view.snapshot(null, null).getPixelReader().getColor(2, 2);
+            Color atTop = view.snapshot(null, null).getPixelReader().getColor(2, (int) top + 2);
             assertEquals("no further back than what is kept", 7, view.scrolledBack());
+            // A line further, the end of the marked line is in the room above the first row.
+            view.scrollBack(-1);
+            view.drawNow();
+            assertEquals(Color.rgb(1, 2, 3), view.snapshot(null, null).getPixelReader().getColor(2, (int) top - 2));
+            assertNotEquals(Color.rgb(1, 2, 3), view.snapshot(null, null).getPixelReader().getColor(2, (int) top + 2));
+            view.scrollBack(1);
             view.fireEvent(typed("x"));
             view.drawNow();
             return new Color[] {atBottom, atTop};
@@ -384,6 +397,83 @@ public class TerminalViewTest {
             assertEquals("the program does not rename it", "build", view.titleProperty().get());
             view.setTitle(" ");
             assertEquals("top", view.titleProperty().get());
+        });
+    }
+
+    private MouseEvent mouse(javafx.event.EventType<MouseEvent> type, double x, double y, int clicks) {
+        return new MouseEvent(type, x, y, x, y, MouseButton.PRIMARY, clicks, false, false, false, false,
+                true, false, false, false, false, false, null);
+    }
+
+    @Test
+    public void twoClicksSelectAWordThreeALineAndTheKeyAllOfIt() throws Exception {
+        show(20, 4);
+        JavaFxTestSupport.onFx(() -> {
+            session.output("old line\r\nopen ~/src/Main.java (now)\r\nlast");
+            view.drawNow();
+            int columns = session.read(TerminalScreen::columns);
+            double w = view.cellWidth();
+            double h = view.cellHeight();
+            // The second line of the screen, in a word that is a path.
+            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 8.5 * w, 1.5 * h, 2));
+            assertEquals("~/src/Main.java", view.selectedText());
+            // A hand that moves between the clicks leaves the word selected.
+            view.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 9.5 * w, 1.5 * h, 2));
+            assertEquals("~/src/Main.java", view.selectedText());
+            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 4.5 * w, 1.5 * h, 2));
+            assertEquals("a blank selects nothing", "", view.selectedText());
+            // Three clicks: the line, with the one it goes on in.
+            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 2.5 * w, 1.5 * h, 3));
+            assertEquals("open ~/src/Main.java (now)", view.selectedText());
+            view.fireEvent(pressed(KeyCode.A, !MAC, !MAC, false, MAC));
+            assertEquals("old line\nopen ~/src/Main.java (now)\nlast", view.selectedText());
+            // A word cut by the end of a line is one word: its end is in the last row.
+            session.output("\r\n" + " ".repeat(columns - 3) + "wrapped");
+            view.drawNow();
+            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 1.5 * w, 3.5 * h, 2));
+            assertEquals("wrapped", view.selectedText());
+            // A bracket is no part of a word, and is selected alone.
+            session.output("\r\n(now)");
+            view.drawNow();
+            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 0.5 * w, 3.5 * h, 2));
+            assertEquals("(", view.selectedText());
+            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 2.5 * w, 3.5 * h, 2));
+            assertEquals("now", view.selectedText());
+        });
+    }
+
+    @Test
+    public void aDragPastTheTopOrTheBottomScrollsAndSelectsWhatComesIntoView() throws Exception {
+        show(20, 4);
+        JavaFxTestSupport.onFx(() -> {
+            StringBuilder output = new StringBuilder("line 0");
+            for (int i = 1; i < 10; i++) {
+                output.append("\r\nline ").append(i);
+            }
+            session.output(output.toString());
+            view.drawNow();
+            double w = view.cellWidth();
+            double h = view.cellHeight();
+            // From the end of the last line, up and out of the view.
+            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 6 * w, 3.5 * h, 1));
+            view.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 0, -1, 1));
+            assertEquals(0, view.scrolledBack());
+            view.scrollWithTheDrag();
+            assertEquals(1, view.scrolledBack());
+            for (int i = 0; i < 20; i++) {
+                view.scrollWithTheDrag();
+            }
+            assertEquals("to the oldest line and no further", 6, view.scrolledBack());
+            assertTrue(view.selectedText().startsWith("line 0\nline 1\n"));
+            assertTrue(view.selectedText().endsWith("line 9"));
+            // Further out, more lines at a time; and back down past the bottom.
+            view.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 0, view.getHeight() + 5 * h, 1));
+            view.scrollWithTheDrag();
+            assertEquals(3, view.scrolledBack());
+            // With the button up nothing scrolls.
+            view.fireEvent(mouse(MouseEvent.MOUSE_RELEASED, 0, view.getHeight() + 5 * h, 1));
+            view.scrollWithTheDrag();
+            assertEquals(3, view.scrolledBack());
         });
     }
 }
