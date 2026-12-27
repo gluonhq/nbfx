@@ -20,6 +20,7 @@ package org.netbeans.modules.nbfx.platform.terminal;
 
 import java.util.Objects;
 import javafx.animation.AnimationTimer;
+import javafx.beans.InvalidationListener;
 import javafx.beans.property.ReadOnlyStringProperty;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.geometry.Orientation;
@@ -27,6 +28,9 @@ import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.SeparatorMenuItem;
+import javafx.scene.input.KeyCodeCombination;
+import javafx.scene.input.KeyCombination;
 import javafx.scene.control.ScrollBar;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
@@ -43,6 +47,7 @@ import javafx.scene.text.Font;
 import javafx.scene.text.FontPosture;
 import javafx.scene.text.FontWeight;
 import javafx.scene.text.Text;
+import org.netbeans.api.nbfx.options.OptionsDisplayer;
 import org.openide.util.NbBundle;
 
 /**
@@ -60,7 +65,6 @@ public final class TerminalView extends Region {
 
     private static final boolean MAC = System.getProperty("os.name", "").toLowerCase().contains("mac");
     private static final String[] FAMILIES = {"Menlo", "Consolas", "DejaVu Sans Mono", "Liberation Mono"};
-    private static final double FONT_SIZE = 13;
     /** The levels of red, green and blue of the 216 colours of the palette after the sixteen named ones. */
     private static final int[] CUBE = {0, 95, 135, 175, 215, 255};
     private static final int FOREGROUND = 16;
@@ -74,9 +78,12 @@ public final class TerminalView extends Region {
     private final Region[] swatches = new Region[19];
     private final Color[] palette = new Color[256];
     private final Font[] fonts = new Font[4];
-    private final double cellWidth;
-    private final double cellHeight;
-    private final double baseline;
+    private double cellWidth;
+    private double cellHeight;
+    private double baseline;
+    private final TerminalSettings settings;
+    /** The font and the colours follow the settings while the view is in a window. */
+    private final InvalidationListener settingsListener = observable -> applySettings();
     private final AnimationTimer timer = new AnimationTimer() {
         @Override
         public void handle(long now) {
@@ -88,6 +95,8 @@ public final class TerminalView extends Region {
     private final ReadOnlyStringWrapper title = new ReadOnlyStringWrapper(this, "title", "");
     private TerminalSession session;
     private Runnable onEnterWhenEnded;
+    private Runnable onNewTerminal;
+    private Runnable onClose;
     /** How many lines above the last ones the view shows: 0 at the bottom. */
     private int scrolledBack;
     private long drawn = -1;
@@ -99,27 +108,19 @@ public final class TerminalView extends Region {
     private int headLine;
     private int headColumn;
 
+    /** A view with settings of its own, that nothing changes. */
     public TerminalView() {
+        this(new TerminalSettings());
+    }
+
+    /** A view in the font and the colours of {@code settings}, which it follows while it is in a window. */
+    TerminalView(TerminalSettings settings) {
+        this.settings = Objects.requireNonNull(settings);
         getStyleClass().add("terminal-view");
         getStylesheets().add(Objects.requireNonNull(TerminalView.class.getResource("terminal.css")).toExternalForm());
         setFocusTraversable(true);
 
-        String family = "monospaced";
-        for (String candidate : FAMILIES) {
-            if (Font.getFamilies().contains(candidate)) {
-                family = candidate;
-                break;
-            }
-        }
-        fonts[0] = Font.font(family, FONT_SIZE);
-        fonts[1] = Font.font(family, FontWeight.BOLD, FONT_SIZE);
-        fonts[2] = Font.font(family, FontPosture.ITALIC, FONT_SIZE);
-        fonts[3] = Font.font(family, FontWeight.BOLD, FontPosture.ITALIC, FONT_SIZE);
-        Text measure = new Text("W");
-        measure.setFont(fonts[0]);
-        cellWidth = measure.getLayoutBounds().getWidth();
-        cellHeight = Math.ceil(measure.getLayoutBounds().getHeight());
-        baseline = measure.getBaselineOffset();
+        applySettings();
 
         for (int i = 0; i < swatches.length; i++) {
             Region swatch = new Region();
@@ -157,20 +158,46 @@ public final class TerminalView extends Region {
         addEventHandler(ScrollEvent.SCROLL, this::scrolled);
         focusedProperty().addListener((observable, old, now) -> redraw = true);
         sceneProperty().addListener((observable, old, now) -> {
+            settings.fontFamilyProperty().removeListener(settingsListener);
+            settings.fontSizeProperty().removeListener(settingsListener);
+            settings.coloursProperty().removeListener(settingsListener);
             if (now == null) {
                 timer.stop();
             } else {
-                redraw = true;
+                // The settings outlive the view: it hears of them only while it is shown.
+                settings.fontFamilyProperty().addListener(settingsListener);
+                settings.fontSizeProperty().addListener(settingsListener);
+                settings.coloursProperty().addListener(settingsListener);
+                applySettings();
                 timer.start();
             }
         });
 
-        MenuItem copy = new MenuItem(NbBundle.getMessage(TerminalView.class, "Terminal.copy"));
-        copy.setOnAction(event -> copy());
-        MenuItem paste = new MenuItem(NbBundle.getMessage(TerminalView.class, "Terminal.paste"));
-        paste.setOnAction(event -> paste());
-        menu.getItems().setAll(copy, paste);
-        menu.setOnShowing(event -> copy.setDisable(selectedText().isEmpty()));
+        // The menu of the consoles of the Output view, less what a terminal has not: the keys
+        // beside the items are those the view takes itself, shown here and not bound.
+        KeyCombination.Modifier[] keys = MAC
+                ? new KeyCombination.Modifier[] {KeyCombination.META_DOWN}
+                : new KeyCombination.Modifier[] {KeyCombination.CONTROL_DOWN, KeyCombination.SHIFT_DOWN};
+        MenuItem newTab = item("Terminal.newTab", null, () -> run(onNewTerminal));
+        MenuItem copy = item("Terminal.copy", new KeyCodeCombination(KeyCode.C, keys), this::copy);
+        MenuItem paste = item("Terminal.paste", new KeyCodeCombination(KeyCode.V, keys), this::paste);
+        MenuItem larger = item("Terminal.largerFont", new KeyCodeCombination(KeyCode.UP, keys), settings::largerFont);
+        MenuItem smaller = item("Terminal.smallerFont", new KeyCodeCombination(KeyCode.DOWN, keys), settings::smallerFont);
+        MenuItem options = item("Terminal.settings", null, TerminalView::showSettings);
+        MenuItem clear = item("Terminal.clear", new KeyCodeCombination(KeyCode.L, keys), this::clear);
+        MenuItem close = item("Terminal.close", null, () -> run(onClose));
+        menu.getItems().setAll(newTab, new SeparatorMenuItem(), copy, paste, new SeparatorMenuItem(),
+                larger, smaller, options, new SeparatorMenuItem(), clear, close);
+        menu.setOnShowing(event -> {
+            newTab.setDisable(onNewTerminal == null);
+            copy.setDisable(selectedText().isEmpty());
+            paste.setDisable(session == null || session.isEnded());
+            larger.setDisable(settings.fontSizeProperty().get() >= TerminalSettings.MAX_FONT_SIZE);
+            smaller.setDisable(settings.fontSizeProperty().get() <= TerminalSettings.MIN_FONT_SIZE);
+            options.setDisable(OptionsDisplayer.getDefault() == null);
+            clear.setDisable(session == null);
+            close.setDisable(onClose == null);
+        });
         setOnContextMenuRequested(event -> {
             if (!isFocused()) {
                 requestFocus();
@@ -181,6 +208,58 @@ public final class TerminalView extends Region {
         });
         // A press in the terminal is not one outside its window: the menu does not hide by itself.
         addEventFilter(MouseEvent.MOUSE_PRESSED, event -> menu.hide());
+    }
+
+    private static MenuItem item(String key, KeyCombination keys, Runnable action) {
+        MenuItem item = new MenuItem(NbBundle.getMessage(TerminalView.class, key));
+        item.setAccelerator(keys);
+        item.setOnAction(event -> action.run());
+        return item;
+    }
+
+    private static void run(Runnable action) {
+        if (action != null) {
+            action.run();
+        }
+    }
+
+    /** The Terminal page of the Options window, where the look of the terminals is set. */
+    static void showSettings() {
+        OptionsDisplayer options = OptionsDisplayer.getDefault();
+        if (options != null) {
+            options.open(TerminalOptionsPanel.ID);
+        }
+    }
+
+    /**
+     * Takes the font of the settings: a cell is as wide as a character of it and as high as a
+     * line, and the terminal then has other columns and rows in the same room. The colours of
+     * the settings are asked for as the view draws.
+     */
+    private void applySettings() {
+        String family = settings.fontFamilyProperty().get();
+        if (family == null || family.isBlank() || family.equalsIgnoreCase(TerminalSettings.DEFAULT_FONT_FAMILY)) {
+            // The fixed-width font of the system, by name: the logical one is not always one.
+            family = "monospaced";
+            for (String candidate : FAMILIES) {
+                if (Font.getFamilies().contains(candidate)) {
+                    family = candidate;
+                    break;
+                }
+            }
+        }
+        double size = settings.fontSizeProperty().get();
+        fonts[0] = Font.font(family, size);
+        fonts[1] = Font.font(family, FontWeight.BOLD, size);
+        fonts[2] = Font.font(family, FontPosture.ITALIC, size);
+        fonts[3] = Font.font(family, FontWeight.BOLD, FontPosture.ITALIC, size);
+        Text measure = new Text("W");
+        measure.setFont(fonts[0]);
+        cellWidth = measure.getLayoutBounds().getWidth();
+        cellHeight = Math.ceil(measure.getLayoutBounds().getHeight());
+        baseline = measure.getBaselineOffset();
+        redraw = true;
+        requestLayout();
     }
 
     private static Color[] defaults() {
@@ -207,6 +286,16 @@ public final class TerminalView extends Region {
 
     public TerminalSession getSession() {
         return session;
+    }
+
+    /** What New Tab of the menu does: without it the item is disabled. */
+    void setOnNewTerminal(Runnable onNewTerminal) {
+        this.onNewTerminal = onNewTerminal;
+    }
+
+    /** What Close of the menu does: without it the item is disabled. */
+    void setOnClose(Runnable onClose) {
+        this.onClose = onClose;
     }
 
     /** What Enter does once what ran in the terminal has ended: start it again, say. */
@@ -290,6 +379,13 @@ public final class TerminalView extends Region {
 
     /** The colour of the theme for {@code swatch}, or that of xterm before the style sheet is applied or without a theme. */
     private Color color(int swatch) {
+        if (swatch >= FOREGROUND) {
+            Color picked = settings.coloursProperty().get().get(swatch == FOREGROUND ? TerminalSettings.FOREGROUND
+                    : swatch == BACKGROUND ? TerminalSettings.BACKGROUND : TerminalSettings.SELECTION);
+            if (picked != null) {
+                return picked;
+            }
+        }
         Background background = swatches[swatch].getBackground();
         if (background != null && !background.getFills().isEmpty()) {
             Paint fill = background.getFills().get(0).getFill();
@@ -455,6 +551,20 @@ public final class TerminalView extends Region {
             event.consume();
             return;
         }
+        if (clipboardKeys && (code == KeyCode.UP || code == KeyCode.DOWN)) {
+            if (code == KeyCode.UP) {
+                settings.largerFont();
+            } else {
+                settings.smallerFont();
+            }
+            event.consume();
+            return;
+        }
+        if (clipboardKeys && code == KeyCode.L) {
+            clear();
+            event.consume();
+            return;
+        }
         if (event.isMetaDown()) {
             // A shortcut of the application.
             return;
@@ -593,6 +703,15 @@ public final class TerminalView extends Region {
             ClipboardContent content = new ClipboardContent();
             content.putString(text);
             Clipboard.getSystemClipboard().setContent(content);
+        }
+    }
+
+    /** Forgets what scrolled off and what is above the line of the cursor, which is then the first. */
+    public void clear() {
+        if (session != null) {
+            scrolledBack = 0;
+            anchorLine = -1;
+            session.clear();
         }
     }
 

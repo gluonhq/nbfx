@@ -55,9 +55,6 @@ public final class TerminalViewProvider implements ViewProvider {
     /** The stable id of the view, used by the layout persistence and the view manager. */
     public static final String ID = "terminal";
 
-    /** The lines a terminal keeps of what scrolled off. */
-    private static final int SCROLLBACK = 10_000;
-
     private Node view;
     /** The terminals, or {@code null} before the view is made and where there are no pseudo-terminals. */
     private TerminalPane pane;
@@ -118,9 +115,11 @@ public final class TerminalViewProvider implements ViewProvider {
                 unsupported.getStylesheets().add(TerminalViewProvider.class.getResource("terminal.css").toExternalForm());
                 view = unsupported;
             } else {
+                TerminalSettings settings = TerminalSettings.getDefault();
                 pane = new TerminalPane(directory -> TerminalSession.start(execution, shell(directory), 80, 24,
-                        SCROLLBACK, exit -> NbBundle.getMessage(TerminalViewProvider.class, "Terminal.ended", exit)),
-                        home());
+                        settings.historyProperty().get(),
+                        exit -> NbBundle.getMessage(TerminalViewProvider.class, "Terminal.ended", exit)),
+                        home(), settings);
                 title.bind(pane.titleProperty());
                 view = pane;
             }

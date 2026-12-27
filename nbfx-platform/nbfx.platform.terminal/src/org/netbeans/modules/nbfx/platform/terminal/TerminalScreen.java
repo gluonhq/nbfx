@@ -102,6 +102,109 @@ public final class TerminalScreen {
         }
     }
 
+    /**
+     * The main screen and what scrolled off it, wrapped at another width: a line that went on in
+     * the next is one line again, and each is cut where the terminal now ends - a line that was
+     * too long goes on in the next, one that now fits is whole. The blank cells at the end of a
+     * line are room, not text. The last lines are the screen, with the one of the cursor among
+     * them, and those before them scrolled off.
+     * <p>
+     * The line the cursor is on is not wrapped anew: its rows stay rows, cut or widened. That
+     * is the prompt of a shell, which draws it again at the new size from where it believes it
+     * began - as many rows up as it had - and erases from there: were those rows other, it
+     * would erase what is above its prompt, or leave a part of it behind.
+     *
+     * @param main   the lines of the main screen
+     * @param cursor the row and the column of the cursor in them, and on return in the new ones
+     * @return the {@code rows} lines of the main screen
+     */
+    private TerminalLine[] rewrap(TerminalLine[] main, int[] cursor, int columns, int rows) {
+        List<TerminalLine> all = new ArrayList<>(scrollback.size() + main.length);
+        for (int i = 0; i < scrollback.size(); i++) {
+            all.add(scrollback.get(i));
+        }
+        int cursorLine = all.size() + cursor[0];
+        // The blank lines under the cursor are room too.
+        int last = main.length - 1;
+        while (last > cursor[0] && main[last].length() == 0 && !main[last - 1].isWrapped()) {
+            last--;
+        }
+        for (int i = 0; i <= last; i++) {
+            all.add(main[i]);
+        }
+        List<TerminalLine> wrapped = new ArrayList<>(all.size());
+        int cursorAt = -1;
+        int next = 0;
+        while (next < all.size()) {
+            int first = next;
+            while (next < all.size() - 1 && all.get(next).isWrapped()) {
+                next++;
+            }
+            int end = next++;
+            if (cursorLine >= first && cursorLine <= end) {
+                for (int l = first; l <= end; l++) {
+                    if (l == cursorLine) {
+                        cursorAt = wrapped.size();
+                    }
+                    all.get(l).resize(columns);
+                    wrapped.add(all.get(l));
+                }
+                continue;
+            }
+            TerminalLine target = new TerminalLine(columns, CellStyle.DEFAULT_COLOR);
+            wrapped.add(target);
+            int at = 0;
+            for (int l = first; l <= end; l++) {
+                TerminalLine line = all.get(l);
+                // A line that goes on is text to its end; the last one to the last of its cells with something.
+                int length = l < end ? line.columns() : line.length();
+                if (l < end && line.length() == line.columns() - 1
+                        && (all.get(l + 1).attributes(0) & CellStyle.WIDE) != 0) {
+                    // The cell left blank where a wide character did not fit is room, not text.
+                    length--;
+                }
+                for (int c = 0; c < length; c++) {
+                    short attributes = line.attributes(c);
+                    if ((attributes & CellStyle.WIDE_REST) != 0) {
+                        // With the first cell of its character.
+                        continue;
+                    }
+                    int width = (attributes & CellStyle.WIDE) != 0 && c + 1 < line.columns() ? 2 : 1;
+                    if (width > columns) {
+                        continue;
+                    }
+                    if (at + width > columns) {
+                        target.setWrapped(true);
+                        target = new TerminalLine(columns, CellStyle.DEFAULT_COLOR);
+                        wrapped.add(target);
+                        at = 0;
+                    }
+                    target.copyFrom(line, c, at, width);
+                    at += width;
+                }
+            }
+        }
+        if (cursorAt < 0) {
+            cursorAt = wrapped.size() - 1;
+        }
+        int shown = Math.max(0, wrapped.size() - rows);
+        if (cursorAt < shown) {
+            shown = cursorAt;
+        }
+        scrollback.clear();
+        for (int i = 0; i < shown; i++) {
+            keep(wrapped.get(i));
+        }
+        TerminalLine[] screen = new TerminalLine[rows];
+        for (int i = 0; i < rows; i++) {
+            screen[i] = shown + i < wrapped.size() ? wrapped.get(shown + i)
+                    : new TerminalLine(columns, CellStyle.DEFAULT_COLOR);
+        }
+        cursor[0] = cursorAt - shown;
+        cursor[1] = Math.min(cursor[1], columns - 1);
+        return screen;
+    }
+
     /** The DEC special graphics, for the characters {@code `} to {@code ~}: the lines a program draws boxes with. */
     private static final String GRAPHICS =
             "\u25C6\u2592\u2409\u240C\u240D\u240A\u00B0\u00B1\u2424\u240B\u2518\u2510\u250C\u2514\u253C\u23BA\u23BB\u2500\u23BC\u23BD\u251C\u2524\u2534\u252C\u2502\u2264\u2265\u03C0\u2260\u00A3\u00B7";
@@ -839,8 +942,11 @@ public final class TerminalScreen {
     }
 
     /**
-     * Makes the screen {@code columns} by {@code rows}. Its lines are cut or widened, and not
-     * wrapped anew. With fewer rows, the blank ones below the cursor go first, and then the top
+     * Makes the screen {@code columns} by {@code rows}. At another width the text of the main
+     * screen, with what scrolled off it, is wrapped anew: a line too long for the terminal goes
+     * on in the next, and one that went on and now fits is whole again; the line of the cursor,
+     * which a shell draws again, and the alternate screen, which its program does, are cut or
+     * widened. With fewer rows, the blank ones below the cursor go first, and then the top
      * ones scroll off; with more, lines come back from the scrollback, and then blank ones are
      * added at the bottom. The scrolling region is the whole screen again.
      */
@@ -851,10 +957,21 @@ public final class TerminalScreen {
         if (columns == this.columns && rows == this.rows) {
             return;
         }
-        this.columns = columns;
         TerminalLine[] main = alternate ? other : lines;
         TerminalLine[] second = alternate ? lines : other;
         int mainRow = alternate ? savedOther.row : row;
+        if (columns != this.columns) {
+            // Another width: the text of the main screen is wrapped anew, with what scrolled off it.
+            int[] cursor = {mainRow, alternate ? savedOther.column : column};
+            main = rewrap(main, cursor, columns, rows);
+            mainRow = cursor[0];
+            if (alternate) {
+                savedOther.column = cursor[1];
+            } else {
+                column = cursor[1];
+            }
+        }
+        this.columns = columns;
         // The main screen keeps its text; where its cursor is tells what may go.
         List<TerminalLine> kept = new ArrayList<>(Arrays.asList(main));
         while (kept.size() > rows) {

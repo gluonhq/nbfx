@@ -111,6 +111,44 @@ public final class TerminalLine {
         return text();
     }
 
+    /**
+     * How many cells of the line have something: up to the last one with a character, a mark,
+     * attributes, a link or a background of its own. The blank ones after it are only room.
+     */
+    int length() {
+        int end = chars.length;
+        while (end > 0 && chars[end - 1] == ' ' && attributes[end - 1] == 0
+                && background[end - 1] == CellStyle.DEFAULT_COLOR
+                && (marks == null || marks[end - 1] == null) && (links == null || links[end - 1] == 0)) {
+            end--;
+        }
+        return end;
+    }
+
+    /** Copies {@code count} cells of {@code source}, from its column {@code from}, to the column {@code to} of this line. */
+    void copyFrom(TerminalLine source, int from, int to, int count) {
+        System.arraycopy(source.chars, from, chars, to, count);
+        System.arraycopy(source.foreground, from, foreground, to, count);
+        System.arraycopy(source.background, from, background, to, count);
+        System.arraycopy(source.attributes, from, attributes, to, count);
+        for (int i = 0; i < count; i++) {
+            String mark = source.marks == null ? null : source.marks[from + i];
+            if (mark != null && marks == null) {
+                marks = new String[chars.length];
+            }
+            if (marks != null) {
+                marks[to + i] = mark;
+            }
+            int link = source.links == null ? 0 : source.links[from + i];
+            if (link != 0 && links == null) {
+                links = new int[chars.length];
+            }
+            if (links != null) {
+                links[to + i] = link;
+            }
+        }
+    }
+
     void setWrapped(boolean wrapped) {
         this.wrapped = wrapped;
     }

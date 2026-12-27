@@ -160,6 +160,43 @@ public class TerminalViewTest {
         assertEquals("bright green", Color.web(BRIGHT_GREEN), colors[1]);
     }
 
+    /** The font and the colours are those of the settings, and follow them: another font, other columns and rows. */
+    @Test
+    public void theViewFollowsTheFontAndTheColoursOfItsSettings() throws Exception {
+        TerminalSettings settings = new TerminalSettings();
+        JavaFxTestSupport.onFx(() -> {
+            view = new TerminalView(settings);
+            session = new TerminalSession(80, 24, 100);
+            session.attach(connected);
+            view.setSession(session);
+            Stage stage = new Stage();
+            stage.setScene(new Scene(view, 600, 300));
+            stage.show();
+        });
+        JavaFxTestSupport.flush();
+        Object[] found = JavaFxTestSupport.onFx(() -> {
+            view.applyCss();
+            view.layout();
+            int rows = session.read(TerminalScreen::rows);
+            double height = view.cellHeight();
+            settings.fontSizeProperty().set(26);
+            view.layout();
+            settings.setColours(java.util.Map.of(TerminalSettings.BACKGROUND, Color.rgb(1, 2, 60),
+                    TerminalSettings.FOREGROUND, Color.rgb(250, 240, 10)));
+            session.output("\u2588\u2588");
+            view.drawNow();
+            WritableImage image = view.snapshot(null, null);
+            return new Object[] {rows, height, session.read(TerminalScreen::rows), view.cellHeight(),
+                image.getPixelReader().getColor(300, 200),
+                image.getPixelReader().getColor((int) view.cellWidth(), (int) (view.cellHeight() / 2))};
+        });
+        assertTrue("a larger font, a higher cell", (double) found[3] > (double) found[1]);
+        assertTrue("and fewer rows in the same room: " + found[2] + " < " + found[0], (int) found[2] < (int) found[0]);
+        assertEquals("the background picked", Color.rgb(1, 2, 60), found[4]);
+        Color text = (Color) found[5];
+        assertTrue("the text in the colour picked: " + text, text.getRed() > 0.9 && text.getBlue() < 0.15);
+    }
+
     @Test
     public void theKeysPressedAndTheCharactersTypedAreSent() throws Exception {
         show(40, 10);

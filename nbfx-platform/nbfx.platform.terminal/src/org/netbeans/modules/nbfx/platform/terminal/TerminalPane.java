@@ -39,13 +39,14 @@ import javafx.scene.control.Tooltip;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.StackPane;
 import org.netbeans.api.nbfx.icons.ThemedImageView;
+import org.netbeans.api.nbfx.options.OptionsDisplayer;
 import org.netbeans.api.nbfx.view.ViewTabPane;
 import org.netbeans.api.nbfx.views.TabPaneActivation;
 import org.openide.util.NbBundle;
 
 /**
  * The content of the Terminal view: the terminals, one a tab, beside a tool bar that opens
- * another and - later - shows their settings. As the Output view does with one console, one
+ * another and shows their settings, the Terminal page of the Options window. As the Output view does with one console, one
  * terminal alone hides its tab header and the view's {@linkplain #titleProperty() title} names
  * it. Closing a tab ends what runs in its terminal; with none left the view says so, and the
  * tool bar stays to open one.
@@ -64,10 +65,11 @@ final class TerminalPane extends BorderPane {
     private static final PseudoClass SINGLE = PseudoClass.getPseudoClass("single");
 
     private final Starter starter;
+    private final TerminalSettings settings;
     private final Path home;
     private final TabPane tabs = new ViewTabPane();
     private final Button newTerminal = button("new", "TIP_NewTerminal");
-    private final Button settings = button("options", "TIP_TerminalSettings");
+    private final Button settingsButton = button("options", "TIP_TerminalSettings");
     private final Label empty = new Label(message("LBL_NoTerminal"));
     private final ReadOnlyStringWrapper title = new ReadOnlyStringWrapper(this, "title", message("Terminal.title"));
 
@@ -76,6 +78,16 @@ final class TerminalPane extends BorderPane {
      * @param home    the folder of a terminal opened from the tool bar
      */
     TerminalPane(Starter starter, Path home) {
+        this(starter, home, new TerminalSettings());
+    }
+
+    /**
+     * @param starter  starts the shell of a terminal
+     * @param home     the folder of a terminal opened from the tool bar
+     * @param settings the font and the colours of the terminals
+     */
+    TerminalPane(Starter starter, Path home, TerminalSettings settings) {
+        this.settings = Objects.requireNonNull(settings);
         this.starter = Objects.requireNonNull(starter);
         this.home = Objects.requireNonNull(home);
         getStyleClass().add("terminal-pane");
@@ -102,9 +114,10 @@ final class TerminalPane extends BorderPane {
         setCenter(new StackPane(empty, tabs));
 
         newTerminal.setOnAction(event -> open(this.home));
-        // The settings of the terminal are to come: the button keeps their place.
-        settings.setDisable(true);
-        ToolBar bar = new ToolBar(newTerminal, settings);
+        // The Terminal page of the Options window, in an application that has one.
+        settingsButton.setDisable(OptionsDisplayer.getDefault() == null);
+        settingsButton.setOnAction(event -> TerminalView.showSettings());
+        ToolBar bar = new ToolBar(newTerminal, settingsButton);
         bar.setOrientation(Orientation.VERTICAL);
         bar.getStyleClass().add("terminal-toolbar");
         bar.setMinHeight(0);
@@ -143,8 +156,10 @@ final class TerminalPane extends BorderPane {
      * with the keyboard in it. A shell that does not start leaves a terminal that says why.
      */
     Tab open(Path directory) {
-        TerminalView view = new TerminalView();
+        TerminalView view = new TerminalView(settings);
         Tab tab = new Tab();
+        view.setOnNewTerminal(() -> open(home));
+        view.setOnClose(() -> closeTab(tab));
         Runnable start = () -> view.setSession(start(directory));
         view.setOnEnterWhenEnded(start);
         start.run();
@@ -239,7 +254,7 @@ final class TerminalPane extends BorderPane {
 
     /** The button of the settings of the terminal, for tests. */
     Button settingsButton() {
-        return settings;
+        return settingsButton;
     }
 
     /**

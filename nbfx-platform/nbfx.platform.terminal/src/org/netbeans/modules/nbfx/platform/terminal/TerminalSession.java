@@ -145,6 +145,24 @@ public final class TerminalSession {
         }
     }
 
+    /**
+     * Forgets what scrolled off the top and what is above the line of the cursor, which becomes
+     * the first of the screen: the prompt stays, with what is typed at it. The screen of a
+     * program that took it whole - an editor - is left as it is.
+     */
+    public void clear() {
+        synchronized (lock) {
+            if (screen.isAlternate()) {
+                return;
+            }
+            int row = screen.cursorRow();
+            int column = screen.cursorColumn();
+            emulator.write(ESC + "[3J" + ESC + "[r" + ESC + "[H" + (row > 0 ? ESC + "[" + row + "M" : "")
+                    + ESC + "[1;" + (column + 1) + "H");
+            revision++;
+        }
+    }
+
     /** Whether what ran in the terminal has ended. */
     public boolean isEnded() {
         return ended;
