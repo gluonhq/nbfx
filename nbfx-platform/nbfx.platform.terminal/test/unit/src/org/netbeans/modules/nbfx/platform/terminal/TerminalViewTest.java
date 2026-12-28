@@ -476,4 +476,70 @@ public class TerminalViewTest {
             assertEquals(3, view.scrolledBack());
         });
     }
+
+    private List<String> written() {
+        return connected.asked().stream().filter(asked -> asked.startsWith("write ")).map(asked -> asked.substring(6)).toList();
+    }
+
+    /** A program that asked for the mouse is told what it does; with Shift the mouse is the terminal's. */
+    @Test
+    public void aProgramThatAskedForTheMouseIsToldOfItAndShiftKeepsItForTheTerminal() throws Exception {
+        show(20, 4);
+        JavaFxTestSupport.onFx(() -> {
+            session.output("some text here" + ESC + "[?1002h" + ESC + "[?1006h");
+            view.drawNow();
+            double w = view.cellWidth();
+            double h = view.cellHeight();
+            int before = written().size();
+            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 5.5 * w, 1.5 * h, 1));
+            view.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 5.7 * w, 1.5 * h, 1));
+            view.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 7.5 * w, 2.5 * h, 1));
+            view.fireEvent(mouse(MouseEvent.MOUSE_RELEASED, 7.5 * w, 2.5 * h, 1));
+            // A move within a cell is told once: the press, one move, the release.
+            assertEquals(List.of(ESC + "[<0;6;2M", ESC + "[<32;8;3M", ESC + "[<0;8;3m"), written().subList(before, written().size()));
+            assertEquals("nothing is selected by a mouse that is the program's", "", view.selectedText());
+            // The wheel is told too, a turn for each line and no more than five.
+            before = written().size();
+            view.wheel(2, 3.5 * w, 0.5 * h, false, false, true);
+            view.wheel(-40, 3.5 * w, 0.5 * h, false, false, false);
+            assertEquals(List.of(ESC + "[<80;4;1M", ESC + "[<80;4;1M",
+                    ESC + "[<65;4;1M", ESC + "[<65;4;1M", ESC + "[<65;4;1M", ESC + "[<65;4;1M", ESC + "[<65;4;1M"),
+                    written().subList(before, written().size()));
+            // With Shift the mouse selects, and the program hears nothing.
+            before = written().size();
+            MouseEvent shifted = new MouseEvent(MouseEvent.MOUSE_PRESSED, 0, 0.5 * h, 0, 0.5 * h, MouseButton.PRIMARY, 2,
+                    true, false, false, false, true, false, false, false, false, false, null);
+            view.fireEvent(shifted);
+            assertEquals("some", view.selectedText());
+            assertEquals(before, written().size());
+            // Once the program takes it back, the mouse is the terminal's again.
+            session.output(ESC + "[?1002l");
+            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 6.5 * w, 0.5 * h, 2));
+            assertEquals("text", view.selectedText());
+            assertEquals(before, written().size());
+        });
+    }
+
+    /** On the alternate screen the wheel is the arrows, so that a pager scrolls; and a program is told of the focus when it asks. */
+    @Test
+    public void theWheelIsArrowsOnTheAlternateScreenAndTheFocusIsToldWhenAskedFor() throws Exception {
+        show(20, 4);
+        JavaFxTestSupport.onFx(() -> {
+            int before = written().size();
+            view.wheel(2, 10, 10, false, false, false);
+            assertEquals("on the main screen the wheel goes over what scrolled off", before, written().size());
+            session.output(ESC + "[?1049h");
+            view.wheel(2, 10, 10, false, false, false);
+            view.wheel(-1, 10, 10, false, false, false);
+            assertEquals(List.of(ESC + "[A" + ESC + "[A", ESC + "[B"), written().subList(before, written().size()));
+            // As an application reads the arrows, when it asked for that; and not at all when it says so.
+            before = written().size();
+            session.output(ESC + "[?1h");
+            view.wheel(1, 10, 10, false, false, false);
+            assertEquals(List.of(ESC + "OA"), written().subList(before, written().size()));
+            session.output(ESC + "[?1007l");
+            view.wheel(1, 10, 10, false, false, false);
+            assertEquals(before + 1, written().size());
+        });
+    }
 }

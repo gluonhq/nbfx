@@ -249,6 +249,11 @@ public final class TerminalScreen {
     private boolean applicationCursorKeys;
     private boolean applicationKeypad;
     private boolean bracketedPaste;
+    /** How much of the mouse the program asked to be told: a mode of {@link MouseEncoder}. */
+    private int mouseTracking;
+    private boolean mouseSgr;
+    private boolean focusReports;
+    private boolean alternateScroll = true;
     private boolean reverseVideo;
     private int cursorShape;
     private String title = "";
@@ -357,6 +362,33 @@ public final class TerminalScreen {
     /** Whether what is pasted is to be sent between the marks that tell it from what is typed. */
     public boolean isBracketedPaste() {
         return bracketedPaste;
+    }
+
+    /**
+     * How much of what the mouse does the program asked to be told, as xterm's modes: 0 for
+     * none, 9 for presses, 1000 for presses and releases, 1002 for the mouse moved with a button
+     * down too, 1003 for every move.
+     */
+    public int mouseTracking() {
+        return mouseTracking;
+    }
+
+    /** Whether the mouse is reported in the SGR form (mode 1006), which names any cell. */
+    public boolean isMouseSgr() {
+        return mouseSgr;
+    }
+
+    /** Whether the program asked to be told when the terminal takes and loses the keyboard (mode 1004). */
+    public boolean isFocusReports() {
+        return focusReports;
+    }
+
+    /**
+     * Whether the wheel, on the alternate screen and with the mouse not reported, sends the up
+     * and down arrows (mode 1007): a pager scrolls. It does unless the program says otherwise.
+     */
+    public boolean isAlternateScroll() {
+        return alternateScroll;
     }
 
     /** Whether the whole screen is shown with its two default colours the other way round. */
@@ -892,6 +924,23 @@ public final class TerminalScreen {
         this.bracketedPaste = bracketedPaste;
     }
 
+    void setMouseTracking(int mouseTracking) {
+        this.mouseTracking = mouseTracking;
+        revision++;
+    }
+
+    void setMouseSgr(boolean mouseSgr) {
+        this.mouseSgr = mouseSgr;
+    }
+
+    void setFocusReports(boolean focusReports) {
+        this.focusReports = focusReports;
+    }
+
+    void setAlternateScroll(boolean alternateScroll) {
+        this.alternateScroll = alternateScroll;
+    }
+
     void setReverseVideo(boolean reverseVideo) {
         this.reverseVideo = reverseVideo;
         revision++;
@@ -935,6 +984,10 @@ public final class TerminalScreen {
         savedOther = new Saved();
         newLineMode = false;
         bracketedPaste = false;
+        mouseTracking = 0;
+        mouseSgr = false;
+        focusReports = false;
+        alternateScroll = true;
         reverseVideo = false;
         cursorShape = 0;
         tabStops = tabStops(columns);
