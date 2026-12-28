@@ -142,6 +142,8 @@ public final class TerminalView extends Region {
     private static final int MAX_WHEEL_TURNS = 5;
     /** The link under the mouse while the key that follows links is held: underlined, and followed by a click. */
     private TerminalLinks.Link hovered;
+    /** The revision of the session its folder was last asked for at. */
+    private long directoryAsked = -1;
     private TerminalLinks.Opener opener = TerminalLinks.DEFAULT;
     /** Where the mouse last was over the terminal; negative when it is not over it. */
     private double mouseX = -1;
@@ -370,6 +372,11 @@ public final class TerminalView extends Region {
     }
 
     /** Shows {@code session}, and types into it; {@code null} shows nothing. */
+    /** The session shown, or {@code null}. */
+    TerminalSession session() {
+        return session;
+    }
+
     public void setSession(TerminalSession session) {
         this.session = session;
         scrolledBack = 0;
@@ -1029,6 +1036,12 @@ public final class TerminalView extends Region {
     private void hover(double x, double y, boolean key) {
         TerminalLinks.Link link = null;
         if (key && session != null && x >= 0 && y >= 0) {
+            long revision = session.revision();
+            if (revision != directoryAsked) {
+                // Something ran since: the shell may be elsewhere, which the next look at a path knows.
+                directoryAsked = revision;
+                session.askDirectory();
+            }
             link = session.read(screen -> {
                 int[] cell = cellUnder(screen, x, y);
                 return TerminalLinks.at(screen, cell[0], cell[1], session.directory());

@@ -19,6 +19,7 @@
 package org.netbeans.modules.nbfx.platform.terminal;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
@@ -161,7 +162,7 @@ final class TerminalPane extends BorderPane {
     Tab open(Path directory) {
         TerminalView view = new TerminalView(settings);
         Tab tab = new Tab();
-        view.setOnNewTerminal(() -> open(home));
+        view.setOnNewTerminal(() -> openBeside(view));
         view.setOnClose(() -> closeTab(tab));
         Runnable start = () -> view.setSession(start(directory));
         view.setOnEnterWhenEnded(start);
@@ -177,6 +178,28 @@ final class TerminalPane extends BorderPane {
         tabs.getSelectionModel().select(tab);
         Platform.runLater(view::requestFocus);
         return tab;
+    }
+
+    /**
+     * Opens another terminal in the folder the shell of {@code view} is in now, as New Tab of
+     * its menu does: where the user is working. In the folder of the tool bar's when that is
+     * not known, or is no folder any more. The folder is asked for off this thread, and the
+     * terminal opens once it is known.
+     */
+    void openBeside(TerminalView view) {
+        TerminalSession session = view.session();
+        if (session == null) {
+            open(home);
+            return;
+        }
+        session.askDirectory().thenAccept(directory -> {
+            Runnable open = () -> open(directory != null && Files.isDirectory(directory) ? directory : home);
+            if (Platform.isFxApplicationThread()) {
+                open.run();
+            } else {
+                Platform.runLater(open);
+            }
+        });
     }
 
     /**

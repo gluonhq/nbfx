@@ -332,4 +332,38 @@ public class TerminalPaneTest {
             return false;
         }
     }
+
+    /** New Tab of a terminal's menu opens the next one where its shell is, and at home when that is not known. */
+    @Test
+    public void aNewTabOfATerminalOpensWhereItsShellIs() throws Exception {
+        show();
+        Path folder = java.nio.file.Files.createTempDirectory("beside").toRealPath();
+        try {
+            JavaFxTestSupport.onFx(() -> pane.open(Path.of("/home/duke/project")));
+            JavaFxTestSupport.onFx(() -> {
+                TerminalView first = (TerminalView) pane.tabs().getTabs().get(0).getContent();
+                // Nothing known of its shell: at home.
+                pane.openBeside(first);
+                assertEquals(Path.of("/home/duke"), started.get(started.size() - 1));
+                // The shell said where it is.
+                sessions.get(0).output(ESC + "]7;file://" + folder.toUri().getRawPath() + ESC + "\\");
+                pane.openBeside(first);
+                assertEquals(folder, started.get(started.size() - 1));
+                // The system is asked for one that did not, off this thread.
+                sessions.get(1).setProcess(42, pid -> folder);
+                pane.openBeside((TerminalView) pane.tabs().getTabs().get(1).getContent());
+            });
+            for (int i = 0; i < 50 && started.size() < 4; i++) {
+                Thread.sleep(50);
+                JavaFxTestSupport.flush();
+            }
+            JavaFxTestSupport.onFx(() -> {
+                assertEquals(4, started.size());
+                assertEquals(folder, started.get(3));
+                assertEquals(4, pane.tabs().getTabs().size());
+            });
+        } finally {
+            java.nio.file.Files.deleteIfExists(folder);
+        }
+    }
 }

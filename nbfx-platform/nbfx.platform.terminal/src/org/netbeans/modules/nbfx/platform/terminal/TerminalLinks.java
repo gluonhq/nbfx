@@ -45,8 +45,8 @@ import org.openide.util.Lookup;
  * terminal emulators"); an address of the web written in it; or the path of a file that is
  * there, with the line and the column that may follow it after colons, as compilers and
  * {@code grep -n} write them. A path that does not start at the root or at the home folder is
- * of the folder the terminal was started in: the terminal does not know where its shell has
- * gone since.
+ * of the folder the shell of the terminal is in, as far as the session knows it
+ * ({@link TerminalSession#directory()}).
  * <p>
  * An address opens in the browser of the system, and a file in the editor, at its line. Only
  * {@code http}, {@code https} and {@code mailto} addresses are followed, and {@code file} ones

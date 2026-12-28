@@ -20,6 +20,7 @@ package org.netbeans.modules.nbfx.platform.terminal;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.netbeans.api.nbfx.execution.ExecutionDescriptor;
@@ -74,6 +75,11 @@ public final class TerminalSession {
     private Connection connection = NONE;
     /** The folder what runs here was started in; {@code null} before anything was. */
     private volatile Path directory;
+    /** The process whose folder the system can be asked for; 0 with none. */
+    private volatile long pid;
+    /** What the system last said its folder is. */
+    private volatile Path asked;
+    private Function<Long, Path> system = WorkingDirectory::of;
     /** Counts what happened to the screen; only changed under the lock. */
     private volatile long revision;
     private volatile boolean ended;
@@ -102,6 +108,7 @@ public final class TerminalSession {
         synchronized (session.lock) {
             process = service.start(descriptor.withPty(columns, rows), session::output);
             session.directory = descriptor.directory();
+            session.pid = process.pid();
             session.connection = new Connection() {
                 @Override
                 public void write(String text) {
@@ -134,6 +141,8 @@ public final class TerminalSession {
         synchronized (lock) {
             process = service.start(descriptor.withPty(screen.columns(), screen.rows()), this::output);
             directory = descriptor.directory();
+            asked = null;
+            pid = process.pid();
             ExecutionHandle started = process;
             running = new Connection() {
                 @Override
@@ -164,12 +173,52 @@ public final class TerminalSession {
     }
 
     /**
-     * The folder the process of the terminal was started in, the last one if several were: what
-     * a path written on the terminal without its beginning is taken to be of. {@code null}
-     * before a process was started. The terminal does not know where a shell has gone since.
+     * The folder the shell of the terminal is in, as far as is known without waiting: the one it
+     * said it is in (OSC 7), or else the one the system last said when {@linkplain
+     * #askDirectory() asked}, or else the one its process was started in. {@code null} before a
+     * process was started.
      */
     public Path directory() {
-        return directory;
+        Path reported = WorkingDirectory.reported(read(TerminalScreen::workingDirectory));
+        if (reported != null) {
+            return reported;
+        }
+        Path known = asked;
+        return known != null ? known : directory;
+    }
+
+    /**
+     * The folder the shell of the terminal is in now: the one it said it is in, or else what the
+     * system says of its process, asked off the calling thread - a shell that was not set up to
+     * say it has still gone where {@code cd} took it. It completes with {@link #directory()}
+     * as it is once that is known, on another thread unless nothing was to be asked.
+     */
+    public CompletableFuture<Path> askDirectory() {
+        long process = pid;
+        if (process <= 0 || ended || WorkingDirectory.reported(read(TerminalScreen::workingDirectory)) != null) {
+            return CompletableFuture.completedFuture(directory());
+        }
+        Function<Long, Path> ask = system;
+        CompletableFuture<Path> answer = new CompletableFuture<>();
+        Thread asking = new Thread(() -> {
+            try {
+                Path now = ask.apply(process);
+                if (now != null && process == pid) {
+                    asked = now;
+                }
+            } finally {
+                answer.complete(directory());
+            }
+        }, "nbfx-terminal-directory");
+        asking.setDaemon(true);
+        asking.start();
+        return answer;
+    }
+
+    /** A process whose folder is asked for with {@code system} and not of the system, for tests. */
+    void setProcess(long pid, Function<Long, Path> system) {
+        this.pid = pid;
+        this.system = system;
     }
 
     /** What is typed goes to {@code connection} from now on, and the size of the terminal too. */
