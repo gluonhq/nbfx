@@ -161,6 +161,21 @@ public final class TerminalViewProvider implements ViewProvider {
         pane.open(Files.isDirectory(directory) ? directory : home());
     }
 
+    /**
+     * Shows the terminal of a run in a tab named {@code title}, that of the run with the same
+     * {@code id} before it if there is one, and brings the view on screen with the keyboard in
+     * it. Must run on the JavaFX Application Thread.
+     */
+    void show(DefaultTerminalRun run, String id, String title, Runnable again) {
+        content();
+        if (pane == null) {
+            run.close();
+            return;
+        }
+        reveal();
+        pane.show(run, id, title, again);
+    }
+
     private void reveal() {
         ViewManager manager = Lookup.getDefault().lookup(ViewManager.class);
         if (manager != null) {

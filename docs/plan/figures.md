@@ -17,12 +17,12 @@ Every number the plan states is derived here from the tree. Regenerate with
 | public `Fx*` types in exporting modules | 0 |
 | files constructing TreeView/TreeTableView/TableView/ListView | 33 |
 | files mentioning a TreeView/TreeTableView/TableView/ListView | 44 |
-| `.subscribe(` call sites | 245 |
+| `.subscribe(` call sites | 246 |
 | files mentioning `dispose()` | 88 |
 | modules importing `org.netbeans.api.java.source` | 5: nbfx.java.editor, nbfx.java.model, nbfx.java.navigation, nbfx.java.navigation.structure, nbfx.java.usages |
 | files importing `org.netbeans.api.java.source` | 47 |
 | files touching the Java semantic surface (`java.source`, `api.java.*`, `com.sun.source`, `libs.javacapi`) | 63 |
-| files using `NbBundle` | 237 |
+| files using `NbBundle` | 238 |
 | `Bundle.properties` files | 80 |
 | test files | 298 |
 | modules with tests | 60 of 81 |

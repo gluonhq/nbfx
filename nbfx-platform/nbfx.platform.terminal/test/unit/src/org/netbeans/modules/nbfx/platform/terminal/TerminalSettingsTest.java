@@ -100,6 +100,7 @@ public class TerminalSettingsTest {
             assertEquals(13, (int) page.sizeSpinner().getValue());
             assertEquals(TerminalSettings.DEFAULT_HISTORY, (int) page.historySpinner().getValue());
             assertEquals(Color.web("#336699"), page.picker(TerminalSettings.SELECTION).getValue());
+            assertTrue("programs run in the terminal unless the user says otherwise", page.runInTerminalBox().isSelected());
             assertFalse(page.resetButton(TerminalSettings.SELECTION).isDisabled());
             assertTrue("a colour of the theme has nothing to reset", page.resetButton(TerminalSettings.BACKGROUND).isDisabled());
             assertEquals("the colour of the theme, with none picked", Color.WHITE,
@@ -107,6 +108,7 @@ public class TerminalSettingsTest {
 
             page.sizeSpinner().getValueFactory().setValue(16);
             page.historySpinner().getEditor().setText("2,500");
+            page.runInTerminalBox().setSelected(false);
             page.picker(TerminalSettings.BACKGROUND).setValue(Color.web("#000022"));
             page.resetButton(TerminalSettings.SELECTION).fire();
             // Nothing is the terminals' before it is applied.
@@ -114,6 +116,7 @@ public class TerminalSettingsTest {
             page.apply();
             assertEquals(16, settings.fontSizeProperty().get(), 0);
             assertEquals(2500, settings.historyProperty().get());
+            assertFalse(settings.runInTerminalProperty().get());
             assertEquals(Map.of(TerminalSettings.BACKGROUND, Color.web("#000022")), settings.coloursProperty().get());
 
             page.themeColoursButton().fire();

@@ -178,6 +178,10 @@ final class ProcessRunner {
     /** Runs {@code step} to its end; the exit value, or -1 when it did not start or was interrupted. */
     private static int execute(BuildProcess step, BuildOutput console, Function<String, Kind> kinds,
             Control control) {
+        if (console instanceof TerminalOutput terminal) {
+            // On the terminal: the process writes there itself, and reads what is typed there.
+            return terminal.execute(step, control);
+        }
         console.append("$ " + String.join(" ", step.commandLine()) + "\n", Kind.MUTED);
         ExecutionService service = Lookup.getDefault().lookup(ExecutionService.class);
         if (service == null) {

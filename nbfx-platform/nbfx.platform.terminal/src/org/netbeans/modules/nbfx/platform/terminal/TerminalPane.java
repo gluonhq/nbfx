@@ -60,6 +60,9 @@ final class TerminalPane extends BorderPane {
         TerminalSession start(Path directory) throws IOException;
     }
 
+    /** In the properties of a tab, the id of the run it shows; in those of its view, the run. */
+    private static final Object RUN_ID = new Object();
+    private static final Object RUN = new Object();
     private static final PseudoClass TERMINAL_TABS = PseudoClass.getPseudoClass("terminal-tabs");
     /** The tab pane holds one terminal: its header is hidden and the view's own tab names the terminal. */
     private static final PseudoClass SINGLE = PseudoClass.getPseudoClass("single");
@@ -176,6 +179,41 @@ final class TerminalPane extends BorderPane {
         return tab;
     }
 
+    /**
+     * Shows the terminal of a run in a tab named {@code title}: the tab of the run with the same
+     * {@code id} before it, which ends, or else a new one. Enter in it, once the run finished,
+     * does {@code again}.
+     */
+    Tab show(DefaultTerminalRun run, String id, String title, Runnable again) {
+        Tab tab = tabs.getTabs().stream().filter(open -> id.equals(open.getProperties().get(RUN_ID)))
+                .findFirst().orElse(null);
+        TerminalView view;
+        if (tab != null) {
+            view = (TerminalView) tab.getContent();
+            close(view);
+        } else {
+            view = new TerminalView(settings);
+            tab = new Tab();
+            Tab made = tab;
+            tab.getProperties().put(RUN_ID, id);
+            view.setOnNewTerminal(() -> open(home));
+            view.setOnClose(() -> closeTab(made));
+            tab.setContent(view);
+            tab.setOnClosed(event -> close(view));
+            tab.setContextMenu(tabMenu(tab));
+            tab.textProperty().subscribe(this::updateHeader);
+            tabs.getTabs().add(tab);
+        }
+        view.getProperties().put(RUN, run);
+        view.setSession(run.session());
+        view.setOnEnterWhenEnded(again);
+        tab.textProperty().unbind();
+        tab.textProperty().bind(view.titleProperty().map(named -> named.isBlank() ? title : named).orElse(title));
+        tabs.getSelectionModel().select(tab);
+        Platform.runLater(view::requestFocus);
+        return tab;
+    }
+
     private TerminalSession start(Path directory) {
         try {
             return starter.start(directory);
@@ -195,6 +233,10 @@ final class TerminalPane extends BorderPane {
     private static void close(TerminalView view) {
         TerminalSession session = view.getSession();
         view.setSession(null);
+        if (view.getProperties().remove(RUN) instanceof DefaultTerminalRun run) {
+            // No further step of the run starts.
+            run.close();
+        }
         if (session != null) {
             session.close();
         }

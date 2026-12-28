@@ -48,4 +48,39 @@ public interface TerminalService {
      * @throws NullPointerException when {@code directory} is {@code null}
      */
     void open(Path directory);
+
+    /**
+     * A terminal for what the application runs: a program of the user, started by a command of
+     * the application and not typed at a shell. The terminal is a tab of its own, named
+     * {@code title}, brought to the front with the keyboard in it; a later run with the same
+     * {@code id} takes the tab of the one before, which ends with whatever it still ran.
+     * <p>
+     * The answer is {@code null} where the application has no terminals on this system: the
+     * caller then runs the program its other way. Where the user would have their programs is
+     * not asked here but of {@link #runsPrograms()}: a caller told to run this one in a terminal
+     * does, whatever that says. The default implementation has no such terminals.
+     *
+     * @param id    what the run is, to whoever starts it: the same again for the same program
+     * @param title the name of the tab
+     * @param again runs the same again - what the Enter key does in the terminal once the run
+     *              {@linkplain TerminalRun#finish() finished} -, on the user interface thread;
+     *              {@code null} for a run that is not started from its terminal
+     * @return the terminal of the run, or {@code null}
+     * @throws NullPointerException when {@code id} or {@code title} is {@code null}
+     * @since 1.1
+     */
+    default TerminalRun run(String id, String title, Runnable again) {
+        return null;
+    }
+
+    /**
+     * Whether a program the application runs goes to a terminal when nothing says where: the
+     * application has terminals on this system, and the user has their programs there and not in
+     * the Output window. The default implementation says no.
+     *
+     * @since 1.1
+     */
+    default boolean runsPrograms() {
+        return false;
+    }
 }

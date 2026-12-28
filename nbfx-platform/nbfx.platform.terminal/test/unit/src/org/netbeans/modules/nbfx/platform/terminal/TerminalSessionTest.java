@@ -18,6 +18,9 @@
  */
 package org.netbeans.modules.nbfx.platform.terminal;
 
+import static org.junit.Assert.fail;
+import org.netbeans.api.nbfx.execution.ExecutionHandle;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -165,6 +168,43 @@ public class TerminalSessionTest {
         assertTrue(session.isEnded());
         String text = session.read(TerminalScreen::text);
         assertTrue(text, text.contains("Name: Duke\nHello Duke\n12 50\n[ended 0]\n"));
+    }
+
+    /** The terminal of a run: its processes one after the other on the pseudo-terminal, and what the run says between them. */
+    @Test
+    public void theStepsOfARunFollowOneAnotherInOneTerminal() throws Exception {
+        ExecutionService execution = Lookup.getDefault().lookup(ExecutionService.class);
+        assumeTrue("needs pseudo-terminals", execution != null && execution.isPtySupported());
+        Path dir = Path.of(System.getProperty("java.io.tmpdir"));
+        TerminalSession session = new TerminalSession(40, 10, 100);
+        DefaultTerminalRun run = new DefaultTerminalRun(execution, session, true);
+        run.print("$ first\n");
+        ExecutionHandle first = run.start(ExecutionDescriptor.of(List.of("/bin/sh", "-c",
+                "test -t 0 && echo terminal; echo $TERM_PROGRAM; printf 'Name: '; read name; echo \"Hello $name\""), dir));
+        await(session, "Name:");
+        session.type("Duke\r");
+        assertEquals(0, first.waitFor());
+        run.print("[exit 0]\n$ second\n");
+        // Between two processes what is typed goes nowhere, and the next starts as large as the terminal now is.
+        session.type("lost\r");
+        session.resize(50, 12);
+        ExecutionHandle second = run.start(ExecutionDescriptor.of(List.of("/bin/sh", "-c", "stty size; exit 3"), dir));
+        assertEquals(3, second.waitFor());
+        assertFalse(session.isEnded());
+        run.print("[exit 3]\n");
+        run.finish();
+        assertTrue(session.isEnded());
+        String text = session.read(TerminalScreen::text);
+        assertTrue(text, text.contains("$ first\nterminal\nnbfx\nName: Duke\nHello Duke\n[exit 0]\n$ second\n12 50\n[exit 3]\n"
+                + "[Press Enter to run it again.]\n"));
+        // Once its tab is closed nothing more starts in it.
+        run.close();
+        try {
+            run.start(ExecutionDescriptor.of(List.of("/bin/sh", "-c", "true"), dir));
+            fail("a closed terminal starts nothing");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("closed"));
+        }
     }
 
     private static void await(TerminalSession session, String expected) throws InterruptedException {

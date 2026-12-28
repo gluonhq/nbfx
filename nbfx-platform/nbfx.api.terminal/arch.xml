@@ -34,7 +34,7 @@
     <p>
       The <b>nbfx Terminal API</b> is the contract of the terminal of the application: the
       <a href="@TOP@/org/netbeans/api/nbfx/terminal/TerminalService.html">TerminalService</a>, which opens a
-      terminal in a folder.
+      terminal in a folder and gives a terminal to what the application runs.
     </p>
   </answer>
 
@@ -49,12 +49,23 @@
       publishes nothing, provides the service on the pseudo-terminals of
       <code>api.execution</code>.
     </p>
+    <p>
+      A module that runs a program of the user asks the same service for the terminal of a run,
+      a <code>TerminalRun</code>: a tab of its own in which it starts its processes one after the
+      other, each on the pseudo-terminal - described and handled with the types of
+      <code>api.execution</code>, which this contract therefore depends on -, prints what it has
+      to say between them and finishes the run. Where the application has no terminals the service
+      gives none, and the module runs the program its other way; whether the user has their
+      programs in a terminal or in the Output window, when a command does not say, the service
+      tells too.
+    </p>
   </answer>
 
   <answer id="arch-usecases">
     <ul>
       <li>Open in Terminal, on a file or a folder of a project, opens a terminal of the application in that folder.</li>
       <li>Where the application has no terminals, the same action opens the terminal of the system instead.</li>
+      <li>Run of a project runs the program in a terminal, where it reads what is typed; the Output window stays the home of builds.</li>
     </ul>
   </answer>
 
