@@ -95,6 +95,8 @@ public class PtyExecutionTest {
     public void aSystemWithPseudoTerminals() {
         service = Lookup.getDefault().lookup(ExecutionService.class);
         assertNotNull("the platform provides the execution service", service);
+        assumeTrue("the pseudo-terminal of a POSIX system: that of Windows has a test of its own",
+                !System.getProperty("os.name").toLowerCase().contains("win"));
         assumeTrue("needs pseudo-terminals", service.isPtySupported());
     }
 

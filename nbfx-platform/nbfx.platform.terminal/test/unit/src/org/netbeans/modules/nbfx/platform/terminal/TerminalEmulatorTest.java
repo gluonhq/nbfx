@@ -565,4 +565,19 @@ public class TerminalEmulatorTest {
         assertFalse(screen.isFocusReports());
         assertTrue(screen.isAlternateScroll());
     }
+
+    @Test
+    public void aShellSaysWhichFolderItIsIn() {
+        assertEquals("", screen.workingDirectory());
+        write("\u001B]7;file://host/home/duke/my%20src\u0007");
+        assertEquals("file://host/home/duke/my%20src", screen.workingDirectory());
+        // As a shell of Windows says it, in quotes or not.
+        write("\u001B]9;9;\"C:\\Users\\duke\\my src\"\u001B\\");
+        assertEquals("C:\\Users\\duke\\my src", screen.workingDirectory());
+        write("\u001B]9;9;D:\\work\u001B\\");
+        assertEquals("D:\\work", screen.workingDirectory());
+        // Another of the commands numbered 9 is not one.
+        write("\u001B]9;4;1;50\u001B\\");
+        assertEquals("D:\\work", screen.workingDirectory());
+    }
 }

@@ -408,8 +408,9 @@ public final class TerminalScreen {
     }
 
     /**
-     * The folder its shell said it is in (OSC 7), as it said it: a {@code file} address with the
-     * name of its machine, which need not be this one. Empty when it said none.
+     * The folder its shell said it is in, as it said it: a {@code file} address with the name of
+     * its machine, which need not be this one (OSC 7), or a path of Windows (OSC 9;9). Empty
+     * when it said none.
      */
     public String workingDirectory() {
         return workingDirectory;

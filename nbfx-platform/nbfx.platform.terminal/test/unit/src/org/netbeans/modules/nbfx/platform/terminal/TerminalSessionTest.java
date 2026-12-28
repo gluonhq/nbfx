@@ -152,6 +152,7 @@ public class TerminalSessionTest {
         ExecutionService execution = Lookup.getDefault().lookup(ExecutionService.class);
         assertNotNull("the platform provides the execution service", execution);
         assumeTrue("needs pseudo-terminals", execution.isPtySupported());
+        org.junit.Assume.assumeFalse("a shell of a POSIX system", System.getProperty("os.name").toLowerCase().contains("win"));
         TerminalSession session = TerminalSession.start(execution,
                 ExecutionDescriptor.of(List.of("/bin/sh", "-c",
                         "stty size; printf '\\033[1;32mgreen\\033[0m\\n'; printf 'Name: '; read name; echo \"Hello $name\"; stty size"),
@@ -170,11 +171,62 @@ public class TerminalSessionTest {
         assertTrue(text, text.contains("Name: Duke\nHello Duke\n12 50\n[ended 0]\n"));
     }
 
+    /** A real program on a pseudo-console of Windows: what it writes is drawn, what is typed is read, and its end is told. */
+    @Test
+    public void aProcessRunsInASessionOnWindows() throws Exception {
+        assumeTrue("the pseudo-console of Windows", System.getProperty("os.name").toLowerCase().contains("win"));
+        ExecutionService execution = Lookup.getDefault().lookup(ExecutionService.class);
+        assertNotNull("the platform provides the execution service", execution);
+        assertTrue("a Windows with pseudo-consoles", execution.isPtySupported());
+        TerminalSession session = TerminalSession.start(execution,
+                ExecutionDescriptor.of(List.of("powershell.exe", "-NoLogo", "-NoProfile", "-Command",
+                        "Write-Host \"size $([Console]::WindowWidth)x$([Console]::WindowHeight)\"; "
+                        + "Write-Host -ForegroundColor Green green; "
+                        + "$name = Read-Host Name; Write-Host \"Hello $name\"; "
+                        + "Write-Host \"size $([Console]::WindowWidth)x$([Console]::WindowHeight)\""),
+                        Path.of(System.getProperty("java.io.tmpdir"))),
+                40, 10, 100, exit -> "[ended " + exit + "]");
+        await(session, "Name:");
+        assertEquals("size 40x10", session.read(screen -> screen.line(0).text()));
+        assertEquals("green", session.read(screen -> screen.line(1).text()));
+        assertNotEquals("in a colour of its own", (int) session.read(screen -> screen.line(0).foreground(0)),
+                (int) session.read(screen -> screen.line(1).foreground(0)));
+        session.resize(50, 12);
+        session.type("Duke\r");
+        await(session, "[ended 0]");
+        assertTrue(session.isEnded());
+        String text = session.read(TerminalScreen::text);
+        assertTrue(text, text.contains("Name: Duke\nHello Duke\nsize 50x12\n"));
+    }
+
+    /** The shell of a terminal on Windows: PowerShell where there is one, the one installed apart first, or else the command prompt. */
+    @Test
+    public void theShellOnWindowsIsPowerShellOrElseTheCommandPrompt() throws Exception {
+        Path folder = java.nio.file.Files.createTempDirectory("shells");
+        Path other = java.nio.file.Files.createTempDirectory("shells");
+        try {
+            String path = "nowhere at all" + java.io.File.pathSeparator + folder + java.io.File.pathSeparator + other;
+            assertEquals(List.of("C:\\Windows\\cmd.exe"), TerminalViewProvider.windowsShell(path, "C:\\Windows\\cmd.exe"));
+            assertEquals(List.of("cmd.exe"), TerminalViewProvider.windowsShell(null, null));
+            java.nio.file.Files.createFile(other.resolve("powershell.exe"));
+            assertEquals(List.of(other.resolve("powershell.exe").toString(), "-NoLogo", "-NoExit", "-Command", TerminalViewProvider.POWERSHELL_SAYS_ITS_FOLDER), TerminalViewProvider.windowsShell(path, "cmd.exe"));
+            java.nio.file.Files.createFile(other.resolve("pwsh.exe"));
+            assertEquals("wherever it is on the path", List.of(other.resolve("pwsh.exe").toString(), "-NoLogo", "-NoExit", "-Command", TerminalViewProvider.POWERSHELL_SAYS_ITS_FOLDER),
+                    TerminalViewProvider.windowsShell(path, "cmd.exe"));
+        } finally {
+            java.nio.file.Files.deleteIfExists(other.resolve("powershell.exe"));
+            java.nio.file.Files.deleteIfExists(other.resolve("pwsh.exe"));
+            java.nio.file.Files.deleteIfExists(other);
+            java.nio.file.Files.deleteIfExists(folder);
+        }
+    }
+
     /** The terminal of a run: its processes one after the other on the pseudo-terminal, and what the run says between them. */
     @Test
     public void theStepsOfARunFollowOneAnotherInOneTerminal() throws Exception {
         ExecutionService execution = Lookup.getDefault().lookup(ExecutionService.class);
         assumeTrue("needs pseudo-terminals", execution != null && execution.isPtySupported());
+        org.junit.Assume.assumeFalse("a shell of a POSIX system", System.getProperty("os.name").toLowerCase().contains("win"));
         Path dir = Path.of(System.getProperty("java.io.tmpdir"));
         TerminalSession session = new TerminalSession(40, 10, 100);
         DefaultTerminalRun run = new DefaultTerminalRun(execution, session, true);

@@ -37,7 +37,7 @@ public final class ProcessExecutionService implements ExecutionService {
     public ExecutionHandle start(ExecutionDescriptor descriptor, ExecutionOutput output) throws IOException {
         Objects.requireNonNull(output, "output");
         if (descriptor.isPty()) {
-            return PtyExecution.start(descriptor, output);
+            return ConPty.WINDOWS ? ConPtyExecution.start(descriptor, output) : PtyExecution.start(descriptor, output);
         }
         ProcessBuilder builder = new ProcessBuilder(descriptor.commandLine())
                 .directory(descriptor.directory().toFile())
@@ -46,9 +46,9 @@ public final class ProcessExecutionService implements ExecutionService {
         return new ProcessExecution(builder.start(), output, descriptor.errorsMerged());
     }
 
-    /** On macOS and Linux, through the C library of the system. */
+    /** On macOS and Linux, through the C library of the system; on Windows, through its pseudo-console. */
     @Override
     public boolean isPtySupported() {
-        return Posix.AVAILABLE;
+        return ConPty.WINDOWS ? ConPty.AVAILABLE : Posix.AVAILABLE;
     }
 }

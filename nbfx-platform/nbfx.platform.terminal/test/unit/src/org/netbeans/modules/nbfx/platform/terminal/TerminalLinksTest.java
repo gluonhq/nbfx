@@ -92,7 +92,7 @@ public class TerminalLinksTest {
     public void theLinkOfAProgramLeadsWhereItSaysAndOnlyToWhatIsFollowed() {
         terminal.write(ESC + "]8;;https://example.org/doc" + ESC + "\\the docs" + ESC + "]8;;" + ESC + "\\ and "
                 + ESC + "]8;;javascript:alert(1)" + ESC + "\\this" + ESC + "]8;;" + ESC + "\\ and "
-                + ESC + "]8;;file://" + folder.resolve("notes.txt") + ESC + "\\notes" + ESC + "]8;;" + ESC + "\\");
+                + ESC + "]8;;file://" + folder.resolve("notes.txt").toUri().getRawPath() + ESC + "\\notes" + ESC + "]8;;" + ESC + "\\");
         Link docs = at(0, 5);
         assertEquals("https://example.org/doc", docs.uri());
         assertEquals(0, docs.fromColumn());

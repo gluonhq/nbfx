@@ -81,7 +81,8 @@ final class TerminalLinks {
 
     private static final Pattern ADDRESS = Pattern.compile("(?:https?://|mailto:|file://)[^\\s<>\"`]+");
     /** What a path is written with, and the colons of its line and column. */
-    private static final String PATH_CHARACTERS = "_-./~@%+#=:,";
+    private static final boolean WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+    private static final String PATH_CHARACTERS = WINDOWS ? "_-./~@%+#=:,\\" : "_-./~@%+#=:,";
     private static final Pattern PLACE = Pattern.compile("^(.+?)(?::(\\d+))?(?::(\\d+))?:?$");
 
     private TerminalLinks() {
@@ -237,7 +238,7 @@ final class TerminalLinks {
             case "file" -> {
                 try {
                     // Of this machine only: the host a program names is not asked for a file.
-                    Path file = Path.of(new URI(uri).getPath());
+                    Path file = WorkingDirectory.local(new URI(uri).getPath());
                     return Files.isRegularFile(file) ? new Link(fromLine, fromColumn, toLine, toColumn, null, file, 0, 0) : null;
                 } catch (URISyntaxException | RuntimeException ex) {
                     return null;
@@ -274,9 +275,13 @@ final class TerminalLinks {
                 return;
             }
             boolean mac = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac");
+            // The address is an argument of its own, and no part of a command line: on Windows
+            // it is given to what opens an address there, and not to a command prompt, which
+            // would read the ampersands of an address as its own.
+            List<String> command = WINDOWS ? List.of("rundll32.exe", "url.dll,FileProtocolHandler", uri)
+                    : List.of(mac ? "open" : "xdg-open", uri);
             try {
-                // The address is an argument of its own, and no part of a command line.
-                execution.start(ExecutionDescriptor.of(List.of(mac ? "open" : "xdg-open", uri),
+                execution.start(ExecutionDescriptor.of(command,
                         Path.of(System.getProperty("user.home", "."))), text -> { });
             } catch (IOException | RuntimeException ex) {
                 LOG.log(Level.INFO, "Cannot open " + uri, ex);

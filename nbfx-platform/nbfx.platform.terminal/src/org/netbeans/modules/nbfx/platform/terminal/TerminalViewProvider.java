@@ -52,6 +52,8 @@ import org.openide.util.lookup.ServiceProvider;
         location = DockLocation.CENTER_BOTTOM, position = 40)
 public final class TerminalViewProvider implements ViewProvider {
 
+    private static final boolean WINDOWS = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win");
+
     /** The stable id of the view, used by the layout persistence and the view manager. */
     public static final String ID = "terminal";
 
@@ -200,14 +202,54 @@ public final class TerminalViewProvider implements ViewProvider {
     /**
      * The shell of the user in {@code directory}, as a terminal starts it: the one
      * {@code SHELL} names, as a login shell so that it reads what sets up the user's
-     * environment.
+     * environment. On Windows, where nothing names the shell of a user, PowerShell - the one
+     * installed apart ({@code pwsh}) before the one Windows comes with - and the command
+     * prompt where there is neither.
      */
     static ExecutionDescriptor shell(Path directory) {
+        if (WINDOWS) {
+            return ExecutionDescriptor.of(windowsShell(System.getenv("PATH"), System.getenv("COMSPEC")), directory)
+                    .withEnvironment(Map.of("TERM_PROGRAM", "nbfx", "COLORTERM", "truecolor"));
+        }
         String shell = System.getenv("SHELL");
         if (shell == null || shell.isBlank() || !Files.isExecutable(Path.of(shell))) {
             shell = "/bin/sh";
         }
         return ExecutionDescriptor.of(List.of(shell, "-l"), directory)
                 .withEnvironment(Map.of("TERM_PROGRAM", "nbfx", "COLORTERM", "truecolor"));
+    }
+
+    /**
+     * What PowerShell runs when the terminal starts it, after the profile of the user: its
+     * prompt, whatever it is by then, is kept and called as before, and says first which folder
+     * the shell is in (OSC 9;9). PowerShell has a folder of its own, which is not that of its
+     * process: nothing but the shell can tell it, and New Tab and the paths written on the
+     * terminal go by it. No quote of the other kind in it: it is one argument of a command line.
+     */
+    static final String POWERSHELL_SAYS_ITS_FOLDER = "$global:__nbfxPrompt = $function:prompt; "
+            + "function global:prompt { "
+            + "$l = $executionContext.SessionState.Path.CurrentLocation; "
+            + "if ($l.Provider.Name -eq 'FileSystem') { [Console]::Write(('{0}]9;9;{1}{0}\\' -f [char]27, $l.ProviderPath)) }; "
+            + "& $global:__nbfxPrompt }";
+
+    /**
+     * The command of the shell of a terminal on Windows, given the folders programs are looked
+     * for in and the command prompt Windows names: the first of {@code pwsh.exe} and
+     * {@code powershell.exe} found there, without the lines it greets with, or else that
+     * command prompt. PowerShell is started with {@link #POWERSHELL_SAYS_ITS_FOLDER}.
+     */
+    static List<String> windowsShell(String path, String comspec) {
+        for (String name : List.of("pwsh.exe", "powershell.exe")) {
+            for (String folder : (path == null ? "" : path).split(java.io.File.pathSeparator)) {
+                try {
+                    if (!folder.isBlank() && Files.isRegularFile(Path.of(folder.strip(), name))) {
+                        return List.of(Path.of(folder.strip(), name).toString(), "-NoLogo", "-NoExit", "-Command", POWERSHELL_SAYS_ITS_FOLDER);
+                    }
+                } catch (java.nio.file.InvalidPathException ex) {
+                    // Not a folder to look in.
+                }
+            }
+        }
+        return List.of(comspec == null || comspec.isBlank() ? "cmd.exe" : comspec);
     }
 }
