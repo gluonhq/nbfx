@@ -7,7 +7,7 @@ Every number the plan states is derived here from the tree. Regenerate with
 | Figure | Value |
 |---|---|
 | nbfx modules | 81 |
-| nbfx source files | 1126 |
+| nbfx source files | 1129 |
 | modules exporting packages (`<public-packages>`) | 55 |
 | of those, subtree exports (`<subpackages>`) | 15 |
 | modules with `arch.xml` | 30 |
@@ -22,7 +22,7 @@ Every number the plan states is derived here from the tree. Regenerate with
 | modules importing `org.netbeans.api.java.source` | 5: nbfx.java.editor, nbfx.java.model, nbfx.java.navigation, nbfx.java.navigation.structure, nbfx.java.usages |
 | files importing `org.netbeans.api.java.source` | 47 |
 | files touching the Java semantic surface (`java.source`, `api.java.*`, `com.sun.source`, `libs.javacapi`) | 63 |
-| files using `NbBundle` | 238 |
+| files using `NbBundle` | 239 |
 | `Bundle.properties` files | 80 |
 | test files | 298 |
 | modules with tests | 60 of 81 |
