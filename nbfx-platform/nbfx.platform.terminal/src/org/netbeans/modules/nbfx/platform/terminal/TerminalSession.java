@@ -32,6 +32,9 @@ import org.netbeans.api.nbfx.execution.ExecutionService;
  * screen to one at a time: every use of it goes through {@link #read} or the methods here.
  * <p>
  * A view asks {@link #revision()} whether there is something new to draw; nothing calls it.
+ * <p>
+ * What is pasted is sent between the two sequences of xterm's bracketed paste (mode 2004) when
+ * the program asked for it.
  */
 public final class TerminalSession {
 

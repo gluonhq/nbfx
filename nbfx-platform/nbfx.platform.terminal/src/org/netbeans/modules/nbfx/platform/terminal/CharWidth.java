@@ -23,6 +23,10 @@ package org.netbeans.modules.nbfx.platform.terminal;
  * Asian scripts and for emoji, none for a mark that combines with the character before it. It
  * is the answer programs expect of a terminal, as {@code wcwidth} gives it, in ranges and not
  * to the last character of the standard.
+ * <p>
+ * The widths are those of Unicode Standard Annex #11, "East Asian Width" - two cells for Wide
+ * and Fullwidth - and the characters of no width those of the general categories Mn, Me and
+ * Cf, as the {@code wcwidth} of POSIX is commonly made (Markus Kuhn's is the model of xterm's).
  */
 final class CharWidth {
 

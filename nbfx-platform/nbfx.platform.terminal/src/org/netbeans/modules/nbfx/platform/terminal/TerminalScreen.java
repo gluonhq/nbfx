@@ -32,6 +32,11 @@ import java.util.List;
  * - switches to and leaves, with no scrollback. Rows and columns count from 0 here; the
  * sequences of a program count from 1, which the {@link TerminalEmulator} takes care of.
  * <p>
+ * The grid behaves as that of a DEC VT100 and of xterm: the cursor waits at the last column
+ * for the next character before it wraps, lines scroll within the scrolling region, and the
+ * alternate screen is xterm's. Wrapping the text anew at another width is not xterm's, which
+ * cuts it, but what VTE, iTerm2, kitty and Windows Terminal do.
+ * <p>
  * Not thread-safe: the screen is changed and read on one thread, or under one lock.
  */
 public final class TerminalScreen {
