@@ -21,6 +21,7 @@ package org.netbeans.modules.nbfx.java.maven;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -30,6 +31,7 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.Test;
 import org.netbeans.modules.nbfx.ide.build.BuildProcess;
+import org.netbeans.modules.nbfx.ide.build.NothingToRunException;
 import org.netbeans.modules.nbfx.java.maven.MavenActions.Invocation;
 import org.netbeans.modules.nbfx.project.ui.api.BuildCommands;
 
@@ -200,6 +202,13 @@ public class MavenActionsTest {
         assertEquals("pom", MavenActions.packagingOf(parent));
         assertEquals(List.of(), MavenActions.forCommand(parent, BuildCommands.RUN));
         assertEquals(List.of("package"), goalsOf(MavenActions.forCommand(parent, BuildCommands.BUILD)));
+        // The build that would run it is told why there is nothing, by the name of the project's folder.
+        assertEquals("MavenActions.aggregator", MavenActions.whyNothing(parent, BuildCommands.RUN));
+        NothingToRunException nothing = assertThrows(NothingToRunException.class,
+                () -> MavenActions.toRun(parent, BuildCommands.RUN));
+        assertTrue(nothing.getMessage(), nothing.getMessage().contains(parent.getFileName() + " is an aggregator project"));
+        assertNull(MavenActions.whyNothing(parent, BuildCommands.BUILD));
+        assertEquals(List.of("package"), goalsOf(MavenActions.toRun(parent, BuildCommands.BUILD)));
     }
 
     /** Only whether, and to which goals, the project's action files map a command is read here. */
@@ -230,6 +239,14 @@ public class MavenActionsTest {
 
         assertEquals(List.of(), MavenActions.forCommand(dir, BuildCommands.TEST));
         assertNull("a disabled command has no command line", new MavenBuildActionProvider().commandLine(dir, BuildCommands.TEST));
+        // Not for the same reason as an aggregator: here it is the mappings, and with no project system which of them is not known.
+        assertEquals("MavenActions.disabledSomewhere", MavenActions.whyNothing(dir, BuildCommands.TEST));
+        NothingToRunException nothing = assertThrows(NothingToRunException.class,
+                () -> MavenActions.toRun(dir, BuildCommands.TEST));
+        assertTrue(nothing.getMessage(), nothing.getMessage().contains("maps it to no goals"));
+        assertFalse(nothing.getMessage(), nothing.getMessage().contains("aggregator"));
+        assertNull("a command of no Maven project has no reason either", MavenActions.whyNothing(dir, "no-such-command"));
+        assertNull(MavenActions.toRun(dir, "no-such-command"));
     }
 
     @Test

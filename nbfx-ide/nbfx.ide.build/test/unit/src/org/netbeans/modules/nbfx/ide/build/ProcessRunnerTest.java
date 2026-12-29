@@ -206,6 +206,25 @@ public class ProcessRunnerTest {
         assertTrue(output.text(), output.text().contains("\n[exit "));
     }
 
+    /** A run with nothing to run says why, as it was told, and one with no steps that the command is disabled. */
+    @Test
+    public void aRunWithNothingToRunSaysWhy() throws Exception {
+        Output output = new Output();
+        CountDownLatch finished = new CountDownLatch(1);
+        ProcessRunner.run(() -> {
+            throw new NothingToRunException("An aggregator builds nothing to run.");
+        }, output, line -> BuildOutput.Kind.NORMAL, new ProcessRunner.Control(), finished::countDown);
+        assertTrue(finished.await(20, TimeUnit.SECONDS));
+        assertEquals("An aggregator builds nothing to run.\n", output.text());
+
+        Output disabled = new Output();
+        CountDownLatch over = new CountDownLatch(1);
+        ProcessRunner.run(List::of, disabled, line -> BuildOutput.Kind.NORMAL, new ProcessRunner.Control(), over::countDown);
+        assertTrue(over.await(20, TimeUnit.SECONDS));
+        assertTrue(disabled.text(), disabled.text().contains("its configuration disables it"));
+        assertFalse(disabled.text(), disabled.text().contains("failed"));
+    }
+
     /** The environment and the errors of a step, and a step that cannot start. */
     @Test
     public void aStepHasItsEnvironmentItsErrorsAndItsFailureToStart() throws Exception {

@@ -49,10 +49,12 @@ import org.netbeans.modules.maven.execute.model.ActionToGoalMapping;
 import org.netbeans.modules.maven.execute.model.NetbeansActionMapping;
 import org.netbeans.modules.maven.execute.model.io.xpp3.NetbeansBuildActionXpp3Reader;
 import org.netbeans.modules.nbfx.ide.build.BuildProcess;
+import org.netbeans.modules.nbfx.ide.build.NothingToRunException;
 import org.netbeans.modules.nbfx.project.ui.api.BuildCommands;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 import org.openide.util.BaseUtilities;
+import org.openide.util.NbBundle;
 import org.openide.util.lookup.Lookups;
 
 /**
@@ -198,6 +200,45 @@ public final class MavenActions {
      * disabled - a mapping without goals, as NetBeans - or has nothing to run for it.
      */
     public static List<BuildProcess> forCommand(Path dir, String command) {
+        Resolved resolved = resolved(dir, command);
+        return resolved == null ? null : resolved.processes();
+    }
+
+    /**
+     * The processes that run {@code command} in the project at {@code dir}, as
+     * {@link #forCommand} gives them, for a build to run: where there are none, the build is
+     * told why.
+     *
+     * @throws NothingToRunException when the project has the command disabled or has nothing to
+     *         run for it, with which of the two and why
+     */
+    public static List<BuildProcess> toRun(Path dir, String command) {
+        Resolved resolved = resolved(dir, command);
+        if (resolved == null) {
+            return null;
+        }
+        if (resolved.processes().isEmpty()) {
+            throw new NothingToRunException(NbBundle.getMessage(MavenActions.class, resolved.nothing(),
+                    dir.getFileName() == null ? dir.toString() : dir.getFileName().toString()));
+        }
+        return resolved.processes();
+    }
+
+    /** Why a command has no processes: the key of what the user is told. */
+    static String whyNothing(Path dir, String command) {
+        Resolved resolved = resolved(dir, command);
+        return resolved == null ? null : resolved.nothing();
+    }
+
+    /** The processes of a command, and with none of them the key of the message that says why. */
+    private record Resolved(List<BuildProcess> processes, String nothing) {
+
+        static Resolved nothing(String why) {
+            return new Resolved(List.of(), why);
+        }
+    }
+
+    private static Resolved resolved(Path dir, String command) {
         if (defaultGoals(command) == null) {
             return null;
         }
@@ -208,25 +249,27 @@ public final class MavenActions {
             if (config != null) {
                 List<String> goals = config.getGoals() == null ? List.of() : config.getGoals();
                 if (goals.isEmpty()) {
-                    return List.of();
+                    // The mapping that applies has no goals: the way of NetBeans to disable a command.
+                    return Resolved.nothing("MavenActions.disabled");
                 }
                 if (mapped.contains(goals)) {
-                    return processes(dir, config, executable);
+                    return new Resolved(processes(dir, config, executable), null);
                 }
                 // NetBeans answered with a mapping of its own: the project's does not apply here.
             } else if (mapped.stream().anyMatch(List::isEmpty)) {
-                return List.of();
+                // One of the mappings has no goals, and which of them applies is not known.
+                return Resolved.nothing("MavenActions.disabledSomewhere");
             }
         }
         List<String> goals = defaultGoals(command);
         if (BuildCommands.RUN.equals(command)) {
             if ("pom".equals(packagingOf(dir))) {
                 // An aggregator or a parent builds nothing to run.
-                return List.of();
+                return Resolved.nothing("MavenActions.aggregator");
             }
             goals = runGoals(pluginsOf(dir));
         }
-        return List.of(Invocation.plain(dir, goals, Map.of()).process(executable));
+        return new Resolved(List.of(Invocation.plain(dir, goals, Map.of()).process(executable)), null);
     }
 
     /** The process that runs {@code goals} in the project at {@code dir}, with {@code properties} as user properties. */
