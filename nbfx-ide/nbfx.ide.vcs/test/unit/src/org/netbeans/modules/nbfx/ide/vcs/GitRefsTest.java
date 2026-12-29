@@ -263,7 +263,29 @@ public class GitRefsTest {
         git(root, "config", "core.autocrlf", "false");
     }
 
+    /**
+     * Runs git in a folder, for the tests of this module. A repository made here, by {@code init} or by
+     * {@code clone}, keeps the line endings of its files as they are written: where the machine has git
+     * convert them, as an installation on Windows does, a file checked out would not read as it was committed,
+     * and the commands of the module under test read the setting of the repository too.
+     */
     static String git(Path root, String... args) throws Exception {
+        String made = args.length == 0 ? "" : args[0];
+        String output = run(root, "clone".equals(made) ? withLineEndingsKept(args) : args);
+        if ("init".equals(made)) {
+            run(root, "config", "core.autocrlf", "false");
+        }
+        return output;
+    }
+
+    /** A clone checks its files out, so it takes the setting as it is made. */
+    private static String[] withLineEndingsKept(String[] clone) {
+        List<String> args = new ArrayList<>(List.of(clone));
+        args.addAll(1, List.of("--config", "core.autocrlf=false"));
+        return args.toArray(String[]::new);
+    }
+
+    private static String run(Path root, String... args) throws Exception {
         List<String> command = new ArrayList<>(List.of("git", "-C", root.toString()));
         command.addAll(List.of(args));
         Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
