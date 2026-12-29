@@ -247,7 +247,8 @@ final class ProcessRunner {
         console.append("$ " + String.join(" ", step.commandLine()) + "\n", Kind.MUTED);
         Process process = null;
         try {
-            ProcessBuilder builder = new ProcessBuilder(step.commandLine()).directory(step.directory().toFile());
+            // Shown as it was asked for; started by the file a command prompt would find for it.
+            ProcessBuilder builder = new ProcessBuilder(Programs.startable(step)).directory(step.directory().toFile());
             builder.environment().putAll(step.environment());
             process = builder.start();
             control.running(process);
