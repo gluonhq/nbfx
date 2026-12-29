@@ -653,4 +653,21 @@ public class TerminalViewTest {
             assertEquals("Building HelloFX", view.titleProperty().get());
         });
     }
+
+    @Test
+    public void textOnABackgroundOfItsOwnIsMadeReadable() {
+        Color yellow = Color.web("#7A5D00");
+        Color blue = Color.web("#0B57D0");
+        assertTrue("the two of a theme are as dark as each other", TerminalView.contrast(yellow, blue) < 1.5);
+        Color shown = TerminalView.readable(yellow, blue);
+        assertTrue(TerminalView.contrast(shown, blue) >= 3);
+        // What reads already is as the program asked, and so is the colour on itself: hidden on purpose.
+        assertEquals(Color.BLACK, TerminalView.readable(Color.BLACK, Color.web("#0B7285")));
+        assertEquals(Color.WHITE, TerminalView.readable(Color.WHITE, blue));
+        assertEquals(blue, TerminalView.readable(blue, blue));
+        // On a light background it is made darker, not lighter.
+        Color onLight = TerminalView.readable(Color.web("#FFFF00"), Color.web("#E5E5E5"));
+        assertTrue(TerminalView.contrast(onLight, Color.web("#E5E5E5")) >= 3);
+        assertTrue(onLight.getBrightness() < 0.9);
+    }
 }

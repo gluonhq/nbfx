@@ -95,13 +95,22 @@ public final class TerminalEmulator {
 
     private final class Interpreter implements VtParser.Handler {
 
+        /** The character last written, which can be repeated; -1 once anything else was done. */
+        private int written = -1;
+        /** Whether the program may switch between 80 and 132 columns: only then is it heard. */
+        private boolean columnsSwitch;
+
         @Override
         public void print(int codePoint) {
             screen.print(codePoint);
+            if (CharWidth.of(codePoint) != 0) {
+                written = codePoint;
+            }
         }
 
         @Override
         public void execute(int control) {
+            written = -1;
             switch (control) {
                 case 0x07 -> bell.run();
                 case 0x08 -> screen.backspace();
@@ -117,6 +126,7 @@ public final class TerminalEmulator {
 
         @Override
         public void escape(int intermediate, int last) {
+            written = -1;
             if (intermediate == '(' || intermediate == ')') {
                 screen.designate(intermediate == '(' ? 0 : 1, last == '0');
                 return;
@@ -140,7 +150,10 @@ public final class TerminalEmulator {
                 }
                 case 'H' -> screen.setTabStop();
                 case 'M' -> screen.reverseIndex();
-                case 'c' -> screen.reset();
+                case 'c' -> {
+                    screen.reset();
+                    columnsSwitch = false;
+                }
                 case '=' -> screen.setApplicationKeypad(true);
                 case '>' -> screen.setApplicationKeypad(false);
                 default -> {
@@ -150,6 +163,8 @@ public final class TerminalEmulator {
 
         @Override
         public void control(int prefix, Parameters p, int intermediate, int last) {
+            int repeated = written;
+            written = -1;
             if (prefix == '?') {
                 if (intermediate == 0 && (last == 'h' || last == 'l')) {
                     for (int i = 0; i < p.count(); i++) {
@@ -175,8 +190,12 @@ public final class TerminalEmulator {
                 return;
             }
             if (intermediate == ' ') {
-                if (last == 'q') {
-                    screen.setCursorShape(p.get(0, 0));
+                switch (last) {
+                    case 'q' -> screen.setCursorShape(p.get(0, 0));
+                    case '@' -> screen.scrollLeft(p.count(0));
+                    case 'A' -> screen.scrollRight(p.count(0));
+                    default -> {
+                    }
                 }
                 return;
             }
@@ -209,7 +228,12 @@ public final class TerminalEmulator {
                 case 'T' -> screen.scrollDown(p.count(0));
                 case 'X' -> screen.eraseCells(p.count(0));
                 case 'Z' -> screen.backTab(p.count(0));
-                case 'b' -> screen.repeat(p.count(0));
+                case 'b' -> {
+                    // Only what was just written: after anything else there is nothing to repeat.
+                    if (repeated >= 0) {
+                        screen.repeat(repeated, p.count(0));
+                    }
+                }
                 case 'c' -> {
                     if (p.get(0, 0) == 0) {
                         // What the terminal is: a VT220 with colours.
@@ -232,6 +256,12 @@ public final class TerminalEmulator {
                 case 'n' -> report(p.get(0, 0));
                 case 'r' -> screen.setScrollRegion(p.count(0) - 1, p.get(1, screen.rows()) - 1);
                 case 's' -> screen.saveCursor();
+                case 't' -> {
+                    // How large the terminal is, in characters; where its window is, and its name, are not told.
+                    if (p.get(0, 0) == 18) {
+                        reply.accept("\u001B[8;" + screen.rows() + ";" + screen.columns() + "t");
+                    }
+                }
                 case 'u' -> screen.restoreCursor();
                 default -> {
                 }
@@ -250,10 +280,17 @@ public final class TerminalEmulator {
         private void privateMode(int mode, boolean set) {
             switch (mode) {
                 case 1 -> screen.setApplicationCursorKeys(set);
+                case 3 -> {
+                    // 132 columns, or 80 again: the width stays, and the screen is cleared as there.
+                    if (columnsSwitch) {
+                        screen.columnsSwitched();
+                    }
+                }
                 case 5 -> screen.setReverseVideo(set);
                 case 6 -> screen.setOriginMode(set);
                 case 7 -> screen.setAutoWrap(set);
                 case 25 -> screen.setCursorVisible(set);
+                case 40 -> columnsSwitch = set;
                 case 47 -> screen.setAlternate(set, false);
                 case 1047 -> screen.setAlternate(set, set);
                 case 1048 -> {
@@ -289,7 +326,7 @@ public final class TerminalEmulator {
                 // Whether the terminal works: it does.
                 reply.accept("\u001B[0n");
             } else if (what == 6) {
-                reply.accept("\u001B[" + (screen.cursorRow() + 1) + ";" + (screen.cursorColumn() + 1) + "R");
+                reply.accept("\u001B[" + (screen.cursorRowAddressed() + 1) + ";" + (screen.cursorColumn() + 1) + "R");
             }
         }
 
@@ -399,6 +436,7 @@ public final class TerminalEmulator {
 
         @Override
         public void command(String text) {
+            written = -1;
             int separator = text.indexOf(';');
             if (separator < 0) {
                 return;

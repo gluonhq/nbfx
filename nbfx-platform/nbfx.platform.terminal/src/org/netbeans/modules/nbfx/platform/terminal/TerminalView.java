@@ -87,6 +87,8 @@ public final class TerminalView extends Region {
     private double cellWidth;
     private double cellHeight;
     private double baseline;
+    /** How far the text is from what is behind it, at the least, where a program chose both: the ratio of {@link #contrast}. */
+    private static final double READABLE = 3;
     /**
      * Where the first row is drawn, down from the top of the canvas. With lines scrolled off, the
      * rows stand on the bottom of the view and the room that is no whole row is above them, with
@@ -600,6 +602,10 @@ public final class TerminalView extends Region {
                 boolean inverse = (attributes & CellStyle.INVERSE) != 0;
                 Color fore = resolve(inverse ? line.background(column) : line.foreground(column),
                         inverse ? defaultBackground : defaultForeground);
+                if (inverse || !CellStyle.isDefault(line.background(column))) {
+                    // On a background of its own: the colours of a theme are made to be read on the theme's, not on each other.
+                    fore = readable(fore, background(line, column, defaultForeground, defaultBackground));
+                }
                 if ((attributes & CellStyle.FAINT) != 0) {
                     fore = fore.deriveColor(0, 1, 1, 0.6);
                 }
@@ -607,7 +613,7 @@ public final class TerminalView extends Region {
                 double x = column * cellWidth;
                 int cells = (attributes & CellStyle.WIDE) != 0 ? 2 : 1;
                 if (codePoint != ' ') {
-                    g.setFont(fonts[((attributes & CellStyle.BOLD) != 0 ? 1 : 0) + ((attributes & CellStyle.ITALIC) != 0 ? 2 : 0)]);
+                    g.setFont(fonts[fontOf(codePoint, attributes)]);
                     g.fillText(line.text(column), x, y + baseline, cells * cellWidth);
                 }
                 if ((attributes & CellStyle.UNDERLINE) != 0) {
@@ -629,8 +635,59 @@ public final class TerminalView extends Region {
             }
         }
         if (screen.isCursorVisible() && scrolledBack == 0 && !session.isEnded()) {
-            drawCursor(g, screen, color(defaultForeground), ground);
+            drawCursor(g, screen, defaultForeground, defaultBackground);
         }
+    }
+
+    /** The colour behind the cell {@code column} of {@code line}: its own, or that of the terminal. */
+    private Color background(TerminalLine line, int column, int defaultForeground, int defaultBackground) {
+        boolean inverse = (line.attributes(column) & CellStyle.INVERSE) != 0;
+        return resolve(inverse ? line.foreground(column) : line.background(column),
+                inverse ? defaultForeground : defaultBackground);
+    }
+
+    /**
+     * The font of a character: the lines and blocks a program draws frames with are never bold,
+     * since the bold font may not have them, and what stands in for them there sits elsewhere
+     * in the cell - the sides of a frame would not meet.
+     */
+    private static int fontOf(int codePoint, short attributes) {
+        boolean frame = codePoint >= 0x2500 && codePoint <= 0x259F || codePoint >= 0x23BA && codePoint <= 0x23BD;
+        return ((attributes & CellStyle.BOLD) != 0 && !frame ? 1 : 0) + ((attributes & CellStyle.ITALIC) != 0 ? 2 : 0);
+    }
+
+    /**
+     * {@code fore} as it can be read on {@code back}: itself where the two differ enough, and
+     * else lighter or darker until they do. The same colour on itself is left: a program
+     * that writes so means not to be read.
+     */
+    static Color readable(Color fore, Color back) {
+        if (fore.equals(back) || contrast(fore, back) >= READABLE) {
+            return fore;
+        }
+        Color towards = contrast(Color.WHITE, back) >= contrast(Color.BLACK, back) ? Color.WHITE : Color.BLACK;
+        for (int step = 1; step < 10; step++) {
+            Color nearer = fore.interpolate(towards, step / 10.0);
+            if (contrast(nearer, back) >= READABLE) {
+                return nearer;
+            }
+        }
+        return towards;
+    }
+
+    /** How far apart two colours are to the eye, from 1 for the same to 21 for black and white: the ratio of WCAG. */
+    static double contrast(Color one, Color other) {
+        double a = luminance(one);
+        double b = luminance(other);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    }
+
+    private static double luminance(Color color) {
+        return 0.2126 * linear(color.getRed()) + 0.7152 * linear(color.getGreen()) + 0.0722 * linear(color.getBlue());
+    }
+
+    private static double linear(double part) {
+        return part <= 0.03928 ? part / 12.92 : Math.pow((part + 0.055) / 1.055, 2.4);
     }
 
     private void fillCells(GraphicsContext g, Color color, int from, int to, double y) {
@@ -639,8 +696,12 @@ public final class TerminalView extends Region {
         g.fillRect(left, y, Math.round(to * cellWidth) - left, cellHeight);
     }
 
-    /** The cursor: a block, a line under its cell or a bar before it, as the program asked; hollow without the focus. */
-    private void drawCursor(GraphicsContext g, TerminalScreen screen, Color fore, Color ground) {
+    /**
+     * The cursor: a block, a line under its cell or a bar before it, as the program asked; hollow
+     * without the focus. It has the colour of the text of the terminal, or another where its
+     * cell has a background that would hide it.
+     */
+    private void drawCursor(GraphicsContext g, TerminalScreen screen, int defaultForeground, int defaultBackground) {
         int column = screen.cursorColumn();
         TerminalLine line = screen.line(screen.cursorRow());
         if ((line.attributes(column) & CellStyle.WIDE_REST) != 0 && column > 0) {
@@ -650,6 +711,13 @@ public final class TerminalView extends Region {
         double x = Math.round(column * cellWidth);
         double y = gridTop + screen.cursorRow() * cellHeight;
         double width = Math.round((column + cells) * cellWidth) - x;
+        Color under = background(line, column, defaultForeground, defaultBackground);
+        Color fore = color(defaultForeground);
+        if (contrast(fore, under) < READABLE) {
+            Color ground = color(defaultBackground);
+            fore = contrast(ground, under) >= READABLE ? ground
+                    : contrast(Color.WHITE, under) >= contrast(Color.BLACK, under) ? Color.WHITE : Color.BLACK;
+        }
         if (!isFocused()) {
             g.setStroke(fore);
             g.setLineWidth(1);
@@ -665,8 +733,8 @@ public final class TerminalView extends Region {
         } else {
             g.fillRect(x, y, width, cellHeight);
             if (line.codePoint(column) != ' ') {
-                g.setFill(ground);
-                g.setFont(fonts[(line.attributes(column) & CellStyle.BOLD) != 0 ? 1 : 0]);
+                g.setFill(under);
+                g.setFont(fonts[fontOf(line.codePoint(column), (short) (line.attributes(column) & CellStyle.BOLD))]);
                 g.fillText(line.text(column), column * cellWidth, y + baseline, cells * cellWidth);
             }
         }

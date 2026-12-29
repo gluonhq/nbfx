@@ -333,6 +333,11 @@ public final class TerminalScreen {
     }
 
     /** The column of the cursor: the last one also when the next character goes to the next line. */
+    /** The row of the cursor as a program names it: from the top of the scrolling region in origin mode. */
+    int cursorRowAddressed() {
+        return originMode ? row - top : row;
+    }
+
     public int cursorColumn() {
         return column;
     }
@@ -452,8 +457,9 @@ public final class TerminalScreen {
             }
             return;
         }
-        if (graphics[charset] && codePoint >= '`' && codePoint <= '~') {
-            codePoint = GRAPHICS.charAt(codePoint - '`');
+        if (graphics[charset] && codePoint >= '_' && codePoint <= '~') {
+            // The one before the first of them is a blank there.
+            codePoint = codePoint == '_' ? ' ' : GRAPHICS.charAt(codePoint - '`');
         }
         if (wrapNext && autoWrap) {
             lines[row].setWrapped(true);
@@ -495,17 +501,8 @@ public final class TerminalScreen {
         revision++;
     }
 
-    /** Repeats the character before the cursor {@code count} times. */
-    void repeat(int count) {
-        int at = wrapNext ? column : column - 1;
-        if (at < 0) {
-            return;
-        }
-        TerminalLine line = lines[row];
-        if ((line.attributes(at) & CellStyle.WIDE_REST) != 0 && at > 0) {
-            at--;
-        }
-        int codePoint = line.codePoint(at);
+    /** Writes {@code codePoint}, the character last written, {@code count} times more. */
+    void repeat(int codePoint, int count) {
         for (int i = 0; i < Math.min(count, columns * rows); i++) {
             print(codePoint);
         }
@@ -632,6 +629,33 @@ public final class TerminalScreen {
             lines[i] = new TerminalLine(columns, background);
         }
         revision++;
+    }
+
+    /** The lines of the scrolling region move left {@code count} cells: what is at their start goes, and blanks come at their end. */
+    void scrollLeft(int count) {
+        for (int i = top; i <= bottom; i++) {
+            lines[i].delete(0, count, columns, background);
+        }
+        revision++;
+    }
+
+    /** The lines of the scrolling region move right {@code count} cells: what is at their end goes, and blanks come at their start. */
+    void scrollRight(int count) {
+        for (int i = top; i <= bottom; i++) {
+            lines[i].insert(0, count, columns, background);
+        }
+        revision++;
+    }
+
+    /**
+     * What a terminal does when it is told to be 80 or 132 columns wide, which this one is not:
+     * the screen is blank, the scrolling region the whole of it, and the cursor at its home.
+     */
+    void columnsSwitched() {
+        top = 0;
+        bottom = rows - 1;
+        eraseInDisplay(2);
+        moveTo(0, 0);
     }
 
     /** Blank lines come in at the cursor, which is in the scrolling region: the lines from there down move down. */

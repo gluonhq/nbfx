@@ -580,4 +580,74 @@ public class TerminalEmulatorTest {
         write("\u001B]9;4;1;50\u001B\\");
         assertEquals("D:\\work", screen.workingDirectory());
     }
+
+    @Test
+    public void onlyTheCharacterJustWrittenIsRepeated() {
+        write("a" + CSI + "2b");
+        assertEquals("aaa|||", rows());
+        // A second time there is nothing just written; nor after the cursor moved, whatever is beside it.
+        write(CSI + "3b");
+        assertEquals("aaa|||", rows());
+        write("\r\nxy" + CSI + "1D" + CSI + "4b");
+        assertEquals("aaa|xy||", rows());
+        write("\r\nz" + CSI + "31m" + CSI + "2b");
+        assertEquals("aaa|xy|z|", rows());
+        // In the special graphics too: the line, and not the letter that stands for it.
+        write("\r\n" + ESC + "(0q" + CSI + "2b" + ESC + "(B");
+        assertEquals("aaa|xy|z|\u2500\u2500\u2500", rows());
+    }
+
+    @Test
+    public void theCursorIsReportedAsAProgramNamesItsRows() {
+        size(10, 6);
+        write(CSI + "2;5r" + CSI + "?6h" + CSI + "3;4H" + CSI + "6n");
+        assertCursor(3, 3);
+        assertEquals(List.of(CSI + "3;4R"), replies);
+        replies.clear();
+        write(CSI + "?6l" + CSI + "4;4H" + CSI + "6n");
+        assertEquals(List.of(CSI + "4;4R"), replies);
+    }
+
+    @Test
+    public void aSwitchOfColumnsClearsTheScreenOnceItIsAllowed() {
+        write("ab\r\ncd" + CSI + "2;3r" + CSI + "?3h");
+        assertEquals("the width is not switched without leave", "ab|cd||", rows());
+        write(CSI + "?40h" + CSI + "2;2H" + CSI + "?3l");
+        assertEquals("|||", rows());
+        assertCursor(0, 0);
+        assertEquals("the width stays", 10, screen.columns());
+        // The scrolling region is the whole screen again: a line feed at its old end does not scroll.
+        write("x" + CSI + "3;1H" + "\ny");
+        assertEquals("x|||y", rows());
+        // A full reset takes the leave back.
+        write(ESC + "c" + "ab" + CSI + "?3h");
+        assertEquals("ab|||", rows());
+    }
+
+    @Test
+    public void theScreenMovesLeftAndRight() {
+        write("abcdef\r\n123456" + CSI + "2 @");
+        assertEquals("cdef|3456||", rows());
+        write(CSI + "3 A");
+        assertEquals("   cdef|   3456||", rows());
+        // Only the lines of the scrolling region.
+        write(CSI + "2;3r" + CSI + " @");
+        assertEquals("   cdef|  3456||", rows());
+    }
+
+    @Test
+    public void theTerminalSaysHowLargeItIsInCharacters() {
+        write(CSI + "18t");
+        assertEquals(List.of(CSI + "8;4;10t"), replies);
+        replies.clear();
+        // Where its window is and what it is called are not told: a program could have its name typed back to it.
+        write(CSI + "11t" + CSI + "13t" + CSI + "21t");
+        assertEquals(List.of(), replies);
+    }
+
+    @Test
+    public void theSpecialGraphicsHaveABlankBeforeTheirFirst() {
+        write(ESC + "(0" + "a_`" + ESC + "(B" + "_");
+        assertEquals("\u2592 \u25C6_|||", rows());
+    }
 }
