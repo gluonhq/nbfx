@@ -52,7 +52,7 @@ import static org.junit.Assert.assertTrue;
 public class GitStatusViewTest {
 
     @Rule
-    public final TemporaryFolder temp = new TemporaryFolder();
+    public final TemporaryFolder temp = GitRefsTest.temporaryFolder();
 
     private Path first;
     private Path second;

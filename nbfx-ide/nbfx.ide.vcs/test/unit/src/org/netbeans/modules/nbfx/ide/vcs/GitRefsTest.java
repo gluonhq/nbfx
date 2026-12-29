@@ -318,6 +318,19 @@ public class GitRefsTest {
                 "false".equals(git(root, "config", "--default", "true", "--get", "core.symlinks").trim()));
     }
 
+    /**
+     * A folder for the files of a test, under the folder for temporary files as the disk has it. Windows
+     * may give that one by its short name - {@code C:\Users\LONGNA~1\...} - while a file is told
+     * by its long one once the disk was asked: a test that compares the two would tell them apart.
+     */
+    static TemporaryFolder temporaryFolder() {
+        try {
+            return new TemporaryFolder(Path.of(System.getProperty("java.io.tmpdir")).toRealPath().toFile());
+        } catch (IOException ex) {
+            return new TemporaryFolder();
+        }
+    }
+
     static boolean gitAvailable() {
         try {
             Process process = new ProcessBuilder("git", "--version").redirectErrorStream(true).start();
