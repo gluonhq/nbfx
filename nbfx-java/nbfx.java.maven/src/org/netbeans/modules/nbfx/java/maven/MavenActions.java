@@ -38,6 +38,7 @@ import org.apache.maven.model.Build;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.io.xpp3.MavenXpp3Reader;
+import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.codehaus.plexus.util.xml.pull.XmlPullParserException;
 import org.netbeans.api.project.Project;
 import org.netbeans.api.project.ProjectManager;
@@ -207,19 +208,28 @@ public final class MavenActions {
     /**
      * The processes that run {@code command} in the project at {@code dir}, as
      * {@link #forCommand} gives them, for a build to run: where there are none, the build is
-     * told why.
+     * told why, and where nothing says what Run runs - no mapping, no plugin known to run an
+     * application, nothing kept for the project - the user is asked, in the place of the guess
+     * {@link #forCommand} makes. Called off the user interface thread.
      *
      * @throws NothingToRunException when the project has the command disabled or has nothing to
-     *         run for it, with which of the two and why
+     *         run for it, with which of the two and why, or when the user, asked what Run runs
+     *         in a project where nothing says it, chose nothing
      */
     public static List<BuildProcess> toRun(Path dir, String command) {
         Resolved resolved = resolved(dir, command);
         if (resolved == null) {
             return null;
         }
+        String name = dir.getFileName() == null ? dir.toString() : dir.getFileName().toString();
         if (resolved.processes().isEmpty()) {
-            throw new NothingToRunException(NbBundle.getMessage(MavenActions.class, resolved.nothing(),
-                    dir.getFileName() == null ? dir.toString() : dir.getFileName().toString()));
+            throw new NothingToRunException(NbBundle.getMessage(MavenActions.class, resolved.nothing(), name));
+        }
+        if (resolved.guess()) {
+            List<String> goals = asked(dir, name);
+            if (goals != null) {
+                return List.of(Invocation.plain(dir, goals, Map.of()).process(executable(dir)));
+            }
         }
         return resolved.processes();
     }
@@ -230,13 +240,23 @@ public final class MavenActions {
         return resolved == null ? null : resolved.nothing();
     }
 
-    /** The processes of a command, and with none of them the key of the message that says why. */
-    private record Resolved(List<BuildProcess> processes, String nothing) {
+    /**
+     * The processes of a command; with none of them the key of the message that says why, and
+     * whether they are a guess: nothing says what the command runs in the project.
+     */
+    private record Resolved(List<BuildProcess> processes, String nothing, boolean guess) {
+
+        Resolved(List<BuildProcess> processes, String nothing) {
+            this(processes, nothing, false);
+        }
 
         static Resolved nothing(String why) {
             return new Resolved(List.of(), why);
         }
     }
+
+    /** Asks what Run runs; another one in tests. */
+    static volatile MavenRunGoals.Chooser chooser = new MavenRunGoalsDialog();
 
     private static Resolved resolved(Path dir, String command) {
         if (defaultGoals(command) == null) {
@@ -267,9 +287,46 @@ public final class MavenActions {
                 // An aggregator or a parent builds nothing to run.
                 return Resolved.nothing("MavenActions.aggregator");
             }
-            goals = runGoals(pluginsOf(dir));
+            Model model = modelOf(dir);
+            List<String> known = MavenRunGoals.kept(dir);
+            if (known == null) {
+                known = runGoals(model);
+            }
+            if (known == null) {
+                // Nothing says what runs: the default is a guess, and a build asks instead.
+                return new Resolved(List.of(Invocation.plain(dir, goals, Map.of()).process(executable)), null, true);
+            }
+            goals = known;
         }
         return new Resolved(List.of(Invocation.plain(dir, goals, Map.of()).process(executable)), null);
+    }
+
+    /**
+     * What the user says Run runs in the project at {@code dir}, asked for: kept for the project
+     * when they say so.
+     *
+     * @return the goals, or {@code null} when there is nobody to ask
+     * @throws NothingToRunException when the user chose nothing
+     */
+    private static List<String> asked(Path dir, String name) {
+        Model model = modelOf(dir);
+        Build build = model == null ? null : model.getBuild();
+        String sources = build == null ? null : build.getSourceDirectory();
+        MavenRunGoals.Choice choice;
+        try {
+            choice = chooser.choose(name, MavenRunGoals.candidates(
+                    sources == null ? dir.resolve("src/main/java") : dir.resolve(sources)));
+        } catch (RuntimeException | LinkageError ex) {
+            LOG.log(Level.FINE, "Nobody to ask what Run runs in " + dir, ex);
+            return null;
+        }
+        if (choice == null) {
+            throw new NothingToRunException(NbBundle.getMessage(MavenActions.class, "MavenActions.notChosen", name));
+        }
+        if (choice.keep()) {
+            MavenRunGoals.keep(dir, choice.goals());
+        }
+        return choice.goals();
     }
 
     /** The process that runs {@code goals} in the project at {@code dir}, with {@code properties} as user properties. */
@@ -466,8 +523,16 @@ public final class MavenActions {
         plugins.put("org.springframework.boot:spring-boot-maven-plugin", "spring-boot:run");
         plugins.put("io.quarkus:quarkus-maven-plugin", "quarkus:dev");
         plugins.put("io.quarkus.platform:quarkus-maven-plugin", "quarkus:dev");
+        plugins.put("io.micronaut.maven:micronaut-maven-plugin", "mn:run");
+        plugins.put("io.openliberty.tools:liberty-maven-plugin", "liberty:dev");
+        plugins.put("org.wildfly.plugins:wildfly-maven-plugin", "wildfly:dev");
+        plugins.put("org.eclipse.jetty:jetty-maven-plugin", "jetty:run");
+        plugins.put("org.eclipse.jetty.ee10:jetty-ee10-maven-plugin", "jetty:run");
+        plugins.put("org.apache.tomcat.maven:tomcat7-maven-plugin", "tomcat7:run");
         return plugins;
     }
+
+    private static final String EXEC_PLUGIN = "org.codehaus.mojo:exec-maven-plugin";
 
     /**
      * What <em>Run</em> runs in a project that does not map it, from the plugins the project
@@ -478,12 +543,55 @@ public final class MavenActions {
      * @param plugins the project's build plugins, as {@code groupId:artifactId}
      */
     static List<String> runGoals(Collection<String> plugins) {
+        List<String> known = knownRunGoals(plugins);
+        return known == null ? defaultGoals(BuildCommands.RUN) : known;
+    }
+
+    private static List<String> knownRunGoals(Collection<String> plugins) {
         for (Map.Entry<String, String> runner : RUN_PLUGINS.entrySet()) {
             if (plugins.contains(runner.getKey())) {
                 return List.of(runner.getValue());
             }
         }
-        return defaultGoals(BuildCommands.RUN);
+        return null;
+    }
+
+    /**
+     * What <em>Run</em> runs in the project of {@code model}, as far as its POM says: the goal
+     * of a plugin known to run an application, or else of the exec plugin as the project sets
+     * it up - {@code exec:java} with a main class, in the plugin or as the property
+     * {@code exec.mainClass}, {@code exec:exec} with a program to start. {@code null} when the
+     * POM does not say.
+     */
+    static List<String> runGoals(Model model) {
+        if (model == null) {
+            return null;
+        }
+        Build build = model.getBuild();
+        List<Plugin> plugins = build == null ? List.of() : build.getPlugins();
+        List<String> known = knownRunGoals(plugins.stream().map(Plugin::getKey).toList());
+        if (known != null) {
+            return known;
+        }
+        boolean mainClass = model.getProperties() != null && model.getProperties().getProperty("exec.mainClass") != null;
+        boolean executable = false;
+        for (Plugin plugin : plugins) {
+            if (EXEC_PLUGIN.equals(plugin.getKey())) {
+                List<Object> configurations = new ArrayList<>();
+                configurations.add(plugin.getConfiguration());
+                plugin.getExecutions().forEach(execution -> configurations.add(execution.getConfiguration()));
+                for (Object configuration : configurations) {
+                    if (configuration instanceof Xpp3Dom dom) {
+                        mainClass |= dom.getChild("mainClass") != null;
+                        executable |= dom.getChild("executable") != null;
+                    }
+                }
+            }
+        }
+        if (mainClass) {
+            return List.of("compile", "exec:java");
+        }
+        return executable ? List.of("compile", "exec:exec") : null;
     }
 
     /**

@@ -26,9 +26,11 @@ import static org.junit.Assert.assertTrue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.junit.After;
 import org.junit.Test;
 import org.netbeans.modules.nbfx.ide.build.BuildProcess;
 import org.netbeans.modules.nbfx.ide.build.NothingToRunException;
@@ -62,6 +64,11 @@ public class MavenActionsTest {
                 </action>
             </actions>
             """;
+
+    @After
+    public void askAsTheApplicationDoes() {
+        MavenActions.chooser = new MavenRunGoalsDialog();
+    }
 
     @Test
     public void aPlainInvocationIsItsGoalsInBatchMode() {
@@ -243,7 +250,7 @@ public class MavenActionsTest {
         assertEquals("MavenActions.disabledSomewhere", MavenActions.whyNothing(dir, BuildCommands.TEST));
         NothingToRunException nothing = assertThrows(NothingToRunException.class,
                 () -> MavenActions.toRun(dir, BuildCommands.TEST));
-        assertTrue(nothing.getMessage(), nothing.getMessage().contains("maps it to no goals"));
+        assertTrue(nothing.getMessage(), nothing.getMessage().contains("maps this command to no goals"));
         assertFalse(nothing.getMessage(), nothing.getMessage().contains("aggregator"));
         assertNull("a command of no Maven project has no reason either", MavenActions.whyNothing(dir, "no-such-command"));
         assertNull(MavenActions.toRun(dir, "no-such-command"));
@@ -255,6 +262,90 @@ public class MavenActionsTest {
 
         assertEquals(List.of(), MavenActions.mappedGoals(dir, "run"));
         assertEquals(List.of("compile", "exec:java"), goalsOf(MavenActions.forCommand(dir, BuildCommands.RUN)));
+    }
+
+    /** The exec plugin runs what the project set it up for, and more plugins are known to run an application. */
+    @Test
+    public void theExecPluginRunsWhatThePomSetsItUpFor() throws Exception {
+        Path java = project(null, pomWith("", """
+                <build><plugins>
+                    <plugin><groupId>org.codehaus.mojo</groupId><artifactId>exec-maven-plugin</artifactId>
+                        <configuration><mainClass>org.example.Main</mainClass></configuration></plugin>
+                </plugins></build>
+                """));
+        Path program = project(null, pomWith("", """
+                <build><plugins>
+                    <plugin><groupId>org.codehaus.mojo</groupId><artifactId>exec-maven-plugin</artifactId>
+                        <executions><execution><configuration><executable>java</executable></configuration></execution></executions>
+                    </plugin>
+                </plugins></build>
+                """));
+        Path property = project(null, pomWith("<properties><exec.mainClass>org.example.Main</exec.mainClass></properties>", ""));
+        Path bare = project(null, pomWith("", """
+                <build><plugins>
+                    <plugin><groupId>org.codehaus.mojo</groupId><artifactId>exec-maven-plugin</artifactId></plugin>
+                </plugins></build>
+                """));
+        MavenActions.chooser = (name, candidates) -> {
+            throw new AssertionError("a project that says what runs is not asked about");
+        };
+
+        assertEquals(List.of("compile", "exec:java"), goalsOf(MavenActions.toRun(java, BuildCommands.RUN)));
+        assertEquals(List.of("compile", "exec:exec"), goalsOf(MavenActions.toRun(program, BuildCommands.RUN)));
+        assertEquals(List.of("compile", "exec:java"), goalsOf(MavenActions.toRun(property, BuildCommands.RUN)));
+        assertThrows("the plugin alone says nothing", AssertionError.class, () -> MavenActions.toRun(bare, BuildCommands.RUN));
+        assertEquals(List.of("mn:run"), MavenActions.runGoals(Set.of("io.micronaut.maven:micronaut-maven-plugin")));
+        assertEquals(List.of("jetty:run"), MavenActions.runGoals(Set.of("org.eclipse.jetty.ee10:jetty-ee10-maven-plugin")));
+    }
+
+    /** Where nothing says what Run runs, the user is asked, with the main classes of the project to choose from. */
+    @Test
+    public void aProjectThatDoesNotSayWhatRunsAsks() throws Exception {
+        Path dir = project(null, pomWith("", ""));
+        Path sources = Files.createDirectories(dir.resolve("src/main/java/org/example"));
+        Files.writeString(sources.resolve("Main.java"), "package org.example;\npublic class Main {\n"
+                + "    public static void main(String[] args) {\n    }\n}\n");
+        Files.writeString(sources.resolve("Other.java"), "package org.example;\nclass Other {\n    void mainly() {\n    }\n}\n");
+        List<String> asked = new ArrayList<>();
+        try {
+            MavenActions.chooser = (name, candidates) -> {
+                asked.add(name + " " + candidates);
+                return new MavenRunGoals.Choice(List.of("compile", "exec:java", "-Dexec.mainClass=org.example.Main"), false);
+            };
+            assertEquals(List.of("compile", "exec:java", "-Dexec.mainClass=org.example.Main"),
+                    goalsOf(MavenActions.toRun(dir, BuildCommands.RUN)));
+            assertEquals(List.of(dir.getFileName() + " [compile exec:java -Dexec.mainClass=org.example.Main]"), asked);
+            assertEquals("only a build asks: its command line is still the guess",
+                    List.of("compile", "exec:java"), goalsOf(MavenActions.forCommand(dir, BuildCommands.RUN)));
+            assertEquals("the other commands ask nothing", List.of("package"), goalsOf(MavenActions.toRun(dir, BuildCommands.BUILD)));
+
+            // Not kept: asked again, and this time kept.
+            MavenActions.chooser = (name, candidates) -> new MavenRunGoals.Choice(List.of("verify", "-Pdemo"), true);
+            assertEquals(List.of("verify", "-Pdemo"), goalsOf(MavenActions.toRun(dir, BuildCommands.RUN)));
+            MavenActions.chooser = (name, candidates) -> {
+                throw new AssertionError("what was kept is not asked again");
+            };
+            assertEquals(List.of("verify", "-Pdemo"), goalsOf(MavenActions.toRun(dir, BuildCommands.RUN)));
+            assertEquals(List.of("verify", "-Pdemo"), goalsOf(MavenActions.forCommand(dir, BuildCommands.RUN)));
+            assertEquals(List.of("verify", "-Pdemo"), MavenRunGoals.kept(dir));
+
+            // Forgotten: asked again, and an answer of nothing runs nothing.
+            MavenRunGoals.keep(dir, null);
+            assertNull(MavenRunGoals.kept(dir));
+            MavenActions.chooser = (name, candidates) -> null;
+            NothingToRunException nothing = assertThrows(NothingToRunException.class,
+                    () -> MavenActions.toRun(dir, BuildCommands.RUN));
+            assertTrue(nothing.getMessage(), nothing.getMessage().contains("no goal chosen for " + dir.getFileName()));
+
+            // Nobody to ask - no user interface -: the guess, as before.
+            MavenActions.chooser = (name, candidates) -> {
+                throw new IllegalStateException("Toolkit not initialized");
+            };
+            assertEquals(List.of("compile", "exec:java"), goalsOf(MavenActions.toRun(dir, BuildCommands.RUN)));
+        } finally {
+            MavenRunGoals.keep(dir, null);
+            MavenActions.chooser = new MavenRunGoalsDialog();
+        }
     }
 
     /** The goals of the one process {@code processes} is: what follows {@code --batch-mode} on its command line. */

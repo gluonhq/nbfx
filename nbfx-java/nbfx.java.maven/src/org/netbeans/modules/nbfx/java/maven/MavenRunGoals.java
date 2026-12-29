@@ -1,0 +1,156 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+package org.netbeans.modules.nbfx.java.maven;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import java.util.prefs.Preferences;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.openide.util.NbPreferences;
+
+/**
+ * What <em>Run</em> runs in a Maven project that neither maps it nor builds with a plugin known
+ * to run an application: what the user answered when asked, kept in the settings of the IDE - not
+ * in the project, which gets no file it did not have - by the folder of the project, and what
+ * there is to offer them, from the main classes of the project's sources.
+ */
+final class MavenRunGoals {
+
+    /** What the user chose: what {@code mvn} is given, and whether it is kept for the project. */
+    record Choice(List<String> goals, boolean keep) {
+
+        Choice {
+            goals = List.copyOf(goals);
+        }
+    }
+
+    /** Asks the user what Run runs. */
+    interface Chooser {
+
+        /**
+         * Called off the user interface thread, and answers once the user did.
+         *
+         * @param name       the name of the project, for the question
+         * @param candidates what there is to offer, each as the user would type it after {@code mvn}
+         * @return the choice, or {@code null} when the user chose nothing
+         * @throws IllegalStateException when there is nobody to ask: no user interface
+         */
+        Choice choose(String name, List<String> candidates);
+    }
+
+    private static final Logger LOG = Logger.getLogger(MavenRunGoals.class.getName());
+    private static final int MAX_FILES = 5000;
+    private static final int MAX_CANDIDATES = 20;
+    private static final Pattern MAIN = Pattern.compile("\\bvoid\\s+main\\s*\\(");
+    private static final Pattern PACKAGE = Pattern.compile("(?m)^\\s*package\\s+([\\w.]+)\\s*;");
+
+    private MavenRunGoals() {
+    }
+
+    /** What is kept for the project at {@code dir}, or {@code null} when nothing is. */
+    static List<String> kept(Path dir) {
+        try {
+            return split(preferences().get(key(dir), ""));
+        } catch (RuntimeException ex) {
+            LOG.log(Level.FINE, "The settings are not read", ex);
+            return null;
+        }
+    }
+
+    /** Keeps {@code goals} for the project at {@code dir}; {@code null} or none forgets what was kept. */
+    static void keep(Path dir, List<String> goals) {
+        try {
+            if (goals == null || goals.isEmpty()) {
+                preferences().remove(key(dir));
+            } else {
+                preferences().put(key(dir), String.join(" ", goals));
+            }
+        } catch (RuntimeException ex) {
+            LOG.log(Level.WARNING, "What Run runs in " + dir + " is not kept", ex);
+        }
+    }
+
+    /** {@code text} as what {@code mvn} is given, a word each; {@code null} when it has no word. */
+    static List<String> split(String text) {
+        String trimmed = text == null ? "" : text.strip();
+        return trimmed.isEmpty() ? null : List.of(trimmed.split("\\s+"));
+    }
+
+    /**
+     * What to offer for the project at {@code dir}: a line for each class with a {@code main}
+     * method in {@code sources}, which runs it with the exec plugin - Maven finds that plugin by
+     * its prefix, in the POM or not.
+     */
+    static List<String> candidates(Path sources) {
+        List<String> candidates = new ArrayList<>();
+        if (!Files.isDirectory(sources)) {
+            return candidates;
+        }
+        try (Stream<Path> files = Files.walk(sources)) {
+            for (Path file : (Iterable<Path>) files.filter(f -> f.toString().endsWith(".java")).limit(MAX_FILES)::iterator) {
+                String name = file.getFileName().toString();
+                if (candidates.size() >= MAX_CANDIDATES || name.equals("module-info.java") || name.equals("package-info.java")) {
+                    continue;
+                }
+                String text;
+                try {
+                    text = Files.readString(file, StandardCharsets.UTF_8);
+                } catch (IOException | RuntimeException ex) {
+                    // Not text in this encoding, or gone: nothing to offer from it.
+                    continue;
+                }
+                if (MAIN.matcher(text).find()) {
+                    Matcher in = PACKAGE.matcher(text);
+                    String type = name.substring(0, name.length() - ".java".length());
+                    candidates.add("compile exec:java -Dexec.mainClass=" + (in.find() ? in.group(1) + "." : "") + type);
+                }
+            }
+        } catch (IOException | RuntimeException ex) {
+            LOG.log(Level.FINE, "Cannot list " + sources, ex);
+        }
+        candidates.sort(null);
+        return candidates;
+    }
+
+    private static Preferences preferences() {
+        return NbPreferences.forModule(MavenRunGoals.class).node("runGoals");
+    }
+
+    /** A key for {@code dir}: a path is longer than the settings let a key be. */
+    private static String key(Path dir) {
+        String path = dir.toAbsolutePath().normalize().toString();
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(path.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest, 0, 20);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+}
