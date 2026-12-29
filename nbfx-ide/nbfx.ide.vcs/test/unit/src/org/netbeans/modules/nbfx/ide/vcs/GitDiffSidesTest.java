@@ -432,6 +432,7 @@ public class GitDiffSidesTest {
         } catch (UnsupportedOperationException | IOException ex) {
             Assume.assumeNoException("no links on this disk", ex);
         }
+        GitRefsTest.assumeGitKeepsLinks(root);
         git("add", "-A");
         git("commit", "--quiet", "-m", "a link");
         // The file it points to changes: the link does not.

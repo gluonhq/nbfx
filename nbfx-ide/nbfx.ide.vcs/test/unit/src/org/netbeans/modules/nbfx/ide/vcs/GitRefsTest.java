@@ -294,6 +294,30 @@ public class GitRefsTest {
         return output;
     }
 
+    /** Whether a file can have this name here: Windows has none with a star, a colon or a line break in it. */
+    static boolean canBeNamed(String name) {
+        try {
+            Path.of(name);
+            return true;
+        } catch (java.nio.file.InvalidPathException ex) {
+            return false;
+        }
+    }
+
+    /** Leaves a test that is of a file with a name no file can have here. */
+    static void assumeNamed(String name) {
+        Assume.assumeTrue("no file is named " + name.strip() + " here", canBeNamed(name));
+    }
+
+    /**
+     * Leaves a test of links where git keeps none: told so, as an installation on Windows is, it writes a link
+     * as a file with where it leads for a text, though the disk would hold the link.
+     */
+    static void assumeGitKeepsLinks(Path root) throws Exception {
+        Assume.assumeFalse("git keeps no links here",
+                "false".equals(git(root, "config", "--default", "true", "--get", "core.symlinks").trim()));
+    }
+
     static boolean gitAvailable() {
         try {
             Process process = new ProcessBuilder("git", "--version").redirectErrorStream(true).start();
