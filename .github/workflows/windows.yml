@@ -73,12 +73,12 @@ jobs:
           ANT_VERSION: 1.10.15
         run: |
           if ! command -v ant.bat > /dev/null; then
-            base="https://archive.apache.org/dist/ant/binaries/apache-ant-${ANT_VERSION}-bin.zip"
+            base="https://archive.apache.org/dist/ant/binaries/apache-ant-${ANT_VERSION}-bin.tar.gz"
             cd "$(cygpath -m "${RUNNER_TEMP}")"
-            curl --fail --location --retry 5 --retry-all-errors --output ant.zip "${base}"
-            curl --fail --location --retry 5 --retry-all-errors --output ant.zip.sha512 "${base}.sha512"
-            echo "$(tr -d '[:space:]' < ant.zip.sha512 | cut -c1-128)  ant.zip" | sha512sum -c -
-            unzip -q ant.zip
+            curl --fail --location --retry 5 --retry-all-errors --output ant.tar.gz "${base}"
+            curl --fail --location --retry 5 --retry-all-errors --output ant.tar.gz.sha512 "${base}.sha512"
+            echo "$(tr -d '[:space:]' < ant.tar.gz.sha512 | cut -c1-128)  ant.tar.gz" | sha512sum -c -
+            tar -xzf ant.tar.gz
             cygpath -w "$(pwd)/apache-ant-${ANT_VERSION}/bin" >> "${GITHUB_PATH}"
           fi
 
