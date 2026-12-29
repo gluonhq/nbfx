@@ -22,9 +22,6 @@
 name: windows
 
 on:
-  # For now, to try it on the branch it is written on: to be removed before it is merged.
-  push:
-    branches: [364-windows-tests]
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
@@ -39,8 +36,8 @@ concurrency:
 
 jobs:
   test:
-    # A fork has the schedule too: there it does not run each night, only when asked for.
-    if: github.event_name != 'schedule' || github.repository == 'gluonhq/nbfx'
+    # A fork has the schedule too: there it runs only when asked for.
+    if: github.event_name == 'workflow_dispatch' || github.repository == 'gluonhq/nbfx'
     runs-on: windows-latest
     timeout-minutes: 180
     defaults:
