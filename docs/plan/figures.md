@@ -24,8 +24,8 @@ Every number the plan states is derived here from the tree. Regenerate with
 | files touching the Java semantic surface (`java.source`, `api.java.*`, `com.sun.source`, `libs.javacapi`) | 63 |
 | files using `NbBundle` | 239 |
 | `Bundle.properties` files | 80 |
-| test files | 302 |
-| modules with tests | 60 of 81 |
+| test files | 303 |
+| modules with tests | 61 of 81 |
 | upstream editor/Java modules (ide/editor*, java/java.source*, java.java.hints*) | 50 |
 | of their source files, Swing/AWT-touching | 847 of 1647 |
 | upstream modules depending on `org.openide.nodes` | 388 |
