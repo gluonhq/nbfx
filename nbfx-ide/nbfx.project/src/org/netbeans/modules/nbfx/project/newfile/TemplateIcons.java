@@ -107,6 +107,11 @@ public final class TemplateIcons {
         return view(nameOf(template));
     }
 
+    /** A new view of the icon of a template opened as the file it is, which its tab has. */
+    public static ImageView templateFile() {
+        return view("template");
+    }
+
     /** A new view of the shared icon of a folder, which a category has. */
     static ImageView folder() {
         return ToolIcons.view(ToolIcons.FOLDER);

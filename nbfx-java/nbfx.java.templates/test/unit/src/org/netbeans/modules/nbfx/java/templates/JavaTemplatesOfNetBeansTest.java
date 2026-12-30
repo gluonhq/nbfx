@@ -130,7 +130,7 @@ public class JavaTemplatesOfNetBeansTest {
     }
 
     @Test
-    public void anFxmlFileOfOursNamesItsControllerWhichIsNotChosenByItself() throws Exception {
+    public void anFxmlFileOfOursNamesItsControllerWhichIsAClassToCreateByItselfToo() throws Exception {
         Template fxml = registry.find(FxmlNewFilePageProvider.FXML).orElseThrow();
         Template controller = FxmlNewFilePageProvider.controller();
         assertEquals("FXML Controller", controller.displayName());
@@ -140,7 +140,8 @@ public class JavaTemplatesOfNetBeansTest {
         boolean[] listed = {false, false};
         registry.categories().forEach(category -> look(category, fxml, controller, listed));
         assertTrue("the file is listed", listed[0]);
-        assertFalse("its controller is not", listed[1]);
+        assertTrue("and its controller beside it, a class to create by itself too", listed[1]);
+        assertTrue(new JavaNewFilePageProvider().handles(registry.find(FxmlNewFilePageProvider.CONTROLLER).orElseThrow()));
         FileObject root = FileUtil.createMemoryFileSystem().getRoot();
 
         String scene = creator.create(TemplateRequest.of(fxml, root).withName("main")
@@ -157,6 +158,8 @@ public class JavaTemplatesOfNetBeansTest {
         assertTrue(type, type.contains("package org.example;"));
         assertTrue(type, type.contains("public class MainController {"));
         assertTrue(type, type.contains("The controller of main.fxml."));
+        String alone = creator.create(TemplateRequest.of(controller, root).withName("Alone")).get(0).asText();
+        assertTrue("created by itself, it names no file", alone.contains(" * An FXML controller."));
         assertFalse(type, type.contains("Apache"));
     }
 

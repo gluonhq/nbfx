@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.java.navigation.structure.ui;
 
+import org.netbeans.modules.nbfx.java.model.JavaFiles;
 import org.netbeans.modules.nbfx.ide.structure.ScanningPanel;
 import org.netbeans.modules.nbfx.ide.structure.TrackedStructurePanel;
 import java.util.Objects;
@@ -47,6 +48,6 @@ abstract class JavaStructurePanel<R> extends TrackedStructurePanel<R> {
 
     @Override
     protected boolean accepts(FileObject file) {
-        return file != null && "java".equalsIgnoreCase(file.getExt());
+        return JavaFiles.isSource(file);
     }
 }

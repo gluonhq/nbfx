@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.java.navigation.structure.actions;
 
+import org.netbeans.modules.nbfx.java.model.JavaFiles;
 import org.netbeans.api.nbfx.editor.HyperlinkProvider;
 import org.netbeans.modules.nbfx.java.navigation.structure.model.GoToResolver;
 import org.netbeans.modules.nbfx.java.navigation.structure.ui.GoToOpener;
@@ -42,7 +43,7 @@ public class GoToHyperlinkProvider implements HyperlinkProvider {
 
     @Override
     public boolean handles(FileObject file) {
-        return file != null && "java".equalsIgnoreCase(file.getExt());
+        return JavaFiles.isSource(file);
     }
 
     /**

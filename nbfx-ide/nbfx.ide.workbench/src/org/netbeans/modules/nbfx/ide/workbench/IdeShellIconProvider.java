@@ -94,6 +94,7 @@ final class IdeShellIconProvider implements ShellIconProvider {
         ICONS.put(IdeActionIds.DEBUG_STEP_OUT, "icons/debug_step_out.png");
         ICONS.put(IdeActionIds.DEBUG_STOP, "icons/debug_stop.png");
         ICONS.put(IdeActionIds.SELECT_PLUGINS, "icons/plugins.png");
+        ICONS.put(IdeActionIds.TEMPLATE_MANAGER, "icons/templates.png");
         ICONS.put(ActionIds.FIND_NEXT, "icons/find_next.png");
         ICONS.put(ActionIds.FIND_PREVIOUS, "icons/find_previous.png");
         ICONS.put(ActionIds.FIND_SELECTION, "icons/find_selection.png");
