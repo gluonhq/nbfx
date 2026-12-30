@@ -30,6 +30,7 @@ import org.netbeans.api.project.FileOwnerQuery;
 import org.netbeans.api.project.Project;
 import org.netbeans.modules.nbfx.project.ui.api.NewFilePageProvider;
 import org.netbeans.modules.nbfx.project.ui.api.ProjectKinds;
+import org.netbeans.spi.project.ui.PrivilegedTemplates;
 import org.netbeans.spi.project.ui.RecommendedTemplates;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
@@ -54,10 +55,32 @@ public final class NewFileTemplates {
     public static List<TemplateCategory> offered(TemplateRegistry registry, FileObject project,
             Collection<? extends NewFilePageProvider> providers) {
         List<String> recommended = project == null ? null : recommendedIn(project);
-        return registry.categories(template -> hasPage(template, providers)
-                && (recommended == null
-                        ? template.isOfferedWithoutProject()
-                        : template.isOfferedFor(recommended)));
+        return registry.categories(template -> hasPage(template, providers) && isOffered(template, recommended));
+    }
+
+    /**
+     * Whether {@code template} applies in {@code project}, the folder of a project, or where
+     * there is no project when it is {@code null}: the project has a use for its kind.
+     */
+    public static boolean isOfferedIn(Template template, FileObject project) {
+        return isOffered(template, project == null ? null : recommendedIn(project));
+    }
+
+    private static boolean isOffered(Template template, List<String> recommended) {
+        return recommended == null ? template.isOfferedWithoutProject() : template.isOfferedFor(recommended);
+    }
+
+    /**
+     * The ids of the templates the project in {@code folder} puts forward for its New menu, in
+     * its order; none when it says nothing, or for {@code null}.
+     */
+    public static List<String> privilegedIn(FileObject folder) {
+        Project owner = folder == null ? null : FileOwnerQuery.getOwner(folder);
+        PrivilegedTemplates privileged = owner == null
+                ? null
+                : owner.getLookup().lookup(PrivilegedTemplates.class);
+        String[] ids = privileged == null ? null : privileged.getPrivilegedTemplates();
+        return ids == null ? List.of() : List.of(ids);
     }
 
     /**

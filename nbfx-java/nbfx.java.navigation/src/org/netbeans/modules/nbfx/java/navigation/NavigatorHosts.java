@@ -103,6 +103,26 @@ final class NavigatorHosts {
             }
 
             @Override
+            public boolean isPlaceToCreate(TreeItem<ProjectEntry> item) {
+                return item != null && isPlaceToCreate(item.getValue())
+                        // A file listed by a group is not in a folder of the tree: a project file,
+                        // or one of a library.
+                        && (item.getValue().getType() != ProjectEntry.Type.FILE
+                                || item.getParent() == null || isPlaceToCreate(item.getParent().getValue()));
+            }
+
+            private boolean isPlaceToCreate(ProjectEntry entry) {
+                if (entry == null) {
+                    return false;
+                }
+                return switch (entry.getType()) {
+                    // The groups of a project: its modules, its project files, its libraries.
+                    case MODULES, FILES, LIBRARIES, LIBRARY -> false;
+                    default -> true;
+                };
+            }
+
+            @Override
             public boolean isRecursive(TreeItem<ProjectEntry> item) {
                 // A package node is its own files, the subpackages are its siblings.
                 ProjectEntry entry = item == null ? null : item.getValue();

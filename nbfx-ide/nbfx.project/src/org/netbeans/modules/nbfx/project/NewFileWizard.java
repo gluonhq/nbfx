@@ -44,6 +44,7 @@ import org.netbeans.api.nbfx.view.NavigatorRevealer;
 import org.netbeans.api.nbfx.wizard.Wizard;
 import org.netbeans.api.nbfx.wizard.WizardPanel;
 import org.netbeans.api.nbfx.wizard.WizardRegistration;
+import org.netbeans.modules.nbfx.project.newfile.NewFileRecents;
 import org.netbeans.modules.nbfx.project.newfile.NewFileTemplates;
 import org.netbeans.modules.nbfx.project.newfile.SimpleTargetPage;
 import org.netbeans.modules.nbfx.project.newfile.TemplateChooserPage;
@@ -93,12 +94,13 @@ public final class NewFileWizard implements Wizard {
      * @param projects   the folders of the open projects
      * @param modulesOf  the folders of the projects inside the project of a folder: its modules
      * @param background runs what reads and writes files
+     * @param used       is given the template something was created from
      * @param created    is given what was created, on the JavaFX thread
      */
     record Services(TemplateRegistry registry, TemplateCreator creator,
             Collection<? extends NewFilePageProvider> providers, List<FileObject> projects,
             Function<FileObject, List<FileObject>> modulesOf,
-            Executor background, Consumer<List<FileObject>> created) {
+            Executor background, Consumer<Template> used, Consumer<List<FileObject>> created) {
     }
 
     /** Creates the wizard for where the selection is. Must run on the JavaFX Application Thread. */
@@ -180,6 +182,7 @@ public final class NewFileWizard implements Wizard {
         services.background().execute(() -> {
             try {
                 List<FileObject> created = task.create();
+                services.used().accept(chosen);
                 Platform.runLater(() -> services.created().accept(created));
             } catch (IOException | RuntimeException ex) {
                 LOG.log(Level.INFO, "New File: nothing created from " + chosen.id(), ex);
@@ -196,7 +199,6 @@ public final class NewFileWizard implements Wizard {
         return chooser;
     }
 
-    /** Where to create when the project was chosen in the wizard: the folder asked, if it is of it. */
     /**
      * Lists in the chooser each open project with its modules under it, and theirs: a module is
      * a project to create in as the one it is of, and is not open itself. They are found off
@@ -247,6 +249,7 @@ public final class NewFileWizard implements Wizard {
         }
     }
 
+    /** Where to create when the project was chosen in the wizard: the folder asked, if it is of it. */
     private NewFilePlace chosenPlace() {
         FileObject project = chooser.getProject();
         if (project == null || project.equals(place.project())) {
@@ -297,7 +300,7 @@ public final class NewFileWizard implements Wizard {
         return new NewFilePlace(project == null ? null : project.getRoot(), null);
     }
 
-    private static Services defaultServices() {
+    static Services defaultServices() {
         Lookup lookup = Lookup.getDefault();
         ProjectRegistry registry = lookup.lookup(ProjectRegistry.class);
         List<FileObject> projects = new ArrayList<>();
@@ -309,7 +312,7 @@ public final class NewFileWizard implements Wizard {
         return new Services(lookup.lookup(TemplateRegistry.class), lookup.lookup(TemplateCreator.class),
                 List.copyOf(lookup.lookupAll(NewFilePageProvider.class)), projects,
                 NewFileTemplates::modulesOf, BACKGROUND,
-                NewFileWizard::show);
+                template -> NewFileRecents.getDefault().used(template.id()), NewFileWizard::show);
     }
 
     /** Selects the first of {@code created} in the Projects view, and opens it when it is a file. */
@@ -320,11 +323,8 @@ public final class NewFileWizard implements Wizard {
         FileObject first = created.getFirst();
         NavigatorRevealer revealer = Lookup.getDefault().lookup(NavigatorRevealer.class);
         if (revealer != null) {
-            // The view adds the node when it hears of the file, a moment after this.
-            javafx.animation.PauseTransition wait = new javafx.animation.PauseTransition(
-                    javafx.util.Duration.millis(300));
-            wait.setOnFinished(event -> revealer.reveal(first));
-            wait.play();
+            // The view has no node for it yet: it selects the node when it gets it.
+            revealer.reveal(first);
         }
         ContentManager content = Lookup.getDefault().lookup(ContentManager.class);
         if (content != null && first.isData()) {
