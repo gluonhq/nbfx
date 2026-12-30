@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements.  See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership.  The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License.  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied.  See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<!DOCTYPE api-answers PUBLIC "-//NetBeans//DTD Arch Answers//EN" "../../nbbuild/antsrc/org/netbeans/nbbuild/Arch.dtd" [
+  <!ENTITY api-questions SYSTEM "../../nbbuild/antsrc/org/netbeans/nbbuild/Arch-api-questions.xml">
+]>
+
+<api-answers
+  question-version="1.29"
+  author="jpereda"
+>
+
+  &api-questions;
+
+  <answer id="arch-what">
+    <p>
+      The <b>nbfx Templates API</b> is the contract of the templates files are created from: the
+      <a href="@TOP@/org/netbeans/api/nbfx/templates/TemplateRegistry.html">TemplateRegistry</a> that lists them, each a
+      <a href="@TOP@/org/netbeans/api/nbfx/templates/Template.html">Template</a> in its
+      <a href="@TOP@/org/netbeans/api/nbfx/templates/TemplateCategory.html">TemplateCategory</a>, and the
+      <a href="@TOP@/org/netbeans/api/nbfx/templates/TemplateCreator.html">TemplateCreator</a> that creates what a
+      <a href="@TOP@/org/netbeans/api/nbfx/templates/TemplateRequest.html">TemplateRequest</a> describes.
+    </p>
+  </answer>
+
+  <answer id="arch-overall">
+    <p>
+      A template is a file or a folder registered under <code>Templates</code> in the
+      configuration, with attributes that say how to list it: its name, its icon, the page that
+      describes it, the kinds of thing it is and whether it is only of use in a project. The
+      <code>TemplateRegistry</code> gives them as metadata, in their categories and in order,
+      without loading anything of the modules that registered them, and without those that are
+      not for the user to choose from. Which of them apply is the caller's to say: a template
+      answers whether a project that has a use for some kinds is offered it, and the registry
+      filters with any such answer. The <code>TemplateCreator</code> creates from a template in
+      a folder, with a name: a file from the text of the template, with what the template is
+      told put in its place, or a folder. It never writes over what exists. The contract has no
+      toolkit type and knows nothing of projects or of wizards: what asks the user for the name
+      and the place is whoever shows the templates. The platform's
+      <code>platform.templates</code>, an implementation module that publishes nothing, provides
+      both services over the templates of NetBeans and its builder, so a template registered by
+      a NetBeans module is one here.
+    </p>
+  </answer>
+
+  <answer id="arch-usecases">
+    <ul>
+      <li>New File lists the categories and the templates the project of the selection has a use for.</li>
+      <li>The New menu of a folder offers the templates used last, found again by their ids.</li>
+      <li>Finish creates a Java class from its template in the folder of its package, and opens it.</li>
+      <li>An application without projects offers the templates that do not require one: a folder, an empty file.</li>
+    </ul>
+  </answer>
+
+  <answer id="arch-quality">
+    <p>
+      What the types of the contract do by themselves has unit tests here; the services are tested with their
+      implementation, on a configuration in memory, and by the AppShell conformance fixture, with imports of
+      the API only.
+    </p>
+  </answer>
+
+  <answer id="dep-jrejdk">
+    <p>A JDK is required only to compile.</p>
+  </answer>
+
+  <answer id="deploy-packages">
+    <p>Only <code>org.netbeans.api.nbfx.templates</code> is public.</p>
+  </answer>
+
+  <answer id="lookup-lookup">
+    <p>Clients find <code>TemplateRegistry</code> and <code>TemplateCreator</code> in the global Lookup.</p>
+  </answer>
+
+  <answer id="lookup-register">
+    <p>Nothing; the platform's <code>platform.templates</code> registers the services.</p>
+  </answer>
+
+  <answer id="resources-layer">
+    <p>None of its own. Its implementation reads the <code>Templates</code> folder of the configuration.</p>
+  </answer>
+
+  <answer id="resources-read">
+    <p>None.</p>
+  </answer>
+
+  <answer id="resources-preferences">
+    <p>None.</p>
+  </answer>
+
+  <answer id="exec-process">
+    <p>None.</p>
+  </answer>
+
+  <answer id="exec-threading">
+    <p>
+      Both services can be called from any thread. The registry reads the configuration and the creator
+      reads and writes files and may run the script of a template: a user interface calls them off its own
+      thread.
+    </p>
+  </answer>
+
+  <answer id="perf-startup">
+    <p>No code runs at startup.</p>
+  </answer>
+
+  <answer id="perf-exit">
+    <p>No code runs on exit.</p>
+  </answer>
+
+  <answer id="default">
+    <p>No special requirements.</p>
+  </answer>
+
+</api-answers>

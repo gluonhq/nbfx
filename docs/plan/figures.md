@@ -6,12 +6,12 @@ Every number the plan states is derived here from the tree. Regenerate with
 
 | Figure | Value |
 |---|---|
-| nbfx modules | 77 |
-| nbfx source files | 1099 |
-| modules exporting packages (`<public-packages>`) | 53 |
+| nbfx modules | 79 |
+| nbfx source files | 1106 |
+| modules exporting packages (`<public-packages>`) | 54 |
 | of those, subtree exports (`<subpackages>`) | 15 |
-| modules with `arch.xml` | 28 |
-| modules with `apichanges.xml` | 23 |
+| modules with `arch.xml` | 29 |
+| modules with `apichanges.xml` | 24 |
 | distinct `OpenIDE-Module-Specification-Version` values | 12: 1.0, 1.1, 1.13, 1.14, 1.16, 1.2, 1.3, 1.31, 1.4, 1.5, 1.7, 2.10 |
 | public `Fx*` types (total) | 4 |
 | public `Fx*` types in exporting modules | 0 |
@@ -22,10 +22,10 @@ Every number the plan states is derived here from the tree. Regenerate with
 | modules importing `org.netbeans.api.java.source` | 5: nbfx.java.editor, nbfx.java.model, nbfx.java.navigation, nbfx.java.navigation.structure, nbfx.java.usages |
 | files importing `org.netbeans.api.java.source` | 47 |
 | files touching the Java semantic surface (`java.source`, `api.java.*`, `com.sun.source`, `libs.javacapi`) | 63 |
-| files using `NbBundle` | 231 |
-| `Bundle.properties` files | 79 |
-| test files | 289 |
-| modules with tests | 57 of 77 |
+| files using `NbBundle` | 232 |
+| `Bundle.properties` files | 80 |
+| test files | 291 |
+| modules with tests | 59 of 79 |
 | upstream editor/Java modules (ide/editor*, java/java.source*, java.java.hints*) | 50 |
 | of their source files, Swing/AWT-touching | 847 of 1647 |
 | upstream modules depending on `org.openide.nodes` | 388 |
