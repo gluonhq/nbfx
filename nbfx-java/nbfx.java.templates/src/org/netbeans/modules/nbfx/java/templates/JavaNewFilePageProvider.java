@@ -30,6 +30,9 @@ import org.netbeans.api.project.Project;
 import org.netbeans.api.project.ProjectUtils;
 import org.netbeans.api.project.SourceGroup;
 import org.netbeans.api.project.Sources;
+import org.netbeans.api.java.queries.SourceLevelQuery;
+import org.netbeans.modules.nbfx.java.templates.JavaTargetPage.Inherits;
+import org.netbeans.modules.nbfx.java.templates.JavaTargetPage.Java;
 import org.netbeans.modules.nbfx.java.templates.JavaTargetPage.Kind;
 import org.netbeans.modules.nbfx.java.templates.JavaTargetPage.Location;
 import org.netbeans.modules.nbfx.project.newfile.SimpleTargetPage;
@@ -37,6 +40,7 @@ import org.netbeans.modules.nbfx.project.ui.api.NewFilePage;
 import org.netbeans.modules.nbfx.project.ui.api.NewFilePageProvider;
 import org.netbeans.modules.nbfx.project.ui.api.NewFilePlace;
 import org.openide.filesystems.FileObject;
+import org.openide.filesystems.FileUtil;
 import org.openide.util.Lookup;
 import org.openide.util.RequestProcessor;
 import org.openide.util.lookup.ServiceProvider;
@@ -54,6 +58,8 @@ public final class JavaNewFilePageProvider implements NewFilePageProvider {
     private static final String FOLDER = "Templates/Classes/";
     private static final String PACKAGE = FOLDER + "Package";
     private static final RequestProcessor BACKGROUND = new RequestProcessor("New Java File", 1);
+    /** Finds the types to suggest: by itself, since the index makes who asks wait while it is built. */
+    private static final RequestProcessor TYPES = new RequestProcessor("New Java File Types", 1);
 
     /** Creates the provider. */
     public JavaNewFilePageProvider() {
@@ -76,8 +82,44 @@ public final class JavaNewFilePageProvider implements NewFilePageProvider {
             // Not a project with Java sources: the file goes where any file goes.
             return new SimpleTargetPage(template, place, creator);
         }
-        return new JavaTargetPage(template, kind, locations, place.folder(),
+        Java java = new Java(inherits(template), neededLevel(template), JavaTypes.indexed(), TYPES,
+                SourceLevelQuery::getSourceLevel);
+        return new JavaTargetPage(template, kind, java, locations, place.folder(),
                 ProjectUtils.getInformation(project).getDisplayName(), creator, BACKGROUND);
+    }
+
+    @Override
+    public boolean appliesTo(Template template, NewFilePlace place) {
+        Project project = place.project() == null ? null : FileOwnerQuery.getOwner(place.project());
+        if (project == null) {
+            return true;
+        }
+        List<Location> java = locations(project, false);
+        List<Location> all = locations(project, true);
+        // A package is a folder, among the resources as among the sources.
+        return kindOf(template) == Kind.PACKAGE || fits(place.folder(), java, all);
+    }
+
+    /**
+     * Whether {@code folder} is a place for what goes in the source roots {@code wanted}, of
+     * all the source roots {@code all} of its project: it is in one of them, or in none at all,
+     * as the folder of the project is - then the page puts the file where it goes. In a source
+     * root that is not one of those wanted, it is no place for it.
+     */
+    static boolean fits(FileObject folder, List<Location> wanted, List<Location> all) {
+        if (folder == null || isIn(folder, wanted)) {
+            return true;
+        }
+        return !isIn(folder, all);
+    }
+
+    private static boolean isIn(FileObject folder, List<Location> roots) {
+        for (Location each : roots) {
+            if (each.root().equals(folder) || FileUtil.isParentOf(each.root(), folder)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static Kind kindOf(Template template) {
@@ -92,10 +134,34 @@ public final class JavaNewFilePageProvider implements NewFilePageProvider {
     }
 
     /**
+     * What a type created from {@code template} can be said to extend or implement: what the
+     * template of NetBeans has a place for, by its name.
+     */
+    static Inherits inherits(Template template) {
+        if (kindOf(template) != Kind.TYPE) {
+            return Inherits.NOTHING;
+        }
+        return switch (template.name()) {
+            case "Class", "Exception", "Main", "Singleton" -> Inherits.SUPERCLASS_AND_INTERFACES;
+            case "Interface", "Enum", "Record" -> Inherits.INTERFACES;
+            default -> Inherits.NOTHING;
+        };
+    }
+
+    /** The source level {@code template} is written for, or 0 when any will do. */
+    static int neededLevel(Template template) {
+        return switch (template.name()) {
+            case "Record" -> 16;
+            case "module-info" -> 9;
+            default -> 0;
+        };
+    }
+
+    /**
      * The source roots of {@code project} for Java, and with {@code resources} those of its
      * resources as well, where a package is a folder like any other.
      */
-    private static List<Location> locations(Project project, boolean resources) {
+    static List<Location> locations(Project project, boolean resources) {
         Sources sources = ProjectUtils.getSources(project);
         Map<FileObject, Location> found = new LinkedHashMap<>();
         List<String> types = new ArrayList<>(List.of(JavaProjectConstants.SOURCES_TYPE_JAVA));

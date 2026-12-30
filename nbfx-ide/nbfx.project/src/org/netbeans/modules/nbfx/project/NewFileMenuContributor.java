@@ -49,7 +49,8 @@ public final class NewFileMenuContributor implements FileContextMenuContributor 
                 return List.of();
             }
             return NewFileMenu.entries(services.registry(), services.providers(),
-                    template -> NewFileTemplates.isOfferedIn(template, place.project()),
+                    template -> NewFileTemplates.isOfferedIn(template, place.project())
+                            && NewFileTemplates.appliesTo(template, place, services.providers()),
                     NewFileRecents.getDefault().ids(), NewFileTemplates.privilegedIn(place.project()));
         }, template -> {
             WizardDisplayer displayer = WizardDisplayer.getDefault();

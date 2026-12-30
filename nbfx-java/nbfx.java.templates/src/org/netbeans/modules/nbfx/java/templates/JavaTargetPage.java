@@ -21,6 +21,7 @@ package org.netbeans.modules.nbfx.java.templates;
 import java.io.File;
 import java.util.List;
 import java.util.concurrent.Executor;
+import java.util.function.Function;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
@@ -71,6 +72,34 @@ final class JavaTargetPage implements NewFilePage {
     record Location(String displayName, FileObject root) {
     }
 
+    /** What a type can be said to extend or implement on the page: what its template has a place for. */
+    enum Inherits {
+        /** Nothing: an annotation, or a file that is no type. */
+        NOTHING,
+        /** Interfaces: an enum and a record implement them, an interface extends them. */
+        INTERFACES,
+        /** A superclass and interfaces: a class. */
+        SUPERCLASS_AND_INTERFACES
+    }
+
+    /**
+     * What the page knows of Java beyond names and folders.
+     *
+     * @param inherits    what the type can extend or implement
+     * @param neededLevel the source level the template is written for, or 0 when any will do
+     * @param types       finds the types to suggest
+     * @param finder      what {@code types} is asked on, off the JavaFX thread: not what lists
+     *                    the packages, which would wait behind an index that is being built
+     * @param sourceLevel gives the source level of a source root, as {@code 17} or {@code 1.8},
+     *                    or {@code null} when it is not known
+     */
+    record Java(Inherits inherits, int neededLevel, JavaTypes types, Executor finder,
+            Function<FileObject, String> sourceLevel) {
+
+        /** Nothing to extend, any source level. */
+        static final Java PLAIN = new Java(Inherits.NOTHING, 0, JavaTypes.NONE, Runnable::run, root -> null);
+    }
+
     private final Template template;
     private final Kind kind;
     private final String projectName;
@@ -80,6 +109,11 @@ final class JavaTargetPage implements NewFilePage {
     private final ComboBox<Location> location = new ComboBox<>();
     private final ComboBox<String> packages = new ComboBox<>();
     private final TextField created = new TextField();
+    private final TextField superclass = new TextField();
+    private final TextField interfaces = new TextField();
+    private final Java java;
+    private final TypeSuggestions superclassSuggestions;
+    private final TypeSuggestions interfacesSuggestions;
     private final GridPane grid = new GridPane();
     private Runnable changed = () -> { };
     /** Counts the listings of packages asked for, so that one that comes late is not shown. */
@@ -95,6 +129,19 @@ final class JavaTargetPage implements NewFilePage {
      */
     JavaTargetPage(Template template, Kind kind, List<Location> locations, FileObject folder,
             String projectName, TemplateCreator creator, Executor background) {
+        this(template, kind, Java.PLAIN, locations, folder, projectName, creator, background);
+    }
+
+    /**
+     * Creates the page of a type that can extend or implement others, or that needs a source
+     * level. Must run on the JavaFX thread.
+     *
+     * @param java what the page knows of Java
+     */
+    JavaTargetPage(Template template, Kind kind, Java java, List<Location> locations, FileObject folder,
+            String projectName, TemplateCreator creator, Executor background) {
+        this.java = kind == Kind.TYPE || java.inherits() == Inherits.NOTHING
+                ? java : new Java(Inherits.NOTHING, java.neededLevel(), java.types(), java.finder(), java.sourceLevel());
         this.template = template;
         this.kind = kind;
         this.projectName = projectName;
@@ -124,6 +171,10 @@ final class JavaTargetPage implements NewFilePage {
         created.setFocusTraversable(false);
         build();
         name.textProperty().addListener((observable, old, now) -> inputChanged());
+        superclass.textProperty().addListener((observable, old, now) -> changed.run());
+        interfaces.textProperty().addListener((observable, old, now) -> changed.run());
+        superclassSuggestions = TypeSuggestions.attach(superclass, false, false, this::root, java.types(), java.finder());
+        interfacesSuggestions = TypeSuggestions.attach(interfaces, true, true, this::root, java.types(), java.finder());
         packages.getEditor().textProperty().addListener((observable, old, now) -> inputChanged());
         location.valueProperty().addListener((observable, old, now) -> {
             listPackages();
@@ -190,10 +241,62 @@ final class JavaTargetPage implements NewFilePage {
             return WizardMessage.info(message("JavaFile.hint.package"));
         }
         WizardMessage said = place(root, in, NewFileNames.fileName(simple, template.extension()));
+        if (said == null) {
+            said = inherited();
+        }
+        // The warnings, which do not stop Finish, when nothing else is to be said.
+        if (said == null) {
+            said = sourceLevel(root);
+        }
         if (said == null && in.isEmpty() && kind == Kind.TYPE) {
             return WizardMessage.warning(message("JavaFile.warning.defaultPackage"));
         }
         return said;
+    }
+
+    /** What is wrong with the types to extend and implement as they are written, if anything. */
+    private WizardMessage inherited() {
+        String extended = superclass.getText() == null ? "" : superclass.getText().trim();
+        if (java.inherits() == Inherits.SUPERCLASS_AND_INTERFACES && !extended.isEmpty()
+                && !JavaNames.isPackageName(extended)) {
+            return WizardMessage.error(message("JavaFile.error.superclass"));
+        }
+        if (java.inherits() != Inherits.NOTHING) {
+            String typed = interfaces.getText() == null ? "" : interfaces.getText().trim();
+            if (!typed.isEmpty()) {
+                // A comma at the end is one that is being typed after.
+                for (String each : typed.split(",")) {
+                    if (!JavaNames.isPackageName(each.trim())) {
+                        return WizardMessage.error(message("JavaFile.error.interfaces"));
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /** A warning when the sources of {@code root} are of a level below the one the template needs. */
+    private WizardMessage sourceLevel(FileObject root) {
+        if (java.neededLevel() <= 0) {
+            return null;
+        }
+        int level = JavaNames.sourceLevel(java.sourceLevel().apply(root));
+        return level > 0 && level < java.neededLevel()
+                ? WizardMessage.warning(message("JavaFile.warning.sourceLevel",
+                        template.displayName(), java.neededLevel(), level))
+                : null;
+    }
+
+    /** The types written in {@code field}, each with its package, as the template is told them. */
+    private List<String> typesOf(TextField field, String in) {
+        List<String> names = new java.util.ArrayList<>();
+        String typed = field.getText() == null ? "" : field.getText();
+        for (String each : typed.split(",")) {
+            if (!each.isBlank()) {
+                names.add(JavaNames.qualified(each.trim(), in));
+            }
+        }
+        return names;
     }
 
     @Override
@@ -206,6 +309,9 @@ final class JavaTargetPage implements NewFilePage {
         if (kind == Kind.PACKAGE) {
             return () -> List.of(FileUtil.createFolder(root, path));
         }
+        List<String> extended = java.inherits() == Inherits.SUPERCLASS_AND_INTERFACES
+                ? typesOf(superclass, in) : List.of();
+        List<String> implemented = java.inherits() == Inherits.NOTHING ? List.of() : typesOf(interfaces, in);
         return () -> {
             FileObject target = path.isEmpty() ? root : FileUtil.createFolder(root, path);
             TemplateRequest request = TemplateRequest.of(template, target).withName(simple)
@@ -215,26 +321,34 @@ final class JavaTargetPage implements NewFilePage {
             if (kind == Kind.MODULE_INFO) {
                 request = request.withParameter("moduleName", JavaNames.moduleName(projectName));
             }
+            if (!extended.isEmpty()) {
+                request = request.withParameter("superclass", extended.getFirst());
+            }
+            if (!implemented.isEmpty()) {
+                // As NetBeans gives them to its templates: one on each line.
+                request = request.withParameter("interfaces", String.join("\n", implemented));
+            }
             List<FileObject> files = creator.create(request);
-            trimStart(files.getFirst());
+            CreatedText.rewrite(files.getFirst(), text -> CreatedText.withoutImportsOfNoPackage(
+                    CreatedText.withoutLeadingLines(text)));
             return files;
         };
     }
 
-    /**
-     * Takes the empty lines off the start of {@code file}. The templates of NetBeans have one
-     * between the licence and the package, which is the first line of the file where the
-     * licence is empty, as it is by default here.
-     */
-    private static void trimStart(FileObject file) throws java.io.IOException {
-        java.nio.charset.Charset encoding = org.netbeans.api.queries.FileEncodingQuery.getEncoding(file);
-        String text = file.asText(encoding.name());
-        String trimmed = text.replaceFirst("^(\\h*\\R)+", "");
-        if (!trimmed.equals(text)) {
-            try (java.io.OutputStream out = file.getOutputStream()) {
-                out.write(trimmed.getBytes(encoding));
-            }
-        }
+    TextField superclassField() {
+        return superclass;
+    }
+
+    TextField interfacesField() {
+        return interfaces;
+    }
+
+    TypeSuggestions superclassSuggestions() {
+        return superclassSuggestions;
+    }
+
+    TypeSuggestions interfacesSuggestions() {
+        return interfacesSuggestions;
     }
 
     TextField nameField() {
@@ -290,6 +404,14 @@ final class JavaTargetPage implements NewFilePage {
         grid.addRow(row++, label("JavaFile.location", location), location);
         if (kind != Kind.PACKAGE) {
             grid.addRow(row++, label("JavaFile.package", packages), packages);
+        }
+        if (java.inherits() == Inherits.SUPERCLASS_AND_INTERFACES) {
+            superclass.setPromptText(message("JavaFile.prompt.type"));
+            grid.addRow(row++, label("JavaFile.superclass", superclass), superclass);
+        }
+        if (java.inherits() != Inherits.NOTHING) {
+            interfaces.setPromptText(message("JavaFile.prompt.types"));
+            grid.addRow(row++, label("JavaFile.interfaces", interfaces), interfaces);
         }
         grid.addRow(row, label(kind == Kind.PACKAGE ? "JavaFile.created.folder" : "JavaFile.created.file", created),
                 created);

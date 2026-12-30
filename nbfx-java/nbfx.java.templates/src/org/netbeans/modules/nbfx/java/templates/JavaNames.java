@@ -96,4 +96,40 @@ final class JavaNames {
             found.add(name);
         }
     }
+
+    /**
+     * The source level {@code declared}, as a project gives it - {@code 17}, {@code 1.8} -, as
+     * a number: 17, 8; or 0 when there is none or it is not one.
+     */
+    static int sourceLevel(String declared) {
+        if (declared == null) {
+            return 0;
+        }
+        String level = declared.trim();
+        if (level.startsWith("1.")) {
+            level = level.substring(2);
+        }
+        try {
+            return Integer.parseInt(level);
+        } catch (NumberFormatException ex) {
+            return 0;
+        }
+    }
+
+    /**
+     * The type {@code name}, to extend or implement from the package {@code in}, with its
+     * package: a name written with one is taken as it is; one without is of {@code java.lang}
+     * when that has it, and of {@code in} if not, as the language reads it.
+     */
+    static String qualified(String name, String in) {
+        if (name.indexOf('.') >= 0) {
+            return name;
+        }
+        try {
+            Class.forName("java.lang." + name, false, null);
+            return "java.lang." + name;
+        } catch (ClassNotFoundException | LinkageError ex) {
+            return in.isEmpty() ? name : in + '.' + name;
+        }
+    }
 }

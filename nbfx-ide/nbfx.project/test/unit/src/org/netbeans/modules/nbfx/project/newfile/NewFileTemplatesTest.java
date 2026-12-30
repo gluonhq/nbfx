@@ -51,6 +51,11 @@ public class NewFileTemplatesTest {
         public NewFilePage createPage(Template template, NewFilePlace place) {
             throw new AssertionError("not asked for a page to list the templates");
         }
+
+        @Override
+        public boolean appliesTo(Template template, NewFilePlace place) {
+            return place.folder() != null;
+        }
     };
 
     @Before
@@ -111,5 +116,17 @@ public class NewFileTemplatesTest {
         List<TemplateCategory> offered = NewFileTemplates.offered(registry, null, List.of(forms));
 
         assertEquals(List.of(ofNone), offered.getFirst().templates());
+    }
+
+    @Test
+    public void aTemplateIsPutForwardWhereItsProviderSaysAndAPlainOneAnywhere() throws Exception {
+        Template plain = registered("notes.txt", false, false);
+        Template handled = registered("Panel.java", true, true, "handled");
+        NewFilePlace onFolder = new NewFilePlace(null, folder);
+        NewFilePlace nowhere = new NewFilePlace(null, null);
+
+        assertTrue(NewFileTemplates.appliesTo(handled, onFolder, List.of(forms)));
+        assertFalse(NewFileTemplates.appliesTo(handled, nowhere, List.of(forms)));
+        assertTrue(NewFileTemplates.appliesTo(plain, nowhere, List.of(forms)));
     }
 }

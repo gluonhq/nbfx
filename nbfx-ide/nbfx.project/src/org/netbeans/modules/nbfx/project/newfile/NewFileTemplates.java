@@ -29,6 +29,7 @@ import org.netbeans.api.nbfx.templates.TemplateRegistry;
 import org.netbeans.api.project.FileOwnerQuery;
 import org.netbeans.api.project.Project;
 import org.netbeans.modules.nbfx.project.ui.api.NewFilePageProvider;
+import org.netbeans.modules.nbfx.project.ui.api.NewFilePlace;
 import org.netbeans.modules.nbfx.project.ui.api.ProjectKinds;
 import org.netbeans.spi.project.ui.PrivilegedTemplates;
 import org.netbeans.spi.project.ui.RecommendedTemplates;
@@ -81,6 +82,17 @@ public final class NewFileTemplates {
                 : owner.getLookup().lookup(PrivilegedTemplates.class);
         String[] ids = privileged == null ? null : privileged.getPrivilegedTemplates();
         return ids == null ? List.of() : List.of(ids);
+    }
+
+    /**
+     * Whether {@code template} is one to put forward for {@code place}, as the New menu of a
+     * folder does: the provider that has its page says so, and a template with no provider is
+     * a file like any other, which goes anywhere.
+     */
+    public static boolean appliesTo(Template template, NewFilePlace place,
+            Collection<? extends NewFilePageProvider> providers) {
+        NewFilePageProvider provider = providerOf(template, providers);
+        return provider == null || provider.appliesTo(template, place);
     }
 
     /**

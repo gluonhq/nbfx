@@ -18,6 +18,9 @@
  */
 package org.netbeans.modules.nbfx.java.templates;
 
+import static org.junit.Assert.assertNotNull;
+import org.netbeans.modules.nbfx.java.templates.JavaTargetPage.Java;
+import org.netbeans.modules.nbfx.java.templates.JavaTargetPage.Inherits;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -210,5 +213,114 @@ public class JavaTargetPageTest {
         task.create();
         assertEquals("My.App", requests.get(0).parameters().get("moduleName"));
         assertEquals(main, requests.get(0).folder());
+    }
+
+    /** Finds two types, whatever is asked: a class when classes are asked for, an interface if not. */
+    private final JavaTypes types = (root, prefix, interfaces, limit) -> interfaces
+            ? List.of(new JavaTypes.Found("java.io.Serializable"), new JavaTypes.Found("org.example.Sized"))
+            : List.of(new JavaTypes.Found("javafx.scene.layout.Pane"));
+
+    private JavaTargetPage page(Inherits inherits, int neededLevel, String sourceLevel) {
+        return new JavaTargetPage(javaClass, Kind.TYPE, new Java(inherits, neededLevel, types, Runnable::run, root -> sourceLevel),
+                locations, ui, "My App", creator, Runnable::run);
+    }
+
+    @Test
+    public void aClassIsToldWhatItExtendsAndImplementsEachWithItsPackage() throws Exception {
+        JavaTargetPage page = JavaFxTestSupport.onFx(() -> {
+            JavaTargetPage created = page(Inherits.SUPERCLASS_AND_INTERFACES, 0, null);
+            created.nameField().setText("Order");
+            created.superclassField().setText("Base");
+            created.interfacesField().setText("Runnable, java.io.Serializable ,");
+            assertTrue(created.isValid());
+            return created;
+        });
+        NewFileTask task = JavaFxTestSupport.onFx(() -> page.createTask());
+
+        task.create();
+
+        assertEquals("one of its package, when it is written without one",
+                "org.example.ui.Base", requests.get(0).parameters().get("superclass"));
+        assertEquals("one on each line, as the templates of NetBeans read them",
+                "java.lang.Runnable\njava.io.Serializable", requests.get(0).parameters().get("interfaces"));
+    }
+
+    @Test
+    public void whatATypeCannotExtendIsNotAskedForNorGiven() throws Exception {
+        JavaTargetPage page = JavaFxTestSupport.onFx(() -> {
+            JavaTargetPage created = page(Inherits.INTERFACES, 0, null);
+            assertNull("an enum has no superclass to name", created.superclassField().getParent());
+            assertNotNull(created.interfacesField().getParent());
+            created.superclassField().setText("not asked for, so not looked at: <>");
+            assertTrue(created.isValid());
+            assertNull(page(Inherits.NOTHING, 0, null).interfacesField().getParent());
+            return created;
+        });
+        NewFileTask task = JavaFxTestSupport.onFx(() -> page.createTask());
+
+        task.create();
+
+        assertFalse(requests.get(0).parameters().containsKey("superclass"));
+        assertFalse(requests.get(0).parameters().containsKey("interfaces"));
+    }
+
+    @Test
+    public void itSaysWhenWhatIsExtendedIsNoNameOfAType() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            JavaTargetPage page = page(Inherits.SUPERCLASS_AND_INTERFACES, 0, null);
+            int[] changes = {0};
+            page.setChangeListener(() -> changes[0]++);
+
+            page.superclassField().setText("List<String>");
+            assertEquals(WizardMessage.Kind.ERROR, page.getMessage().kind());
+            assertEquals(1, changes[0]);
+            page.superclassField().setText("java.util.AbstractList");
+            assertTrue(page.isValid());
+
+            page.interfacesField().setText("Runnable; Cloneable");
+            assertFalse(page.isValid());
+            page.interfacesField().setText("Runnable, Cloneable");
+            assertTrue(page.isValid());
+        });
+    }
+
+    @Test
+    public void aTypeIsSuggestedByTheStartOfItsNameAndWrittenWithItsPackage() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            JavaTargetPage page = page(Inherits.SUPERCLASS_AND_INTERFACES, 0, null);
+
+            page.superclassField().setText("P");
+            assertTrue("not from one letter", page.superclassSuggestions().shown().isEmpty());
+            page.superclassField().setText("Pa");
+            assertEquals(List.of(new JavaTypes.Found("javafx.scene.layout.Pane")), page.superclassSuggestions().shown());
+            page.superclassSuggestions().choose(page.superclassSuggestions().shown().get(0));
+            assertEquals("javafx.scene.layout.Pane", page.superclassField().getText());
+            assertTrue("what was chosen is not suggested for", page.superclassSuggestions().shown().isEmpty());
+
+            // In a field of several, it is the last that is suggested for and replaced.
+            page.interfacesField().setText("java.lang.Runnable, Si");
+            assertEquals(2, page.interfacesSuggestions().shown().size());
+            page.interfacesSuggestions().choose(page.interfacesSuggestions().shown().get(1));
+            assertEquals("java.lang.Runnable, org.example.Sized", page.interfacesField().getText());
+            page.interfacesField().setText("java.lang.Runnable, org.example.Si");
+            assertTrue("a name written with its package is known", page.interfacesSuggestions().shown().isEmpty());
+        });
+    }
+
+    @Test
+    public void itWarnsWhenTheSourcesAreOfALevelBelowTheOneTheTemplateNeeds() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            JavaTargetPage below = page(Inherits.NOTHING, 16, "11");
+            assertEquals(WizardMessage.Kind.WARNING, below.getMessage().kind());
+            assertTrue(below.getMessage().text(), below.getMessage().text().contains("16"));
+            assertTrue("a warning does not stop Finish", below.isValid());
+            // An error is said first.
+            below.nameField().setText("1x");
+            assertEquals(WizardMessage.Kind.ERROR, below.getMessage().kind());
+
+            assertNull(page(Inherits.NOTHING, 16, "17").getMessage());
+            assertEquals(WizardMessage.Kind.WARNING, page(Inherits.NOTHING, 9, "1.8").getMessage().kind());
+            assertNull("a level that is not known is not judged", page(Inherits.NOTHING, 16, null).getMessage());
+        });
     }
 }
