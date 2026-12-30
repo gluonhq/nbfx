@@ -51,7 +51,7 @@ nbfx-internal code is the same, so a violation is a defect in our code, not only
 | `api.editor.EditorService` / `EditorDocument` | FX | text model lives on FX; semantic services take an immutable snapshot (Appendix B) |
 | `api.editor` `MultiViewElement` / `MultiViewDescription#createElement` | FX | an element is created when first shown and owns its nodes; what takes time is its own to run off FX; `MultiViews.descriptions` is metadata-only and ANY |
 | `api.editor.intelligence.*` (`GotoProvider`, `HintProvider`, …) | BG | receive a snapshot; cancellable; results are value types |
-| `api.wizard.Wizard` / `WizardPanel` | FX | `find(id)` constructs the wizard; `getPages()`/`getComponent()`/`finish()` run on FX; `discover()` is metadata-only |
+| `api.wizard.Wizard` / `WizardPanel` | FX | `find(id)` constructs the wizard; `getPages()`/`getSteps()`/`getComponent()`/`finish()` run on FX, `getPages()` each time the page shown says it changed; the listener a page is given (`setChangeListener`) is run on FX; `discover()` is metadata-only |
 | `api.debug` / `api.profile` backends | BG | session events marshalled by the view layer |
 
 Tests: a violation detector is hard, but the **contract test per SPI** (call from the wrong thread, expect the
