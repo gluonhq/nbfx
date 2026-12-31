@@ -26,6 +26,23 @@
         <apidef name="netbeansfx_editor">NetBeansFX Editor API</apidef>
     </apidefs>
     <changes>
+        <change id="codetemplates.save">
+            <api name="netbeansfx_editor"/>
+            <summary>The code templates can be changed: those of a language kept, and the key and what is done on expanding set.</summary>
+            <version major="1" minor="20"/>
+            <date day="31" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds to <code>CodeTemplates</code>, all with a default: <code>mimeTypes()</code>
+                and <code>languageName()</code> to list the languages that have templates,
+                <code>templatesOf()</code> for the templates of a MIME type itself,
+                <code>save()</code> to keep them, and <code>setExpandKey()</code> and
+                <code>setOnExpand()</code>. They are what the Code Templates page of the
+                options is made of.
+            </description>
+            <class package="org.netbeans.api.nbfx.codetemplates" name="CodeTemplates"/>
+        </change>
         <change id="completion.codetemplate">
             <api name="netbeansfx_editor"/>
             <summary>A proposal of the code completion can be a code template, expanded when it is chosen.</summary>

@@ -29,7 +29,10 @@ import javafx.scene.control.Dialog;
 import javafx.scene.control.DialogPane;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
+import javafx.scene.Node;
 import javafx.scene.control.SplitPane;
+import javafx.scene.control.Tab;
+import javafx.scene.control.TabPane;
 import javafx.scene.layout.StackPane;
 import org.openide.util.NbBundle;
 
@@ -65,7 +68,9 @@ final class OptionsWindow {
         DialogPane pane = dialog.getDialogPane();
         ButtonType apply = new ButtonType(message("Options.apply"), ButtonBar.ButtonData.APPLY);
         pane.getButtonTypes().addAll(ButtonType.OK, apply, ButtonType.CANCEL);
-        pane.setPrefSize(780, 540);
+        pane.setPrefSize(860, 600);
+        pane.getStyleClass().add("options-window");
+        pane.getStylesheets().add(OptionsWindow.class.getResource("options.css").toExternalForm());
 
         ListView<OptionsPanelEntry> list = new ListView<>(FXCollections.observableArrayList(panels));
         list.setCellFactory(view -> new ListCell<>() {
@@ -78,8 +83,7 @@ final class OptionsWindow {
         StackPane content = new StackPane();
         list.getSelectionModel().selectedItemProperty().addListener((observable, old, now) -> {
             if (now != null) {
-                now.panel().load();
-                content.getChildren().setAll(now.panel().getComponent());
+                content.getChildren().setAll(component(now, subPanelOf(now, id)));
             }
         });
         select(list, panels, id);
@@ -96,8 +100,10 @@ final class OptionsWindow {
 
         Optional<ButtonType> result = dialog.showAndWait();
         if (result.orElse(ButtonType.CANCEL) == ButtonType.CANCEL) {
-            for (OptionsPanelEntry registration : panels) {
-                registration.panel().cancel();
+            for (OptionsPanelEntry category : panels) {
+                for (OptionsPanelEntry registration : category.withSubPanels()) {
+                    registration.panel().cancel();
+                }
             }
         } else {
             applyAll(panels);
@@ -107,8 +113,10 @@ final class OptionsWindow {
     private static void select(ListView<OptionsPanelEntry> list, List<OptionsPanelEntry> panels,
             String id) {
         if (id != null) {
+            // A sub-panel is told with its category: editor/codetemplates.
+            String category = id.contains("/") ? id.substring(0, id.indexOf('/')) : id;
             for (OptionsPanelEntry entry : panels) {
-                if (entry.id().equals(id)) {
+                if (entry.id().equals(category)) {
                     list.getSelectionModel().select(entry);
                     return;
                 }
@@ -118,11 +126,52 @@ final class OptionsWindow {
     }
 
     private static void applyAll(List<OptionsPanelEntry> panels) {
-        for (OptionsPanelEntry registration : panels) {
-            if (registration.panel().isValid()) {
-                registration.panel().apply();
+        for (OptionsPanelEntry category : panels) {
+            for (OptionsPanelEntry registration : category.withSubPanels()) {
+                if (registration.panel().isValid()) {
+                    registration.panel().apply();
+                }
             }
         }
+    }
+
+    /** The sub-panel of {@code category} that {@code id} names, as {@code editor/codetemplates}; {@code null} for none. */
+    static OptionsPanelEntry subPanelOf(OptionsPanelEntry category, String id) {
+        if (id != null && id.startsWith(category.id() + "/")) {
+            String name = id.substring(category.id().length() + 1);
+            for (OptionsPanelEntry subPanel : category.subPanels()) {
+                if (subPanel.id().equals(name)) {
+                    return subPanel;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * What is shown of a category: its panel, or, when it has panels under it, a tab for its
+     * own - General - and one for each of them, as the categories of NetBeans have theirs.
+     * They are all loaded as the category is shown.
+     *
+     * @param selected the sub-panel whose tab is shown first; {@code null} for that of the category
+     */
+    static Node component(OptionsPanelEntry category, OptionsPanelEntry selected) {
+        category.panel().load();
+        if (category.subPanels().isEmpty()) {
+            return category.panel().getComponent();
+        }
+        TabPane tabs = new TabPane();
+        tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        tabs.getTabs().add(new Tab(message("Options.general"), category.panel().getComponent()));
+        for (OptionsPanelEntry subPanel : category.subPanels()) {
+            subPanel.panel().load();
+            Tab tab = new Tab(subPanel.displayName(), subPanel.panel().getComponent());
+            tabs.getTabs().add(tab);
+            if (subPanel == selected) {
+                tabs.getSelectionModel().select(tab);
+            }
+        }
+        return tabs;
     }
 
     private static String message(String key) {

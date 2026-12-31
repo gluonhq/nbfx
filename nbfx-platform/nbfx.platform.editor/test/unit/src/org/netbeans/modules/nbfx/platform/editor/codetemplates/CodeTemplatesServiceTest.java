@@ -136,4 +136,89 @@ public class CodeTemplatesServiceTest {
         assertEquals(ExpandKey.TAB, bare.expandKey());
         assertEquals(OnExpand.REFORMAT, bare.onExpand());
     }
+
+    /** What keeps the templates of each type itself, in memory. */
+    private static final class Kept implements CodeTemplatesService.Store {
+        final Map<String, Map<String, CodeTemplateDescription>> templates = new HashMap<>();
+
+        @Override
+        public Map<String, CodeTemplateDescription> load(String mimeType) {
+            return templates.getOrDefault(mimeType, Map.of());
+        }
+
+        @Override
+        public void save(String mimeType, Map<String, CodeTemplateDescription> all) {
+            templates.put(mimeType, Map.copyOf(all));
+        }
+
+        @Override
+        public List<String> mimeTypes() {
+            return List.of("text/xml", "text/x-java", "text/x-pom");
+        }
+
+        @Override
+        public String languageName(String mimeType) {
+            return switch (mimeType) {
+                case "text/x-java" -> "Java";
+                case "text/xml" -> "XML";
+                default -> null;
+            };
+        }
+    }
+
+    @Test
+    public void theTemplatesOfALanguageAreKeptAsTheyAreGiven() throws Exception {
+        Kept kept = new Kept();
+        CodeTemplateDescription sout = new CodeTemplateDescription("sout", null, "System.out.println();",
+                List.of("BLOCK"), "sout-id", "text/x-java");
+        CodeTemplateDescription fori = new CodeTemplateDescription("fori", "a for", "for (;;) {}", List.of("BLOCK"),
+                "fori-id", "text/x-java");
+        CodeTemplateDescription gone = new CodeTemplateDescription("gone", null, "gone", List.of(), "gone-id",
+                "text/x-java");
+        kept.templates.put("text/x-java", Map.of("sout", sout, "fori", fori, "gone", gone));
+        CodeTemplatesService keeping = new CodeTemplatesService(mimeType -> List.of(), () -> preferences, kept);
+
+        assertEquals("by the names of their languages, one without a name by its type",
+                List.of("Java", "text/x-pom", "XML"),
+                keeping.mimeTypes().stream().map(keeping::languageName).toList());
+        assertEquals(List.of("fori", "gone", "sout"),
+                keeping.templatesOf("text/x-java").stream().map(CodeTemplate::abbreviation).toList());
+
+        keeping.save("text/x-java", List.of(
+                new CodeTemplate("sout", "", "System.out.println();", List.of("BLOCK")),
+                new CodeTemplate("fori", "a for", "for (int i = 0;;) {}", List.of("BLOCK", "CASE")),
+                new CodeTemplate("mine", "", "int ${x};", List.of())));
+
+        Map<String, CodeTemplateDescription> now = kept.templates.get("text/x-java");
+        assertEquals("the one left out is gone", java.util.Set.of("sout", "fori", "mine"), now.keySet());
+        assertTrue("one that is as it was is the one it was", now.get("sout") == sout);
+        assertEquals("for (int i = 0;;) {}", now.get("fori").getParametrizedText());
+        assertEquals("one changed is still told from another of its abbreviation", "fori-id",
+                now.get("fori").getUniqueId());
+        assertEquals(List.of("BLOCK", "CASE"), now.get("fori").getContexts());
+        assertEquals("text/x-java", now.get("mine").getMimePath());
+        assertEquals(null, now.get("mine").getDescription());
+
+        keeping.setExpandKey(ExpandKey.SHIFT_SPACE);
+        keeping.setOnExpand(OnExpand.NOTHING);
+        assertEquals("as NetBeans writes them", Map.of(CodeTemplatesService.EXPAND_KEY, "S-SPACE",
+                CodeTemplatesService.ON_EXPAND, "NOOP"), stored);
+        assertEquals(ExpandKey.SHIFT_SPACE, keeping.expandKey());
+        assertEquals(OnExpand.NOTHING, keeping.onExpand());
+    }
+
+    @Test
+    public void whereNothingKeepsThemTheyAreNotSaved() {
+        CodeTemplatesService bare = new CodeTemplatesService(mimeType -> List.of(), () -> null);
+
+        assertTrue(bare.mimeTypes().isEmpty());
+        assertEquals("text/x-java", bare.languageName("text/x-java"));
+        try {
+            bare.save("text/x-java", List.of());
+            org.junit.Assert.fail("not kept");
+        } catch (java.io.IOException expected) {
+            // Told, and not taken as done.
+        }
+        bare.setExpandKey(ExpandKey.ENTER);
+    }
 }
