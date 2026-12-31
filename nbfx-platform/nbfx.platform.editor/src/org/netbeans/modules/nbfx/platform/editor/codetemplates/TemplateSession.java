@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.netbeans.api.nbfx.codetemplates.CodeTemplateResolver.Placed;
 import org.netbeans.api.nbfx.codetemplates.CodeTemplateText;
 import org.netbeans.api.nbfx.codetemplates.CodeTemplateText.Parameter;
 import org.netbeans.api.nbfx.codetemplates.CodeTemplateText.Part;
@@ -62,20 +63,33 @@ final class TemplateSession {
     private record Piece(String text, Field field) {
     }
 
-    /** A parameter to fill in, with the value it has now. */
+    /** A parameter, with the value it has now. */
     private static final class Field {
-        private final String name;
+        private final Parameter parameter;
         private final boolean editable;
         private String value;
+        /** Whether the user typed in it: its value is the user's from then on. */
+        private boolean typedIn;
 
-        Field(String name, boolean editable, String value) {
-            this.name = name;
-            this.editable = editable;
-            this.value = value;
+        Field(Parameter parameter) {
+            this.parameter = parameter;
+            this.editable = parameter.editable();
+            this.value = parameter.defaultValue();
         }
     }
 
-    private final int base;
+    /**
+     * Values given to parameters.
+     *
+     * @param edit   the edit of the document that writes them
+     * @param anchor where the anchor of the selection is after it
+     * @param caret  where its caret is
+     */
+    record Resolved(Edit edit, int anchor, int caret) {
+    }
+
+    private int base;
+    private final Map<String, Field> all = new LinkedHashMap<>();
     private final List<Piece> pieces = new ArrayList<>();
     private final List<Field> editable = new ArrayList<>();
     /** The piece the caret is left at, or the number of pieces for the end. */
@@ -94,7 +108,7 @@ final class TemplateSession {
      */
     TemplateSession(CodeTemplateText template, int base, String lineIndent, int step, boolean keepNewline) {
         this.base = base;
-        Map<String, Field> fields = new LinkedHashMap<>();
+        Map<String, Field> fields = all;
         cursorPiece = -1;
         boolean indent = lineIndent != null && !template.noIndent();
         boolean lineStart = false;
@@ -119,7 +133,7 @@ final class TemplateSession {
                     }
                 } else if (!parameter.reserved()) {
                     Field field = fields.computeIfAbsent(parameter.name(), name -> {
-                        Field made = new Field(name, parameter.editable(), parameter.defaultValue());
+                        Field made = new Field(parameter);
                         if (made.editable) {
                             editable.add(made);
                         }
@@ -180,6 +194,77 @@ final class TemplateSession {
     /** Where the text starts in the document. */
     int start() {
         return base;
+    }
+
+    /** The text starts {@code by} further on: something was written before it. */
+    void shift(int by) {
+        base += by;
+    }
+
+    /** The parameters, each where it is first written, with the value it has. */
+    List<Placed> placed() {
+        List<Placed> placed = new ArrayList<>();
+        for (Field field : all.values()) {
+            List<Range> written = written(field);
+            if (!written.isEmpty()) {
+                placed.add(new Placed(field.parameter, written.get(0).start, field.value));
+            }
+        }
+        return placed;
+    }
+
+    /**
+     * Gives the parameters named in {@code values} their value there, but those the user
+     * typed in, which are the user's. The selection {@code anchor} to {@code caret} stays in
+     * the place it is in: what selects a parameter whole selects its new value.
+     *
+     * @return the edit and the selection after it; {@code null} when nothing changes
+     */
+    Resolved resolve(Map<String, String> values, int anchor, int caret) {
+        String before = text();
+        int[] anchorAt = locate(anchor);
+        int[] caretAt = locate(caret);
+        boolean changed = false;
+        for (Map.Entry<String, String> value : values.entrySet()) {
+            Field field = all.get(value.getKey());
+            if (field != null && !field.typedIn && value.getValue() != null && !field.value.equals(value.getValue())) {
+                field.value = value.getValue();
+                changed = true;
+            }
+        }
+        if (!changed) {
+            return null;
+        }
+        String after = text();
+        int newCaret = offsetAt(caretAt, caret, after.length() - before.length());
+        return new Resolved(edit(before, after, newCaret), offsetAt(anchorAt, anchor, after.length() - before.length()),
+                newCaret);
+    }
+
+    /** The piece {@code offset} is in, how far in, and whether at its end; {@code null} outside the text. */
+    private int[] locate(int offset) {
+        int start = base;
+        for (int i = 0; i < pieces.size(); i++) {
+            Piece piece = pieces.get(i);
+            int length = (piece.field == null ? piece.text : piece.field.value).length();
+            // At a border the place is of the parameter, which is what a selection is of.
+            boolean last = i == pieces.size() - 1;
+            boolean next = !last && pieces.get(i + 1).field != null && piece.field == null;
+            if (offset >= start && (offset < start + length || offset == start + length && (last || !next))) {
+                return new int[] {i, offset - start, offset == start + length ? 1 : 0};
+            }
+            start += length;
+        }
+        return null;
+    }
+
+    private int offsetAt(int[] place, int was, int grown) {
+        if (place == null) {
+            return was >= base ? was + grown : was;
+        }
+        Piece piece = pieces.get(place[0]);
+        int length = (piece.field == null ? piece.text : piece.field.value).length();
+        return offsetOf(place[0]) + (place[2] == 1 ? length : Math.min(place[1], length));
     }
 
     /** Where the text ends in the document. */
@@ -275,12 +360,18 @@ final class TemplateSession {
             return null;
         }
         active = editable.indexOf(field);
+        field.typedIn = true;
         String before = text();
         int in = from - where[0].start;
         int place = written(field).indexOf(where[0]);
         field.value = field.value.substring(0, in) + typed + field.value.substring(to - where[0].start);
         String after = text();
         int caret = written(field).get(place).start + in + typed.length();
+        return edit(before, after, caret);
+    }
+
+    /** The edit that makes {@code before} into {@code after}: the stretch the two do not share. */
+    private Edit edit(String before, String after, int caret) {
         // The least of the document that says it: what the two texts do not share.
         int prefix = 0;
         int shortest = Math.min(before.length(), after.length());

@@ -25,7 +25,10 @@ import jfx.incubator.scene.control.richtext.CodeArea;
 import jfx.incubator.scene.control.richtext.SelectionSegment;
 import jfx.incubator.scene.control.richtext.TextPos;
 import jfx.incubator.scene.control.richtext.model.CodeTextModel;
+import javafx.application.Platform;
+import org.netbeans.api.nbfx.codetemplates.CodeTemplateResolver;
 import org.netbeans.api.nbfx.codetemplates.CodeTemplates;
+import org.netbeans.spi.nbfx.editor.CompletionImportSupport;
 import org.netbeans.api.nbfx.editor.SourceUtils;
 import org.openide.filesystems.FileObject;
 import org.openide.util.Lookup;
@@ -53,6 +56,25 @@ public final class CodeTemplateSupport {
             @Override
             public String mimeType() {
                 return file == null ? "" : file.getMIMEType();
+            }
+
+            @Override
+            public FileObject file() {
+                return file;
+            }
+
+            @Override
+            public TemplateExpander.Inserted addImport(String qualifiedName) {
+                // The imports are of who completes them, which is of the language of the file.
+                CompletionImportSupport imports = Lookup.getDefault().lookup(CompletionImportSupport.class);
+                if (imports == null) {
+                    return null;
+                }
+                return imports.computeImport(text(), qualifiedName).map(edit -> {
+                    TextPos at = SourceUtils.toTextPos(model, edit.offset());
+                    codeArea.replaceText(at, at, edit.text());
+                    return new TemplateExpander.Inserted(edit.offset(), edit.text().length());
+                }).orElse(null);
             }
 
             @Override
@@ -97,7 +119,8 @@ public final class CodeTemplateSupport {
                 }
             }
         };
-        TemplateExpander expander = new TemplateExpander(editor, Lookup.getDefault().lookup(CodeTemplates.class));
+        TemplateExpander expander = new TemplateExpander(editor, Lookup.getDefault().lookup(CodeTemplates.class),
+                CodeTemplateSupport::resolverOf, Platform::runLater);
         // What is typed after a key that was taken is of that key: the space of Space, say.
         boolean[] taken = {false};
         codeArea.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
@@ -133,6 +156,19 @@ public final class CodeTemplateSupport {
                 expander.changedByAnother();
             }
         });
+    }
+
+    /** What knows the language of {@code file}: the first registered that says it does. */
+    private static CodeTemplateResolver resolverOf(FileObject file) {
+        if (file == null) {
+            return null;
+        }
+        for (CodeTemplateResolver resolver : Lookup.getDefault().lookupAll(CodeTemplateResolver.class)) {
+            if (resolver.supports(file)) {
+                return resolver;
+            }
+        }
+        return null;
     }
 
     private static TemplateExpander.Key keyOf(KeyCode code) {
