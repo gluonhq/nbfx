@@ -26,6 +26,22 @@
         <apidef name="netbeansfx_editor">NetBeansFX Editor API</apidef>
     </apidefs>
     <changes>
+        <change id="completion.codetemplate">
+            <api name="netbeansfx_editor"/>
+            <summary>A proposal of the code completion can be a code template, expanded when it is chosen.</summary>
+            <version major="1" minor="19"/>
+            <date day="31" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>CompletionItem.codeTemplate()</code>, <code>null</code> by default. A
+                proposal that gives a code template has it expanded over what was typed of its
+                abbreviation, with its parameters to fill in, where another has its
+                <code>insertText()</code> inserted; a keyword and a code template of the same
+                name are both listed.
+            </description>
+            <class package="org.netbeans.api.nbfx.completion" name="CompletionItem"/>
+        </change>
         <change id="codetemplates.resolver">
             <api name="netbeansfx_editor"/>
             <summary>What a language knows of its code templates: where one fits, and its parameters in the code around.</summary>

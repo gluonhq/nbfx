@@ -53,6 +53,11 @@ public final class JavaCodeTemplateResolver implements CodeTemplateResolver {
     /** How long after it is asked a template is looked into: what is typed meanwhile asks again. */
     private static final int RESOLVE_DELAY_MILLIS = 150;
 
+    /** The last context told, and of what. */
+    private record Told(FileObject file, String text, int offset, String context) {
+    }
+
+    private volatile Told lastTold;
     private RequestProcessor.Task pending;
     private CompletableFuture<Resolution> pendingResult;
 
@@ -63,6 +68,11 @@ public final class JavaCodeTemplateResolver implements CodeTemplateResolver {
 
     @Override
     public boolean fits(FileObject file, String text, int offset, CodeTemplate template) {
+        Told told = lastTold;
+        if (told != null && told.offset == offset && told.file == file && told.text.equals(text)) {
+            // Asked of each template that could be meant, as the code completion does: told once.
+            return fitsIn(template, told.context);
+        }
         CompletableFuture<String[]> context = new CompletableFuture<>();
         WORKER.post(() -> {
             try {
@@ -85,7 +95,11 @@ public final class JavaCodeTemplateResolver implements CodeTemplateResolver {
             return true;
         }
         // Not told: it fits, as where no language says.
-        return found == null || fitsIn(template, found[0]);
+        if (found == null) {
+            return true;
+        }
+        lastTold = new Told(file, text, offset, found[0]);
+        return fitsIn(template, found[0]);
     }
 
     /** Whether {@code template} fits in {@code context}, as NetBeans has it. */

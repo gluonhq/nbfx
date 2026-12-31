@@ -336,6 +336,30 @@ final class TemplateExpander {
         if (knows != null && !knows.fits(editor.file(), text, start, template.get())) {
             return false;
         }
+        expand(template.get(), start, knows);
+        return true;
+    }
+
+    /**
+     * Expands {@code template} over {@code start} to the caret: what was typed of its
+     * abbreviation, when it is chosen in the code completion. It is not asked where it fits:
+     * what offers it has asked.
+     *
+     * @return whether it was expanded: the editor can be changed, and the caret is after {@code start}
+     */
+    boolean expand(CodeTemplate template, int start) {
+        if (!editor.editable() || start < 0 || start > editor.caret()) {
+            return false;
+        }
+        end();
+        expand(template, start, resolvers.apply(editor.file()));
+        return true;
+    }
+
+    private void expand(CodeTemplate chosen, int start, CodeTemplateResolver knows) {
+        int caret = editor.caret();
+        String text = editor.text();
+        Optional<CodeTemplate> template = Optional.of(chosen);
         int lineStart = text.lastIndexOf('\n', start - 1) + 1;
         int indentEnd = lineStart;
         while (indentEnd < start && (text.charAt(indentEnd) == ' ' || text.charAt(indentEnd) == '\t')) {
@@ -368,6 +392,5 @@ final class TemplateExpander {
         resolver = knows;
         rounds = 0;
         resolve();
-        return true;
     }
 }
