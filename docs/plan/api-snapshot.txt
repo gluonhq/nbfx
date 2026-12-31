@@ -44,6 +44,9 @@ org.netbeans.api.nbfx.breadcrumbs.BreadcrumbElement
 org.netbeans.api.nbfx.breadcrumbs.BreadcrumbsContext
 org.netbeans.api.nbfx.breadcrumbs.BreadcrumbsProvider
 org.netbeans.api.nbfx.breadcrumbs.SimpleBreadcrumbElement
+org.netbeans.api.nbfx.codetemplates.CodeTemplate
+org.netbeans.api.nbfx.codetemplates.CodeTemplateText
+org.netbeans.api.nbfx.codetemplates.CodeTemplates
 org.netbeans.api.nbfx.completion.CompletionContext
 org.netbeans.api.nbfx.completion.CompletionItem
 org.netbeans.api.nbfx.completion.CompletionProvider
