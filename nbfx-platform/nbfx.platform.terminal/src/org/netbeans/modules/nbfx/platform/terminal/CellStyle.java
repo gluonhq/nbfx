@@ -23,6 +23,10 @@ package org.netbeans.modules.nbfx.platform.terminal;
  * attributes, the bits of a {@code short}. A colour is the default one of the terminal, one of
  * the 256 of its palette - the first sixteen are the named ones, which a theme gives - or one
  * given by its red, green and blue.
+ * <p>
+ * The attributes are those SGR of ECMA-48 gives a character; the palette of 256 is xterm's -
+ * sixteen named colours, a cube of 6 by 6 by 6, and 24 greys - and a colour by its red, green
+ * and blue is that of ITU-T T.416.
  */
 public final class CellStyle {
 

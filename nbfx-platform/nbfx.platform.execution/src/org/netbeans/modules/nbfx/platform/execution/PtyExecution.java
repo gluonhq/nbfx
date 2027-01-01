@@ -59,6 +59,12 @@ import static java.lang.foreign.ValueLayout.JAVA_SHORT;
  * has ended and nothing more comes - a process it left behind may still hold the terminal, and
  * is hung up on when the master is closed. The master does not block: the reader and the
  * writer wait for it a moment at a time, so that neither is caught in a call when it is closed.
+ * <p>
+ * All of it is POSIX (IEEE Std 1003.1): the pseudo-terminal ({@code posix_openpt},
+ * {@code grantpt}, {@code unlockpt}, {@code ptsname}), the session and its controlling terminal
+ * (the General Terminal Interface), and {@code posix_spawn}. The size of the terminal is set
+ * with {@code TIOCSWINSZ}, which is of BSD and of Linux and was not of the standard; the
+ * terminal then tells the program with {@code SIGWINCH}.
  */
 final class PtyExecution implements ExecutionHandle {
 

@@ -30,6 +30,20 @@ package org.netbeans.modules.nbfx.platform.terminal;
  * controls of the range 0x80-0x9F, which a terminal of 8-bit characters reads as the start of a
  * sequence, are not, as they are letters in UTF-8.
  * <p>
+ * What it follows:
+ * <ul>
+ * <li>ECMA-48 (ISO/IEC 6429, ANSI X3.64), "Control Functions for Coded Character Sets": the
+ * control characters, and the form of an escape sequence, of a control sequence (CSI) with its
+ * parameters, intermediates and final character, and of a control string (OSC, and DCS, APC,
+ * PM and SOS, which are read to their end and dropped) with its terminator (ST);</li>
+ * <li>the state machine of the DEC terminals, as "A parser for DEC's ANSI-compatible video
+ * terminals" (Paul Williams, vt100.net) describes it for the VT500 series: what a control
+ * character does inside a sequence, and how a malformed one is ignored;</li>
+ * <li>ITU-T T.416 (ISO/IEC 8613-6) for a parameter with parts of its own, after colons;</li>
+ * <li>xterm ("XTerm Control Sequences") for an operating system command that ends with BEL,
+ * and not with ST.</li>
+ * </ul>
+ * <p>
  * Not thread-safe: one thread feeds a parser.
  */
 public final class VtParser {

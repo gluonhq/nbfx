@@ -131,18 +131,48 @@ public class TerminalPaneTest {
     }
 
     @Test
-    public void theToolBarOpensAnotherTerminalInTheHomeFolderAndKeepsThePlaceOfTheSettings() throws Exception {
+    public void theToolBarOpensAnotherTerminalInTheHomeFolderAndHasTheSettings() throws Exception {
         show();
         JavaFxTestSupport.onFx(() -> {
             pane.newTerminalButton().fire();
             pane.newTerminalButton().fire();
             assertEquals(2, pane.tabs().getTabs().size());
             assertEquals("duke", pane.tabs().getTabs().get(0).getText());
-            assertTrue("the settings are to come", pane.settingsButton().isDisabled());
+            assertEquals("the settings are a page of the Options window, where there is one",
+                    org.netbeans.api.nbfx.options.OptionsDisplayer.getDefault() == null, pane.settingsButton().isDisabled());
             assertNotNull(pane.newTerminalButton().getTooltip());
             assertNotNull(pane.settingsButton().getTooltip());
         });
         assertEquals(List.of(Path.of("/home/duke"), Path.of("/home/duke")), started);
+    }
+
+    /** The menu of a terminal: New Tab, Copy, Paste, Select All, the three of Find, Larger Font, Smaller Font, Settings..., Set Title..., Clear, Close. */
+    @Test
+    public void theMenuOfATerminalOpensAnotherChangesTheFontAndClosesIt() throws Exception {
+        show();
+        JavaFxTestSupport.onFx(() -> {
+            Tab tab = pane.open(Path.of("/work/project"));
+            TerminalView view = (TerminalView) tab.getContent();
+            List<String> items = view.contextMenu().getItems().stream()
+                    .map(item -> item instanceof javafx.scene.control.SeparatorMenuItem ? "-" : item.getText()).toList();
+            assertEquals(List.of("New Tab", "-", "Copy", "Paste", "Select All", "-", "Find...", "Find Next",
+                    "Find Previous", "-",
+                    "Larger Font", "Smaller Font", "Settings...", "-", "Set Title...", "Clear", "Close"), items);
+            double width = view.cellWidth();
+            view.contextMenu().getItems().get(10).fire();
+            assertTrue("a larger font, a larger cell", view.cellWidth() > width);
+            view.contextMenu().getItems().get(11).fire();
+            assertEquals(width, view.cellWidth(), 0);
+            view.contextMenu().getItems().get(0).fire();
+            assertEquals(2, pane.tabs().getTabs().size());
+            // A title given to a terminal names its tab.
+            view.setTitle("server");
+            assertEquals("server", tab.getText());
+            view.contextMenu().getItems().get(16).fire();
+            assertEquals(1, pane.tabs().getTabs().size());
+            assertFalse(pane.tabs().getTabs().contains(tab));
+        });
+        assertEquals(List.of("project"), closed);
     }
 
     @Test

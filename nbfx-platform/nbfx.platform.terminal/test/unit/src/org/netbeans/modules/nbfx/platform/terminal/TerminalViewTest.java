@@ -26,6 +26,8 @@ import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.paint.Color;
 import javafx.stage.Stage;
 import org.junit.After;
@@ -44,6 +46,7 @@ public class TerminalViewTest {
     /** Two of the colours of the default theme, as its style sheet has them. */
     private static final String RED = "#C62828";
     private static final String BRIGHT_GREEN = "#1E8540";
+    private static final boolean MAC = System.getProperty("os.name").toLowerCase().contains("mac");
 
     /** A connection that keeps what it is asked. */
     private static final class Connected implements TerminalSession.Connection {
@@ -160,6 +163,43 @@ public class TerminalViewTest {
         assertEquals("bright green", Color.web(BRIGHT_GREEN), colors[1]);
     }
 
+    /** The font and the colours are those of the settings, and follow them: another font, other columns and rows. */
+    @Test
+    public void theViewFollowsTheFontAndTheColoursOfItsSettings() throws Exception {
+        TerminalSettings settings = new TerminalSettings();
+        JavaFxTestSupport.onFx(() -> {
+            view = new TerminalView(settings);
+            session = new TerminalSession(80, 24, 100);
+            session.attach(connected);
+            view.setSession(session);
+            Stage stage = new Stage();
+            stage.setScene(new Scene(view, 600, 300));
+            stage.show();
+        });
+        JavaFxTestSupport.flush();
+        Object[] found = JavaFxTestSupport.onFx(() -> {
+            view.applyCss();
+            view.layout();
+            int rows = session.read(TerminalScreen::rows);
+            double height = view.cellHeight();
+            settings.fontSizeProperty().set(26);
+            view.layout();
+            settings.setColours(java.util.Map.of(TerminalSettings.BACKGROUND, Color.rgb(1, 2, 60),
+                    TerminalSettings.FOREGROUND, Color.rgb(250, 240, 10)));
+            session.output("\u2588\u2588");
+            view.drawNow();
+            WritableImage image = view.snapshot(null, null);
+            return new Object[] {rows, height, session.read(TerminalScreen::rows), view.cellHeight(),
+                image.getPixelReader().getColor(300, 200),
+                image.getPixelReader().getColor((int) view.cellWidth(), (int) (view.cellHeight() / 2))};
+        });
+        assertTrue("a larger font, a higher cell", (double) found[3] > (double) found[1]);
+        assertTrue("and fewer rows in the same room: " + found[2] + " < " + found[0], (int) found[2] < (int) found[0]);
+        assertEquals("the background picked", Color.rgb(1, 2, 60), found[4]);
+        Color text = (Color) found[5];
+        assertTrue("the text in the colour picked: " + text, text.getRed() > 0.9 && text.getBlue() < 0.15);
+    }
+
     @Test
     public void theKeysPressedAndTheCharactersTypedAreSent() throws Exception {
         show(40, 10);
@@ -242,13 +282,24 @@ public class TerminalViewTest {
             for (int i = 0; i < 10; i++) {
                 output.append("\r\nline ").append(i);
             }
+            assertEquals("with nothing scrolled off, the text begins at the top", 0, view.gridTop(), 0);
             session.output(output.toString());
             view.drawNow();
-            Color atBottom = view.snapshot(null, null).getPixelReader().getColor(2, 2);
+            // The rows stand on the bottom of the view: the half row of room is above them.
+            double top = view.gridTop();
+            assertEquals(view.getHeight() - 4 * view.cellHeight(), top, 1);
+            assertTrue(top > 2);
+            Color atBottom = view.snapshot(null, null).getPixelReader().getColor(2, (int) top + 2);
             view.scrollBack(1000);
             view.drawNow();
-            Color atTop = view.snapshot(null, null).getPixelReader().getColor(2, 2);
+            Color atTop = view.snapshot(null, null).getPixelReader().getColor(2, (int) top + 2);
             assertEquals("no further back than what is kept", 7, view.scrolledBack());
+            // A line further, the end of the marked line is in the room above the first row.
+            view.scrollBack(-1);
+            view.drawNow();
+            assertEquals(Color.rgb(1, 2, 3), view.snapshot(null, null).getPixelReader().getColor(2, (int) top - 2));
+            assertNotEquals(Color.rgb(1, 2, 3), view.snapshot(null, null).getPixelReader().getColor(2, (int) top + 2));
+            view.scrollBack(1);
             view.fireEvent(typed("x"));
             view.drawNow();
             return new Color[] {atBottom, atTop};
@@ -264,5 +315,165 @@ public class TerminalViewTest {
         });
         assertEquals(0, (int) JavaFxTestSupport.onFx(() -> view.scrolledBack()));
         assertFalse(session.isEnded());
+    }
+
+    /** The find bar: what is typed is marked wherever it is, also in what scrolled off, and the keys go from one to the next. */
+    @Test
+    public void whatIsTypedInTheFindBarIsFoundMarkedAndGoneTo() throws Exception {
+        show(20, 4);
+        JavaFxTestSupport.onFx(() -> {
+            StringBuilder output = new StringBuilder("An Error first");
+            for (int i = 0; i < 8; i++) {
+                output.append("\r\nline ").append(i);
+            }
+            // The last one goes on in the next line: found as one.
+            output.append("\r\nthis is long text error");
+            session.output(output.toString());
+            view.drawNow();
+            view.fireEvent(pressed(KeyCode.F, !MAC, !MAC, false, MAC));
+            assertTrue(view.findBar().isVisible());
+            view.layout();
+            assertTrue("the bar is under the terminal", view.findBar().getHeight() > 0);
+            view.findBar().field().setText("error");
+            assertEquals(2, view.matches().size());
+            assertEquals(new TerminalView.Match(0, 3, 0, 8), view.matches().get(0));
+            // The window fits twenty columns and a bit: the word begins at the end of one line and ends in the next.
+            int columns = session.read(TerminalScreen::columns);
+            assertTrue(columns > 18 && columns < 23);
+            assertEquals("across the end of a line", new TerminalView.Match(9, 18, 10, 23 - columns), view.matches().get(1));
+            // From the top of what is shown: the one at the bottom, selected for Copy.
+            assertEquals("error", view.selectedText());
+            assertEquals("2 of 2 matches", view.findBar().counterText());
+            assertEquals(0, view.scrolledBack());
+            // The next is the first, which scrolled off: the view goes back to it.
+            view.findBar().field().fireEvent(pressed(KeyCode.ENTER, false, false, false, false));
+            assertEquals("Error", view.selectedText());
+            assertEquals("1 of 2 matches", view.findBar().counterText());
+            assertTrue(view.scrolledBack() > 0);
+            view.findBar().field().fireEvent(pressed(KeyCode.ENTER, true, false, false, false));
+            assertEquals("2 of 2 matches", view.findBar().counterText());
+            // As it is typed, capitals and all.
+            view.findBar().matchCaseToggle().setSelected(true);
+            assertEquals(1, view.matches().size());
+            view.findBar().field().setText("Errors");
+            assertEquals("No matches", view.findBar().counterText());
+            // What the program writes next is looked in too.
+            view.findBar().matchCaseToggle().setSelected(false);
+            view.findBar().field().setText("line 7");
+            assertEquals(1, view.matches().size());
+            session.output("\r\nLINE 7 again");
+            view.drawNow();
+            assertEquals(2, view.matches().size());
+            // The match is drawn in the colour of what is found.
+            view.findBar().field().setText("again");
+            view.drawNow();
+        });
+        JavaFxTestSupport.flush();
+        JavaFxTestSupport.onFx(() -> {
+            // What is typed in the bar is not for the program.
+            List<String> before = connected.asked();
+            view.findBar().field().fireEvent(typed("x"));
+            view.findBar().field().fireEvent(pressed(KeyCode.LEFT, false, false, false, false));
+            assertEquals(before, connected.asked());
+            // Escape closes the bar: no marks, and the keyboard is the terminal's.
+            view.findBar().field().fireEvent(pressed(KeyCode.ESCAPE, false, false, false, false));
+            assertFalse(view.findBar().isVisible());
+            assertTrue(view.matches().isEmpty());
+            assertTrue(view.isFocused());
+        });
+    }
+
+    @Test
+    public void aTitleGivenToTheTerminalReplacesTheOneOfItsProgram() throws Exception {
+        show(20, 4);
+        JavaFxTestSupport.onFx(() -> {
+            session.output(ESC + "]0;vim" + "\u0007");
+            view.drawNow();
+            assertEquals("vim", view.titleProperty().get());
+            view.setTitle("  build  ");
+            assertEquals("build", view.titleProperty().get());
+            session.output(ESC + "]0;top" + "\u0007");
+            view.drawNow();
+            assertEquals("the program does not rename it", "build", view.titleProperty().get());
+            view.setTitle(" ");
+            assertEquals("top", view.titleProperty().get());
+        });
+    }
+
+    private MouseEvent mouse(javafx.event.EventType<MouseEvent> type, double x, double y, int clicks) {
+        return new MouseEvent(type, x, y, x, y, MouseButton.PRIMARY, clicks, false, false, false, false,
+                true, false, false, false, false, false, null);
+    }
+
+    @Test
+    public void twoClicksSelectAWordThreeALineAndTheKeyAllOfIt() throws Exception {
+        show(20, 4);
+        JavaFxTestSupport.onFx(() -> {
+            session.output("old line\r\nopen ~/src/Main.java (now)\r\nlast");
+            view.drawNow();
+            int columns = session.read(TerminalScreen::columns);
+            double w = view.cellWidth();
+            double h = view.cellHeight();
+            // The second line of the screen, in a word that is a path.
+            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 8.5 * w, 1.5 * h, 2));
+            assertEquals("~/src/Main.java", view.selectedText());
+            // A hand that moves between the clicks leaves the word selected.
+            view.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 9.5 * w, 1.5 * h, 2));
+            assertEquals("~/src/Main.java", view.selectedText());
+            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 4.5 * w, 1.5 * h, 2));
+            assertEquals("a blank selects nothing", "", view.selectedText());
+            // Three clicks: the line, with the one it goes on in.
+            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 2.5 * w, 1.5 * h, 3));
+            assertEquals("open ~/src/Main.java (now)", view.selectedText());
+            view.fireEvent(pressed(KeyCode.A, !MAC, !MAC, false, MAC));
+            assertEquals("old line\nopen ~/src/Main.java (now)\nlast", view.selectedText());
+            // A word cut by the end of a line is one word: its end is in the last row.
+            session.output("\r\n" + " ".repeat(columns - 3) + "wrapped");
+            view.drawNow();
+            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 1.5 * w, 3.5 * h, 2));
+            assertEquals("wrapped", view.selectedText());
+            // A bracket is no part of a word, and is selected alone.
+            session.output("\r\n(now)");
+            view.drawNow();
+            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 0.5 * w, 3.5 * h, 2));
+            assertEquals("(", view.selectedText());
+            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 2.5 * w, 3.5 * h, 2));
+            assertEquals("now", view.selectedText());
+        });
+    }
+
+    @Test
+    public void aDragPastTheTopOrTheBottomScrollsAndSelectsWhatComesIntoView() throws Exception {
+        show(20, 4);
+        JavaFxTestSupport.onFx(() -> {
+            StringBuilder output = new StringBuilder("line 0");
+            for (int i = 1; i < 10; i++) {
+                output.append("\r\nline ").append(i);
+            }
+            session.output(output.toString());
+            view.drawNow();
+            double w = view.cellWidth();
+            double h = view.cellHeight();
+            // From the end of the last line, up and out of the view.
+            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 6 * w, 3.5 * h, 1));
+            view.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 0, -1, 1));
+            assertEquals(0, view.scrolledBack());
+            view.scrollWithTheDrag();
+            assertEquals(1, view.scrolledBack());
+            for (int i = 0; i < 20; i++) {
+                view.scrollWithTheDrag();
+            }
+            assertEquals("to the oldest line and no further", 6, view.scrolledBack());
+            assertTrue(view.selectedText().startsWith("line 0\nline 1\n"));
+            assertTrue(view.selectedText().endsWith("line 9"));
+            // Further out, more lines at a time; and back down past the bottom.
+            view.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 0, view.getHeight() + 5 * h, 1));
+            view.scrollWithTheDrag();
+            assertEquals(3, view.scrolledBack());
+            // With the button up nothing scrolls.
+            view.fireEvent(mouse(MouseEvent.MOUSE_RELEASED, 0, view.getHeight() + 5 * h, 1));
+            view.scrollWithTheDrag();
+            assertEquals(3, view.scrolledBack());
+        });
     }
 }

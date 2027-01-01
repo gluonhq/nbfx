@@ -25,6 +25,12 @@ import javafx.scene.input.KeyCode;
  * key held with Control, the escape sequence of an arrow or a function key - which says the
  * modifiers held with it - and Escape before what is typed with Alt. A key that types a
  * character sends nothing here: the character is sent as it is typed.
+ * <p>
+ * The sequences are those of the DEC VT100 and VT220 for the arrows - in the normal and in the
+ * application mode of the cursor keys (DECCKM) - and for the editing and function keys, and
+ * those of xterm ("XTerm Control Sequences", PC-style function keys) for a key held with
+ * modifiers, the modifiers a parameter of the sequence. The control characters are those of
+ * ECMA-48 and ASCII.
  */
 final class KeyEncoder {
 

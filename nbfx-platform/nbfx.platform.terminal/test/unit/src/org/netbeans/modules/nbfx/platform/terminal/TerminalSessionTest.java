@@ -121,6 +121,28 @@ public class TerminalSessionTest {
         assertEquals(List.of(), connected.asked);
     }
 
+    @Test
+    public void clearingForgetsWhatScrolledOffAndLeavesTheLineOfTheCursorFirst() {
+        TerminalSession session = new TerminalSession(20, 4, 50);
+        StringBuilder output = new StringBuilder();
+        for (int i = 0; i < 10; i++) {
+            output.append("line ").append(i).append("\r\n");
+        }
+        session.output(output + "prompt$ ls");
+        assertTrue(session.read(TerminalScreen::scrollbackSize) > 0);
+        long before = session.revision();
+        session.clear();
+        assertNotEquals(before, session.revision());
+        assertEquals(0, (int) session.read(TerminalScreen::scrollbackSize));
+        assertEquals("prompt$ ls\n\n\n\n", session.read(TerminalScreen::text));
+        assertEquals(0, (int) session.read(TerminalScreen::cursorRow));
+        assertEquals(10, (int) session.read(TerminalScreen::cursorColumn));
+        // The screen of a program that took it whole is its own.
+        session.output(ESC + "[?1049h" + ESC + "[2;1H" + "editor");
+        session.clear();
+        assertEquals("editor", session.read(screen -> screen.line(1).text()));
+    }
+
     /** A real shell on a pseudo-terminal: what it writes is drawn, what is typed is read, and its end is told. */
     @Test
     public void aProcessRunsInASession() throws Exception {

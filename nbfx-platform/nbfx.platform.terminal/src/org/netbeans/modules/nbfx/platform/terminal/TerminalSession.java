@@ -32,6 +32,9 @@ import org.netbeans.api.nbfx.execution.ExecutionService;
  * screen to one at a time: every use of it goes through {@link #read} or the methods here.
  * <p>
  * A view asks {@link #revision()} whether there is something new to draw; nothing calls it.
+ * <p>
+ * What is pasted is sent between the two sequences of xterm's bracketed paste (mode 2004) when
+ * the program asked for it.
  */
 public final class TerminalSession {
 
@@ -141,6 +144,24 @@ public final class TerminalSession {
                 emulator.write((screen.isAlternate() ? ESC + "[?1049l" : "") + ESC + "[0m" + ESC + "[?25h");
                 emulator.write((screen.cursorColumn() > 0 ? "\r\n" : "") + message + "\r\n");
             }
+            revision++;
+        }
+    }
+
+    /**
+     * Forgets what scrolled off the top and what is above the line of the cursor, which becomes
+     * the first of the screen: the prompt stays, with what is typed at it. The screen of a
+     * program that took it whole - an editor - is left as it is.
+     */
+    public void clear() {
+        synchronized (lock) {
+            if (screen.isAlternate()) {
+                return;
+            }
+            int row = screen.cursorRow();
+            int column = screen.cursorColumn();
+            emulator.write(ESC + "[3J" + ESC + "[r" + ESC + "[H" + (row > 0 ? ESC + "[" + row + "M" : "")
+                    + ESC + "[1;" + (column + 1) + "H");
             revision++;
         }
     }

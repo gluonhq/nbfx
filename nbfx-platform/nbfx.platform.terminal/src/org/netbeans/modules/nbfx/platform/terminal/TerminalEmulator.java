@@ -33,6 +33,31 @@ import org.netbeans.modules.nbfx.platform.terminal.VtParser.Parameters;
  * The answer is given to the {@code reply} of the emulator, to be written to the program as if
  * typed.
  * <p>
+ * What it follows, and what of each:
+ * <ul>
+ * <li>ECMA-48 (ISO/IEC 6429, ANSI X3.64): the movements of the cursor (CUU, CUD, CUF, CUB, CUP,
+ * HVP, CHA, HPA, HPR, VPA, VPR, CNL, CPL), erasing (ED, EL, ECH), inserting and deleting (ICH,
+ * DCH, IL, DL), scrolling (SU, SD, IND, RI, NEL), tab stops (HTS, TBC, CHT, CBT), a character
+ * repeated (REP), the attributes and colours of text (SGR), insert mode and new line mode (SM,
+ * RM), and the reports (DSR, DA);</li>
+ * <li>the DEC VT100 and VT220, where ECMA-48 says nothing: the wrap at the last column that
+ * waits for the next character, the scrolling region (DECSTBM), the cursor saved and restored
+ * (DECSC, DECRC), the private modes (DECSET, DECRST) - origin, wrap, cursor keys, reverse
+ * video, the cursor shown - the keypad (DECKPAM, DECKPNM), the soft reset (DECSTR) and the full
+ * one (RIS);</li>
+ * <li>ECMA-35 (ISO/IEC 2022) for naming a character set, of which only the DEC special
+ * graphics, the line-drawing characters, are other than Unicode here;</li>
+ * <li>xterm ("XTerm Control Sequences"): the alternate screen (modes 47, 1047, 1049), pasting
+ * in brackets (mode 2004), the 256 colours and their cube, the scrollback erased (ED 3), the
+ * shape of the cursor (DECSCUSR), and the title of the window (OSC 0 and 2);</li>
+ * <li>ITU-T T.416 (ISO/IEC 8613-6) for a colour by its number or by its red, green and blue
+ * (SGR 38 and 48), with colons, and as xterm also takes it, with semicolons;</li>
+ * <li>OSC 8, "Hyperlinks in terminal emulators", the convention of VTE and iTerm2, for
+ * links.</li>
+ * </ul>
+ * It is a part of an xterm and not all of one: no mouse reports, no graphics, and few of the
+ * rarer modes.
+ * <p>
  * Not thread-safe: one thread writes to an emulator, and reads its screen.
  */
 public final class TerminalEmulator {

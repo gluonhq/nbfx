@@ -429,26 +429,93 @@ public class TerminalEmulatorTest {
     @Test
     public void aResizedScreenKeepsItsTextAndGivesLinesToTheScrollbackAndTakesThemBack() {
         write("one\r\ntwo\r\nthree\r\nfour");
-        // Narrower and shorter: the lines are cut, and the top ones scroll off.
+        // Narrower and shorter: a long line goes on in the next, the line of the cursor is cut, and the top ones scroll off.
         screen.resize(3, 2);
-        assertEquals("thr|fou", rows());
-        assertEquals(2, screen.scrollbackSize());
+        assertEquals("ee|fou", rows());
+        assertEquals(3, screen.scrollbackSize());
+        assertTrue(screen.scrollbackLine(2).isWrapped());
         assertCursor(1, 2);
-        // Taller: they come back, as wide as the screen now is.
+        // Wider and taller: the long line is whole again and they come back, as wide as the screen now is.
         screen.resize(6, 5);
-        assertEquals("one|two|thr|fou|", rows());
+        assertEquals("one|two|three|fou|", rows());
         assertEquals(0, screen.scrollbackSize());
+        assertFalse(screen.line(2).isWrapped());
         assertCursor(3, 2);
         assertEquals(6, screen.line(0).columns());
         // Shorter, with blank lines below the cursor: those go first.
         screen.resize(6, 4);
-        assertEquals("one|two|thr|fou", rows());
+        assertEquals("one|two|three|fou", rows());
         assertEquals(0, screen.scrollbackSize());
         // The region is the whole screen, and the new columns have their tab stops.
         size(4, 2);
         screen.resize(20, 2);
         write("\t\t");
         assertCursor(0, 16);
+    }
+
+    /** Narrowed and widened again, a terminal shows what it showed: nothing is cut for good. */
+    @Test
+    public void anotherWidthWrapsTheTextAnewWithItsColours() {
+        size(20, 4);
+        write("short\r\n" + CSI + "31m" + "0123456789abcdefghij" + CSI + "0m" + "KLMNO\r\n$ ls");
+        assertEquals("short|0123456789abcdefghij|KLMNO|$ ls", rows());
+        assertTrue("a line as long as the terminal is wide goes on in the next", screen.line(1).isWrapped());
+        screen.resize(8, 4);
+        // Six lines now: the last four are the screen, the cursor where it was in its line.
+        assertEquals("89abcdef|ghijKLMN|O|$ ls", rows());
+        assertEquals(List.of("short", "01234567"), screen.scrollback().stream().map(TerminalLine::text).toList());
+        assertCursor(3, 4);
+        assertEquals("the colour goes with its text", CellStyle.indexed(1), screen.line(0).foreground(0));
+        assertEquals(CellStyle.indexed(1), screen.line(1).foreground(3));
+        assertEquals(CellStyle.DEFAULT_COLOR, screen.line(1).foreground(4));
+        screen.resize(20, 4);
+        assertEquals("short|0123456789abcdefghij|KLMNO|$ ls", rows());
+        assertEquals(0, screen.scrollbackSize());
+        assertCursor(3, 4);
+        // Wide enough for the long line: it is one line, and no longer goes on.
+        screen.resize(30, 4);
+        assertEquals("short|0123456789abcdefghijKLMNO|$ ls|", rows());
+        assertFalse(screen.line(1).isWrapped());
+        assertCursor(2, 4);
+        // What is typed next is where the cursor is.
+        write("h");
+        assertEquals("$ lsh", screen.line(2).text());
+    }
+
+    @Test
+    public void aWideCharacterIsNotCutByTheNewWidth() {
+        size(10, 3);
+        write("ab\u4E2D\u6587cd\r\n$");
+        screen.resize(3, 3);
+        // The wide character that does not fit at the end of a line starts the next.
+        assertEquals("\u6587c|d|$", rows());
+        assertEquals(List.of("ab", "\u4E2D"), screen.scrollback().stream().map(TerminalLine::text).toList());
+        screen.resize(10, 3);
+        assertEquals("ab\u4E2D\u6587cd|$|", rows());
+        assertCursor(1, 1);
+    }
+
+    /**
+     * The line of the cursor keeps its rows: a shell draws its prompt again at the new size from
+     * as many rows up as the prompt had, and would erase what is above it were they fewer.
+     */
+    @Test
+    public void theLineOfTheCursorIsCutOrWidenedAndNotWrappedAnew() {
+        size(8, 4);
+        write("output\r\nprompt-that-is-long");
+        assertEquals("output|prompt-t|hat-is-l|ong", rows());
+        assertCursor(3, 3);
+        screen.resize(30, 4);
+        // Three rows still, as the shell left them.
+        assertEquals("output|prompt-t|hat-is-l|ong", rows());
+        assertCursor(3, 3);
+        // The shell goes up to where its prompt began, erases from there and draws it again.
+        write(CSI + "2A\r" + CSI + "J" + "prompt-that-is-long");
+        assertEquals("output|prompt-that-is-long||", rows());
+        // Narrower: the prompt is cut in its row, and the shell draws it again from there.
+        screen.resize(10, 4);
+        assertEquals("output|prompt-tha||", rows());
+        assertCursor(1, 9);
     }
 
     @Test

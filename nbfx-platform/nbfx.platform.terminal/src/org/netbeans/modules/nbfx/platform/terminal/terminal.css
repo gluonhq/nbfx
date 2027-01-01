@@ -43,6 +43,7 @@
 .terminal-view > .terminal-color-foreground { -fx-background-color: -nbfx-output-text; }
 .terminal-view > .terminal-color-background { -fx-background-color: -nbfx-editor-bg; }
 .terminal-view > .terminal-color-selection { -fx-background-color: -nbfx-editor-selection; }
+.terminal-view > .terminal-color-match { -fx-background-color: -nbfx-editor-search-match; }
 
 /* The view: its terminals on the canvas, beside their tool bar, as the Output view. */
 .terminal-pane {
@@ -164,4 +165,74 @@
 
 .terminal-view > .scroll-bar:vertical:pressed > .thumb {
     -fx-background-color: transparent, -nbfx-thumb-pressed;
+}
+
+/* The find bar under a terminal: the one of the consoles of the Output view. */
+.terminal-view > .terminal-find-bar {
+    -fx-background-color: -nbfx-track;
+    -fx-border-color: -nbfx-editor-bar-border transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+    -fx-padding: 2 2 2 6;
+    -fx-spacing: 2;
+}
+
+.terminal-view > .terminal-find-bar > .find-label {
+    -fx-font-size: 0.9em;
+    -fx-text-fill: -nbfx-editor-text;
+    -fx-padding: 0 4 0 0;
+}
+
+.terminal-view > .terminal-find-bar:not-found > .find-field {
+    -fx-text-fill: -nbfx-editor-text-error;
+}
+
+.terminal-view > .terminal-find-bar > .find-tool-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 3;
+    -fx-padding: 2;
+}
+
+.terminal-view > .terminal-find-bar > .find-tool-button:hover {
+    -fx-background-color: -nbfx-hover;
+}
+
+.terminal-view > .terminal-find-bar > .find-tool-button:armed,
+.terminal-view > .terminal-find-bar > .find-tool-button:selected {
+    -fx-background-color: -nbfx-pressed;
+}
+
+.terminal-view > .terminal-find-bar > .find-tool-button:selected:hover {
+    -fx-background-color: -nbfx-editor-button-selected-hover;
+}
+
+.terminal-view > .terminal-find-bar > .separator {
+    -fx-padding: 0 3 0 3;
+}
+
+.terminal-view > .terminal-find-bar > .find-counter {
+    -fx-font-size: 0.85em;
+    -fx-text-fill: -nbfx-text-muted;
+    -fx-padding: 0 4 0 8;
+}
+
+.terminal-view > .terminal-find-bar:not-found > .find-counter {
+    -fx-text-fill: -nbfx-editor-text-error;
+}
+
+.terminal-view > .terminal-find-bar > .find-close {
+    -fx-background-color: transparent;
+    -fx-background-radius: 3;
+    -fx-font-size: 0.9em;
+    -fx-text-fill: -nbfx-text-muted;
+    -fx-padding: 1 5 1 5;
+}
+
+.terminal-view > .terminal-find-bar > .find-close:hover {
+    -fx-background-color: -nbfx-danger-soft;
+    -fx-text-fill: -nbfx-on-accent;
+}
+
+.terminal-view > .terminal-find-bar > .find-close:armed {
+    -fx-background-color: -nbfx-danger-pressed;
+    -fx-text-fill: -nbfx-on-accent;
 }
