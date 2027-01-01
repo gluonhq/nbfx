@@ -257,6 +257,7 @@ public final class TerminalScreen {
     private boolean reverseVideo;
     private int cursorShape;
     private String title = "";
+    private String workingDirectory = "";
     private long revision;
 
     /**
@@ -404,6 +405,14 @@ public final class TerminalScreen {
     /** The title a program gave the window; empty when it gave none. */
     public String title() {
         return title;
+    }
+
+    /**
+     * The folder its shell said it is in (OSC 7), as it said it: a {@code file} address with the
+     * name of its machine, which need not be this one. Empty when it said none.
+     */
+    public String workingDirectory() {
+        return workingDirectory;
     }
 
     /** Where the link {@code index} of a cell leads, see {@link TerminalLine#link}; {@code null} for 0 or an index there is none of. */
@@ -949,6 +958,10 @@ public final class TerminalScreen {
     void setTitle(String title) {
         this.title = title;
         revision++;
+    }
+
+    void setWorkingDirectory(String workingDirectory) {
+        this.workingDirectory = workingDirectory;
     }
 
     /**

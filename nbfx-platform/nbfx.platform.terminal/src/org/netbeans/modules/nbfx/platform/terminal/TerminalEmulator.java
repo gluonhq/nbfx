@@ -51,6 +51,7 @@ import org.netbeans.modules.nbfx.platform.terminal.VtParser.Parameters;
  * in brackets (mode 2004), the mouse reported (modes 9, 1000, 1002, 1003 and 1006), the focus
  * reported (1004), the wheel as arrows on the alternate screen (1007), the 256 colours and their cube, the scrollback erased (ED 3), the
  * shape of the cursor (DECSCUSR), and the title of the window (OSC 0 and 2);</li>
+ * <li>OSC 7, the convention of Terminal of macOS and of VTE, for the folder a shell is in;</li>
  * <li>ITU-T T.416 (ISO/IEC 8613-6) for a colour by its number or by its red, green and blue
  * (SGR 38 and 48), with colons, and as xterm also takes it, with semicolons;</li>
  * <li>OSC 8, "Hyperlinks in terminal emulators", the convention of VTE and iTerm2, for
@@ -405,6 +406,7 @@ public final class TerminalEmulator {
             String value = text.substring(separator + 1);
             switch (what) {
                 case "0", "2" -> screen.setTitle(value);
+                case "7" -> screen.setWorkingDirectory(value);
                 case "8" -> {
                     // Parameters, a semicolon, and where the link leads: nothing to end it.
                     int uri = value.indexOf(';');
