@@ -109,4 +109,19 @@ public class ProgramsTest {
 
         assertEquals(List.of("ant", "jar"), Programs.resolve(List.of("ant", "jar"), project, List.of(), EXTENSIONS));
     }
+
+    /** An entry of the path may be in quotes, as those with a space or a separator in them are written. */
+    @Test
+    public void theQuotesOfAnEntryOfThePathAreNoPartOfItsName() throws Exception {
+        Path tools = Files.createDirectories(temp.newFolder("program files").toPath().resolve("ant;1.10"));
+        Path plain = temp.newFolder("plain").toPath();
+        Path ant = Files.writeString(tools.resolve("ant.bat"), "@echo off\n");
+
+        List<Path> folders = Programs.folders(" ;\"" + tools + "\";; " + plain + " ;\"" + plain.getParent() + "\"" + "/plain", ';');
+        assertEquals(List.of(tools, plain, plain), folders);
+        assertEquals(List.of(ant.toString()), Programs.resolve(List.of("ant"), plain, folders, EXTENSIONS));
+        assertEquals("quotes never closed take the rest", List.of(tools), Programs.folders("\"" + tools, ';'));
+        assertEquals(List.of(), Programs.folders(null, ';'));
+        assertEquals(List.of(), Programs.folders("\"\";;", ';'));
+    }
 }

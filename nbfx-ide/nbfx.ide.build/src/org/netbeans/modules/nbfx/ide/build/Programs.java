@@ -33,7 +33,10 @@ import java.util.Map;
  * {@code mvn} and {@code gradle} are {@code ant.bat}, {@code mvn.cmd} and {@code gradle.bat},
  * which a command prompt finds by the extensions of {@code PATHEXT} and a process does not. Nor
  * is the {@code mvnw} of a project a program there, while the {@code mvnw.cmd} beside it is.
- * So the program is looked for as a command prompt would, and named by its file.
+ * So the program is looked for as a command prompt would, and named by its file - but for one
+ * thing, on purpose: a bare name is looked for in the folders of {@code PATH} only, and not in
+ * the folder of the project first, as a command prompt does in the folder it is in. A project
+ * is no place to take a program from by its name alone.
  */
 final class Programs {
 
@@ -53,18 +56,38 @@ final class Programs {
         }
         String path = variable(step.environment(), "PATH");
         String extensions = variable(step.environment(), "PATHEXT");
+        return resolve(step.commandLine(), step.directory(), folders(path, ';'),
+                List.of((extensions == null || extensions.isBlank() ? EXTENSIONS : extensions).split(";")));
+    }
+
+    /**
+     * The folders of {@code path}, a {@code PATH} with {@code separator} between its entries,
+     * in their order. An entry may be written in quotes there, all of it or a part, and the
+     * quotes are no part of its name; between them a separator is one more character of it.
+     */
+    static List<Path> folders(String path, char separator) {
         List<Path> folders = new ArrayList<>();
-        for (String folder : (path == null ? "" : path).split(File.pathSeparator)) {
-            try {
-                if (!folder.isBlank()) {
-                    folders.add(Path.of(folder.strip()));
+        StringBuilder entry = new StringBuilder();
+        boolean quoted = false;
+        String all = path == null ? "" : path;
+        for (int i = 0; i <= all.length(); i++) {
+            char c = i < all.length() ? all.charAt(i) : separator;
+            if (c == '"' && i < all.length()) {
+                quoted = !quoted;
+            } else if (c == separator && (!quoted || i == all.length())) {
+                try {
+                    if (!entry.toString().isBlank()) {
+                        folders.add(Path.of(entry.toString().strip()));
+                    }
+                } catch (InvalidPathException ex) {
+                    // Not a folder to look in.
                 }
-            } catch (InvalidPathException ex) {
-                // Not a folder to look in.
+                entry.setLength(0);
+            } else {
+                entry.append(c);
             }
         }
-        return resolve(step.commandLine(), step.directory(), folders,
-                List.of((extensions == null || extensions.isBlank() ? EXTENSIONS : extensions).split(";")));
+        return folders;
     }
 
     /** A variable as the process will have it: of the step, or else of the IDE; its name in any case. */
