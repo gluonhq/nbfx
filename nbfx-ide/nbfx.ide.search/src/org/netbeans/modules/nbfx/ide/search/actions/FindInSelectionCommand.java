@@ -88,6 +88,8 @@ final class FindInSelectionCommand {
                 });
         // With the other commands of the files of a tree.
         command.setCategory(NbBundle.getMessage(FindInSelectionCommand.class, "CTL_FileCategory"));
+        // Run by the keys of Find while a tree has the focus.
+        command.setShortcutOwner(ActionIds.FIND);
         return command;
     }
 

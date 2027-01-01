@@ -18,6 +18,10 @@
  */
 package org.netbeans.modules.nbfx.platform.shell;
 
+import org.netbeans.api.nbfx.actions.KeyMap;
+import javafx.scene.input.KeyCombination;
+import javafx.application.Platform;
+import java.util.WeakHashMap;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
@@ -64,11 +68,36 @@ public final class ShellMenuBar {
     private final Map<FileObject, MenuModel> models = new IdentityHashMap<>();
     private final Map<FileObject, Menu> menus = new IdentityHashMap<>();
     private final MenuBar menuBar;
+    /** The items of commands, each to have the keys the key map has for its command. */
+    private final Map<MenuItem, Command> keyed = new WeakHashMap<>();
+    private final KeyMap keyMap;
+    /** Told when the keys of a command are set, as in the options: the items then have them. */
+    private final Runnable keysChanged = () -> {
+        if (Platform.isFxApplicationThread()) {
+            giveKeys();
+        } else {
+            Platform.runLater(this::giveKeys);
+        }
+    };
 
     public ShellMenuBar(ShellContext context) {
         this.context = context;
         this.profile = context.profile();
+        this.keyMap = context.lookup().lookup(KeyMap.class);
         this.menuBar = build();
+        if (keyMap != null) {
+            keyMap.addChangeListener(keysChanged);
+        }
+    }
+
+    /** The keys of {@code command}: those the user gave it in the key map, none when they were removed there, or else its own. */
+    private KeyCombination keysOf(Command command) {
+        return keyMap == null ? command.getAccelerator()
+                : keyMap.accelerator(command.getId(), command.getAccelerator());
+    }
+
+    private void giveKeys() {
+        keyed.forEach((item, command) -> item.setAccelerator(keysOf(command)));
     }
 
     /** The built menu bar. */
@@ -78,6 +107,10 @@ public final class ShellMenuBar {
 
     /** Disposes the dynamic sections created for this bar. */
     public void dispose() {
+        if (keyMap != null) {
+            keyMap.removeChangeListener(keysChanged);
+        }
+        keyed.clear();
         for (MenuModel model : models.values()) {
             for (DynamicEntry entry : model.dynamic()) {
                 if (entry.content() != null) {
@@ -288,9 +321,9 @@ public final class ShellMenuBar {
         if (selected == null) {
             item.setOnAction(event -> command.run());
         }
-        if (command.getAccelerator() != null) {
-            item.setAccelerator(command.getAccelerator());
-        }
+        // The keys the user set in the options, and not those of the command alone.
+        item.setAccelerator(keysOf(command));
+        keyed.put(item, command);
         return item;
     }
 

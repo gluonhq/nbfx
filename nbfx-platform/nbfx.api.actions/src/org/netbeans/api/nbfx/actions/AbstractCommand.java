@@ -37,6 +37,7 @@ public abstract class AbstractCommand implements Command {
     private final KeyCombination accelerator;
     private final ReadOnlyBooleanWrapper disabled;
     private String category;
+    private String shortcutOwner;
 
     /**
      * Creates a command that starts disabled ({@code disabled == true}). Suitable for
@@ -85,6 +86,22 @@ public abstract class AbstractCommand implements Command {
      */
     public final void setCategory(String category) {
         this.category = category;
+    }
+
+    @Override
+    public String getShortcutOwner() {
+        return shortcutOwner;
+    }
+
+    /**
+     * Says that this command is run by the keys of another, in its place where it applies,
+     * and has none of its own.
+     *
+     * @param commandId the id of the command it stands for, or {@code null}
+     * @since 2.13
+     */
+    public final void setShortcutOwner(String commandId) {
+        this.shortcutOwner = commandId;
     }
 
     @Override

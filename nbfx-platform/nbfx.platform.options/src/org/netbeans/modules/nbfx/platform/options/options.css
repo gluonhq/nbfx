@@ -75,3 +75,8 @@
 .options-window .options-problem {
     -fx-text-fill: -nbfx-danger;
 }
+
+/* What is said beside a control, and is no problem. */
+.options-window .options-note {
+    -fx-text-fill: -nbfx-text-faint;
+}

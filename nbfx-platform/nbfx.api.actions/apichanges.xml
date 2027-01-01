@@ -26,6 +26,26 @@
         <apidef name="netbeansfx_actions">NetBeansFX Actions API</apidef>
     </apidefs>
     <changes>
+        <change id="keymap.listener">
+            <api name="netbeansfx_actions"/>
+            <summary>A change of the key map is told, so that the menus have the keys as they are set.</summary>
+            <version major="2" minor="13"/>
+            <date day="1" month="1" year="2027"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>KeyMap.addChangeListener</code> and <code>removeChangeListener</code>,
+                with defaults that do nothing. The menu bar of the shell listens, and gives its
+                items the accelerators of the key map as the options set them; it gave them
+                those of the commands alone, so a key set in the options was kept and never used.
+                Adds <code>Command.getShortcutOwner</code> and
+                <code>AbstractCommand.setShortcutOwner</code>: a command that is run by the keys
+                of another, in its place, says so, and is not given keys of its own in the Keymap.
+            </description>
+            <class package="org.netbeans.api.nbfx.actions" name="KeyMap"/>
+            <class package="org.netbeans.api.nbfx.actions" name="Command"/>
+            <class package="org.netbeans.api.nbfx.actions" name="AbstractCommand"/>
+        </change>
         <change id="command.categories">
             <api name="netbeansfx_actions"/>
             <summary>What a command is listed under is told in one place, and a command can be given its category.</summary>

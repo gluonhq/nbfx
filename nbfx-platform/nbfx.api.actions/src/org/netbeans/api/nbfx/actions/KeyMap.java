@@ -48,4 +48,24 @@ public interface KeyMap {
 
     /** The user's overrides, action id to accelerator (a {@code null} value means "removed"). */
     Map<String, KeyCombination> overrides();
+
+    /**
+     * Adds what is told when the accelerator of a command is set or reset: what shows the
+     * accelerators, or takes the keys, as a menu bar, then reads them again. It is told on the
+     * thread that changed the key map, and held strongly until it is removed.
+     *
+     * @param listener what is told
+     * @since 2.13
+     */
+    default void addChangeListener(Runnable listener) {
+    }
+
+    /**
+     * Removes what {@link #addChangeListener} added.
+     *
+     * @param listener what was told
+     * @since 2.13
+     */
+    default void removeChangeListener(Runnable listener) {
+    }
 }

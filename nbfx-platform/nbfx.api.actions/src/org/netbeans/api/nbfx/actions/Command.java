@@ -115,6 +115,19 @@ public interface Command {
     }
 
     /**
+     * The id of the command whose keys run this one, for a command that has no keys of its
+     * own: it is run in the place of that command where it applies, as the Copy of the files
+     * of a tree is run by the keys of Copy while a tree has the focus. Such a command is not
+     * given keys where the user sets them: they are set for the one it stands for.
+     *
+     * @return the id of the command it stands for, or {@code null}, the default, for one that has its own keys
+     * @since 2.13
+     */
+    default String getShortcutOwner() {
+        return null;
+    }
+
+    /**
      * Executes the command. Implementations must not fail silently: any error is surfaced to
      * the user. Invoked on the JavaFX Application Thread.
      */
