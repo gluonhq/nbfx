@@ -22,17 +22,16 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntConsumer;
 import org.junit.Test;
+import org.netbeans.api.nbfx.execution.ExecutionHandle;
 import org.netbeans.modules.nbfx.project.ui.api.BuildOutput;
 
 /**
@@ -117,56 +116,34 @@ public class ProcessRunnerTest {
         control.end();
     }
 
-    /** A process that takes what is written to it, when it is let to. */
-    private static final class Reader extends Process {
+    /** A running process that keeps what it is asked. */
+    private static final class Running implements ExecutionHandle {
 
-        final ByteArrayOutputStream read = new ByteArrayOutputStream();
-        final CountDownLatch reading = new CountDownLatch(1);
-        final CountDownLatch asked = new CountDownLatch(1);
-        volatile boolean closed;
+        final List<String> asked = new ArrayList<>();
 
         @Override
-        public OutputStream getOutputStream() {
-            return new OutputStream() {
-                @Override
-                public void write(int b) throws IOException {
-                    write(new byte[] {(byte) b}, 0, 1);
-                }
-
-                @Override
-                public void write(byte[] bytes, int offset, int length) throws IOException {
-                    asked.countDown();
-                    try {
-                        reading.await();
-                    } catch (InterruptedException ex) {
-                        throw new IOException(ex);
-                    }
-                    synchronized (read) {
-                        read.write(bytes, offset, length);
-                    }
-                }
-
-                @Override
-                public void close() {
-                    closed = true;
-                }
-            };
-        }
-
-        String text() {
-            synchronized (read) {
-                return read.toString(StandardCharsets.UTF_8);
-            }
+        public long pid() {
+            return 1;
         }
 
         @Override
-        public InputStream getInputStream() {
-            return InputStream.nullInputStream();
+        public boolean isRunning() {
+            return true;
         }
 
         @Override
-        public InputStream getErrorStream() {
-            return InputStream.nullInputStream();
+        public void write(String text) {
+            asked.add("write " + text);
+        }
+
+        @Override
+        public void closeInput() {
+            asked.add("close");
+        }
+
+        @Override
+        public void stop() {
+            asked.add("stop");
         }
 
         @Override
@@ -175,30 +152,25 @@ public class ProcessRunnerTest {
         }
 
         @Override
-        public int exitValue() {
-            return 0;
-        }
-
-        @Override
-        public void destroy() {
+        public void onExit(IntConsumer listener) {
         }
     }
 
     /**
-     * What is typed for a step of a build is that step's: when it ends before reading it, what
-     * waits to be written, and the end of the input, are lost, and not given to the next step.
+     * What is typed for a step of a build is that step's: it goes to the process running as it
+     * is typed, and between two steps to no one. What a step that ended did not read is lost
+     * with it, as the execution service gives up what waits for a process that ended.
      */
     @Test
-    public void whatWaitsForAProcessIsNotWrittenToTheNext() throws Exception {
+    public void whatIsWrittenIsForTheProcessRunningThen() {
         ProcessRunner.Control control = new ProcessRunner.Control();
-        Reader first = new Reader();
-        Reader second = new Reader();
-        second.reading.countDown();
+        Running first = new Running();
+        Running second = new Running();
 
+        // Before the first step there is no one to write to, nor to stop.
+        control.write("too early\n");
+        control.end();
         control.running(first);
-        // The first step is not reading: this waits in its input, and the rest behind it.
-        control.write("taken\n");
-        assertTrue(first.asked.await(20, TimeUnit.SECONDS));
         control.write("for the first\n");
         control.end();
         // Between the two steps there is no one to write to.
@@ -206,24 +178,54 @@ public class ProcessRunnerTest {
         control.write("for no one\n");
         control.end();
         control.running(second);
-        first.reading.countDown();
-
         control.write("for the second\n");
-        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
-        while (second.text().isEmpty() && System.nanoTime() < until) {
-            Thread.sleep(10);
-        }
-        assertEquals("for the second\n", second.text());
-        assertFalse("the end of the input of the first step is not the second's", second.closed);
-        assertEquals("taken\n", first.text());
-        assertFalse(first.closed);
+        assertFalse(control.isStopped());
+        control.stop();
 
-        control.end();
-        until = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
-        while (!second.closed && System.nanoTime() < until) {
-            Thread.sleep(10);
-        }
-        assertTrue(second.closed);
+        assertEquals(List.of("write for the first\n", "close"), first.asked);
+        assertEquals(List.of("write for the second\n", "stop"), second.asked);
+        assertTrue(control.isStopped());
+    }
+
+    /** A run that is stopped goes no further: the running step is ended, and the next is not started. */
+    @Test
+    public void aStoppedRunDoesNotStartItsNextStep() throws Exception {
+        assumeShell();
+        Output output = new Output();
+        ProcessRunner.Control control = new ProcessRunner.Control();
+        CountDownLatch finished = new CountDownLatch(1);
+        Path dir = Path.of(System.getProperty("java.io.tmpdir"));
+        ProcessRunner.run(() -> List.of(
+                new BuildProcess(List.of("/bin/sh", "-c", "echo first; sleep 600 & wait"), dir),
+                new BuildProcess(List.of("/bin/sh", "-c", "echo second"), dir)),
+                output, line -> BuildOutput.Kind.NORMAL, control, finished::countDown);
+        assertTrue(output.awaitText("\nfirst\n"));
+        control.stop();
+        assertTrue(finished.await(20, TimeUnit.SECONDS));
+        assertFalse(output.text(), output.text().contains("second"));
+        assertTrue(output.text(), output.text().contains("\n[exit "));
+    }
+
+    /** The environment and the errors of a step, and a step that cannot start. */
+    @Test
+    public void aStepHasItsEnvironmentItsErrorsAndItsFailureToStart() throws Exception {
+        assumeShell();
+        Output output = new Output();
+        CountDownLatch finished = new CountDownLatch(1);
+        Path dir = Path.of(System.getProperty("java.io.tmpdir"));
+        ProcessRunner.run(() -> List.of(
+                new BuildProcess(List.of("/bin/sh", "-c", "echo \"$NBFX_RUN_TEST\"; echo oops >&2"), dir,
+                        Map.of("NBFX_RUN_TEST", "set")),
+                new BuildProcess(List.of(dir.resolve("nbfx-no-such-executable").toString()), dir),
+                new BuildProcess(List.of("/bin/sh", "-c", "echo never"), dir)),
+                output, line -> BuildOutput.Kind.NORMAL, new ProcessRunner.Control(), finished::countDown);
+        assertTrue(finished.await(20, TimeUnit.SECONDS));
+        String text = output.text();
+        assertTrue(text, text.contains("\nset\n"));
+        assertTrue(text, text.contains("oops\n"));
+        assertTrue(text, text.contains("\n[exit 0]\n"));
+        assertTrue(text, text.contains("\n[failed to start: "));
+        assertFalse(text, text.contains("never\n"));
     }
 
     @Test
