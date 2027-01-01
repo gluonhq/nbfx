@@ -128,6 +128,36 @@ public class PtyExecutionTest {
         assertFalse("a terminal is one stream", output.hadErrors());
     }
 
+    /**
+     * Also a program that never opens its terminal again has it as its controlling one: a shell
+     * such as zsh needs it for its jobs, and without it the interrupt key interrupts nothing.
+     * Another process asks the system which terminal the program has.
+     */
+    @Test
+    public void aProgramThatOpensNothingHasTheTerminalAsItsControllingOne() throws Exception {
+        Output output = new Output();
+        ExecutionHandle handle = service.start(ExecutionDescriptor.of(List.of("sleep", "30"), DIR).withPty(80, 24), output);
+        try {
+            // The program has it from its start, which another process may ask about a moment early.
+            String terminal = "";
+            long until = System.nanoTime() + 10_000_000_000L;
+            do {
+                Process ps = new ProcessBuilder("ps", "-o", "tty=", "-p", Long.toString(handle.pid()))
+                        .redirectErrorStream(true).start();
+                terminal = new String(ps.getInputStream().readAllBytes()).strip();
+                assertEquals(0, ps.waitFor());
+                if (!terminal.isEmpty() && !terminal.startsWith("?")) {
+                    break;
+                }
+                Thread.sleep(50);
+            } while (System.nanoTime() < until);
+            assertFalse("the terminal of the program: " + terminal, terminal.isEmpty() || terminal.startsWith("?"));
+        } finally {
+            handle.stop();
+        }
+        exit(handle);
+    }
+
     @Test
     public void theTerminalHasTheSizeAskedAndTheSizeItIsResizedTo() throws Exception {
         Output output = new Output();

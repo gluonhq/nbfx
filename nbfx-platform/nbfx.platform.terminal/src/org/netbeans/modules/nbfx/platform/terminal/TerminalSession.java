@@ -1,0 +1,227 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+package org.netbeans.modules.nbfx.platform.terminal;
+
+import java.io.IOException;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import org.netbeans.api.nbfx.execution.ExecutionDescriptor;
+import org.netbeans.api.nbfx.execution.ExecutionHandle;
+import org.netbeans.api.nbfx.execution.ExecutionService;
+
+/**
+ * A terminal with what runs in it: a screen, the emulator that writes on it what the program
+ * writes, and the connection that takes what is typed to the program. What the program writes
+ * comes on a thread of its own and the screen is drawn on another, so the session keeps the
+ * screen to one at a time: every use of it goes through {@link #read} or the methods here.
+ * <p>
+ * A view asks {@link #revision()} whether there is something new to draw; nothing calls it.
+ */
+public final class TerminalSession {
+
+    /** Where what is typed goes, and what follows the size of the terminal. */
+    public interface Connection {
+
+        /** Takes {@code text}, what was typed or what the terminal answers. It does not wait. */
+        void write(String text);
+
+        /** The terminal is now {@code columns} by {@code rows}. */
+        void resize(int columns, int rows);
+
+        /** The terminal is closed: what runs in it is to end. */
+        void close();
+    }
+
+    private static final Connection NONE = new Connection() {
+        @Override
+        public void write(String text) {
+        }
+
+        @Override
+        public void resize(int columns, int rows) {
+        }
+
+        @Override
+        public void close() {
+        }
+    };
+
+    private static final String ESC = "\u001B";
+
+    private final Object lock = new Object();
+    private final TerminalScreen screen;
+    private final TerminalEmulator emulator;
+    private Connection connection = NONE;
+    /** Counts what happened to the screen; only changed under the lock. */
+    private volatile long revision;
+    private volatile boolean ended;
+    private volatile Runnable bell = () -> { };
+
+    /** A session of {@code columns} by {@code rows} with nothing running in it yet, see {@link #attach}. */
+    public TerminalSession(int columns, int rows, int scrollbackLimit) {
+        screen = new TerminalScreen(columns, rows, scrollbackLimit);
+        emulator = new TerminalEmulator(screen, reply -> connection.write(reply));
+        emulator.setBell(() -> bell.run());
+    }
+
+    /**
+     * Starts the process of {@code descriptor} on a pseudo-terminal of {@code columns} by
+     * {@code rows}, in a new session that shows it. When the process ends, the session says so
+     * on its screen and {@linkplain #isEnded() has ended}.
+     *
+     * @param ended what the screen says then, given the exit value; {@code null} to say nothing
+     * @throws IOException when the process cannot be started, or the service has no pseudo-terminals
+     */
+    public static TerminalSession start(ExecutionService service, ExecutionDescriptor descriptor, int columns, int rows,
+            int scrollbackLimit, Function<Integer, String> ended) throws IOException {
+        TerminalSession session = new TerminalSession(columns, rows, scrollbackLimit);
+        ExecutionHandle process;
+        // What the process writes waits here until it can be answered.
+        synchronized (session.lock) {
+            process = service.start(descriptor.withPty(columns, rows), session::output);
+            session.connection = new Connection() {
+                @Override
+                public void write(String text) {
+                    process.write(text);
+                }
+
+                @Override
+                public void resize(int columns, int rows) {
+                    process.resize(columns, rows);
+                }
+
+                @Override
+                public void close() {
+                    process.stop();
+                }
+            };
+        }
+        process.onExit(exit -> session.ended(ended == null ? null : ended.apply(exit)));
+        return session;
+    }
+
+    /** What is typed goes to {@code connection} from now on, and the size of the terminal too. */
+    public void attach(Connection connection) {
+        synchronized (lock) {
+            this.connection = connection == null ? NONE : connection;
+        }
+    }
+
+    /** Takes {@code text}, the next of what the program wrote. Called on the thread that reads the program. */
+    public void output(String text) {
+        synchronized (lock) {
+            emulator.write(text);
+            revision++;
+        }
+    }
+
+    /** What ran in the terminal has ended: nothing typed goes anywhere, and the screen says {@code message}, if any, on a line of its own. */
+    public void ended(String message) {
+        synchronized (lock) {
+            connection = NONE;
+            ended = true;
+            if (message != null) {
+                // Out of whatever the program left the terminal in.
+                emulator.write((screen.isAlternate() ? ESC + "[?1049l" : "") + ESC + "[0m" + ESC + "[?25h");
+                emulator.write((screen.cursorColumn() > 0 ? "\r\n" : "") + message + "\r\n");
+            }
+            revision++;
+        }
+    }
+
+    /** Whether what ran in the terminal has ended. */
+    public boolean isEnded() {
+        return ended;
+    }
+
+    /** Does {@code reader} with the screen, which nothing changes meanwhile, and gives what it gives. */
+    public <T> T read(Function<TerminalScreen, T> reader) {
+        synchronized (lock) {
+            return reader.apply(screen);
+        }
+    }
+
+    /** A number that is another when there is something new to draw. It can be asked from any thread. */
+    public long revision() {
+        return revision;
+    }
+
+    /** What rings when the program rings the bell, on the thread that reads the program. */
+    public void setBell(Runnable bell) {
+        this.bell = bell == null ? () -> { } : bell;
+    }
+
+    /** Sends {@code text} to the program as typed: the characters of keys, or their sequences. */
+    public void type(String text) {
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+        Connection to;
+        synchronized (lock) {
+            to = connection;
+        }
+        to.write(text);
+    }
+
+    /**
+     * Sends {@code text} to the program as pasted: its line breaks as Enter, and between the
+     * marks that tell it from what is typed when the program asked for them - a shell then
+     * does not run the lines of what is pasted one by one.
+     */
+    public void paste(String text) {
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+        String lines = text.replace("\r\n", "\r").replace('\n', '\r');
+        boolean bracketed;
+        Connection to;
+        synchronized (lock) {
+            bracketed = screen.isBracketedPaste();
+            to = connection;
+        }
+        // A paste cannot end itself: the mark that ends one is taken out of it.
+        to.write(bracketed ? ESC + "[200~" + lines.replace(ESC + "[201~", "") + ESC + "[201~" : lines);
+    }
+
+    /** Makes the terminal {@code columns} by {@code rows}, and tells the program. */
+    public void resize(int columns, int rows) {
+        if (columns <= 0 || rows <= 0) {
+            return;
+        }
+        Connection to;
+        synchronized (lock) {
+            if (columns == screen.columns() && rows == screen.rows()) {
+                return;
+            }
+            screen.resize(columns, rows);
+            revision++;
+            to = connection;
+        }
+        to.resize(columns, rows);
+    }
+
+    /** Closes the terminal: what runs in it is asked to end. */
+    public void close() {
+        Connection to;
+        synchronized (lock) {
+            to = connection;
+        }
+        to.close();
+    }
+}

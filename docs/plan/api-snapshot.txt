@@ -16,6 +16,7 @@
 # nbfx-platform/nbfx.api.resources
 # nbfx-platform/nbfx.api.shell
 # nbfx-platform/nbfx.api.status
+# nbfx-platform/nbfx.api.terminal
 # nbfx-platform/nbfx.api.theme
 # nbfx-platform/nbfx.api.views
 # nbfx-platform/nbfx.api.wizard
@@ -268,6 +269,7 @@ org.netbeans.api.nbfx.status.StatusElementRegistry
 org.netbeans.api.nbfx.status.StatusElementSpec
 org.netbeans.api.nbfx.status.StatusMessageService
 org.netbeans.api.nbfx.status.StatusRegistration
+org.netbeans.api.nbfx.terminal.TerminalService
 org.netbeans.api.nbfx.theme.HostTheme
 org.netbeans.api.nbfx.theme.Theme
 org.netbeans.api.nbfx.theme.ThemeManager

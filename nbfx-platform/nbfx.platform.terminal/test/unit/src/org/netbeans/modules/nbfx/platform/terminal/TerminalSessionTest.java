@@ -1,0 +1,155 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+package org.netbeans.modules.nbfx.platform.terminal;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.Test;
+import org.netbeans.api.nbfx.execution.ExecutionDescriptor;
+import org.netbeans.api.nbfx.execution.ExecutionService;
+import org.openide.util.Lookup;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
+
+/** A session keeps a screen and what runs in it together: what is written, typed, pasted and resized. */
+public class TerminalSessionTest {
+
+    private static final String ESC = "\u001B";
+
+    /** A connection that keeps what it is asked. */
+    private static final class Connected implements TerminalSession.Connection {
+
+        final List<String> asked = new ArrayList<>();
+
+        @Override
+        public synchronized void write(String text) {
+            asked.add("write " + text);
+        }
+
+        @Override
+        public synchronized void resize(int columns, int rows) {
+            asked.add("resize " + columns + "x" + rows);
+        }
+
+        @Override
+        public synchronized void close() {
+            asked.add("close");
+        }
+    }
+
+    @Test
+    public void whatTheProgramWritesIsOnTheScreenAndWhatItAsksIsAnswered() {
+        TerminalSession session = new TerminalSession(20, 4, 10);
+        Connected connected = new Connected();
+        session.attach(connected);
+        long before = session.revision();
+        session.output("hello" + ESC + "[6n");
+        assertNotEquals(before, session.revision());
+        assertEquals("hello", session.read(screen -> screen.line(0).text()));
+        assertEquals(List.of("write " + ESC + "[1;6R"), connected.asked);
+    }
+
+    @Test
+    public void whatIsTypedPastedAndResizedGoesToTheConnection() {
+        TerminalSession session = new TerminalSession(20, 4, 10);
+        Connected connected = new Connected();
+        // With nothing attached yet, nothing fails.
+        session.type("lost");
+        session.attach(connected);
+        session.type("ls\r");
+        session.type("");
+        session.paste("one\r\ntwo\nthree");
+        // Once the program asked for it, what is pasted is between its marks, and cannot end them itself.
+        session.output(ESC + "[?2004h");
+        session.paste("a\nb" + ESC + "[201~c");
+        long before = session.revision();
+        session.resize(30, 5);
+        assertNotEquals(before, session.revision());
+        // The same size, and no size, are not told.
+        session.resize(30, 5);
+        session.resize(0, 5);
+        session.close();
+        assertEquals(List.of("write ls\r", "write one\rtwo\rthree",
+                "write " + ESC + "[200~a\rbc" + ESC + "[201~", "resize 30x5", "close"), connected.asked);
+        assertEquals(30, (int) session.read(TerminalScreen::columns));
+        assertEquals(5, (int) session.read(TerminalScreen::rows));
+    }
+
+    @Test
+    public void aSessionThatEndedSaysSoAndTakesNothingMore() {
+        TerminalSession session = new TerminalSession(40, 4, 10);
+        Connected connected = new Connected();
+        session.attach(connected);
+        session.output("prompt$ " + ESC + "[?1049h" + ESC + "[31m" + "in an editor");
+        assertFalse(session.isEnded());
+        session.ended("[ended]");
+        assertTrue(session.isEnded());
+        // Back on the main screen, on a line of its own, in the colours of the terminal.
+        assertEquals("prompt$", session.read(screen -> screen.line(0).text()));
+        assertEquals("[ended]", session.read(screen -> screen.line(1).text()));
+        assertEquals(CellStyle.DEFAULT_COLOR, (int) session.read(screen -> screen.line(1).foreground(0)));
+        // One that ended on its main screen says so below what it shows, and not over it.
+        TerminalSession plain = new TerminalSession(40, 4, 10);
+        plain.output("one\r\ntwo\r\n");
+        plain.ended("[ended]");
+        assertEquals("one\ntwo\n[ended]\n\n", plain.read(TerminalScreen::text));
+        session.type("late");
+        session.resize(10, 2);
+        session.close();
+        assertEquals(List.of(), connected.asked);
+    }
+
+    /** A real shell on a pseudo-terminal: what it writes is drawn, what is typed is read, and its end is told. */
+    @Test
+    public void aProcessRunsInASession() throws Exception {
+        ExecutionService execution = Lookup.getDefault().lookup(ExecutionService.class);
+        assertNotNull("the platform provides the execution service", execution);
+        assumeTrue("needs pseudo-terminals", execution.isPtySupported());
+        TerminalSession session = TerminalSession.start(execution,
+                ExecutionDescriptor.of(List.of("/bin/sh", "-c",
+                        "stty size; printf '\\033[1;32mgreen\\033[0m\\n'; printf 'Name: '; read name; echo \"Hello $name\"; stty size"),
+                        Path.of(System.getProperty("java.io.tmpdir"))),
+                40, 10, 100, exit -> "[ended " + exit + "]");
+        await(session, "Name:");
+        assertEquals("10 40", session.read(screen -> screen.line(0).text()));
+        assertEquals("green", session.read(screen -> screen.line(1).text()));
+        assertEquals(CellStyle.indexed(2), (int) session.read(screen -> screen.line(1).foreground(0)));
+        assertEquals(CellStyle.BOLD, (int) session.read(screen -> screen.line(1).attributes(0)));
+        session.resize(50, 12);
+        session.type("Duke\r");
+        await(session, "[ended 0]");
+        assertTrue(session.isEnded());
+        String text = session.read(TerminalScreen::text);
+        assertTrue(text, text.contains("Name: Duke\nHello Duke\n12 50\n[ended 0]\n"));
+    }
+
+    private static void await(TerminalSession session, String expected) throws InterruptedException {
+        long until = System.nanoTime() + 20_000_000_000L;
+        while (!session.read(TerminalScreen::text).contains(expected)) {
+            assertTrue("the terminal shows " + expected + ": " + session.read(TerminalScreen::text), System.nanoTime() < until);
+            Thread.sleep(20);
+        }
+    }
+}
