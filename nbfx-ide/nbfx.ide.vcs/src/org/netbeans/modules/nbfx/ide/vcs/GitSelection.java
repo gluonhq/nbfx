@@ -18,6 +18,8 @@
  */
 package org.netbeans.modules.nbfx.ide.vcs;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -91,8 +93,8 @@ final class GitSelection {
     private Runnable unfocus;
     private boolean listening;
     private volatile boolean disposed;
-    /** The working tree last told of; FX thread. */
-    private Path tree;
+    /** The working tree last told of; written on the FX thread. */
+    private volatile Path tree;
 
     /**
      * One of its own, for tests, with what reads a repository and the cache of the IDE: the
@@ -184,7 +186,29 @@ final class GitSelection {
      * From any thread.
      */
     private void changed(Path root) {
-        onFx(() -> lookNow(root == null || root.equals(tree)));
+        // Off the FX thread as a rule: the comparison may look at the disk.
+        boolean own = root == null || sameTree(root, tree);
+        onFx(() -> lookNow(own || root.equals(tree)));
+    }
+
+    /**
+     * Whether {@code root} and {@code tree} are one working tree. The two come from different
+     * askers - the files the cache was asked about, the folder of the selected project - and
+     * may name one folder two ways: through a link, or in other capitals where the file system
+     * does not tell them apart. The file system says then; what it cannot say is not the same.
+     */
+    static boolean sameTree(Path root, Path tree) {
+        if (tree == null) {
+            return false;
+        }
+        if (root.equals(tree)) {
+            return true;
+        }
+        try {
+            return Files.isSameFile(root, tree);
+        } catch (IOException | RuntimeException ex) {
+            return false;
+        }
     }
 
     private static void onFx(Runnable task) {

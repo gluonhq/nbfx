@@ -641,6 +641,36 @@ public class GitToolBarTest {
     /** The repositories read, in the order they were. */
     private static final List<Path> READ = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final List<GitSelection> selections = new java.util.ArrayList<>();
+    /** A repository reached through a link is the one selected all the same: its files changing have it read again. */
+    @Test
+    public void theRepositorySelectedIsReadAgainForItsFilesNamedThroughALink() throws Exception {
+        Path repository = repository("repo");
+        File inside = Files.writeString(repository.resolve("App.java"), "class App {}").toFile();
+        Path link = repository.resolveSibling("link");
+        try {
+            Files.createSymbolicLink(link, repository);
+        } catch (java.io.IOException | UnsupportedOperationException ex) {
+            org.junit.Assume.assumeNoException("needs links", ex);
+        }
+        assertTrue(GitSelection.sameTree(link, repository));
+        assertFalse(GitSelection.sameTree(repository("another"), repository));
+        assertFalse(GitSelection.sameTree(link, null));
+        INFOS.put(repository, info(repository, "main", null, true));
+        GitSelection selection = selection();
+        GitCommand create = command(GitCommand.CREATE_BRANCH, selection.noBranchProperty());
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(repository));
+        select(FileUtil.toFileObject(inside));
+        await("read", () -> !create.isDisabled());
+        assertEquals(List.of(repository), READ);
+
+        // The cache finds the repository by the name it was asked with: the link.
+        List<Path> told = new java.util.concurrent.CopyOnWriteArrayList<>();
+        cache.addRepositoryListener(told::add);
+        cache.statusOf(link.resolve("App.java"));
+        await("read by its other name", () -> told.contains(link));
+        await("read again", () -> List.of(repository, repository).equals(READ));
+    }
+
     /**
      * The state of the files a selection of a test is told of: not that of the IDE, which keeps
      * the repositories of the tests before, and tells of them when it finds them gone.
