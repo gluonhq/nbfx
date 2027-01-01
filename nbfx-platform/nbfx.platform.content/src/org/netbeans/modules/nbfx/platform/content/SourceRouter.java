@@ -157,23 +157,47 @@ public final class SourceRouter {
 
     private static ContentCreationException failure(SourceHandler handler,
             ContentSource source, String action, RuntimeException cause) {
-        String detail = cause.getMessage() == null ? cause.toString() : cause.getMessage();
+        String detail = detail(cause);
         return new ContentCreationException("Source handler "
                 + handler.getClass().getName() + " failed while " + action + " for "
                 + source.kind().value() + ": " + detail, cause);
+    }
+
+    @FunctionalInterface
+    private interface PriorityFailure {
+        RuntimeException report(SourceHandler handler, RuntimeException failure)
+                throws ContentCreationException;
     }
 
     /** Deterministic handler ordering with priority failures reported against the source. */
     private static List<SourceHandler> sortForSource(
             Collection<? extends SourceHandler> handlers, ContentSource source)
             throws ContentCreationException {
+        return sorted(handlers, (handler, failure) -> {
+            throw failure(handler, source, "declaring priority", failure);
+        });
+    }
+
+    /** Package-visible deterministic ordering used by discovery and explicit routing. */
+    static List<SourceHandler> sort(Collection<? extends SourceHandler> handlers) {
+        try {
+            return sorted(handlers, (handler, failure) -> new IllegalStateException(
+                    "Source handler " + handler.getClass().getName()
+                    + " failed while declaring priority: " + detail(failure), failure));
+        } catch (ContentCreationException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+
+    private static List<SourceHandler> sorted(Collection<? extends SourceHandler> handlers,
+            PriorityFailure report) throws ContentCreationException {
         List<SourceHandler> unique = distinct(handlers);
         Map<SourceHandler, Integer> priorities = new IdentityHashMap<>();
         for (SourceHandler handler : unique) {
             try {
                 priorities.put(handler, handler.priority());
             } catch (RuntimeException ex) {
-                throw failure(handler, source, "declaring priority", ex);
+                throw report.report(handler, ex);
             }
         }
         unique.sort(Comparator
@@ -182,23 +206,8 @@ public final class SourceRouter {
         return List.copyOf(unique);
     }
 
-    /** Package-visible deterministic ordering used by discovery and explicit routing. */
-    static List<SourceHandler> sort(Collection<? extends SourceHandler> handlers) {
-        List<SourceHandler> unique = distinct(handlers);
-        Map<SourceHandler, Integer> priorities = new IdentityHashMap<>();
-        for (SourceHandler handler : unique) {
-            try {
-                priorities.put(handler, handler.priority());
-            } catch (RuntimeException ex) {
-                String detail = ex.getMessage() == null ? ex.toString() : ex.getMessage();
-                throw new IllegalStateException("Source handler " + handler.getClass().getName()
-                        + " failed while declaring priority: " + detail, ex);
-            }
-        }
-        unique.sort(Comparator
-                .comparingInt((SourceHandler handler) -> priorities.get(handler)).reversed()
-                .thenComparing(handler -> handler.getClass().getName()));
-        return List.copyOf(unique);
+    private static String detail(RuntimeException failure) {
+        return failure.getMessage() == null ? failure.toString() : failure.getMessage();
     }
 
     private static List<SourceHandler> distinct(Collection<? extends SourceHandler> handlers) {

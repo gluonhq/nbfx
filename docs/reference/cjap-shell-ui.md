@@ -1689,8 +1689,9 @@ The default `open(ContentSource)` keeps older custom managers source-compatible;
 into one or more contents (for multi-file or multi-result handlers), all registered with the
 manager; the first resulting content is activated even if another content was active. If a
 resulting id is already open, the existing content is reused and the handler-created duplicate is
-closed and disposed instead of leaking or replacing it. A source no handler accepts or a handler
-that returns no content reports a `ContentCreationException` with the source kind/handler context.
+disposed instead of leaking or replacing it; a failure while disposing a duplicate is logged and
+does not fail the opened content. A source no handler accepts or a handler that returns no content
+reports a `ContentCreationException` with the source kind/handler context.
 
 ### 11.5 `EditorDocument` and `EditorService`
 
@@ -1737,10 +1738,12 @@ falling through to another handler and before any content is registered. Runtime
 wrapped in `ContentCreationException` naming the handler and source kind. No matching handler
 returns empty from the router and makes `ContentManager.open(source)` throw
 `ContentCreationException` naming the source kind. Each returned content is opened in order; the
-first result is activated, and a duplicate id reuses the already-open content while closing and
-disposing the newly created candidate. Handlers currently run synchronously on the caller's
-thread and must not block it; background loading and cancellation remain the next T4 source
-wiring step. Tests cover file/URI/text/node routing, priority/predicate/class-name ordering,
+first result is activated, and a duplicate id reuses the already-open content while disposing the
+newly created candidate (cleanup failures are logged without failing the open). Handlers currently
+run synchronously on the caller's thread and must not block it; background loading and cancellation
+remain the next T4 source wiring step. Both standalone and embedded shells publish
+`platform.content.DefaultContentManager` as `api.content.ContentManager` in their context lookup,
+so source opening uses these same routing, activation and duplicate rules. Tests cover file/URI/text/node routing, priority/predicate/class-name ordering,
 multi-file/duplicate opening, invalid results, runtime/checked handler failures and lookup
 discovery.
 

@@ -932,8 +932,8 @@ split/minimize/maximize/drop behavior and tests are preserved.
   throwing `priority()`/`sourceKinds()` and a null `sourceKinds()` set fail deterministically
   without fallback. The manager opens every returned content in order, activates the first result
   even if another content was active, and on a duplicate id reuses the open instance while
-  closing/disposing the newly created candidate; no matching handler throws
-  `ContentCreationException` naming the source kind.
+  disposing the newly created candidate; a cleanup failure is logged without failing the opened
+  content; no matching handler throws `ContentCreationException` naming the source kind.
 - Review fixes: avoid type-specific file dependencies in the base API; make handler ordering
   deterministic by priority then implementation class; validate returned lists/nulls/duplicate ids
   so a bad handler cannot partially open content; wrap runtime handler failures in

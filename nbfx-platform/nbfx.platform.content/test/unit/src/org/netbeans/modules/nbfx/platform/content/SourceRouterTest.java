@@ -155,10 +155,86 @@ public class SourceRouterTest {
                 manager.find(ContentId.of("test:same")).orElseThrow());
         assertSame("the first resulting content is activated", original,
                 manager.activeContent().getValue());
-        assertEquals(1, duplicateClose.get());
+        assertEquals("an unopened duplicate is disposed, not closed", 0, duplicateClose.get());
         assertEquals(1, duplicateDispose.get());
         assertEquals(0, firstClose.get());
         assertEquals(0, firstDispose.get());
+    }
+
+    @Test
+    public void duplicateCleanupFailureDoesNotFailAnOpenedContent() throws Exception {
+        AtomicInteger duplicateDispose = new AtomicInteger();
+        SourceHandler original = new Handler("original", 0, Set.of(TransferKind.TEXT),
+                source -> List.of(content("test:same", "original")));
+        SourceHandler duplicate = new Handler("duplicate", 0, Set.of(TransferKind.TEXT),
+                source -> List.of(new Content() {
+                    @Override
+                    public ContentId id() {
+                        return ContentId.of("test:same");
+                    }
+
+                    @Override
+                    public String instanceKey() {
+                        return "duplicate";
+                    }
+
+                    @Override
+                    public ContentKind kind() {
+                        return ContentKind.VIEW;
+                    }
+
+                    @Override
+                    public String title() {
+                        return "duplicate";
+                    }
+
+                    @Override
+                    public Node node() {
+                        return null;
+                    }
+
+                    @Override
+                    public Lookup getLookup() {
+                        return Lookup.EMPTY;
+                    }
+
+                    @Override
+                    public ContentRequirements requirements() {
+                        return ContentRequirements.SESSION_ONLY;
+                    }
+
+                    @Override
+                    public boolean canClose() {
+                        return true;
+                    }
+
+                    @Override
+                    public void close() {
+                    }
+
+                    @Override
+                    public ContentState saveState() {
+                        return ContentState.empty(id(), instanceKey());
+                    }
+
+                    @Override
+                    public void dispose() {
+                        duplicateDispose.incrementAndGet();
+                        throw new IllegalStateException("cleanup failed");
+                    }
+                }));
+        AtomicReference<SourceHandler> handler = new AtomicReference<>(original);
+        DefaultContentManager manager = new DefaultContentManager(() -> List.of(handler.get()));
+
+        manager.open(ContentSource.of(TransferKind.TEXT, "original"));
+        Content opened = manager.find(ContentId.of("test:same")).orElseThrow();
+        handler.set(duplicate);
+        manager.open(ContentSource.of(TransferKind.TEXT, "duplicate"));
+
+        assertEquals(1, duplicateDispose.get());
+        assertEquals(1, manager.openContent().size());
+        assertSame("the opened content remains active after cleanup failure", opened,
+                manager.activeContent().getValue());
     }
 
     @Test

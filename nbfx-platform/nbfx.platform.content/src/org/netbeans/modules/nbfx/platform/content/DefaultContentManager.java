@@ -25,6 +25,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.value.ObservableValue;
 import org.netbeans.api.nbfx.content.Content;
@@ -48,6 +50,7 @@ import org.openide.util.Lookup;
  */
 public final class DefaultContentManager implements ContentManager {
 
+    private static final Logger LOG = Logger.getLogger(DefaultContentManager.class.getName());
     private final Object lock = new Object();
     private final Map<ContentId, Content> open = new LinkedHashMap<>();
     private final ReadOnlyObjectWrapper<Content> active = new ReadOnlyObjectWrapper<>();
@@ -83,24 +86,16 @@ public final class DefaultContentManager implements ContentManager {
                 }
             }
         }
-        RuntimeException cleanupFailure = null;
-        for (Content duplicate : duplicates) {
-            try {
-                duplicate.close();
-            } catch (RuntimeException ex) {
-                cleanupFailure = cleanupFailure == null ? ex : cleanupFailure;
-            }
-            try {
-                duplicate.dispose();
-            } catch (RuntimeException ex) {
-                cleanupFailure = cleanupFailure == null ? ex : cleanupFailure;
-            }
-        }
         if (primary != null && active.get() != primary) {
             active.set(primary);
         }
-        if (cleanupFailure != null) {
-            throw cleanupFailure;
+        for (Content duplicate : duplicates) {
+            try {
+                duplicate.dispose();
+            } catch (RuntimeException ex) {
+                LOG.log(Level.WARNING, "Cannot dispose duplicate content candidate "
+                        + duplicate.id().value(), ex);
+            }
         }
     }
 
