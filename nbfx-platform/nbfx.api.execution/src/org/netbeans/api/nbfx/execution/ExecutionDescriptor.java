@@ -36,13 +36,18 @@ public final class ExecutionDescriptor {
     private final Path directory;
     private final Map<String, String> environment;
     private final boolean errorsMerged;
+    /** The columns of the terminal the process runs on, or 0 for a process on pipes. */
+    private final int columns;
+    private final int rows;
 
     private ExecutionDescriptor(List<String> commandLine, Path directory, Map<String, String> environment,
-            boolean errorsMerged) {
+            boolean errorsMerged, int columns, int rows) {
         this.commandLine = commandLine;
         this.directory = directory;
         this.environment = environment;
         this.errorsMerged = errorsMerged;
+        this.columns = columns;
+        this.rows = rows;
     }
 
     /**
@@ -58,7 +63,7 @@ public final class ExecutionDescriptor {
         if (command.isEmpty()) {
             throw new IllegalArgumentException("no command");
         }
-        return new ExecutionDescriptor(command, Objects.requireNonNull(directory, "directory"), Map.of(), false);
+        return new ExecutionDescriptor(command, Objects.requireNonNull(directory, "directory"), Map.of(), false, 0, 0);
     }
 
     /** The executable and its arguments. */
@@ -78,32 +83,88 @@ public final class ExecutionDescriptor {
 
     /**
      * Whether the process writes its errors to its output stream: they are then read with the
-     * rest of its output, in the order written, and nothing comes as an error.
+     * rest of its output, in the order written, and nothing comes as an error. A process on a
+     * {@linkplain #isPty() pseudo-terminal} always does: a terminal is one stream.
      */
     public boolean errorsMerged() {
-        return errorsMerged;
+        return errorsMerged || isPty();
+    }
+
+    /**
+     * Whether the process runs on a pseudo-terminal, as a program started in a terminal does,
+     * and not on pipes: it finds a terminal for its input and its output, which it may ask
+     * the size of, draw on with escape sequences and read a key at a time.
+     *
+     * @since 1.1
+     */
+    public boolean isPty() {
+        return columns > 0;
+    }
+
+    /**
+     * The columns of the pseudo-terminal as the process starts, or 0 for a process on pipes.
+     *
+     * @since 1.1
+     */
+    public int ptyColumns() {
+        return columns;
+    }
+
+    /**
+     * The rows of the pseudo-terminal as the process starts, or 0 for a process on pipes.
+     *
+     * @since 1.1
+     */
+    public int ptyRows() {
+        return rows;
     }
 
     /** This process, with {@code environment} as the variables set on top of those of the application. */
     public ExecutionDescriptor withEnvironment(Map<String, String> environment) {
-        return new ExecutionDescriptor(commandLine, directory, Map.copyOf(environment), errorsMerged);
+        return new ExecutionDescriptor(commandLine, directory, Map.copyOf(environment), errorsMerged, columns, rows);
     }
 
     /** This process, with its errors {@linkplain #errorsMerged() written to its output stream} or not. */
     public ExecutionDescriptor withErrorsMerged(boolean errorsMerged) {
-        return new ExecutionDescriptor(commandLine, directory, environment, errorsMerged);
+        return new ExecutionDescriptor(commandLine, directory, environment, errorsMerged, columns, rows);
+    }
+
+    /**
+     * This process, on a {@linkplain #isPty() pseudo-terminal} of {@code columns} by
+     * {@code rows} characters. Only a service that {@linkplain ExecutionService#isPtySupported()
+     * has pseudo-terminals} starts it. Its output is given as it is written and not a line at
+     * a time, see {@link ExecutionOutput}; unless {@code TERM} is among the
+     * {@linkplain #environment() variables set}, the process finds {@code xterm-256color} there.
+     *
+     * @throws IllegalArgumentException when {@code columns} or {@code rows} is not positive
+     * @since 1.1
+     */
+    public ExecutionDescriptor withPty(int columns, int rows) {
+        if (columns <= 0 || rows <= 0) {
+            throw new IllegalArgumentException("a terminal of " + columns + " by " + rows);
+        }
+        return new ExecutionDescriptor(commandLine, directory, environment, errorsMerged, columns, rows);
+    }
+
+    /**
+     * This process, on pipes: not on a pseudo-terminal.
+     *
+     * @since 1.1
+     */
+    public ExecutionDescriptor withoutPty() {
+        return new ExecutionDescriptor(commandLine, directory, environment, errorsMerged, 0, 0);
     }
 
     @Override
     public boolean equals(Object other) {
         return other instanceof ExecutionDescriptor that && commandLine.equals(that.commandLine)
                 && directory.equals(that.directory) && environment.equals(that.environment)
-                && errorsMerged == that.errorsMerged;
+                && errorsMerged == that.errorsMerged && columns == that.columns && rows == that.rows;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(commandLine, directory, environment, errorsMerged);
+        return Objects.hash(commandLine, directory, environment, errorsMerged, columns, rows);
     }
 
     @Override

@@ -31,6 +31,12 @@ package org.netbeans.api.nbfx.execution;
  * the other; a process {@linkplain ExecutionDescriptor#withErrorsMerged started with its errors
  * merged} keeps the order it wrote them in. The text is as the process wrote it, with the
  * escape sequences of a tool that colours its output.
+ * <p>
+ * The output of a process on a {@linkplain ExecutionDescriptor#withPty pseudo-terminal} is for
+ * a terminal to draw, and is not read as lines: the text comes as the process wrote it, in
+ * the pieces it was read in, with its carriage returns, its line feeds and its escape
+ * sequences, and with what was typed where the terminal echoes it. All of it is output; nothing
+ * comes as an error.
  *
  * @since 1.0
  */

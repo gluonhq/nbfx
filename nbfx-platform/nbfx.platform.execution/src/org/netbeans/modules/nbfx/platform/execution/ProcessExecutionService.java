@@ -28,7 +28,7 @@ import org.openide.util.lookup.ServiceProvider;
 
 /**
  * The execution service of the platform: a process of the system for each descriptor, with
- * pipes for its streams.
+ * pipes for its streams, or on a pseudo-terminal of its own where the system has them.
  */
 @ServiceProvider(service = ExecutionService.class)
 public final class ProcessExecutionService implements ExecutionService {
@@ -36,10 +36,19 @@ public final class ProcessExecutionService implements ExecutionService {
     @Override
     public ExecutionHandle start(ExecutionDescriptor descriptor, ExecutionOutput output) throws IOException {
         Objects.requireNonNull(output, "output");
+        if (descriptor.isPty()) {
+            return PtyExecution.start(descriptor, output);
+        }
         ProcessBuilder builder = new ProcessBuilder(descriptor.commandLine())
                 .directory(descriptor.directory().toFile())
                 .redirectErrorStream(descriptor.errorsMerged());
         builder.environment().putAll(descriptor.environment());
         return new ProcessExecution(builder.start(), output, descriptor.errorsMerged());
+    }
+
+    /** On macOS and Linux, through the C library of the system. */
+    @Override
+    public boolean isPtySupported() {
+        return Posix.AVAILABLE;
     }
 }

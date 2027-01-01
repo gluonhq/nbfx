@@ -52,8 +52,10 @@
       toolkit type and does not know the Output window: the caller writes what it is given to a
       console of <code>api.output</code>, or reads it. The platform's <code>platform.execution</code>,
       an implementation module that publishes nothing, provides the service with processes of
-      the system on pipes. A pseudo-terminal is not part of the contract yet: it comes with the
-      terminal.
+      the system on pipes. A descriptor may ask for a pseudo-terminal of a size instead, where
+      the service has them - macOS and Linux: the process is then the leader of a session with
+      that terminal as its controlling one, its output comes as it is written, for a terminal
+      to draw, what is written to it is typed, and its handle resizes the terminal.
     </p>
   </answer>
 
@@ -64,6 +66,7 @@
       <li>The Stop action of a console stops the tool and the compiler, tests or program it started.</li>
       <li>What the user types in a console goes to the standard input of the running program.</li>
       <li>A debug session starts its program, reads the address it listens on from its first lines, and shows the rest.</li>
+      <li>A terminal view starts a shell on a pseudo-terminal, draws what it writes, types what its user types and follows the size of its window.</li>
     </ul>
   </answer>
 
@@ -106,7 +109,9 @@
   <answer id="exec-process">
     <p>
       The implementation starts the processes its clients describe, each with a daemon thread for each of its
-      streams and one for what is written to it.
+      streams and one for what is written to it. A process on a pseudo-terminal is started through the C
+      library of the system, called with the foreign function API of the JDK: the application runs with
+      native access enabled.
     </p>
   </answer>
 

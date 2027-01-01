@@ -27,7 +27,8 @@ import java.io.IOException;
  * and gives it, as text, to the {@link ExecutionOutput} of the caller.
  * <p>
  * The process has pipes for its streams and no terminal: a program that asks whether it writes
- * to one is told it does not.
+ * to one is told it does not. A descriptor {@linkplain ExecutionDescriptor#withPty with a
+ * pseudo-terminal} gives it one, where the service {@linkplain #isPtySupported() has them}.
  *
  * @since 1.0
  */
@@ -39,7 +40,19 @@ public interface ExecutionService {
      *
      * @param output takes what the process writes, on threads of the service
      * @return the running process
-     * @throws IOException when the process cannot be started: no such executable or directory
+     * @throws IOException when the process cannot be started: no such executable or directory,
+     *                     or a pseudo-terminal asked of a service that {@linkplain #isPtySupported() has none}
      */
     ExecutionHandle start(ExecutionDescriptor descriptor, ExecutionOutput output) throws IOException;
+
+    /**
+     * Whether this service starts processes on a {@linkplain ExecutionDescriptor#withPty
+     * pseudo-terminal}: it depends on the system. Where it does not, what would run in a
+     * terminal runs on pipes, without one. By default it does not.
+     *
+     * @since 1.1
+     */
+    default boolean isPtySupported() {
+        return false;
+    }
 }
