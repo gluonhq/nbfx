@@ -533,7 +533,8 @@ public class GitToolBarTest {
         GitCommand create = command(GitCommand.CREATE_BRANCH, selection.noBranchProperty());
         JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(repository));
         select(FileUtil.toFileObject(inside));
-        await("read", () -> !create.isDisabled());
+        // Enabled while nothing is known of the repository yet: the read is what is waited for.
+        await("read", () -> !create.isDisabled() && !READ.isEmpty());
         assertEquals(List.of(repository), READ);
 
         // The cache is asked about each for the first time, and tells of it when it is read.
@@ -660,7 +661,8 @@ public class GitToolBarTest {
         GitCommand create = command(GitCommand.CREATE_BRANCH, selection.noBranchProperty());
         JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(repository));
         select(FileUtil.toFileObject(inside));
-        await("read", () -> !create.isDisabled());
+        // Enabled while nothing is known of the repository yet: the read is what is waited for.
+        await("read", () -> !create.isDisabled() && !READ.isEmpty());
         assertEquals(List.of(repository), READ);
 
         // The cache finds the repository by the name it was asked with: the link.
