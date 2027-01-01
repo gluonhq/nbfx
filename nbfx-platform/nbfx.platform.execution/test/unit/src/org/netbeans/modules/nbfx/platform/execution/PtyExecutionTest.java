@@ -104,6 +104,26 @@ public class PtyExecutionTest {
         return ExecutionDescriptor.of(List.of("/bin/sh", "-c", script), DIR).withPty(80, 24);
     }
 
+    /**
+     * Waits until the shell of {@code handle} runs {@code program}. A key typed before is the
+     * shell's alone: one interrupted between two commands, with the next not started yet, may
+     * note the interrupt and start it all the same, and then waits for it to end - a shell
+     * goes by how the program it waits for took the interrupt, and that program never had it.
+     */
+    private static void awaitProgram(ExecutionHandle handle, String program) throws InterruptedException {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (System.nanoTime() < end) {
+            boolean runs = ProcessHandle.of(handle.pid()).stream().flatMap(ProcessHandle::descendants)
+                    // Where the system does not tell what a process runs, that the shell started one is all there is to see.
+                    .anyMatch(child -> child.info().command().map(command -> command.endsWith("/" + program)).orElse(true));
+            if (runs) {
+                return;
+            }
+            Thread.sleep(20);
+        }
+        throw new AssertionError("the shell runs " + program);
+    }
+
     /** The exit value of {@code handle}, waited for so that a process that hangs fails the test. */
     private static int exit(ExecutionHandle handle) throws InterruptedException {
         CountDownLatch ended = new CountDownLatch(1);
@@ -203,6 +223,7 @@ public class PtyExecutionTest {
         Output output = new Output();
         ExecutionHandle handle = service.start(shell("echo started; sleep 600; echo not-interrupted"), output);
         assertTrue(output.awaitText("started\r\n"));
+        awaitProgram(handle, "sleep");
         handle.write("\u0003");
         assertTrue("ended by the signal", exit(handle) != 0);
         assertFalse(output.text(), output.text().contains("not-interrupted"));
