@@ -541,4 +541,28 @@ public class TerminalEmulatorTest {
         assertEquals(0, CharWidth.of(0x200D));
         assertEquals(0, CharWidth.of(0xFE0F));
     }
+
+    @Test
+    public void aProgramAsksForTheMouseTheFocusAndTheWheel() {
+        assertEquals(0, screen.mouseTracking());
+        assertTrue("the wheel is arrows on the alternate screen unless the program says otherwise", screen.isAlternateScroll());
+        write(CSI + "?1000h" + CSI + "?1006h" + CSI + "?1004h" + CSI + "?1007l");
+        assertEquals(1000, screen.mouseTracking());
+        assertTrue(screen.isMouseSgr());
+        assertTrue(screen.isFocusReports());
+        assertFalse(screen.isAlternateScroll());
+        // Several at once, as programs ask; the last of the tracking modes is the one.
+        write(CSI + "?1002;1003h");
+        assertEquals(1003, screen.mouseTracking());
+        write(CSI + "?1003l");
+        assertEquals(0, screen.mouseTracking());
+        write(CSI + "?9h");
+        assertEquals(9, screen.mouseTracking());
+        // A full reset takes them all back.
+        write("\u001Bc");
+        assertEquals(0, screen.mouseTracking());
+        assertFalse(screen.isMouseSgr());
+        assertFalse(screen.isFocusReports());
+        assertTrue(screen.isAlternateScroll());
+    }
 }

@@ -133,6 +133,13 @@ public final class TerminalView extends Region {
     private static final long DRAG_SCROLL_NANOS = 40_000_000L;
     /** The characters of a word, with letters and digits: those of a path, of an address and of an option. */
     private static final String WORD_CHARACTERS = "_-./~@%+#=:?&";
+    /** The button whose press went to the program, which hears of it until it is up; -1 with none. */
+    private int reportedButton = -1;
+    /** The cell the program was last told the mouse is in. */
+    private int reportedColumn = -1;
+    private int reportedRow = -1;
+    /** A turn of the wheel is no more than this many lines to a program: a fast one is not a flood. */
+    private static final int MAX_WHEEL_TURNS = 5;
     private final TerminalFindBar findBar = new TerminalFindBar(this);
     /** What is looked for while the find bar is open, or null; and whether as it is typed, capitals and all. */
     private String sought;
@@ -195,9 +202,16 @@ public final class TerminalView extends Region {
         addEventHandler(KeyEvent.KEY_TYPED, this::keyTyped);
         addEventHandler(MouseEvent.MOUSE_PRESSED, this::mousePressed);
         addEventHandler(MouseEvent.MOUSE_DRAGGED, this::mouseDragged);
-        addEventHandler(MouseEvent.MOUSE_RELEASED, event -> dragging = false);
+        addEventHandler(MouseEvent.MOUSE_RELEASED, this::mouseReleased);
+        addEventHandler(MouseEvent.MOUSE_MOVED, this::mouseMoved);
         addEventHandler(ScrollEvent.SCROLL, this::scrolled);
-        focusedProperty().addListener((observable, old, now) -> redraw = true);
+        focusedProperty().addListener((observable, old, now) -> {
+            redraw = true;
+            if (session != null && !session.isEnded() && session.read(TerminalScreen::isFocusReports)) {
+                // The program asked to be told: xterm's focus in and focus out.
+                session.type(now ? "\u001B[I" : "\u001B[O");
+            }
+        });
         sceneProperty().addListener((observable, old, now) -> {
             settings.fontFamilyProperty().removeListener(settingsListener);
             settings.fontSizeProperty().removeListener(settingsListener);
@@ -254,6 +268,11 @@ public final class TerminalView extends Region {
         });
         setOnContextMenuRequested(event -> {
             if (inFindBar(event.getTarget())) {
+                return;
+            }
+            if (reportedButton >= 0) {
+                // The press that asks for the menu went to the program: Shift held gives the terminal's own.
+                event.consume();
                 return;
             }
             if (!isFocused()) {
@@ -716,6 +735,12 @@ public final class TerminalView extends Region {
         requestFocus();
         // The press is the terminal's: a tab pane it is in would take the keyboard for itself.
         event.consume();
+        reportedButton = -1;
+        if (reportMouse(MouseEncoder.PRESS, button(event.getButton()), event)) {
+            // The program's: it hears of the button until that is up again.
+            reportedButton = button(event.getButton());
+            return;
+        }
         if (session == null || event.getButton() != MouseButton.PRIMARY) {
             return;
         }
@@ -875,7 +900,76 @@ public final class TerminalView extends Region {
         redraw = true;
     }
 
+    private void mouseReleased(MouseEvent event) {
+        dragging = false;
+        if (reportedButton >= 0 && !inFindBar(event.getTarget())) {
+            report(MouseEncoder.RELEASE, reportedButton, event.getX(), event.getY(),
+                    event.isShiftDown(), event.isAltDown(), event.isControlDown());
+        }
+    }
+
+    private void mouseMoved(MouseEvent event) {
+        if (!inFindBar(event.getTarget())) {
+            reportMouse(MouseEncoder.MOTION, MouseEncoder.NO_BUTTON, event);
+        }
+    }
+
+    private static int button(MouseButton button) {
+        return switch (button) {
+            case PRIMARY -> MouseEncoder.LEFT;
+            case MIDDLE -> MouseEncoder.MIDDLE;
+            case SECONDARY -> MouseEncoder.RIGHT;
+            default -> -1;
+        };
+    }
+
+    /**
+     * Tells the program what the mouse did, if it asked to be told and Shift is not held: with
+     * Shift the mouse is the terminal's own, to select with and to ask for its menu, whatever
+     * the program asked.
+     *
+     * @return whether the mouse is the program's now, told or not
+     */
+    private boolean reportMouse(int kind, int button, MouseEvent event) {
+        if (button < 0 || event.isShiftDown()) {
+            return false;
+        }
+        return report(kind, button, event.getX(), event.getY(), false, event.isAltDown(), event.isControlDown());
+    }
+
+    /** Tells the program, when it asked to be told; a move within a cell is told once. */
+    private boolean report(int kind, int button, double x, double y, boolean shift, boolean alt, boolean control) {
+        if (session == null || session.isEnded()) {
+            return false;
+        }
+        int[] at = session.read(screen -> new int[] {screen.mouseTracking(), screen.isMouseSgr() ? 1 : 0,
+            Math.max(0, Math.min(screen.columns() - 1, (int) ((x - canvas.getLayoutX()) / cellWidth))),
+            Math.max(0, Math.min(screen.rows() - 1, (int) ((y - canvas.getLayoutY() - gridTop) / cellHeight)))});
+        if (at[0] == MouseEncoder.NONE) {
+            return false;
+        }
+        if (kind == MouseEncoder.MOTION) {
+            if (at[2] == reportedColumn && at[3] == reportedRow) {
+                return true;
+            }
+        }
+        reportedColumn = at[2];
+        reportedRow = at[3];
+        String sent = MouseEncoder.encode(at[0], at[1] == 1, kind, button, at[2], at[3], shift, alt, control);
+        if (sent != null) {
+            session.type(sent);
+        }
+        return true;
+    }
+
     private void mouseDragged(MouseEvent event) {
+        if (reportedButton >= 0) {
+            if (!inFindBar(event.getTarget())) {
+                report(MouseEncoder.MOTION, reportedButton, event.getX(), event.getY(),
+                        event.isShiftDown(), event.isAltDown(), event.isControlDown());
+            }
+            return;
+        }
         if (session == null || anchorLine < 0 || event.getButton() != MouseButton.PRIMARY || inFindBar(event.getTarget())) {
             return;
         }
@@ -1248,8 +1342,36 @@ public final class TerminalView extends Region {
             return;
         }
         int lines = (int) Math.signum(event.getDeltaY()) * Math.max(1, (int) Math.abs(event.getDeltaY() / cellHeight));
-        scrollBack(lines);
+        wheel(lines, event.getX(), event.getY(), event.isShiftDown(), event.isAltDown(), event.isControlDown());
         event.consume();
+    }
+
+    /**
+     * The wheel turned {@code lines} up, or down for a negative number. A program that asked for
+     * the mouse is told, a turn for each line; on the alternate screen, which has nothing
+     * scrolled off, the wheel is the up and down arrows, so that a pager scrolls; and otherwise
+     * the view goes over what scrolled off. With Shift the wheel is always the terminal's.
+     */
+    void wheel(int lines, double x, double y, boolean shift, boolean alt, boolean control) {
+        if (session == null || lines == 0) {
+            return;
+        }
+        boolean[] modes = session.isEnded() ? null : session.read(screen -> new boolean[] {
+            screen.mouseTracking() != MouseEncoder.NONE, screen.isAlternate() && screen.isAlternateScroll(),
+            screen.isApplicationCursorKeys()});
+        int turns = Math.min(Math.abs(lines), MAX_WHEEL_TURNS);
+        if (modes != null && modes[0] && !shift) {
+            for (int i = 0; i < turns; i++) {
+                // Each turn is told, where the mouse is: not once for a cell, as a move is.
+                reportedColumn = -1;
+                report(MouseEncoder.PRESS, lines > 0 ? MouseEncoder.WHEEL_UP : MouseEncoder.WHEEL_DOWN, x, y, false, alt, control);
+            }
+        } else if (modes != null && modes[1] && !shift) {
+            String arrow = KeyEncoder.pressed(lines > 0 ? KeyCode.UP : KeyCode.DOWN, false, false, false, modes[2], false);
+            session.type(arrow.repeat(turns));
+        } else {
+            scrollBack(lines);
+        }
     }
 
     /** Shows {@code lines} further back in what scrolled off, or forward for a negative number: never past either end. */

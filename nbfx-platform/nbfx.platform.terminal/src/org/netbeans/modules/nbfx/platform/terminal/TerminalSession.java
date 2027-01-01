@@ -180,7 +180,8 @@ public final class TerminalSession {
             ended = true;
             if (message != null) {
                 // Out of whatever the program left the terminal in.
-                emulator.write((screen.isAlternate() ? ESC + "[?1049l" : "") + ESC + "[0m" + ESC + "[?25h");
+                emulator.write((screen.isAlternate() ? ESC + "[?1049l" : "") + ESC + "[0m" + ESC + "[?25h"
+                        + ESC + "[?1000l" + ESC + "[?1006l" + ESC + "[?1004l");
                 emulator.write((screen.cursorColumn() > 0 ? "\r\n" : "") + message + "\r\n");
             }
             revision++;
