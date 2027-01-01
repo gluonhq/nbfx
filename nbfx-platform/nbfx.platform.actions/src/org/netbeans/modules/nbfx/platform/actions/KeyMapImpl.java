@@ -18,6 +18,8 @@
  */
 package org.netbeans.modules.nbfx.platform.actions;
 
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.List;
 import org.netbeans.api.nbfx.actions.KeyMap;
 import java.util.HashMap;
 import java.util.Map;
@@ -37,6 +39,7 @@ import org.openide.util.lookup.ServiceProvider;
 @ServiceProvider(service = KeyMap.class)
 public final class KeyMapImpl implements KeyMap {
 
+    private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
     private final Preferences prefs = NbPreferences.forModule(KeyMapImpl.class).node("keymap");
 
     @Override
@@ -62,6 +65,7 @@ public final class KeyMapImpl implements KeyMap {
     public void setAccelerator(String actionId, KeyCombination accelerator) {
         if (actionId != null) {
             prefs.put(actionId, accelerator == null ? "" : accelerator.getName());
+            changed();
         }
     }
 
@@ -69,6 +73,23 @@ public final class KeyMapImpl implements KeyMap {
     public void reset(String actionId) {
         if (actionId != null) {
             prefs.remove(actionId);
+            changed();
+        }
+    }
+
+    @Override
+    public void addChangeListener(Runnable listener) {
+        listeners.add(listener);
+    }
+
+    @Override
+    public void removeChangeListener(Runnable listener) {
+        listeners.remove(listener);
+    }
+
+    private void changed() {
+        for (Runnable listener : listeners) {
+            listener.run();
         }
     }
 

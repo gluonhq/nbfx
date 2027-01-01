@@ -46,11 +46,12 @@ nbfx-internal code is the same, so a violation is a defect in our code, not only
 | `api.project.ProjectModel` | ANY | mutations off-FX; the view refreshes on FX |
 | `api.build` `BuildExecution` / `api.execution.ExecutionService` | BG | events (`ExecutionHandle`) are delivered to the caller's executor; UI marshals |
 | `api.output` `OutputConsole`, `ConsolePanel`, `OutputWriter` | ANY | thread-safe sink; what a client gives a console (`ConsoleInput`, `OutputLink`, the re-run, stop and tool actions) is called on FX and must not wait |
+| `api.templates` `TemplateRegistry` / `TemplateCreator` | BG | both safe from any thread; the registry reads the configuration and the creator writes files and may run a template's script, so a view calls them off FX and marshals the answer; `Template`, `TemplateCategory` and `TemplateRequest` are values |
 | `api.search.SearchProvider#search` | BG | must honour the cancellation token |
 | `api.editor.EditorService` / `EditorDocument` | FX | text model lives on FX; semantic services take an immutable snapshot (Appendix B) |
 | `api.editor` `MultiViewElement` / `MultiViewDescription#createElement` | FX | an element is created when first shown and owns its nodes; what takes time is its own to run off FX; `MultiViews.descriptions` is metadata-only and ANY |
 | `api.editor.intelligence.*` (`GotoProvider`, `HintProvider`, …) | BG | receive a snapshot; cancellable; results are value types |
-| `api.wizard.Wizard` / `WizardPanel` | FX | `find(id)` constructs the wizard; `getPages()`/`getComponent()`/`finish()` run on FX; `discover()` is metadata-only |
+| `api.wizard.Wizard` / `WizardPanel` | FX | `find(id)` constructs the wizard; `getPages()`/`getSteps()`/`getComponent()`/`finish()` run on FX, `getPages()` each time the page shown says it changed; the listener a page is given (`setChangeListener`) is run on FX; `discover()` is metadata-only |
 | `api.debug` / `api.profile` backends | BG | session events marshalled by the view layer |
 
 Tests: a violation detector is hard, but the **contract test per SPI** (call from the wrong thread, expect the

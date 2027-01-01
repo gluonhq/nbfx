@@ -62,8 +62,20 @@ public final class InMemorySources implements InMemorySourceFactory {
         if (relative != null && relative.contains("/")) {
             folder = FileUtil.createFolder(root, relative.substring(0, relative.lastIndexOf('/')));
         }
+        if (sourceRoot == null) {
+            // A file of no source root - a template of the configuration, a file outside every
+            // project - is not put right under the root of the memory: the single file support
+            // of NetBeans (MultiSourceRootProvider) walks up from the folder of a file by the
+            // package it reads in its text, and reads an empty one after a "package" that no name
+            // follows ("<#if package??" in a template, "package " being typed), which the name
+            // of the root matches, so that it went above it and failed with a null root.
+            folder = root.createFolder(UNROOTED);
+        }
         return write(folder.createData(original.getNameExt()), text);
     }
+
+    /** The folder of the copy of a file that is under no source root. */
+    static final String UNROOTED = "unrooted"; // NOI18N
 
     @Override
     public FileObject copy(FileObject original, String text) throws IOException {

@@ -1,0 +1,6 @@
+Manifest-Version: 1.0
+OpenIDE-Module: org.netbeans.modules.nbfx.java.templates
+OpenIDE-Module-Layer: org/netbeans/modules/nbfx/java/templates/resources/layer.xml
+OpenIDE-Module-Localizing-Bundle: org/netbeans/modules/nbfx/java/templates/Bundle.properties
+OpenIDE-Module-Java-Dependencies: Java > 25
+

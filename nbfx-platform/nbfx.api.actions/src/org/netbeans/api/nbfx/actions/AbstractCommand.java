@@ -36,6 +36,8 @@ public abstract class AbstractCommand implements Command {
     private final String text;
     private final KeyCombination accelerator;
     private final ReadOnlyBooleanWrapper disabled;
+    private String category;
+    private String shortcutOwner;
 
     /**
      * Creates a command that starts disabled ({@code disabled == true}). Suitable for
@@ -62,6 +64,44 @@ public abstract class AbstractCommand implements Command {
         this.text = Objects.requireNonNull(text);
         this.accelerator = accelerator;
         this.disabled = new ReadOnlyBooleanWrapper(this, "disabled", initiallyDisabled);
+    }
+
+    /**
+     * The group this command is listed in, as it was {@linkplain #setCategory set}.
+     *
+     * @return the display name of the group, or {@code null} for one that is listed under its menu or tool bar
+     * @since 2.12
+     */
+    @Override
+    public String getCategory() {
+        return category;
+    }
+
+    /**
+     * Sets the group this command is listed in where the user chooses among all of them: for
+     * one that is in no menu and no tool bar, which would else be listed with no group.
+     *
+     * @param category the display name of the group, or {@code null}
+     * @since 2.12
+     */
+    public final void setCategory(String category) {
+        this.category = category;
+    }
+
+    @Override
+    public String getShortcutOwner() {
+        return shortcutOwner;
+    }
+
+    /**
+     * Says that this command is run by the keys of another, in its place where it applies,
+     * and has none of its own.
+     *
+     * @param commandId the id of the command it stands for, or {@code null}
+     * @since 2.13
+     */
+    public final void setShortcutOwner(String commandId) {
+        this.shortcutOwner = commandId;
     }
 
     @Override

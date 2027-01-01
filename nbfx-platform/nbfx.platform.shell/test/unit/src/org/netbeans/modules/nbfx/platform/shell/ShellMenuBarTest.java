@@ -304,6 +304,79 @@ public class ShellMenuBarTest {
         assertEquals(60, file.getAttribute("position"));
     }
 
+    /** A key map that is kept in memory, and tells when it is changed. */
+    private static final class Keys implements org.netbeans.api.nbfx.actions.KeyMap {
+        final java.util.Map<String, javafx.scene.input.KeyCombination> kept = new java.util.HashMap<>();
+        final List<Runnable> listeners = new java.util.ArrayList<>();
+
+        @Override
+        public javafx.scene.input.KeyCombination accelerator(String actionId,
+                javafx.scene.input.KeyCombination defaultAccelerator) {
+            return kept.containsKey(actionId) ? kept.get(actionId) : defaultAccelerator;
+        }
+
+        @Override
+        public void setAccelerator(String actionId, javafx.scene.input.KeyCombination accelerator) {
+            kept.put(actionId, accelerator);
+            List.copyOf(listeners).forEach(Runnable::run);
+        }
+
+        @Override
+        public void reset(String actionId) {
+            kept.remove(actionId);
+            List.copyOf(listeners).forEach(Runnable::run);
+        }
+
+        @Override
+        public java.util.Map<String, javafx.scene.input.KeyCombination> overrides() {
+            return kept;
+        }
+
+        @Override
+        public void addChangeListener(Runnable listener) {
+            listeners.add(listener);
+        }
+
+        @Override
+        public void removeChangeListener(Runnable listener) {
+            listeners.remove(listener);
+        }
+    }
+
+    @Test
+    public void anItemHasTheKeysOfTheKeyMapAsTheyAreSet() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            FileObject root = configRoot();
+            FileObject folder = createFolder(root, "NbFx/Menus/KeysMenu");
+            try {
+                createRef(folder, "static.ref", "test.static", 10);
+                javafx.scene.input.KeyCombination f5 = javafx.scene.input.KeyCombination.keyCombination("Shift+F5");
+                Keys keys = new Keys();
+                keys.kept.put("test.static", f5);
+                ShellMenuBar bar = new ShellMenuBar(new ShellContext(new org.openide.util.lookup.ProxyLookup(
+                        Lookups.fixed(keys, resolver()), Lookup.getDefault())));
+                try {
+                    MenuItem item = menu(bar, "KeysMenu").getItems().get(0);
+                    assertEquals("the keys set before the menu was built", f5, item.getAccelerator());
+
+                    javafx.scene.input.KeyCombination r = javafx.scene.input.KeyCombination.keyCombination("Shortcut+Shift+R");
+                    keys.setAccelerator("test.static", r);
+                    assertEquals("set while it is there, as in the options", r, item.getAccelerator());
+                    keys.setAccelerator("test.static", null);
+                    assertEquals("removed", null, item.getAccelerator());
+                    keys.reset("test.static");
+                    assertEquals("as the command gives it: none", null, item.getAccelerator());
+                } finally {
+                    bar.dispose();
+                }
+                assertTrue("no longer told", keys.listeners.isEmpty());
+            } finally {
+                deleteTree(folder);
+            }
+            return null;
+        });
+    }
+
     private static ShellCommandResolver resolver() {
         return id -> "test.static".equals(id)
                 ? new RunnableCommand("test.static", "Static", null, () -> {
