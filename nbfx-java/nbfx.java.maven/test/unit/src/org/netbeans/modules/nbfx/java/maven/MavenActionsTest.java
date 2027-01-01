@@ -348,6 +348,43 @@ public class MavenActionsTest {
         }
     }
 
+    /** What is written for Run is read as a command line is: quotes keep an argument with blanks in one piece, kept and read back. */
+    @Test
+    public void anArgumentWithBlanksIsOneArgumentWrittenKeptAndRunAgain() throws Exception {
+        Path dir = project(null, pomWith("", ""));
+        List<String> goals = List.of("compile", "exec:java", "-Dexec.mainClass=org.example.Main",
+                "-Dexec.args=-Dfoo=a b", "-Dfile=C:\\Program Files\\app\\in.txt", "-Dsaid=it's \"so\"");
+        try {
+            assertEquals(List.of("exec:java", "-Dexec.args=-Dfoo=a b", "-Dfile=/tmp/my files/in.txt", "-Da=1", "-Db=two words"),
+                    MavenRunGoals.split("  exec:java -Dexec.args=\"-Dfoo=a b\"  '-Dfile=/tmp/my files/in.txt' -Da=1 \"-Db=two words\" "));
+            assertEquals(goals, MavenRunGoals.split(MavenRunGoals.line(goals)));
+            assertNull("cleared", MavenRunGoals.split("   "));
+            assertNull(MavenRunGoals.split(null));
+            assertEquals("", MavenRunGoals.line(null));
+
+            // Written in the dialog, kept, and run again as it was written.
+            MavenActions.chooser = (name, candidates) -> new MavenRunGoals.Choice(goals, true);
+            assertEquals(goals, goalsOf(MavenActions.toRun(dir, BuildCommands.RUN)));
+            MavenActions.chooser = (name, candidates) -> {
+                throw new AssertionError("what was kept is not asked again");
+            };
+            assertEquals(goals, MavenRunGoals.kept(dir));
+            assertEquals(goals, goalsOf(MavenActions.toRun(dir, BuildCommands.RUN)));
+
+            // Changed as Project Properties does: the line shown, edited and kept again; and cleared.
+            String shown = MavenRunGoals.line(MavenRunGoals.kept(dir));
+            MavenRunGoals.keep(dir, MavenRunGoals.split(shown + " \"-Dmore=one more\""));
+            List<String> more = new ArrayList<>(goals);
+            more.add("-Dmore=one more");
+            assertEquals(more, MavenRunGoals.kept(dir));
+            assertEquals(more, goalsOf(MavenActions.forCommand(dir, BuildCommands.RUN)));
+            MavenRunGoals.keep(dir, MavenRunGoals.split(""));
+            assertNull(MavenRunGoals.kept(dir));
+        } finally {
+            MavenRunGoals.keep(dir, null);
+        }
+    }
+
     /** The goals of the one process {@code processes} is: what follows {@code --batch-mode} on its command line. */
     private static List<String> goalsOf(List<BuildProcess> processes) {
         assertEquals(1, processes.size());

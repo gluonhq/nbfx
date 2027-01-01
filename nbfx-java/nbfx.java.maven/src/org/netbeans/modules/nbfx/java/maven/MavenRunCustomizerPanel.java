@@ -70,7 +70,7 @@ public final class MavenRunCustomizerPanel implements CustomizerPanel {
     public Node createPanel(Project project) {
         Path dir = dirOf(project);
         List<String> kept = dir == null ? null : MavenRunGoals.kept(dir);
-        initial = kept == null ? "" : String.join(" ", kept);
+        initial = MavenRunGoals.line(kept);
         goals = new TextField(initial);
         goals.setPromptText(NbBundle.getMessage(MavenRunCustomizerPanel.class, "Run.goals.prompt"));
         Label note = new Label(NbBundle.getMessage(MavenRunCustomizerPanel.class, "Run.goals.note"));

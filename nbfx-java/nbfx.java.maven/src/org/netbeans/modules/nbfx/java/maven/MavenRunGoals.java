@@ -33,6 +33,7 @@ import java.util.prefs.Preferences;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.netbeans.modules.nbfx.ide.build.Arguments;
 import org.openide.util.NbPreferences;
 
 /**
@@ -90,17 +91,26 @@ final class MavenRunGoals {
             if (goals == null || goals.isEmpty()) {
                 preferences().remove(key(dir));
             } else {
-                preferences().put(key(dir), String.join(" ", goals));
+                preferences().put(key(dir), line(goals));
             }
         } catch (RuntimeException ex) {
             LOG.log(Level.WARNING, "What Run runs in " + dir + " is not kept", ex);
         }
     }
 
-    /** {@code text} as what {@code mvn} is given, a word each; {@code null} when it has no word. */
+    /**
+     * {@code text} as what {@code mvn} is given, a word each; {@code null} when it has no word.
+     * A word with blanks in it is written between quotes, as everywhere the arguments of a
+     * build are a line to write in: {@code -Dexec.args="a b"} is one argument.
+     */
     static List<String> split(String text) {
-        String trimmed = text == null ? "" : text.strip();
-        return trimmed.isEmpty() ? null : List.of(trimmed.split("\\s+"));
+        List<String> words = Arguments.parse(text);
+        return words.isEmpty() ? null : List.copyOf(words);
+    }
+
+    /** {@code goals} as the line that {@link #split} reads back as them; empty for none. */
+    static String line(List<String> goals) {
+        return goals == null ? "" : Arguments.format(goals);
     }
 
     /**
