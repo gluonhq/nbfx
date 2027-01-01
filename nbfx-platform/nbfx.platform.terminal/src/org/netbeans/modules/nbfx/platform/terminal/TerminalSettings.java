@@ -24,11 +24,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.prefs.Preferences;
+import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.DoubleProperty;
 import javafx.beans.property.IntegerProperty;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.ReadOnlyStringProperty;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleDoubleProperty;
 import javafx.beans.property.SimpleIntegerProperty;
 import javafx.beans.property.SimpleStringProperty;
@@ -74,6 +76,7 @@ final class TerminalSettings {
     private static final String KEY_FONT_SIZE = "fontSize";
     private static final String KEY_FONT_FAMILY = "fontFamily";
     private static final String KEY_HISTORY = "history";
+    private static final String KEY_RUN_IN_TERMINAL = "runInTerminal";
     /** Before the theme and the name of a colour: {@code nbfx/terminal/colour.dark.background}. */
     private static final String KEY_COLOUR = "colour.";
 
@@ -82,6 +85,7 @@ final class TerminalSettings {
     private final DoubleProperty fontSize = new SimpleDoubleProperty(this, "fontSize", DEFAULT_FONT_SIZE);
     private final StringProperty fontFamily = new SimpleStringProperty(this, "fontFamily", DEFAULT_FONT_FAMILY);
     private final IntegerProperty history = new SimpleIntegerProperty(this, "history", DEFAULT_HISTORY);
+    private final BooleanProperty runInTerminal = new SimpleBooleanProperty(this, "runInTerminal", true);
     private final ReadOnlyObjectWrapper<Map<String, Color>> colours
             = new ReadOnlyObjectWrapper<>(this, "colours", Map.of());
     /** The id of the theme the colours are of; empty with no theme. */
@@ -109,6 +113,7 @@ final class TerminalSettings {
             settings.fontSize.set(clamp(prefs.getDouble(KEY_FONT_SIZE, DEFAULT_FONT_SIZE)));
             settings.fontFamily.set(family(prefs.get(KEY_FONT_FAMILY, DEFAULT_FONT_FAMILY)));
             settings.history.set(clampHistory(prefs.getInt(KEY_HISTORY, DEFAULT_HISTORY)));
+            settings.runInTerminal.set(prefs.getBoolean(KEY_RUN_IN_TERMINAL, true));
             settings.saved = prefs;
             // The colours are those of the theme of the application, and follow it.
             ThemeManager themes = Lookup.getDefault().lookup(ThemeManager.class);
@@ -121,6 +126,7 @@ final class TerminalSettings {
             settings.fontSize.addListener((obs, was, now) -> prefs.putDouble(KEY_FONT_SIZE, now.doubleValue()));
             settings.fontFamily.addListener((obs, was, now) -> prefs.put(KEY_FONT_FAMILY, family(now)));
             settings.history.addListener((obs, was, now) -> prefs.putInt(KEY_HISTORY, now.intValue()));
+            settings.runInTerminal.addListener((obs, was, now) -> prefs.putBoolean(KEY_RUN_IN_TERMINAL, now));
             instance = settings;
         }
         return instance;
@@ -142,6 +148,14 @@ final class TerminalSettings {
      */
     IntegerProperty historyProperty() {
         return history;
+    }
+
+    /**
+     * Whether a program the application runs - the Run of a project - runs in a terminal, where
+     * it reads what is typed and draws as at a command line, and not in the Output window.
+     */
+    BooleanProperty runInTerminalProperty() {
+        return runInTerminal;
     }
 
     /** The id of the theme the {@linkplain #coloursProperty() colours} are of; empty with none. */

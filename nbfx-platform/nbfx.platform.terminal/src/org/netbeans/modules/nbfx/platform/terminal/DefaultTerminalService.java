@@ -21,7 +21,10 @@ package org.netbeans.modules.nbfx.platform.terminal;
 import java.nio.file.Path;
 import java.util.Objects;
 import javafx.application.Platform;
+import org.netbeans.api.nbfx.execution.ExecutionService;
+import org.netbeans.api.nbfx.terminal.TerminalRun;
 import org.netbeans.api.nbfx.terminal.TerminalService;
+import org.openide.util.Lookup;
 import org.openide.util.lookup.ServiceProvider;
 
 /**
@@ -48,6 +51,36 @@ public final class DefaultTerminalService implements TerminalService {
         } else {
             Platform.runLater(() -> openNow(directory));
         }
+    }
+
+    @Override
+    public TerminalRun run(String id, String title, Runnable again) {
+        Objects.requireNonNull(id, "id");
+        Objects.requireNonNull(title, "title");
+        ExecutionService execution = Lookup.getDefault().lookup(ExecutionService.class);
+        TerminalSettings settings = TerminalSettings.getDefault();
+        if (!isSupported() || execution == null) {
+            return null;
+        }
+        DefaultTerminalRun run = new DefaultTerminalRun(execution,
+                new TerminalSession(80, 24, settings.historyProperty().get()), again != null);
+        Runnable show = () -> {
+            TerminalViewProvider view = TerminalViewProvider.instance();
+            if (view != null) {
+                view.show(run, id, title, again);
+            }
+        };
+        if (Platform.isFxApplicationThread()) {
+            show.run();
+        } else {
+            Platform.runLater(show);
+        }
+        return run;
+    }
+
+    @Override
+    public boolean runsPrograms() {
+        return isSupported() && TerminalSettings.getDefault().runInTerminalProperty().get();
     }
 
     private static void openNow(Path directory) {

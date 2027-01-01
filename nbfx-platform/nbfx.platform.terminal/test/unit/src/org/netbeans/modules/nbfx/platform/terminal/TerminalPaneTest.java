@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.platform.terminal;
 
+import org.netbeans.api.nbfx.execution.ExecutionDescriptor;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -279,5 +280,56 @@ public class TerminalPaneTest {
         assertEquals(KeyCombination.keyCombination("Shortcut+9"), select.getAccelerator());
         assertNotNull(JavaFxTestSupport.onFx(select::getIcon));
         assertNotNull("the icon of the tab", TerminalViewProvider.class.getResource("terminal.png"));
+    }
+
+    /** The terminal of a run has a tab of its own, which the next run with the same id takes. */
+    @Test
+    public void aRunHasATabThatTheSameRunTakesAgain() throws Exception {
+        show();
+        JavaFxTestSupport.onFx(() -> {
+            pane.open(Path.of("/work/project"));
+            int[] again = {0};
+            DefaultTerminalRun first = new DefaultTerminalRun(null, new TerminalSession(80, 24, 100), true);
+            Tab tab = pane.show(first, "demo\nRun", "Run demo", () -> again[0]++);
+            assertEquals(2, pane.tabs().getTabs().size());
+            assertEquals("Run demo", tab.getText());
+            assertSame(tab, pane.tabs().getSelectionModel().getSelectedItem());
+            TerminalView view = (TerminalView) tab.getContent();
+            assertSame(first.session(), view.getSession());
+            // Enter runs it again once it finished, and not before.
+            view.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED, "", "", KeyCode.ENTER,
+                    false, false, false, false));
+            assertEquals(0, again[0]);
+            first.finish();
+            view.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED, "", "", KeyCode.ENTER,
+                    false, false, false, false));
+            assertEquals(1, again[0]);
+            // The same run again: the same tab, with another terminal; the one before starts nothing more.
+            DefaultTerminalRun second = new DefaultTerminalRun(null, new TerminalSession(80, 24, 100), true);
+            assertSame(tab, pane.show(second, "demo\nRun", "Run demo", null));
+            assertEquals(2, pane.tabs().getTabs().size());
+            assertSame(second.session(), view.getSession());
+            assertTrue(startsNothing(first));
+            // Another run: another tab. Closing a tab closes its run.
+            DefaultTerminalRun other = new DefaultTerminalRun(null, new TerminalSession(80, 24, 100), false);
+            Tab otherTab = pane.show(other, "other\nRun", "Run other", null);
+            assertEquals(3, pane.tabs().getTabs().size());
+            otherTab.getContextMenu().getItems().get(0).fire();
+            assertEquals(2, pane.tabs().getTabs().size());
+            assertTrue(startsNothing(other));
+            pane.closeAll();
+            assertTrue(startsNothing(second));
+        });
+    }
+
+    private static boolean startsNothing(DefaultTerminalRun run) {
+        try {
+            run.start(ExecutionDescriptor.of(List.of("/bin/sh"), Path.of("/")));
+            return false;
+        } catch (IOException closed) {
+            return true;
+        } catch (RuntimeException notClosed) {
+            return false;
+        }
     }
 }

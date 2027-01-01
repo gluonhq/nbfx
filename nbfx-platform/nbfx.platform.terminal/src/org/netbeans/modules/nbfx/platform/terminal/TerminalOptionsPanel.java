@@ -28,6 +28,7 @@ import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ColorPicker;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
@@ -74,6 +75,7 @@ public final class TerminalOptionsPanel implements OptionsPanelController {
             (int) TerminalSettings.MAX_FONT_SIZE, (int) TerminalSettings.DEFAULT_FONT_SIZE);
     private final Spinner<Integer> history = new Spinner<>(TerminalSettings.MIN_HISTORY,
             TerminalSettings.MAX_HISTORY, TerminalSettings.DEFAULT_HISTORY, 1000);
+    private final CheckBox runInTerminal = new CheckBox(message("Options.runInTerminal"));
     private final Button themeColours = new Button(message("Options.themeColours"));
     /** By name: what picks the colour, and a node drawn in the colour of the theme, to read it from. */
     private final Map<String, ColorPicker> pickers = new LinkedHashMap<>();
@@ -121,12 +123,14 @@ public final class TerminalOptionsPanel implements OptionsPanelController {
         });
         grid.add(label("Options.history", history), 0, 1);
         grid.add(history, 1, 1);
+        runInTerminal.setTooltip(new Tooltip(message("Options.runInTerminal.tooltip")));
+        grid.add(runInTerminal, 0, 2, 4, 1);
 
         Label colours = new Label(message("Options.colours"));
         colours.setStyle("-fx-font-weight: bold;");
         GridPane.setMargin(colours, new Insets(8, 0, 0, 0));
-        grid.add(colours, 0, 2, 4, 1);
-        int row = 3;
+        grid.add(colours, 0, 3, 4, 1);
+        int row = 4;
         for (String name : TerminalSettings.COLOURS) {
             Button reset = new Button(message("Options.colour.reset"));
             reset.setTooltip(new Tooltip(message("Options.colour.reset.tooltip")));
@@ -197,6 +201,7 @@ public final class TerminalOptionsPanel implements OptionsPanelController {
         family.setValue(font);
         size.getValueFactory().setValue((int) Math.round(settings.fontSizeProperty().get()));
         history.getValueFactory().setValue(TerminalSettings.clampHistory(settings.historyProperty().get()));
+        runInTerminal.setSelected(settings.runInTerminalProperty().get());
         picked.clear();
         picked.putAll(settings.coloursProperty().get());
         theme = settings.themeProperty().get();
@@ -213,6 +218,7 @@ public final class TerminalOptionsPanel implements OptionsPanelController {
         settings.fontFamilyProperty().set(TerminalSettings.family(family.getValue()));
         settings.fontSizeProperty().set(size.getValue());
         settings.historyProperty().set(history.getValue());
+        settings.runInTerminalProperty().set(runInTerminal.isSelected());
         settings.setColours(picked);
     }
 
@@ -296,6 +302,10 @@ public final class TerminalOptionsPanel implements OptionsPanelController {
 
     Spinner<Integer> sizeSpinner() {
         return size;
+    }
+
+    CheckBox runInTerminalBox() {
+        return runInTerminal;
     }
 
     Spinner<Integer> historySpinner() {

@@ -251,4 +251,71 @@ public class ProcessRunnerTest {
         String text = output.text();
         assertEquals(text, "one\ntwo\nthree\n\nlast\n\n[exit 0]\n", text.substring(text.indexOf('\n') + 1));
     }
+
+    /** A terminal that runs its processes on a pseudo-terminal and keeps all that is written on it. */
+    private static final class Terminal implements org.netbeans.api.nbfx.terminal.TerminalRun {
+
+        private final StringBuilder written = new StringBuilder();
+        private boolean finished;
+
+        @Override
+        public ExecutionHandle start(org.netbeans.api.nbfx.execution.ExecutionDescriptor descriptor) throws java.io.IOException {
+            return org.openide.util.Lookup.getDefault().lookup(org.netbeans.api.nbfx.execution.ExecutionService.class)
+                    .start(descriptor.withPty(80, 24), text -> {
+                        synchronized (this) {
+                            written.append(text);
+                        }
+                    });
+        }
+
+        @Override
+        public synchronized void print(String text) {
+            written.append(text);
+        }
+
+        @Override
+        public synchronized void finish() {
+            finished = true;
+        }
+
+        synchronized String written() {
+            return written.toString().replace("\r", "");
+        }
+
+        synchronized boolean isFinished() {
+            return finished;
+        }
+    }
+
+    /** With a terminal for its output, a run starts its processes there: they have a terminal, and the run says what it runs and how it ended. */
+    @Test
+    public void theStepsOfARunInATerminalRunOnItOneAfterTheOther() throws Exception {
+        assumeShell();
+        org.netbeans.api.nbfx.execution.ExecutionService execution
+                = org.openide.util.Lookup.getDefault().lookup(org.netbeans.api.nbfx.execution.ExecutionService.class);
+        assumeTrue("needs pseudo-terminals", execution != null && execution.isPtySupported());
+        Path dir = Path.of(System.getProperty("java.io.tmpdir"));
+        Terminal terminal = new Terminal();
+        TerminalOutput output = new TerminalOutput(terminal);
+        CountDownLatch finished = new CountDownLatch(1);
+        ProcessRunner.run(() -> List.of(
+                new BuildProcess(List.of("/bin/sh", "-c", "test -t 0 && test -t 1 && echo on a terminal"), dir),
+                new BuildProcess(List.of("/bin/sh", "-c", "echo $GREETING; exit 4"), dir, Map.of("GREETING", "hello")),
+                new BuildProcess(List.of("/bin/sh", "-c", "echo never"), dir)),
+                output, line -> BuildOutput.Kind.NORMAL, new ProcessRunner.Control(), () -> {
+                    output.finish();
+                    finished.countDown();
+                });
+        assertTrue(finished.await(20, TimeUnit.SECONDS));
+        assertTrue(terminal.isFinished());
+        String faint = "\u001B[2m";
+        String red = "\u001B[31m";
+        String plain = "\u001B[0m";
+        assertEquals(faint + "$ /bin/sh -c test -t 0 && test -t 1 && echo on a terminal" + plain + "\n"
+                + "on a terminal\n"
+                + faint + "\n[exit 0]" + plain + "\n"
+                + faint + "$ /bin/sh -c echo $GREETING; exit 4" + plain + "\n"
+                + "hello\n"
+                + red + "\n[exit 4]" + plain + "\n", terminal.written());
+    }
 }

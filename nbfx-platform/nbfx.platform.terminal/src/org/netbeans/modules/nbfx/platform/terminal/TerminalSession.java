@@ -119,6 +119,45 @@ public final class TerminalSession {
         return session;
     }
 
+    /**
+     * Starts another process in this terminal, as large as the terminal now is: what it writes
+     * is drawn here and what is typed goes to it until it ends, and the terminal is then as
+     * before a process ran in it, for the next one or to be {@linkplain #ended ended}.
+     */
+    public ExecutionHandle run(ExecutionService service, ExecutionDescriptor descriptor) throws IOException {
+        ExecutionHandle process;
+        Connection running;
+        synchronized (lock) {
+            process = service.start(descriptor.withPty(screen.columns(), screen.rows()), this::output);
+            ExecutionHandle started = process;
+            running = new Connection() {
+                @Override
+                public void write(String text) {
+                    started.write(text);
+                }
+
+                @Override
+                public void resize(int columns, int rows) {
+                    started.resize(columns, rows);
+                }
+
+                @Override
+                public void close() {
+                    started.stop();
+                }
+            };
+            connection = running;
+        }
+        process.onExit(exit -> {
+            synchronized (lock) {
+                if (connection == running) {
+                    connection = NONE;
+                }
+            }
+        });
+        return process;
+    }
+
     /** What is typed goes to {@code connection} from now on, and the size of the terminal too. */
     public void attach(Connection connection) {
         synchronized (lock) {

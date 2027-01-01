@@ -26,6 +26,28 @@
         <apidef name="netbeansfx_terminal">NetBeansFX Terminal API</apidef>
     </apidefs>
     <changes>
+        <change id="terminal.run">
+            <api name="netbeansfx_terminal"/>
+            <summary>A terminal for what the application runs.</summary>
+            <version major="1" minor="1"/>
+            <date day="28" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>TerminalService.run(String, String, Runnable)</code>, a default method
+                that answers <code>null</code>, and <code>TerminalRun</code>, what it gives: a
+                terminal tab of its own in which the caller starts processes on the
+                pseudo-terminal one after the other, prints between them and finishes the run.
+                The answer is <code>null</code> where the application has no terminals on this
+                system, and the caller then runs the program its other way.
+                <code>TerminalService.runsPrograms()</code>, a default method that says no, tells
+                whether the user has their programs in a terminal when nothing says where. The
+                module now depends on
+                <code>api.execution</code>, whose descriptor and handle the run takes and gives.
+            </description>
+            <class package="org.netbeans.api.nbfx.terminal" name="TerminalService"/>
+            <class package="org.netbeans.api.nbfx.terminal" name="TerminalRun"/>
+        </change>
         <change id="terminal.initial">
             <api name="netbeansfx_terminal"/>
             <summary>The terminal contract: a terminal of the application opened in a folder.</summary>
