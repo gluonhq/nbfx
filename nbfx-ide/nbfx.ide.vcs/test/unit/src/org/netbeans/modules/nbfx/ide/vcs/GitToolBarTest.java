@@ -533,7 +533,9 @@ public class GitToolBarTest {
         GitCommand create = command(GitCommand.CREATE_BRANCH, selection.noBranchProperty());
         JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(repository));
         select(FileUtil.toFileObject(inside));
-        await("read", () -> !create.isDisabled());
+        await("read", () -> List.of(repository).equals(READ));
+        JavaFxTestSupport.onFx(() -> { });
+        assertFalse(create.isDisabled());
         assertEquals(List.of(repository), READ);
 
         // The cache is asked about each for the first time, and tells of it when it is read.
@@ -653,14 +655,19 @@ public class GitToolBarTest {
             org.junit.Assume.assumeNoException("needs links", ex);
         }
         assertTrue(GitSelection.sameTree(link, repository));
+        assertTrue("normalized paths for the same folder match without disk lookup",
+                GitSelection.sameTree(repository.resolve("absent").resolve(".."), repository));
         assertFalse(GitSelection.sameTree(repository("another"), repository));
         assertFalse(GitSelection.sameTree(link, null));
+        assertFalse(GitSelection.sameTree(null, repository));
         INFOS.put(repository, info(repository, "main", null, true));
         GitSelection selection = selection();
         GitCommand create = command(GitCommand.CREATE_BRANCH, selection.noBranchProperty());
         JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(repository));
         select(FileUtil.toFileObject(inside));
-        await("read", () -> !create.isDisabled());
+        await("read", () -> List.of(repository).equals(READ));
+        JavaFxTestSupport.onFx(() -> { });
+        assertFalse(create.isDisabled());
         assertEquals(List.of(repository), READ);
 
         // The cache finds the repository by the name it was asked with: the link.
