@@ -542,4 +542,88 @@ public class TerminalViewTest {
             assertEquals(before + 1, written().size());
         });
     }
+    /** With the key that follows links held, the link under the mouse shows and a click follows it; without it, the click selects. */
+    @Test
+    public void aLinkIsShownAndFollowedWithTheKeyHeldAndSelectedFromWithout() throws Exception {
+        show(40, 4);
+        java.nio.file.Path file = java.nio.file.Files.createTempFile("link", ".txt").toRealPath();
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                List<String> followed = new ArrayList<>();
+                view.setLinkOpener(new TerminalLinks.Opener() {
+                    @Override
+                    public void browse(String uri) {
+                        followed.add("browse " + uri);
+                    }
+
+                    @Override
+                    public void edit(java.nio.file.Path edited, int line, int column) {
+                        followed.add("edit " + edited + " " + line + " " + column);
+                    }
+                });
+                session.output("see https://example.org/x here\r\n" + file + ":7:2: oops");
+                view.drawNow();
+                double w = view.cellWidth();
+                double h = view.cellHeight();
+                // Without the key: no link, and the press selects.
+                view.fireEvent(linkMouse(MouseEvent.MOUSE_MOVED, 8.5 * w, 0.5 * h, false));
+                assertEquals(null, view.hoveredLink());
+                view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 1.5 * w, 0.5 * h, 2));
+                assertEquals("see", view.selectedText());
+                assertTrue(followed.isEmpty());
+                // With it: the link shows, and no longer off it.
+                view.fireEvent(linkMouse(MouseEvent.MOUSE_MOVED, 8.5 * w, 0.5 * h, true));
+                assertEquals("https://example.org/x", view.hoveredLink().uri());
+                assertEquals(javafx.scene.Cursor.HAND, view.getCursor());
+                view.fireEvent(linkMouse(MouseEvent.MOUSE_MOVED, 1.5 * w, 0.5 * h, true));
+                assertEquals(null, view.hoveredLink());
+                assertEquals(null, view.getCursor());
+                // A click follows it, an address and a file at its line.
+                view.fireEvent(linkMouse(MouseEvent.MOUSE_PRESSED, 8.5 * w, 0.5 * h, true));
+                view.fireEvent(linkMouse(MouseEvent.MOUSE_PRESSED, 3.5 * w, 1.5 * h, true));
+                assertEquals(List.of("browse https://example.org/x", "edit " + file + " 7 2"), followed);
+                // And off any link the click with the key is a click.
+                view.fireEvent(linkMouse(MouseEvent.MOUSE_PRESSED, 1.5 * w, 0.5 * h, true));
+                assertEquals(2, followed.size());
+            });
+        } finally {
+            java.nio.file.Files.deleteIfExists(file);
+        }
+    }
+
+    /** A link is followed where a program has the mouse too, and the program hears nothing of that click. */
+    @Test
+    public void aLinkIsFollowedEvenWhereAProgramHasTheMouse() throws Exception {
+        show(40, 4);
+        JavaFxTestSupport.onFx(() -> {
+            List<String> followed = new ArrayList<>();
+            view.setLinkOpener(new TerminalLinks.Opener() {
+                @Override
+                public void browse(String uri) {
+                    followed.add(uri);
+                }
+
+                @Override
+                public void edit(java.nio.file.Path edited, int line, int column) {
+                }
+            });
+            session.output("see https://example.org/x here" + ESC + "[?1000h" + ESC + "[?1006h");
+            view.drawNow();
+            double w = view.cellWidth();
+            double h = view.cellHeight();
+            int before = written().size();
+            view.fireEvent(linkMouse(MouseEvent.MOUSE_PRESSED, 8.5 * w, 0.5 * h, true));
+            view.fireEvent(linkMouse(MouseEvent.MOUSE_RELEASED, 8.5 * w, 0.5 * h, true));
+            assertEquals(List.of("https://example.org/x"), followed);
+            assertEquals("neither the press nor the release is the program's", before, written().size());
+            // Off a link, the click with the key is the program's as any other.
+            view.fireEvent(linkMouse(MouseEvent.MOUSE_PRESSED, 1.5 * w, 0.5 * h, true));
+            assertEquals(before + 1, written().size());
+        });
+    }
+
+    private MouseEvent linkMouse(javafx.event.EventType<MouseEvent> type, double x, double y, boolean key) {
+        return new MouseEvent(type, x, y, x, y, type == MouseEvent.MOUSE_MOVED ? MouseButton.NONE : MouseButton.PRIMARY, 1,
+                false, key && !MAC, false, key && MAC, type != MouseEvent.MOUSE_MOVED, false, false, false, false, false, null);
+    }
 }

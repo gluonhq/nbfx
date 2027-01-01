@@ -140,6 +140,12 @@ public final class TerminalView extends Region {
     private int reportedRow = -1;
     /** A turn of the wheel is no more than this many lines to a program: a fast one is not a flood. */
     private static final int MAX_WHEEL_TURNS = 5;
+    /** The link under the mouse while the key that follows links is held: underlined, and followed by a click. */
+    private TerminalLinks.Link hovered;
+    private TerminalLinks.Opener opener = TerminalLinks.DEFAULT;
+    /** Where the mouse last was over the terminal; negative when it is not over it. */
+    private double mouseX = -1;
+    private double mouseY = -1;
     private final TerminalFindBar findBar = new TerminalFindBar(this);
     /** What is looked for while the find bar is open, or null; and whether as it is typed, capitals and all. */
     private String sought;
@@ -200,6 +206,15 @@ public final class TerminalView extends Region {
 
         addEventHandler(KeyEvent.KEY_PRESSED, this::keyPressed);
         addEventHandler(KeyEvent.KEY_TYPED, this::keyTyped);
+        // The links: shown while the key that follows them is held with the mouse over one.
+        addEventHandler(KeyEvent.KEY_PRESSED, event -> hover(mouseX, mouseY, MAC ? event.isMetaDown() : event.isControlDown()));
+        addEventHandler(KeyEvent.KEY_RELEASED, event -> hover(mouseX, mouseY, MAC ? event.isMetaDown() : event.isControlDown()));
+        addEventHandler(MouseEvent.MOUSE_MOVED, this::linkUnderMouse);
+        addEventHandler(MouseEvent.MOUSE_EXITED, event -> {
+            mouseX = -1;
+            mouseY = -1;
+            hover(-1, -1, false);
+        });
         addEventHandler(MouseEvent.MOUSE_PRESSED, this::mousePressed);
         addEventHandler(MouseEvent.MOUSE_DRAGGED, this::mouseDragged);
         addEventHandler(MouseEvent.MOUSE_RELEASED, this::mouseReleased);
@@ -210,6 +225,10 @@ public final class TerminalView extends Region {
             if (session != null && !session.isEnded() && session.read(TerminalScreen::isFocusReports)) {
                 // The program asked to be told: xterm's focus in and focus out.
                 session.type(now ? "\u001B[I" : "\u001B[O");
+            }
+            if (!now) {
+                // The key may be let go where the terminal does not hear of it.
+                hover(-1, -1, false);
             }
         });
         sceneProperty().addListener((observable, old, now) -> {
@@ -452,6 +471,10 @@ public final class TerminalView extends Region {
         if (!redraw && revision == drawn) {
             return;
         }
+        if (hovered != null && revision != drawn) {
+            // The text went from under the mouse, or came under it: the link is of what was there.
+            hover(-1, -1, false);
+        }
         drawn = revision;
         redraw = false;
         session.read(screen -> {
@@ -583,6 +606,16 @@ public final class TerminalView extends Region {
                 if ((attributes & CellStyle.STRIKETHROUGH) != 0) {
                     g.fillRect(x, y + Math.round(cellHeight / 2), cells * cellWidth, 1);
                 }
+            }
+        }
+        if (hovered != null) {
+            // The link under the mouse, underlined in the colour of the text.
+            g.setFill(color(defaultForeground));
+            for (int number = Math.max(first, hovered.fromLine()); number <= Math.min(first + screen.rows() - 1, hovered.toLine()); number++) {
+                int from = number == hovered.fromLine() ? hovered.fromColumn() : 0;
+                int to = number == hovered.toLine() ? hovered.toColumn() : screen.columns();
+                double left = Math.round(from * cellWidth);
+                g.fillRect(left, gridTop + (number - first) * cellHeight + baseline + 1, Math.round(to * cellWidth) - left, 1);
             }
         }
         if (screen.isCursorVisible() && scrolledBack == 0 && !session.isEnded()) {
@@ -736,6 +769,16 @@ public final class TerminalView extends Region {
         // The press is the terminal's: a tab pane it is in would take the keyboard for itself.
         event.consume();
         reportedButton = -1;
+        // A link is followed even where a program has the mouse: the key that follows it is the terminal's.
+        if (event.getButton() == MouseButton.PRIMARY && linkKey(event)) {
+            hover(event.getX(), event.getY(), true);
+            if (hovered != null) {
+                // Followed, and neither selected from nor told to the program.
+                follow(hovered);
+                anchorLine = -1;
+                return;
+            }
+        }
         if (reportMouse(MouseEncoder.PRESS, button(event.getButton()), event)) {
             // The program's: it hears of the button until that is up again.
             reportedButton = button(event.getButton());
@@ -770,8 +813,7 @@ public final class TerminalView extends Region {
     }
 
     private static TerminalLine lineAt(TerminalScreen screen, int number) {
-        int kept = screen.isAlternate() ? 0 : screen.scrollbackSize();
-        return number < kept ? screen.scrollbackLine(number) : screen.line(number - kept);
+        return TerminalLinks.lineAt(screen, number);
     }
 
     private static boolean isWordCell(TerminalLine line, int column) {
@@ -960,6 +1002,61 @@ public final class TerminalView extends Region {
             session.type(sent);
         }
         return true;
+    }
+
+    // ---- Links ----
+
+    private static boolean linkKey(MouseEvent event) {
+        return MAC ? event.isMetaDown() : event.isControlDown();
+    }
+
+    private void linkUnderMouse(MouseEvent event) {
+        if (inFindBar(event.getTarget())) {
+            mouseX = -1;
+            mouseY = -1;
+            hover(-1, -1, false);
+            return;
+        }
+        mouseX = event.getX();
+        mouseY = event.getY();
+        hover(mouseX, mouseY, linkKey(event));
+    }
+
+    /**
+     * Finds the link under a point of the view, with the key that follows links held, and shows
+     * it: underlined, the mouse a hand over it. Without the key, or off any link, none shows.
+     */
+    private void hover(double x, double y, boolean key) {
+        TerminalLinks.Link link = null;
+        if (key && session != null && x >= 0 && y >= 0) {
+            link = session.read(screen -> {
+                int[] cell = cellUnder(screen, x, y);
+                return TerminalLinks.at(screen, cell[0], cell[1], session.directory());
+            });
+        }
+        if (!Objects.equals(link, hovered)) {
+            hovered = link;
+            setCursor(link == null ? null : javafx.scene.Cursor.HAND);
+            redraw = true;
+        }
+    }
+
+    private void follow(TerminalLinks.Link link) {
+        if (link.uri() != null) {
+            opener.browse(link.uri());
+        } else if (link.file() != null) {
+            opener.edit(link.file(), link.line(), link.column());
+        }
+    }
+
+    /** What follows the links of this terminal, for tests. */
+    void setLinkOpener(TerminalLinks.Opener opener) {
+        this.opener = opener;
+    }
+
+    /** The link shown as one, for tests. */
+    TerminalLinks.Link hoveredLink() {
+        return hovered;
     }
 
     private void mouseDragged(MouseEvent event) {

@@ -19,6 +19,7 @@
 package org.netbeans.modules.nbfx.platform.terminal;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.netbeans.api.nbfx.execution.ExecutionDescriptor;
@@ -71,6 +72,8 @@ public final class TerminalSession {
     private final TerminalScreen screen;
     private final TerminalEmulator emulator;
     private Connection connection = NONE;
+    /** The folder what runs here was started in; {@code null} before anything was. */
+    private volatile Path directory;
     /** Counts what happened to the screen; only changed under the lock. */
     private volatile long revision;
     private volatile boolean ended;
@@ -98,6 +101,7 @@ public final class TerminalSession {
         // What the process writes waits here until it can be answered.
         synchronized (session.lock) {
             process = service.start(descriptor.withPty(columns, rows), session::output);
+            session.directory = descriptor.directory();
             session.connection = new Connection() {
                 @Override
                 public void write(String text) {
@@ -129,6 +133,7 @@ public final class TerminalSession {
         Connection running;
         synchronized (lock) {
             process = service.start(descriptor.withPty(screen.columns(), screen.rows()), this::output);
+            directory = descriptor.directory();
             ExecutionHandle started = process;
             running = new Connection() {
                 @Override
@@ -156,6 +161,15 @@ public final class TerminalSession {
             }
         });
         return process;
+    }
+
+    /**
+     * The folder the process of the terminal was started in, the last one if several were: what
+     * a path written on the terminal without its beginning is taken to be of. {@code null}
+     * before a process was started. The terminal does not know where a shell has gone since.
+     */
+    public Path directory() {
+        return directory;
     }
 
     /** What is typed goes to {@code connection} from now on, and the size of the terminal too. */
