@@ -141,6 +141,9 @@ public final class TerminalView extends Region {
     /** A turn of the wheel is no more than this many lines to a program: a fast one is not a flood. */
     private static final int MAX_WHEEL_TURNS = 5;
     /** The link under the mouse while the key that follows links is held: underlined, and followed by a click. */
+    private static final java.util.regex.Pattern PROGRAM_PATH = java.util.regex.Pattern.compile(
+            "[A-Za-z]:\\\\(?:[^\\\\]+\\\\)*([^\\\\]+)\\.[Ee][Xx][Ee]$");
+    private boolean namedByProgram = true;
     private TerminalLinks.Link hovered;
     /** The revision of the session its folder was last asked for at. */
     private long directoryAsked = -1;
@@ -531,7 +534,7 @@ public final class TerminalView extends Region {
         int kept = screen.isAlternate() ? 0 : screen.scrollbackSize();
         scrolledBack = Math.max(0, Math.min(scrolledBack, kept));
         String named = screen.title();
-        title.set(givenTitle != null ? givenTitle : named == null ? "" : named);
+        title.set(givenTitle != null ? givenTitle : named == null ? "" : titleOf(named));
         adjusting = true;
         scrollBar.setVisible(kept > 0);
         scrollBar.setMax(kept);
@@ -1062,6 +1065,38 @@ public final class TerminalView extends Region {
         }
     }
 
+    /**
+     * The title a program gave, as a tab shows it: a console of Windows is named by the whole
+     * path of its program until that names itself, and here by the name of the program alone -
+     * {@code Administrator: C:\Windows\System32\cmd.exe} is {@code Administrator: cmd}.
+     */
+    static String shortTitle(String title) {
+        return PROGRAM_PATH.matcher(title).replaceFirst("$1");
+    }
+
+    /** Whether {@code title} is the one a console of Windows has before its program gives one: the path of that program. */
+    static boolean isProgramPath(String title) {
+        return PROGRAM_PATH.matcher(title).find();
+    }
+
+    private String titleOf(String named) {
+        if (!namedByProgram && isProgramPath(named)) {
+            // The program gave no title: the terminal has the name its tab was given.
+            return "";
+        }
+        return shortTitle(named);
+    }
+
+    /**
+     * Whether a console that its program did not name is named by that program, as a terminal
+     * with a shell is - {@code powershell} -, or has no title of its own, as the terminal of a
+     * run, whose tab is then named by what runs: it would be {@code cmd} for every script.
+     */
+    void setNamedByProgram(boolean namedByProgram) {
+        this.namedByProgram = namedByProgram;
+        redraw = true;
+    }
+
     /** What follows the links of this terminal, for tests. */
     void setLinkOpener(TerminalLinks.Opener opener) {
         this.opener = opener;
@@ -1428,7 +1463,7 @@ public final class TerminalView extends Region {
             title.set(givenTitle);
         } else {
             String named = session == null ? null : session.read(TerminalScreen::title);
-            title.set(named == null ? "" : named);
+            title.set(named == null ? "" : titleOf(named));
         }
     }
 

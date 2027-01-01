@@ -430,14 +430,15 @@ public class TerminalViewTest {
             // A word cut by the end of a line is one word: its end is in the last row.
             session.output("\r\n" + " ".repeat(columns - 3) + "wrapped");
             view.drawNow();
-            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 1.5 * w, 3.5 * h, 2));
+            // The rows are at the bottom of the view once lines scrolled off: counted from where they begin.
+            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 1.5 * w, view.gridTop() + 3.5 * h, 2));
             assertEquals("wrapped", view.selectedText());
             // A bracket is no part of a word, and is selected alone.
             session.output("\r\n(now)");
             view.drawNow();
-            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 0.5 * w, 3.5 * h, 2));
+            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 0.5 * w, view.gridTop() + 3.5 * h, 2));
             assertEquals("(", view.selectedText());
-            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 2.5 * w, 3.5 * h, 2));
+            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 2.5 * w, view.gridTop() + 3.5 * h, 2));
             assertEquals("now", view.selectedText());
         });
     }
@@ -455,7 +456,7 @@ public class TerminalViewTest {
             double w = view.cellWidth();
             double h = view.cellHeight();
             // From the end of the last line, up and out of the view.
-            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 6 * w, 3.5 * h, 1));
+            view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 6 * w, view.gridTop() + 3.5 * h, 1));
             view.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 0, -1, 1));
             assertEquals(0, view.scrolledBack());
             view.scrollWithTheDrag();
@@ -625,5 +626,31 @@ public class TerminalViewTest {
     private MouseEvent linkMouse(javafx.event.EventType<MouseEvent> type, double x, double y, boolean key) {
         return new MouseEvent(type, x, y, x, y, type == MouseEvent.MOUSE_MOVED ? MouseButton.NONE : MouseButton.PRIMARY, 1,
                 false, key && !MAC, false, key && MAC, type != MouseEvent.MOUSE_MOVED, false, false, false, false, false, null);
+    }
+
+    @Test
+    public void aConsoleNamedByThePathOfItsProgramIsNamedByTheProgram() {
+        assertEquals("Administrator: powershell",
+                TerminalView.shortTitle("Administrator: C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"));
+        assertEquals("cmd", TerminalView.shortTitle("C:\\Windows\\system32\\cmd.EXE"));
+        assertEquals("a title a program gave itself is as it gave it", "vim - C:\\src\\Main.java", TerminalView.shortTitle("vim - C:\\src\\Main.java"));
+        assertEquals("~/src", TerminalView.shortTitle("~/src"));
+    }
+
+    /** The terminal of a run is not named by the program Windows runs a script with: its tab keeps the name of the run. */
+    @Test
+    public void aTerminalNotNamedByItsProgramHasNoTitleUntilTheProgramGivesOne() throws Exception {
+        show(40, 4);
+        JavaFxTestSupport.onFx(() -> {
+            session.output(ESC + "]0;C:\\Windows\\system32\\cmd.exe" + ESC + "\\");
+            view.drawNow();
+            assertEquals("cmd", view.titleProperty().get());
+            view.setNamedByProgram(false);
+            view.drawNow();
+            assertEquals("", view.titleProperty().get());
+            session.output(ESC + "]0;Building HelloFX" + ESC + "\\");
+            view.drawNow();
+            assertEquals("Building HelloFX", view.titleProperty().get());
+        });
     }
 }

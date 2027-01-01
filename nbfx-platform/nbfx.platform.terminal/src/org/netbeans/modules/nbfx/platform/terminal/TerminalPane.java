@@ -228,6 +228,7 @@ final class TerminalPane extends BorderPane {
             tabs.getTabs().add(tab);
         }
         view.getProperties().put(RUN, run);
+        view.setNamedByProgram(false);
         view.setSession(run.session());
         view.setOnEnterWhenEnded(again);
         tab.textProperty().unbind();

@@ -53,8 +53,8 @@
       console of <code>api.output</code>, or reads it. The platform's <code>platform.execution</code>,
       an implementation module that publishes nothing, provides the service with processes of
       the system on pipes. A descriptor may ask for a pseudo-terminal of a size instead, where
-      the service has them - macOS and Linux: the process is then the leader of a session with
-      that terminal as its controlling one, its output comes as it is written, for a terminal
+      the service has them - macOS, Linux and Windows: the process then has that terminal as
+      its own, the controlling one of its session or its console, its output comes as it is written, for a terminal
       to draw, what is written to it is typed, and its handle resizes the terminal.
     </p>
   </answer>

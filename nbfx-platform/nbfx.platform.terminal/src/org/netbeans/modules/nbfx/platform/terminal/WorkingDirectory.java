@@ -39,15 +39,19 @@ import java.util.logging.Logger;
  * and the name of the machine, written with each prompt by a shell set up for it - the
  * convention of Terminal of macOS, taken up by VTE, iTerm2 and others. It is of this machine
  * when it names it, or none: a shell reached over {@code ssh} names another, and its folder is
- * not one here.
+ * not one here. On Windows the convention is another, OSC 9;9 and a path, of ConEmu and of
+ * Windows Terminal; PowerShell keeps a folder of its own that the system knows nothing of, so
+ * that there the shell saying it is the only way.
  * <p>
  * Or the system is asked for the working directory of the process, for a shell that says
- * nothing: the link {@code /proc/<pid>/cwd} of Linux, and {@code lsof} on macOS. That starts
- * a program, and so is not for the JavaFX thread.
+ * nothing: the link {@code /proc/<pid>/cwd} of Linux, {@code lsof} on macOS, and on Windows
+ * the memory of the process ({@link WindowsProcess}). The second starts a program, and so
+ * none of it is for the JavaFX thread.
  */
 final class WorkingDirectory {
 
     private static final Logger LOG = Logger.getLogger(WorkingDirectory.class.getName());
+    private static final boolean WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
     private static final String LSOF = "/usr/sbin/lsof";
     /** The name of this machine, once known: asking for it may take the time of a lookup. */
     private static volatile String localHost = "";
@@ -82,6 +86,11 @@ final class WorkingDirectory {
             return null;
         }
         try {
+            if (WINDOWS && reported.strip().matches("[A-Za-z]:[\\\\/].*")) {
+                // A path of Windows, as OSC 9;9 has it: no machine is named.
+                Path directory = Path.of(reported.strip());
+                return Files.isDirectory(directory) ? directory.normalize() : null;
+            }
             URI uri = new URI(reported.strip());
             if (!"file".equalsIgnoreCase(uri.getScheme()) || uri.getPath() == null || uri.getPath().isEmpty()) {
                 return null;
@@ -89,11 +98,21 @@ final class WorkingDirectory {
             if (!isLocal(uri.getHost(), localHost)) {
                 return null;
             }
-            Path directory = Path.of(uri.getPath());
+            Path directory = local(uri.getPath());
             return directory.isAbsolute() && Files.isDirectory(directory) ? directory.normalize() : null;
         } catch (URISyntaxException | InvalidPathException ex) {
             return null;
         }
+    }
+
+    /**
+     * The path of a {@code file} address as one of this system: a drive of Windows is written
+     * after a slash there, {@code /C:/folder}.
+     *
+     * @throws InvalidPathException when it is none
+     */
+    static Path local(String path) {
+        return Path.of(WINDOWS && path.matches("/[A-Za-z]:.*") ? path.substring(1) : path);
     }
 
     /** Whether {@code host} is this machine: not named, {@code localhost}, or its name, whole or up to the first dot. */
@@ -121,6 +140,9 @@ final class WorkingDirectory {
     static Path of(long pid) {
         if (pid <= 0) {
             return null;
+        }
+        if (WINDOWS) {
+            return WindowsProcess.workingDirectory(pid);
         }
         try {
             Path link = Path.of("/proc", Long.toString(pid), "cwd");

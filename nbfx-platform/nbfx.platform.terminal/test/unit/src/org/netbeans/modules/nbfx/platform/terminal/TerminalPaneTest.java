@@ -247,6 +247,7 @@ public class TerminalPaneTest {
     @Test
     public void theViewClosedEndsItsTerminalsAndShownAgainStartsANewOne() throws Exception {
         org.junit.Assume.assumeTrue("needs pseudo-terminals", TerminalViewProvider.isSupported());
+        org.junit.Assume.assumeFalse("a shell of a POSIX system", System.getProperty("os.name").toLowerCase().contains("win"));
         TerminalViewProvider provider = TerminalViewProvider.instance();
         JavaFxTestSupport.onFx(() -> {
             TerminalPane shown = (TerminalPane) provider.getView();

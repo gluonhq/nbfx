@@ -59,12 +59,16 @@ public class WorkingDirectoryTest {
         assertNull("no folder here", WorkingDirectory.reported("file://" + path + "/gone", "mac.local"));
         assertNull(WorkingDirectory.reported("", "mac.local"));
         assertNull(WorkingDirectory.reported("not an address at all %", "mac.local"));
+        if (System.getProperty("os.name").toLowerCase().contains("win")) {
+            assertEquals("a path of Windows, as OSC 9;9 has it", folder, WorkingDirectory.reported(folder.toString(), "mac.local"));
+        }
     }
 
     @Test
     public void theSystemTellsTheFolderOfAProcess() throws Exception {
-        org.junit.Assume.assumeFalse("no terminal there yet", System.getProperty("os.name").toLowerCase().contains("win"));
-        Process sleeper = new ProcessBuilder("sleep", "30").directory(folder.toFile()).start();
+        boolean windows = System.getProperty("os.name").toLowerCase().contains("win");
+        Process sleeper = (windows ? new ProcessBuilder("ping", "-n", "30", "127.0.0.1") : new ProcessBuilder("sleep", "30"))
+                .directory(folder.toFile()).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
         try {
             Path told = null;
             // The process is there at once, its folder a moment later.
