@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.java.usages.query;
 
+import org.netbeans.modules.nbfx.java.model.JavaFiles;
 import org.netbeans.api.nbfx.usages.UsageHighlighter;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,7 +39,7 @@ public final class JavaUsageHighlighter implements UsageHighlighter {
 
     @Override
     public boolean handles(FileObject file) {
-        return file != null && "java".equalsIgnoreCase(file.getExt());
+        return JavaFiles.isSource(file);
     }
 
     @Override

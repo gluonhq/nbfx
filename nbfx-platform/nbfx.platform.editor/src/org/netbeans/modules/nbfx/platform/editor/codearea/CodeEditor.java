@@ -25,6 +25,7 @@ import org.netbeans.api.nbfx.editor.CaretInfo;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.editor.EditorSettings;
 import org.netbeans.api.nbfx.theme.ThemeManager;
+import org.netbeans.modules.nbfx.platform.editor.codetemplates.CodeTemplateSupport;
 import org.netbeans.modules.nbfx.platform.editor.breadcrumbs.BreadcrumbsBar;
 import org.netbeans.modules.nbfx.platform.editor.codearea.search.SearchSupport;
 import org.netbeans.modules.nbfx.platform.editor.breadcrumbs.BreadcrumbsSupport;
@@ -318,6 +319,9 @@ public class CodeEditor implements EditorDocument {
         if (!preview) {
             // Install completion controller (manual trigger: Ctrl + Space)
             new CompletionController(fo, codeArea, model).install();
+            // Code templates: the abbreviation before the caret and its key. After the completion,
+            // whose list has Tab and Enter first while it is shown.
+            CodeTemplateSupport.install(fo, codeArea, model, this::indentationStep);
             // The registry-driven context menu (Cut / Copy / Paste and whatever modules add)
             EditorContextMenu.install(codeArea);
             // Shortcut+Click follows the identifier under the mouse (Go to Declaration, for Java)

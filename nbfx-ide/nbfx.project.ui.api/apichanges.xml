@@ -26,6 +26,21 @@
         <apidef name="nbfx_project_ui_api">NetBeansFX Project UI API</apidef>
     </apidefs>
     <changes>
+        <change id="newfile.applies">
+            <api name="nbfx_project_ui_api"/>
+            <summary>A page provider says where its templates are to be put forward.</summary>
+            <version major="1" minor="6"/>
+            <date day="30" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>NewFilePageProvider.appliesTo(Template, NewFilePlace)</code>, a
+                default method that says everywhere. The New menu of a folder lists a template
+                only where its provider says it applies: a Java class under the Java sources,
+                an FXML file under the resources of a project that has some.
+            </description>
+            <class package="org.netbeans.modules.nbfx.project.ui.api" name="NewFilePageProvider"/>
+        </change>
         <change id="canshowproperties">
             <api name="nbfx_project_ui_api"/>
             <summary>The properties of a project are offered only where there are some to show.</summary>

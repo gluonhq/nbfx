@@ -101,6 +101,15 @@ final class NavigatorContextMenuFactory<T> {
             return file == null ? "" : file.getNameExt();
         }
 
+        /**
+         * Whether {@code item} stands for a folder to create in - a folder, a package, a project -
+         * or is a file in one; not when it only groups other nodes, as the libraries of a project
+         * do. Such an item offers what creates in its folder, the New menu.
+         */
+        default boolean isPlaceToCreate(TreeItem<T> item) {
+            return true;
+        }
+
         /** Whether {@code item} can be cut/copied/deleted. */
         boolean isDeletable(TreeItem<T> item);
 
@@ -154,6 +163,8 @@ final class NavigatorContextMenuFactory<T> {
                         openItem(clicked, fo),
                         new SeparatorMenuItem());
             }
+            // On a file, what is created is created beside it.
+            addCreateItems(menu, clicked, fo.getParent());
             addClipboardItems(menu, fo, canCutCopy);
             menu.getItems().addAll(
                     new SeparatorMenuItem(),
@@ -169,6 +180,7 @@ final class NavigatorContextMenuFactory<T> {
                 menu.getItems().add(new SeparatorMenuItem());
             }
         } else if (host.isRoot(clicked)) {
+            addCreateItems(menu, clicked, fo);
             menu.getItems().addAll(
                     saveItem(fo),
                     new SeparatorMenuItem(),
@@ -184,9 +196,7 @@ final class NavigatorContextMenuFactory<T> {
             if (host.isProject(clicked)) {
                 menu.getItems().addAll(openProjectItem(fo), new SeparatorMenuItem());
             }
-            menu.getItems().addAll(
-                    newItem(),
-                    new SeparatorMenuItem());
+            addCreateItems(menu, clicked, fo);
             addClipboardItems(menu, fo, canCutCopy);
             menu.getItems().add(new SeparatorMenuItem());
             if (canCutCopy) {
@@ -371,10 +381,24 @@ final class NavigatorContextMenuFactory<T> {
         return item;
     }
 
-    private static MenuItem newItem() {
-        MenuItem item = new MenuItem(message("ContextMenu.new"));
-        item.setDisable(true);
-        return item;
+    /**
+     * Adds what the registered contributors create in {@code folder}, the New menu, in a section
+     * of its own, where {@code clicked} is a place to create in. The tree does not know what is
+     * created, or how.
+     */
+    private void addCreateItems(ContextMenu menu, TreeItem<T> clicked, FileObject folder) {
+        // Nothing is created where nothing can be written: in the archive of a library, for one.
+        if (folder == null || !folder.isFolder() || !folder.canWrite() || !host.isPlaceToCreate(clicked)) {
+            return;
+        }
+        List<MenuItem> contributed = new ArrayList<>();
+        for (FileContextMenuContributor contributor : Lookup.getDefault().lookupAll(FileContextMenuContributor.class)) {
+            contributed.addAll(contributor.itemsToCreateIn(folder));
+        }
+        if (!contributed.isEmpty()) {
+            menu.getItems().addAll(contributed);
+            menu.getItems().add(new SeparatorMenuItem());
+        }
     }
 
     private static MenuItem cutItem(FileObject fo, boolean enabled) {

@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.platform.editor.completion;
 
+import org.netbeans.modules.nbfx.platform.editor.codetemplates.CodeTemplateSupport;
 import org.netbeans.api.nbfx.completion.CompletionContext;
 import org.netbeans.api.nbfx.completion.CompletionItem;
 import org.netbeans.api.nbfx.language.SourceElementKind;
@@ -386,7 +387,8 @@ public final class CompletionController {
     private static List<CompletionItem> removeDuplicates(List<CompletionItem> items) {
         Map<String, CompletionItem> priorityMap = new LinkedHashMap<>();
         for (CompletionItem item : items) {
-            String key = item.label() + "\u0000" + item.leftText();
+            // A code template and a keyword of the same name are two things to choose from.
+            String key = item.label() + "\u0000" + item.leftText() + (item.codeTemplate() == null ? "" : "\u0000t");
             CompletionItem existing = priorityMap.get(key);
             if (existing == null || item.sortPriority() < existing.sortPriority()) {
                 priorityMap.put(key, item);
@@ -474,6 +476,12 @@ public final class CompletionController {
      * starts all over again, and the popup shows up without requiring a new gesture.
      */
     private void commit(CompletionItem item, int anchorOffset) {
+        if (Objects.requireNonNull(item).codeTemplate() != null
+                && CodeTemplateSupport.expand(codeArea, item.codeTemplate(), anchorOffset)) {
+            // A code template: expanded over what was typed of its abbreviation, to be filled in.
+            popup.hide();
+            return;
+        }
         commit(Objects.requireNonNull(item).insertText(), anchorOffset);
         addMissingImport(item);
     }

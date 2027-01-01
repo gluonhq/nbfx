@@ -18,6 +18,8 @@
  */
 package org.netbeans.modules.nbfx.platform.options;
 
+import org.openide.filesystems.FileUtil;
+import org.openide.filesystems.FileObject;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -45,7 +47,26 @@ final class OptionsRegistry {
      * @return the panel registrations, ordered by position then id
      */
     static List<OptionsPanelEntry> discover() {
-        return read(LayerInstances.load(LayerPaths.OPTIONS, OptionsPanelController.class));
+        return discover(FileUtil.getConfigFile(LayerPaths.OPTIONS));
+    }
+
+    /**
+     * Reads the panels of {@code folder}, each with the panels of the folder of its id beside
+     * it: {@code editor.instance} has those of {@code editor/}, which are its sub-panels.
+     */
+    static List<OptionsPanelEntry> discover(FileObject folder) {
+        if (folder == null) {
+            return List.of();
+        }
+        List<OptionsPanelEntry> panels = new ArrayList<>();
+        for (OptionsPanelEntry panel : read(LayerInstances.load(folder, OptionsPanelController.class))) {
+            FileObject under = folder.getFileObject(panel.id());
+            List<OptionsPanelEntry> subPanels = under == null || !under.isFolder() ? List.of()
+                    : read(LayerInstances.load(under, OptionsPanelController.class));
+            panels.add(new OptionsPanelEntry(panel.id(), panel.displayName(), panel.position(), panel.panel(),
+                    subPanels));
+        }
+        return List.copyOf(panels);
     }
 
     /** Reads the registrations of {@code entries}, taking metadata from each layer entry. */

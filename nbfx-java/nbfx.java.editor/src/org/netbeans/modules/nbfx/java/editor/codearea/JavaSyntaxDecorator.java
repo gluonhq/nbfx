@@ -17,6 +17,7 @@
  * under the License.
  */
 package org.netbeans.modules.nbfx.java.editor.codearea;
+import org.netbeans.modules.nbfx.java.model.JavaFiles;
 import org.netbeans.spi.nbfx.editor.BaseSyntaxDecorator;
 
 import org.netbeans.api.nbfx.editor.LineDecoration;
@@ -213,7 +214,9 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
         this.scanInProgress = scanInProgress;
         this.diagnosticDelayMs = diagnosticDelayMs;
         this.occurrencesProcessor = new MarkOccurrencesProcessor();
-        this.analyzable = FileUtil.toFile(fo) != null || FileUtil.getArchiveFile(fo) != null;
+        // Nor a template of the configuration, which is of a disk once the user changed it.
+        this.analyzable = (FileUtil.toFile(fo) != null || FileUtil.getArchiveFile(fo) != null)
+                && !JavaFiles.isOfConfiguration(fo);
     }
 
     @Override

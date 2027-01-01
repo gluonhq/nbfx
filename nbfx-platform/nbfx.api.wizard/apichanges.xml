@@ -26,6 +26,31 @@
         <apidef name="netbeansfx_wizard">NetBeansFX Wizard API</apidef>
     </apidefs>
     <changes>
+        <change id="wizard.live">
+            <api name="netbeansfx_wizard"/>
+            <summary>A wizard follows its pages: validity as it changes, a message, steps, and pages that depend on a page.</summary>
+            <version major="1" minor="2"/>
+            <date day="30" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds to <code>WizardPanel</code>, each a default method that keeps a page of
+                the earlier contract as it was: <code>setChangeListener(Runnable)</code>, which
+                gives the page what to run when its input changed, so that Next and Finish
+                follow what is typed; <code>getMessage()</code>, a
+                <code>WizardMessage</code> - an error, a warning or a hint - shown under the
+                page; <code>isFinishable()</code>, no for a page that only chooses what follows
+                it; and <code>getInitialFocus()</code>, the control that has the focus when
+                the page is shown, the text of a text field selected. Adds
+                <code>Wizard.getSteps()</code>, the names of the steps listed beside the pages,
+                by default the titles of the pages. <code>Wizard.getPages()</code> is now asked
+                again whenever the page shown says its input changed, so the pages after it may
+                depend on it; a wizard that always answers the same pages is shown as before.
+            </description>
+            <class package="org.netbeans.api.nbfx.wizard" name="WizardPanel"/>
+            <class package="org.netbeans.api.nbfx.wizard" name="Wizard"/>
+            <class package="org.netbeans.api.nbfx.wizard" name="WizardMessage"/>
+        </change>
         <change id="wizard.registration">
             <api name="netbeansfx_wizard"/>
             <summary>The wizard registration annotation.</summary>
