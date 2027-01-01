@@ -48,3 +48,8 @@ docs/plan/api-snapshot.txt
 # appended verbatim to the LICENSE of the binary distribution
 release/bin-LICENSE-nbfx.txt
 release/bin-THIRDPARTY*.txt
+
+# file templates: their text is the text of what a user creates from them, and what a user
+# opens to change them in the Template Manager (upstream excludes its own too)
+**/resources/*.template
+nbfx-ide/nbfx.project/src/org/netbeans/modules/nbfx/project/resources/license-default.txt

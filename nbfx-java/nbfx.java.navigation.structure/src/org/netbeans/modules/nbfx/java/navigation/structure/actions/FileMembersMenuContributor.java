@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.java.navigation.structure.actions;
 
+import org.netbeans.modules.nbfx.java.model.JavaFiles;
 import org.netbeans.api.nbfx.actions.FileContextMenuContributor;
 import org.netbeans.modules.nbfx.java.navigation.structure.ui.ClassMemberPanel;
 import java.util.List;
@@ -37,7 +38,7 @@ public final class FileMembersMenuContributor implements FileContextMenuContribu
 
     @Override
     public List<MenuItem> itemsFor(FileObject file) {
-        if (file == null || !"java".equalsIgnoreCase(file.getExt())) {
+        if (!JavaFiles.isSource(file)) {
             return List.of();
         }
         MenuItem item = new MenuItem(NbBundle.getMessage(FileMembersMenuContributor.class, "CTL_FileMembers"));

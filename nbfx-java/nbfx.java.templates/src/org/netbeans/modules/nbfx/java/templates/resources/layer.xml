@@ -1,0 +1,47 @@
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements.  See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership.  The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License.  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied.  See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<!DOCTYPE filesystem PUBLIC "-//NetBeans//DTD Filesystem 1.2//EN" "http://www.netbeans.org/dtds/filesystem-1_2.dtd">
+<filesystem>
+    <folder name="Templates">
+        <folder name="JavaFX">
+            <attr name="displayName" bundlevalue="org.netbeans.modules.nbfx.java.templates.Bundle#Templates/JavaFX"/>
+            <attr name="position" intvalue="950"/>
+            <file name="FXML.fxml" url="FXML.fxml.template">
+                <attr name="displayName" bundlevalue="org.netbeans.modules.nbfx.java.templates.Bundle#Templates/JavaFX/FXML.fxml"/>
+                <attr name="position" intvalue="100"/>
+                <attr name="template" boolvalue="true"/>
+                <attr name="javax.script.ScriptEngine" stringvalue="freemarker"/>
+                <attr name="templateWizardURL" urlvalue="nbresloc:/org/netbeans/modules/nbfx/java/templates/resources/FXML.html"/>
+                <attr name="templateCategory" stringvalue="java-classes,javafx"/>
+            </file>
+            <!-- What the file above is created with when it names a controller, and a class to
+                 create by itself, for an FXML file that is there. -->
+            <file name="FXMLController.java" url="FXMLController.java.template">
+                <attr name="displayName" bundlevalue="org.netbeans.modules.nbfx.java.templates.Bundle#Templates/JavaFX/FXMLController.java"/>
+                <attr name="position" intvalue="200"/>
+                <attr name="template" boolvalue="true"/>
+                <attr name="javax.script.ScriptEngine" stringvalue="freemarker"/>
+                <attr name="templateWizardURL" urlvalue="nbresloc:/org/netbeans/modules/nbfx/java/templates/resources/FXMLController.html"/>
+                <attr name="templateCategory" stringvalue="java-classes,javafx"/>
+            </file>
+        </folder>
+    </folder>
+</filesystem>

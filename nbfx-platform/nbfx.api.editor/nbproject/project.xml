@@ -81,6 +81,7 @@
             <public-packages>
                 <package>org.netbeans.api.nbfx.editor</package>
                 <package>org.netbeans.api.nbfx.breadcrumbs</package>
+                <package>org.netbeans.api.nbfx.codetemplates</package>
                 <package>org.netbeans.api.nbfx.completion</package>
                 <package>org.netbeans.api.nbfx.css</package>
                 <package>org.netbeans.api.nbfx.multiview</package>

@@ -48,8 +48,30 @@ public interface Wizard {
         return "";
     }
 
-    /** The wizard's pages, in order; must not be empty. */
+    /**
+     * The wizard's pages, in order; must not be empty.
+     * <p>
+     * It is asked again whenever the page shown {@linkplain WizardPanel#setChangeListener says
+     * its input changed}, so the pages after that one may depend on what it chose: a page that
+     * chooses a kind of file is followed by the page of that kind. The pages up to the one
+     * shown stay the ones they were, and a page that is still part of the wizard is the same
+     * object each time.
+     */
     List<WizardPanel> getPages();
+
+    /**
+     * The names of the steps of the wizard, listed beside its pages with the one of the page
+     * shown set apart. By default the titles of the {@linkplain #getPages() pages}. A wizard
+     * whose later pages are not known yet names what it can: the first step, and a last one
+     * that says more is to come.
+     * <p>
+     * Asked whenever the pages are; the step of a page is the one at its place among them.
+     *
+     * @since 1.2
+     */
+    default List<String> getSteps() {
+        return getPages().stream().map(WizardPanel::getTitle).toList();
+    }
 
     /** Performs the wizard's action, after the user presses Finish. Called on the JavaFX thread. */
     void finish();

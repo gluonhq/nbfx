@@ -49,6 +49,14 @@
       <code>WizardDialog</code> in <code>platform.wizard</code> is the T0 implementation that shows
       the pages; it registers itself as the <code>WizardDisplayer</code> service.
     </p>
+    <p>
+      The dialog lists the steps of the wizard beside its pages and follows the page shown: a
+      page that is given a change listener runs it when its input changed, and the dialog then
+      asks again whether it is valid, what it has to say - a <code>WizardMessage</code>, shown
+      under the page - and for the pages of the wizard, so that the pages after one may depend
+      on what it chose. A page that says nothing of this is asked when it is shown, as in the
+      first version of the contract.
+    </p>
   </answer>
 
   <answer id="arch-usecases">

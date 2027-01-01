@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.java.navigation.structure.actions;
 
+import org.netbeans.modules.nbfx.java.model.JavaFiles;
 import org.netbeans.api.nbfx.editor.EditorAnnotation;
 import org.netbeans.api.nbfx.editor.EditorAnnotationProvider;
 import org.netbeans.api.nbfx.editor.EditorContext;
@@ -55,7 +56,7 @@ public class OverriddenAnnotationProvider implements EditorAnnotationProvider {
 
     @Override
     public boolean handles(FileObject file) {
-        return file != null && "java".equalsIgnoreCase(file.getExt());
+        return JavaFiles.isSource(file);
     }
 
     /**

@@ -15,6 +15,7 @@
 # nbfx-platform/nbfx.api.resources
 # nbfx-platform/nbfx.api.shell
 # nbfx-platform/nbfx.api.status
+# nbfx-platform/nbfx.api.templates
 # nbfx-platform/nbfx.api.theme
 # nbfx-platform/nbfx.api.views
 # nbfx-platform/nbfx.api.wizard
@@ -30,6 +31,7 @@ org.netbeans.api.nbfx.actions.ActionReferences
 org.netbeans.api.nbfx.actions.ActionRegistration
 org.netbeans.api.nbfx.actions.ActionRegistry
 org.netbeans.api.nbfx.actions.Command
+org.netbeans.api.nbfx.actions.CommandCategories
 org.netbeans.api.nbfx.actions.CommandsProvider
 org.netbeans.api.nbfx.actions.ContextAction
 org.netbeans.api.nbfx.actions.ContextSensitiveCommand
@@ -43,6 +45,10 @@ org.netbeans.api.nbfx.breadcrumbs.BreadcrumbElement
 org.netbeans.api.nbfx.breadcrumbs.BreadcrumbsContext
 org.netbeans.api.nbfx.breadcrumbs.BreadcrumbsProvider
 org.netbeans.api.nbfx.breadcrumbs.SimpleBreadcrumbElement
+org.netbeans.api.nbfx.codetemplates.CodeTemplate
+org.netbeans.api.nbfx.codetemplates.CodeTemplateResolver
+org.netbeans.api.nbfx.codetemplates.CodeTemplateText
+org.netbeans.api.nbfx.codetemplates.CodeTemplates
 org.netbeans.api.nbfx.completion.CompletionContext
 org.netbeans.api.nbfx.completion.CompletionItem
 org.netbeans.api.nbfx.completion.CompletionProvider
@@ -263,6 +269,12 @@ org.netbeans.api.nbfx.status.StatusElementRegistry
 org.netbeans.api.nbfx.status.StatusElementSpec
 org.netbeans.api.nbfx.status.StatusMessageService
 org.netbeans.api.nbfx.status.StatusRegistration
+org.netbeans.api.nbfx.templates.Template
+org.netbeans.api.nbfx.templates.TemplateCategory
+org.netbeans.api.nbfx.templates.TemplateCreator
+org.netbeans.api.nbfx.templates.TemplateIds
+org.netbeans.api.nbfx.templates.TemplateRegistry
+org.netbeans.api.nbfx.templates.TemplateRequest
 org.netbeans.api.nbfx.theme.HostTheme
 org.netbeans.api.nbfx.theme.Theme
 org.netbeans.api.nbfx.theme.ThemeManager
@@ -320,6 +332,7 @@ org.netbeans.api.nbfx.views.WindowLayoutRegistrations
 org.netbeans.api.nbfx.wizard.Wizard
 org.netbeans.api.nbfx.wizard.WizardDisplayer
 org.netbeans.api.nbfx.wizard.WizardEntry
+org.netbeans.api.nbfx.wizard.WizardMessage
 org.netbeans.api.nbfx.wizard.WizardPanel
 org.netbeans.api.nbfx.wizard.WizardRegistration
 org.netbeans.api.nbfx.wizard.WizardRegistry
