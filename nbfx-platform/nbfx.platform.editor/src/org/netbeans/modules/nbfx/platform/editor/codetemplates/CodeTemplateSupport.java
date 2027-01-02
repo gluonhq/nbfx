@@ -26,6 +26,7 @@ import jfx.incubator.scene.control.richtext.SelectionSegment;
 import jfx.incubator.scene.control.richtext.TextPos;
 import jfx.incubator.scene.control.richtext.model.CodeTextModel;
 import javafx.application.Platform;
+import org.netbeans.api.nbfx.codetemplates.CodeTemplate;
 import org.netbeans.api.nbfx.codetemplates.CodeTemplateResolver;
 import org.netbeans.api.nbfx.codetemplates.CodeTemplates;
 import org.netbeans.spi.nbfx.editor.CompletionImportSupport;
@@ -40,7 +41,26 @@ import org.openide.util.Lookup;
  */
 public final class CodeTemplateSupport {
 
+    /** The property of a code area that has its expander. */
+    private static final Object EXPANDER = new Object();
+
     private CodeTemplateSupport() {
+    }
+
+    /**
+     * Expands {@code template} in {@code codeArea} over {@code start} to its caret, as the code
+     * completion does with the one chosen in its list, over what was typed of its abbreviation.
+     *
+     * @return whether it was: the area has code templates and can be changed
+     */
+    public static boolean expand(CodeArea codeArea, CodeTemplate template, int start) {
+        return codeArea.getProperties().get(EXPANDER) instanceof TemplateExpander expander
+                && expander.expand(template, start);
+    }
+
+    /** What knows the language of {@code file}: the first registered that says it does; {@code null} for none. */
+    static CodeTemplateResolver resolverFor(FileObject file) {
+        return resolverOf(file);
     }
 
     /**
@@ -121,6 +141,7 @@ public final class CodeTemplateSupport {
         };
         TemplateExpander expander = new TemplateExpander(editor, Lookup.getDefault().lookup(CodeTemplates.class),
                 CodeTemplateSupport::resolverOf, Platform::runLater);
+        codeArea.getProperties().put(EXPANDER, expander);
         // What is typed after a key that was taken is of that key: the space of Space, say.
         boolean[] taken = {false};
         codeArea.addEventFilter(KeyEvent.KEY_PRESSED, event -> {

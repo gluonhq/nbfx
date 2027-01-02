@@ -18,6 +18,7 @@
  */
 package org.netbeans.api.nbfx.completion;
 
+import org.netbeans.api.nbfx.codetemplates.CodeTemplate;
 import org.netbeans.api.nbfx.language.ElementModifiers;
 import org.netbeans.api.nbfx.language.SourceElementKind;
 import org.netbeans.api.nbfx.language.SourceTypeKind;
@@ -138,6 +139,18 @@ public interface CompletionItem {
      *
      * @return left/right text length
      */
+    /**
+     * The code template this proposal expands, when it is one: chosen, its text is put over
+     * what was typed of its abbreviation, with its parameters to fill in, where another
+     * proposal has its {@link #insertText()} inserted.
+     *
+     * @return the code template, or {@code null} for a proposal that is none
+     * @since 1.19
+     */
+    default CodeTemplate codeTemplate() {
+        return null;
+    }
+
     default double length() {
         return leftText().length() + rightText().length();
     }

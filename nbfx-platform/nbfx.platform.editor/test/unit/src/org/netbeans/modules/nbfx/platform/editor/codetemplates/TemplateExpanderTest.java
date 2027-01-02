@@ -433,4 +433,27 @@ public class TemplateExpanderTest {
 
         assertEquals("for (int [idx] = 0; idx < arr.length; idx++) {\n    \n}", text.shown());
     }
+
+    @Test
+    public void aTemplateChosenInTheCompletionIsExpandedOverWhatWasTypedOfIt() {
+        Knows knows = new Knows();
+        // Not asked where it fits: what listed it has asked.
+        knows.fits = false;
+        Text text = new Text("    fo|");
+        TemplateExpander expander = expander(text, knows);
+        CodeTemplate fori = templates.find("text/x-java", "fori").orElseThrow();
+
+        assertTrue(expander.expand(fori, 4));
+
+        assertEquals("    for (int [idx] = 0; idx < arr.length; idx++) {\n        \n    }", text.shown());
+        assertEquals(List.of("fo->for (int idx = 0; idx < arr.length; idx++) {\n        \n    }"), text.edits);
+        assertTrue(expander.filling());
+        type(expander, text, "i");
+        assertEquals("    for (int i| = 0; i < arr.length; i++) {\n        \n    }", text.shown());
+
+        Text locked = new Text("fo|");
+        locked.editable = false;
+        assertFalse(expander(locked, knows).expand(fori, 0));
+        assertFalse("not after the caret", expander(new Text("fo|"), knows).expand(fori, 5));
+    }
 }

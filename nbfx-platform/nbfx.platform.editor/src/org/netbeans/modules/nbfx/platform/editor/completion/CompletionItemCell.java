@@ -121,8 +121,13 @@ final class CompletionItemCell extends ListCell<CompletionItem> {
         setGraphic(row);
     }
 
+    /** The icon of a code template, a drawing of ours ({@code code_template.svg}): a text with a place to fill in. */
+    private static final javafx.scene.image.Image CODE_TEMPLATE = new javafx.scene.image.Image(
+            java.util.Objects.requireNonNull(CompletionItemCell.class.getResource("code_template.png")).toExternalForm());
+
     private void updateGlyph(CompletionItem item) {
-        iconView.setImage(ElementIcons.iconFor(item.kind(), item.typeKind(), item.modifiers()));
+        iconView.setImage(item.codeTemplate() != null ? CODE_TEMPLATE
+                : ElementIcons.iconFor(item.kind(), item.typeKind(), item.modifiers()));
     }
 
     /**
@@ -138,6 +143,10 @@ final class CompletionItemCell extends ListCell<CompletionItem> {
         cell.updateItem(item, false);
 
         Group group = new Group(cell);
+        // Measured in a scene of its own, which has no theme: the colours the rows look up are
+        // given here, any of them - they are no part of a width - so that they are not reported
+        // as missing for every row measured.
+        group.setStyle("-nbfx-popup-text: black; -nbfx-popup-muted: gray;");
         Scene scene = new Scene(group);
         scene.getStylesheets().add(
                 Objects.requireNonNull(CompletionItemCell.class.getResource("completion-popup.css")).toExternalForm());
