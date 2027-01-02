@@ -71,6 +71,7 @@ nb.cluster.nbfx-platform=\
         nbfx.api.search,\
         nbfx.api.shell,\
         nbfx.api.status,\
+        nbfx.api.templates,\
         nbfx.api.terminal,\
         nbfx.api.theme,\
         nbfx.api.views,\
@@ -90,6 +91,7 @@ nb.cluster.nbfx-platform=\
         nbfx.platform.progress,\
         nbfx.platform.shell,\
         nbfx.platform.status,\
+        nbfx.platform.templates,\
         nbfx.platform.terminal,\
         nbfx.platform.theme,\
         nbfx.platform.wizard
