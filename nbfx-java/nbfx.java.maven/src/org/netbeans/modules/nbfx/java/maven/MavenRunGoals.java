@@ -116,7 +116,11 @@ final class MavenRunGoals {
     /**
      * What to offer for the project at {@code dir}: a line for each class with a {@code main}
      * method in {@code sources}, which runs it with the exec plugin - Maven finds that plugin by
-     * its prefix, in the POM or not.
+     * its prefix, in the POM or not. The sources are read as text, without the index: what is in
+     * a comment or in a string is no {@code main}, and what the text cannot tell - a {@code main}
+     * that is not the one of an application - is still offered, in a line the user can change.
+     * No more than the first {@value #MAX_FILES} source files are read, and no more than
+     * {@value #MAX_CANDIDATES} lines offered: in a project larger than that, the user writes theirs.
      */
     static List<String> candidates(Path sources) {
         List<String> candidates = new ArrayList<>();
@@ -131,7 +135,7 @@ final class MavenRunGoals {
                 }
                 String text;
                 try {
-                    text = Files.readString(file, StandardCharsets.UTF_8);
+                    text = code(Files.readString(file, StandardCharsets.UTF_8));
                 } catch (IOException | RuntimeException ex) {
                     // Not text in this encoding, or gone: nothing to offer from it.
                     continue;
@@ -147,6 +151,54 @@ final class MavenRunGoals {
         }
         candidates.sort(null);
         return candidates;
+    }
+
+    /**
+     * {@code source} without its comments, and without what its strings, text blocks and
+     * character literals hold: blanks in their place, and the line breaks kept.
+     */
+    static String code(String source) {
+        StringBuilder code = new StringBuilder(source.length());
+        int length = source.length();
+        int at = 0;
+        while (at < length) {
+            char c = source.charAt(at);
+            int end;
+            if (source.startsWith("//", at)) {
+                end = source.indexOf('\n', at);
+                end = end < 0 ? length : end;
+            } else if (source.startsWith("/*", at)) {
+                end = source.indexOf("*/", at + 2);
+                end = end < 0 ? length : end + 2;
+            } else if (source.startsWith("\"\"\"", at)) {
+                end = closing(source, at + 3, "\"\"\"", false);
+            } else if (c == '"' || c == '\'') {
+                end = closing(source, at + 1, String.valueOf(c), true);
+            } else {
+                code.append(c);
+                at++;
+                continue;
+            }
+            for (; at < end; at++) {
+                code.append(source.charAt(at) == '\n' ? '\n' : ' ');
+            }
+        }
+        return code.toString();
+    }
+
+    /** The index after {@code quote} closes what starts at {@code from}; one not closed ends with its line, or with the text. */
+    private static int closing(String source, int from, String quote, boolean inLine) {
+        for (int at = from; at < source.length(); at++) {
+            char c = source.charAt(at);
+            if (c == '\\') {
+                at++;
+            } else if (inLine && c == '\n') {
+                return at;
+            } else if (source.startsWith(quote, at)) {
+                return at + quote.length();
+            }
+        }
+        return source.length();
     }
 
     private static Preferences preferences() {

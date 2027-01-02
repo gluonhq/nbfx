@@ -32,6 +32,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.apache.maven.model.Build;
@@ -258,6 +259,12 @@ public final class MavenActions {
     /** Asks what Run runs; another one in tests. */
     static volatile MavenRunGoals.Chooser chooser = new MavenRunGoalsDialog();
 
+    /**
+     * What the user last answered for a project and did not ask to keep: Run asks again, and
+     * the arguments of Run to change are meanwhile those that ran, and not the guess.
+     */
+    private static final Map<Path, List<String>> ANSWERED = new ConcurrentHashMap<>();
+
     private static Resolved resolved(Path dir, String command) {
         if (defaultGoals(command) == null) {
             return null;
@@ -325,6 +332,9 @@ public final class MavenActions {
         }
         if (choice.keep()) {
             MavenRunGoals.keep(dir, choice.goals());
+            ANSWERED.remove(dir.toAbsolutePath().normalize());
+        } else {
+            ANSWERED.put(dir.toAbsolutePath().normalize(), choice.goals());
         }
         return choice.goals();
     }
@@ -338,14 +348,22 @@ public final class MavenActions {
      * What {@code mvn} is given to run {@code command} in the project at {@code dir}, for the user
      * to change: the arguments of the last of its {@linkplain #forCommand processes}, the command
      * itself, without what every process here gets and {@link #forArguments} adds again. What
-     * the command has and is no argument, {@link #forCommandWith} keeps.
+     * the command has and is no argument, {@link #forCommandWith} keeps. Where nothing says
+     * what Run runs and the user was asked, they are what the user last answered, kept or not.
      * {@code null} when there is nothing to run.
      */
     public static List<String> argumentsFor(Path dir, String command) {
-        List<BuildProcess> processes = forCommand(dir, command);
-        if (processes == null || processes.isEmpty()) {
+        Resolved resolved = resolved(dir, command);
+        if (resolved == null || resolved.processes().isEmpty()) {
             return null;
         }
+        if (resolved.guess()) {
+            List<String> answered = ANSWERED.get(dir.toAbsolutePath().normalize());
+            if (answered != null) {
+                return new ArrayList<>(answered);
+            }
+        }
+        List<BuildProcess> processes = resolved.processes();
         List<String> commandLine = processes.get(processes.size() - 1).commandLine();
         List<String> arguments = new ArrayList<>(commandLine.subList(1, commandLine.size()));
         arguments.remove("-D" + COLOR_PROPERTY + "=always");

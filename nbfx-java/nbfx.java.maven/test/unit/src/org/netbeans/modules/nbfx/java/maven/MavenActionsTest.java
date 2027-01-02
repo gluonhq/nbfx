@@ -306,6 +306,17 @@ public class MavenActionsTest {
         Files.writeString(sources.resolve("Main.java"), "package org.example;\npublic class Main {\n"
                 + "    public static void main(String[] args) {\n    }\n}\n");
         Files.writeString(sources.resolve("Other.java"), "package org.example;\nclass Other {\n    void mainly() {\n    }\n}\n");
+        // A main in a comment, in a string or in a text block is no main, and the package is the one declared.
+        Files.writeString(sources.resolve("Told.java"), "/* package org.other; */\n// package org.another;\n"
+                + "package org.example;\n/** As in: public static void main(String[] args). */\nclass Told {\n"
+                + "    // static void main(String[] args)\n"
+                + "    String how = \"public static void main(String[] args) \\\" {\";\n"
+                + "    char quote = '\"';\n"
+                + "    String block = \"\"\"\n        static void main(String[] args) {\n        \"\"\";\n}\n");
+        Files.writeString(sources.resolve("After.java"), "/* package org.other; */\npackage org.example;\n"
+                + "class After {\n    String s = \"//\"; char c = '\\''; /* \" */ static void main() {\n    }\n}\n");
+        assertEquals(List.of("compile exec:java -Dexec.mainClass=org.example.After",
+                "compile exec:java -Dexec.mainClass=org.example.Main"), MavenRunGoals.candidates(dir.resolve("src/main/java")));
         List<String> asked = new ArrayList<>();
         try {
             MavenActions.chooser = (name, candidates) -> {
@@ -314,9 +325,13 @@ public class MavenActionsTest {
             };
             assertEquals(List.of("compile", "exec:java", "-Dexec.mainClass=org.example.Main"),
                     goalsOf(MavenActions.toRun(dir, BuildCommands.RUN)));
-            assertEquals(List.of(dir.getFileName() + " [compile exec:java -Dexec.mainClass=org.example.Main]"), asked);
+            assertEquals(List.of(dir.getFileName() + " [compile exec:java -Dexec.mainClass=org.example.After,"
+                    + " compile exec:java -Dexec.mainClass=org.example.Main]"), asked);
             assertEquals("only a build asks: its command line is still the guess",
                     List.of("compile", "exec:java"), goalsOf(MavenActions.forCommand(dir, BuildCommands.RUN)));
+            assertEquals("the arguments to change are those that ran, though not kept",
+                    List.of("compile", "exec:java", "-Dexec.mainClass=org.example.Main"),
+                    MavenActions.argumentsFor(dir, BuildCommands.RUN));
             assertEquals("the other commands ask nothing", List.of("package"), goalsOf(MavenActions.toRun(dir, BuildCommands.BUILD)));
 
             // Not kept: asked again, and this time kept.
@@ -328,10 +343,13 @@ public class MavenActionsTest {
             assertEquals(List.of("verify", "-Pdemo"), goalsOf(MavenActions.toRun(dir, BuildCommands.RUN)));
             assertEquals(List.of("verify", "-Pdemo"), goalsOf(MavenActions.forCommand(dir, BuildCommands.RUN)));
             assertEquals(List.of("verify", "-Pdemo"), MavenRunGoals.kept(dir));
+            assertEquals(List.of("verify", "-Pdemo"), MavenActions.argumentsFor(dir, BuildCommands.RUN));
 
             // Forgotten: asked again, and an answer of nothing runs nothing.
             MavenRunGoals.keep(dir, null);
             assertNull(MavenRunGoals.kept(dir));
+            assertEquals("what was kept and forgotten is not what is shown",
+                    List.of("compile", "exec:java"), MavenActions.argumentsFor(dir, BuildCommands.RUN));
             MavenActions.chooser = (name, candidates) -> null;
             NothingToRunException nothing = assertThrows(NothingToRunException.class,
                     () -> MavenActions.toRun(dir, BuildCommands.RUN));
