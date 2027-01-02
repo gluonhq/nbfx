@@ -16,7 +16,7 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-/* Options dialog: the pages beside the one selected, as the Project Properties dialog. */
+/* The Options dialog: the categories beside the panel of the selected one. */
 
 .options-window .split-pane {
     -fx-background-color: transparent;
@@ -33,4 +33,45 @@
 .options-window .split-pane:horizontal > .split-pane-divider > .horizontal-grabber {
     -fx-background-color: transparent;
     -fx-padding: 0;
+}
+
+/* The theme draws the rows of a list or a table, and not its box: framed here, with the accent
+   of the theme while it has the focus, in place of the ring of the platform. */
+.options-window .list-view,
+.options-window .table-view,
+.options-window .text-area {
+    -fx-background-color: -nbfx-border, -nbfx-surface;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 2, 1;
+    -fx-padding: 1;
+}
+
+.options-window .list-view:focused,
+.options-window .table-view:focused,
+.options-window .text-area:focused {
+    -fx-background-color: -nbfx-accent, -nbfx-surface;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 2, 1;
+}
+
+/* A text area has a frame of its own inside its box, which would be a second one. */
+.options-window .text-area > .scroll-pane,
+.options-window .text-area > .scroll-pane > .viewport {
+    -fx-background-color: transparent;
+}
+
+.options-window .text-area .content,
+.options-window .text-area:focused .content {
+    -fx-background-color: -nbfx-surface;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+}
+
+/* The text of a code template is code. */
+.options-window .code-template-text {
+    -fx-font-family: monospace;
+}
+
+.options-window .options-problem {
+    -fx-text-fill: -nbfx-danger;
 }

@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.java.editor.completion;
 
+import org.netbeans.modules.nbfx.java.model.JavaFiles;
 import org.netbeans.api.nbfx.progress.Cancellation;
 import org.netbeans.api.nbfx.completion.CompletionContext;
 import org.netbeans.api.nbfx.completion.CompletionItem;
@@ -134,8 +135,7 @@ public final class JavaLexicalCompletionProvider implements CompletionProvider {
             // Module descriptors are handled exclusively by the semantic module-info provider
             return false;
         }
-        String ext = context.fileObject().getExt();
-        return "java".equalsIgnoreCase(ext);
+        return JavaFiles.isSource(context.fileObject());
     }
 
     /**

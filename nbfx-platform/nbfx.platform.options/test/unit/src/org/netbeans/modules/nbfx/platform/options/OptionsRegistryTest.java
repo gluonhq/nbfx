@@ -76,6 +76,42 @@ public class OptionsRegistryTest {
         assertEquals("x", registrations.get(0).displayName());
     }
 
+    /** A panel the layer creates. */
+    public static final class Panel implements OptionsPanelController {
+        @Override
+        public Node getComponent() {
+            return null;
+        }
+    }
+
+    @Test
+    public void aPanelHasThePanelsOfTheFolderOfItsId() throws IOException {
+        FileObject folder = optionsFolder();
+        for (String path : List.of("editor.instance", "keymap.instance", "editor/templates.instance",
+                "editor/abbreviations.instance")) {
+            FileUtil.createData(folder, path).setAttribute("instanceClass", Panel.class.getName());
+        }
+        folder.getFileObject("editor/templates.instance").setAttribute("displayName", "Code Templates");
+        folder.getFileObject("editor/templates.instance").setAttribute("position", 20);
+        folder.getFileObject("editor/abbreviations.instance").setAttribute("position", 10);
+
+        List<OptionsPanelEntry> panels = OptionsRegistry.discover(folder);
+
+        assertEquals("the categories, and not what is under them",
+                List.of("editor", "keymap"), panels.stream().map(OptionsPanelEntry::id).toList());
+        OptionsPanelEntry editor = panels.get(0);
+        assertEquals(List.of("abbreviations", "templates"),
+                editor.subPanels().stream().map(OptionsPanelEntry::id).toList());
+        assertEquals("Code Templates", editor.subPanels().get(1).displayName());
+        assertEquals(3, editor.withSubPanels().size());
+        assertEquals(List.of(), panels.get(1).subPanels());
+        assertEquals("told with its category", editor.subPanels().get(1),
+                OptionsWindow.subPanelOf(editor, "editor/templates"));
+        assertEquals(null, OptionsWindow.subPanelOf(editor, "editor"));
+        assertEquals(null, OptionsWindow.subPanelOf(editor, "editor/none"));
+        assertEquals(List.of(), OptionsRegistry.discover(null));
+    }
+
     private static FileObject optionsFolder() throws IOException {
         FileSystem fs = FileUtil.createMemoryFileSystem();
         return FileUtil.createFolder(fs.getRoot(), "NbFx/Options");

@@ -26,6 +26,75 @@
         <apidef name="netbeansfx_editor">NetBeansFX Editor API</apidef>
     </apidefs>
     <changes>
+        <change id="codetemplates.save">
+            <api name="netbeansfx_editor"/>
+            <summary>The code templates can be changed: those of a language kept, and the key and what is done on expanding set.</summary>
+            <version major="1" minor="20"/>
+            <date day="31" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds to <code>CodeTemplates</code>, all with a default: <code>mimeTypes()</code>
+                and <code>languageName()</code> to list the languages that have templates,
+                <code>templatesOf()</code> for the templates of a MIME type itself,
+                <code>save()</code> to keep them, and <code>setExpandKey()</code> and
+                <code>setOnExpand()</code>. They are what the Code Templates page of the
+                options is made of.
+            </description>
+            <class package="org.netbeans.api.nbfx.codetemplates" name="CodeTemplates"/>
+        </change>
+        <change id="completion.codetemplate">
+            <api name="netbeansfx_editor"/>
+            <summary>A proposal of the code completion can be a code template, expanded when it is chosen.</summary>
+            <version major="1" minor="19"/>
+            <date day="31" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>CompletionItem.codeTemplate()</code>, <code>null</code> by default. A
+                proposal that gives a code template has it expanded over what was typed of its
+                abbreviation, with its parameters to fill in, where another has its
+                <code>insertText()</code> inserted; a keyword and a code template of the same
+                name are both listed.
+            </description>
+            <class package="org.netbeans.api.nbfx.completion" name="CompletionItem"/>
+        </change>
+        <change id="codetemplates.resolver">
+            <api name="netbeansfx_editor"/>
+            <summary>What a language knows of its code templates: where one fits, and its parameters in the code around.</summary>
+            <version major="1" minor="18"/>
+            <date day="31" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>CodeTemplateResolver</code>, registered in the global Lookup by a
+                language: <code>fits</code> says whether a template is expanded where its
+                abbreviation is typed, and <code>resolve</code> gives the values of its
+                parameters in the code around and the types they need imported. Where no
+                resolver supports a file, a template fits anywhere and its parameters start
+                with the values it says.
+            </description>
+            <class package="org.netbeans.api.nbfx.codetemplates" name="CodeTemplateResolver"/>
+        </change>
+        <change id="codetemplates">
+            <api name="netbeansfx_editor"/>
+            <summary>The code templates of a language, and their text read.</summary>
+            <version major="1" minor="17"/>
+            <date day="31" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds the package <code>org.netbeans.api.nbfx.codetemplates</code>:
+                <code>CodeTemplates</code>, a service of the global Lookup that lists the code
+                templates of a MIME type and says the key they are expanded with and what is done
+                to their text; <code>CodeTemplate</code>, with its abbreviation, description, text
+                and contexts; and <code>CodeTemplateText</code>, which reads that text into what
+                is inserted as it is and its parameters, with their hints. No toolkit type.
+            </description>
+            <class package="org.netbeans.api.nbfx.codetemplates" name="CodeTemplates"/>
+            <class package="org.netbeans.api.nbfx.codetemplates" name="CodeTemplate"/>
+            <class package="org.netbeans.api.nbfx.codetemplates" name="CodeTemplateText"/>
+        </change>
         <change id="editor.document.saveable">
             <api name="netbeansfx_editor"/>
             <summary>Whether what is not saved in a document can be saved, told apart from whether it takes edits.</summary>

@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.java.navigation.structure.actions;
 
+import org.netbeans.modules.nbfx.java.model.JavaFiles;
 import org.netbeans.modules.nbfx.ide.actions.IdeActionIds;
 
 import static org.netbeans.modules.nbfx.ide.actions.IdeActionIds.INSPECT_FILE_MEMBERS;
@@ -63,7 +64,7 @@ final class InspectMembersCommand extends ContextSensitiveCommand {
 
     static boolean isJava(EditorDocument document) {
         FileObject file = document == null ? null : document.getFileObject();
-        return file != null && "java".equalsIgnoreCase(file.getExt());
+        return JavaFiles.isSource(file);
     }
 
     @Override

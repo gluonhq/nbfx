@@ -18,6 +18,8 @@
  */
 package org.netbeans.modules.nbfx.platform.options;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import org.netbeans.api.nbfx.options.OptionsPanelController;
 
@@ -29,14 +31,29 @@ import org.netbeans.api.nbfx.options.OptionsPanelController;
  * @param displayName the display name
  * @param position    the position among the panels
  * @param panel       the panel
+ * @param subPanels   the panels registered under this one, shown as its tabs; none for most
  * @since 1.0
  */
 record OptionsPanelEntry(String id, String displayName, int position,
-        OptionsPanelController panel) {
+        OptionsPanelController panel, List<OptionsPanelEntry> subPanels) {
 
     public OptionsPanelEntry {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(displayName, "displayName");
         Objects.requireNonNull(panel, "panel");
+        subPanels = List.copyOf(subPanels);
+    }
+
+    /** A panel with none under it. */
+    OptionsPanelEntry(String id, String displayName, int position, OptionsPanelController panel) {
+        this(id, displayName, position, panel, List.of());
+    }
+
+    /** This panel and those under it: all that is loaded, applied and cancelled with it. */
+    List<OptionsPanelEntry> withSubPanels() {
+        List<OptionsPanelEntry> all = new ArrayList<>();
+        all.add(this);
+        all.addAll(subPanels);
+        return all;
     }
 }

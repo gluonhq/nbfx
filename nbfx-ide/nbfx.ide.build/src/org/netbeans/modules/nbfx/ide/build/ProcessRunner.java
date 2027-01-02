@@ -194,7 +194,8 @@ final class ProcessRunner {
         }
         ExecutionHandle process = null;
         try {
-            process = service.start(ExecutionDescriptor.of(step.commandLine(), step.directory())
+            // Shown as it was asked for; started by the file a command prompt would find for it.
+            process = service.start(ExecutionDescriptor.of(Programs.startable(step), step.directory())
                     .withEnvironment(step.environment()), new ExecutionOutput() {
                 @Override
                 public void output(String text) {

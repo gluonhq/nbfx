@@ -1,0 +1,1 @@
+<#-- No licence header by default: a project names its own with project.license. -->
