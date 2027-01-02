@@ -18,6 +18,7 @@
  */
 package org.netbeans.api.nbfx.codetemplates;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 
@@ -50,6 +51,70 @@ public interface CodeTemplates {
     }
 
     /** The key that expands the abbreviation before the caret. */
+    /**
+     * The MIME types that have code templates of their own, to list them by language.
+     *
+     * @return the MIME types, in the order of their names; none where they cannot be told
+     * @since 1.20
+     */
+    default List<String> mimeTypes() {
+        return List.of();
+    }
+
+    /**
+     * The name of the language of a MIME type, as it is shown.
+     *
+     * @param mimeType the MIME type
+     * @return its name, or the MIME type itself where it has none
+     * @since 1.20
+     */
+    default String languageName(String mimeType) {
+        return mimeType;
+    }
+
+    /**
+     * The code templates of a MIME type itself: without those it has of the types it is made
+     * of, as a POM has those of XML. They are what {@link #save} writes.
+     *
+     * @param mimeType the MIME type
+     * @return its own templates, by abbreviation
+     * @since 1.20
+     */
+    default List<CodeTemplate> templatesOf(String mimeType) {
+        return templates(mimeType);
+    }
+
+    /**
+     * Keeps the code templates of a MIME type itself: those given are the ones it has from now
+     * on, in every editor, the ones left out being removed.
+     *
+     * @param mimeType  the MIME type
+     * @param templates all its own templates
+     * @throws IOException when they cannot be kept, or are not kept here
+     * @since 1.20
+     */
+    default void save(String mimeType, List<CodeTemplate> templates) throws IOException {
+        throw new IOException("Code templates are not kept here");
+    }
+
+    /**
+     * Sets the key that expands an abbreviation.
+     *
+     * @param key the key
+     * @since 1.20
+     */
+    default void setExpandKey(ExpandKey key) {
+    }
+
+    /**
+     * Sets what is done to the text of a template once it is expanded.
+     *
+     * @param action what is done
+     * @since 1.20
+     */
+    default void setOnExpand(OnExpand action) {
+    }
+
     ExpandKey expandKey();
 
     /** What is done to the text of a template once it is in the document. */

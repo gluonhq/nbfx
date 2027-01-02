@@ -18,6 +18,15 @@
  */
 package org.netbeans.modules.nbfx.platform.editor.codetemplates;
 
+import org.openide.util.NbBundle;
+import org.openide.filesystems.FileUtil;
+import org.openide.filesystems.FileObject;
+import org.netbeans.modules.editor.settings.storage.api.EditorSettingsStorage;
+import java.util.Objects;
+import java.util.MissingResourceException;
+import java.util.Map;
+import java.util.HashMap;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -29,7 +38,6 @@ import java.util.prefs.Preferences;
 import org.netbeans.api.editor.mimelookup.MimeLookup;
 import org.netbeans.api.editor.mimelookup.MimePath;
 import org.netbeans.api.editor.settings.CodeTemplateDescription;
-import org.netbeans.api.editor.settings.CodeTemplateSettings;
 import org.netbeans.api.nbfx.codetemplates.CodeTemplate;
 import org.netbeans.api.nbfx.codetemplates.CodeTemplates;
 import org.openide.util.lookup.ServiceProvider;
@@ -49,13 +57,37 @@ public final class CodeTemplatesService implements CodeTemplates {
 
     private static final Logger LOG = Logger.getLogger(CodeTemplatesService.class.getName());
 
+    /** The settings of NetBeans that keep the code templates, by this name. */
+    private static final String STORAGE = "CodeTemplates";
+    /** Where the settings of the editors are, a folder for each MIME type. */
+    private static final String EDITORS = "Editors";
+
+    /**
+     * What keeps the code templates of each MIME type itself.
+     */
+    interface Store {
+
+        /** The templates of {@code mimeType} itself, by abbreviation. */
+        Map<String, CodeTemplateDescription> load(String mimeType) throws IOException;
+
+        /** Keeps {@code templates} as all the templates of {@code mimeType} itself. */
+        void save(String mimeType, Map<String, CodeTemplateDescription> templates) throws IOException;
+
+        /** The MIME types that have templates. */
+        List<String> mimeTypes();
+
+        /** The name of the language of {@code mimeType}, or {@code null}. */
+        String languageName(String mimeType);
+    }
+
     private final Function<String, List<CodeTemplateDescription>> descriptions;
     private final Supplier<Preferences> preferences;
+    private final Store store;
 
     /** Creates the service over the settings of NetBeans. */
     public CodeTemplatesService() {
         this(CodeTemplatesService::ofNetBeans,
-                () -> MimeLookup.getLookup(MimePath.EMPTY).lookup(Preferences.class));
+                () -> MimeLookup.getLookup(MimePath.EMPTY).lookup(Preferences.class), new Settings());
     }
 
     /**
@@ -66,17 +98,187 @@ public final class CodeTemplatesService implements CodeTemplates {
      */
     CodeTemplatesService(Function<String, List<CodeTemplateDescription>> descriptions,
             Supplier<Preferences> preferences) {
-        this.descriptions = descriptions;
-        this.preferences = preferences;
+        this(descriptions, preferences, null);
     }
 
+    /**
+     * Creates the service.
+     *
+     * @param descriptions gives the templates of a MIME type, with those of the types it is made of
+     * @param preferences  gives the preferences of all languages, or {@code null}
+     * @param store        keeps the templates of each MIME type itself; {@code null} for none
+     */
+    CodeTemplatesService(Function<String, List<CodeTemplateDescription>> descriptions,
+            Supplier<Preferences> preferences, Store store) {
+        this.descriptions = descriptions;
+        this.preferences = preferences;
+        this.store = store;
+    }
+
+    /** The settings of NetBeans as what keeps the templates. */
+    private static final class Settings implements Store {
+
+        private static EditorSettingsStorage<String, CodeTemplateDescription> storage() {
+            return EditorSettingsStorage.<String, CodeTemplateDescription>get(STORAGE);
+        }
+
+        @Override
+        public Map<String, CodeTemplateDescription> load(String mimeType) throws IOException {
+            return storage().load(MimePath.parse(mimeType), null, false);
+        }
+
+        @Override
+        public void save(String mimeType, Map<String, CodeTemplateDescription> templates) throws IOException {
+            // What differs from what the modules give is what is written, in the user directory.
+            storage().save(MimePath.parse(mimeType), null, false, templates);
+        }
+
+        @Override
+        public List<String> mimeTypes() {
+            List<String> types = new ArrayList<>();
+            FileObject editors = FileUtil.getConfigFile(EDITORS);
+            if (editors == null) {
+                return types;
+            }
+            for (FileObject type : editors.getChildren()) {
+                for (FileObject subtype : type.isFolder() ? type.getChildren() : new FileObject[0]) {
+                    String mimeType = type.getNameExt() + "/" + subtype.getNameExt();
+                    if (subtype.isFolder() && subtype.getFileObject(STORAGE) != null && MimePath.validate(mimeType)) {
+                        types.add(mimeType);
+                    }
+                }
+            }
+            return types;
+        }
+
+        @Override
+        public String languageName(String mimeType) {
+            FileObject folder = FileUtil.getConfigFile(EDITORS + "/" + mimeType);
+            if (folder == null) {
+                return null;
+            }
+            if (folder.getAttribute("displayName") instanceof String name && !name.isBlank()) {
+                return name;
+            }
+            // As NetBeans names a language: by its MIME type in the bundle its folder names.
+            if (folder.getAttribute("SystemFileSystem.localizingBundle") instanceof String bundle) {
+                try {
+                    return NbBundle.getBundle(bundle).getString(mimeType);
+                } catch (MissingResourceException ex) {
+                    return null;
+                }
+            }
+            return null;
+        }
+    }
+
+    /**
+     * The templates of a MIME type with those of the types it is made of, its own over theirs,
+     * as the settings of NetBeans put them together - read where they are kept and not from
+     * those settings, which do not see what is saved here until the application is started again.
+     */
     private static List<CodeTemplateDescription> ofNetBeans(String mimeType) {
         if (!MimePath.validate(mimeType)) {
             return List.of();
         }
-        CodeTemplateSettings settings = MimeLookup.getLookup(MimePath.parse(mimeType))
-                .lookup(CodeTemplateSettings.class);
-        return settings == null ? List.of() : settings.getCodeTemplateDescriptions();
+        EditorSettingsStorage<String, CodeTemplateDescription> storage = Settings.storage();
+        List<MimePath> paths = MimePath.parse(mimeType).getIncludedPaths();
+        Map<String, CodeTemplateDescription> all = new HashMap<>();
+        for (int i = paths.size() - 1; i >= 0; i--) {
+            try {
+                all.putAll(storage.load(paths.get(i), null, false));
+            } catch (IOException ex) {
+                LOG.log(Level.WARNING, "The code templates of " + paths.get(i).getPath() + " could not be read", ex);
+            }
+        }
+        return List.copyOf(all.values());
+    }
+
+    @Override
+    public List<String> mimeTypes() {
+        if (store == null) {
+            return List.of();
+        }
+        List<String> types = new ArrayList<>(store.mimeTypes());
+        types.sort(Comparator.comparing((String type) -> languageName(type), String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(Comparator.naturalOrder()));
+        return List.copyOf(types);
+    }
+
+    @Override
+    public String languageName(String mimeType) {
+        String name = store == null ? null : store.languageName(mimeType);
+        return name == null || name.isBlank() ? mimeType : name;
+    }
+
+    @Override
+    public List<CodeTemplate> templatesOf(String mimeType) {
+        if (store == null) {
+            return templates(mimeType);
+        }
+        try {
+            return sorted(store.load(mimeType).values());
+        } catch (IOException ex) {
+            LOG.log(Level.WARNING, "The code templates of " + mimeType + " could not be read", ex);
+            return List.of();
+        }
+    }
+
+    @Override
+    public void save(String mimeType, List<CodeTemplate> templates) throws IOException {
+        if (store == null) {
+            throw new IOException("Code templates are not kept here");
+        }
+        Map<String, CodeTemplateDescription> had = store.load(mimeType);
+        Map<String, CodeTemplateDescription> kept = new HashMap<>();
+        for (CodeTemplate template : templates) {
+            CodeTemplateDescription was = had.get(template.abbreviation());
+            if (was != null && same(was, template)) {
+                kept.put(template.abbreviation(), was);
+            } else {
+                // One that was there keeps what tells it from another of its abbreviation.
+                kept.put(template.abbreviation(), new CodeTemplateDescription(template.abbreviation(),
+                        template.description().isBlank() ? null : template.description(), template.text(),
+                        template.contexts(), was == null ? null : was.getUniqueId(), mimeType));
+            }
+        }
+        store.save(mimeType, kept);
+    }
+
+    private static boolean same(CodeTemplateDescription was, CodeTemplate template) {
+        return Objects.equals(was.getParametrizedText(), template.text())
+                && Objects.requireNonNullElse(was.getDescription(), "").equals(template.description())
+                && Objects.requireNonNullElse(was.getContexts(), List.<String>of()).equals(template.contexts());
+    }
+
+    @Override
+    public void setExpandKey(ExpandKey key) {
+        prefer(EXPAND_KEY, switch (key) {
+            case TAB -> "TAB";
+            case ENTER -> "ENTER";
+            case SPACE -> "SPACE";
+            case SHIFT_SPACE -> "S-SPACE";
+        });
+    }
+
+    @Override
+    public void setOnExpand(OnExpand action) {
+        prefer(ON_EXPAND, switch (action) {
+            case REFORMAT -> "FORMAT";
+            case REINDENT -> "INDENT";
+            case NOTHING -> "NOOP";
+        });
+    }
+
+    private void prefer(String key, String value) {
+        try {
+            Preferences all = preferences.get();
+            if (all != null) {
+                all.put(key, value);
+            }
+        } catch (RuntimeException ex) {
+            LOG.log(Level.WARNING, "The preferences of the code templates could not be written", ex);
+        }
     }
 
     @Override
@@ -84,8 +286,12 @@ public final class CodeTemplatesService implements CodeTemplates {
         if (mimeType == null || mimeType.isEmpty()) {
             return List.of();
         }
+        return sorted(descriptions.apply(mimeType));
+    }
+
+    private static List<CodeTemplate> sorted(Iterable<CodeTemplateDescription> descriptions) {
         List<CodeTemplate> templates = new ArrayList<>();
-        for (CodeTemplateDescription description : descriptions.apply(mimeType)) {
+        for (CodeTemplateDescription description : descriptions) {
             String abbreviation = description.getAbbreviation();
             if (abbreviation == null || abbreviation.isEmpty()) {
                 continue;
