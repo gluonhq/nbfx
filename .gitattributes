@@ -21,7 +21,3 @@
 # The upstream patch set is applied with `git apply`, which matches context lines byte for byte
 # against the (LF) NetBeans sources: never convert the patches' line endings on checkout.
 *.patch -text
-
-# A template of ours is what the files created from it are, byte for byte: their lines end the
-# same wherever the IDE was built, and not in CR LF when that was from a checkout on Windows.
-*.template text eol=lf
