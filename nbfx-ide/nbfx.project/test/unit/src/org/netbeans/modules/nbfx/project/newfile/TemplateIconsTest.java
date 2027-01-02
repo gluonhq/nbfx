@@ -60,6 +60,9 @@ public class TemplateIconsTest {
         assertEquals("yaml", TemplateIcons.nameOf(template("Templates/Other/EmptyYAML.yml", "")));
         assertEquals("jflex", TemplateIcons.nameOf(template("Templates/Grammar/jflexTemplate.flex", "")));
         assertEquals("kotlin", TemplateIcons.nameOf(template("Templates/Classes/Kotlin.kt", "")));
+        // The templates of ours.
+        assertEquals("json", TemplateIcons.nameOf(template("Templates/Other/JsonFile.json", "")));
+        assertEquals("fxml", TemplateIcons.nameOf(template("Templates/JavaFX/FXML.fxml", "")));
         assertEquals("the script of Ant is told by its id", "ant",
                 TemplateIcons.nameOf(template("Templates/Other/Project.xml", "")));
         // An icon this module has no drawing of does not hide the one of the extension.
@@ -72,7 +75,7 @@ public class TemplateIconsTest {
     public void everyIconNamedIsThereAndFollowsTheThemeWhereItHasADarkDrawing() throws Exception {
         JavaFxTestSupport.onFx(() -> {
             for (String name : new String[] {"annotation", "ant", "class", "docker_file", "entObject", "enum", "env",
-                "find", "hint", "html", "interface", "jflex", "kotlin", "main-class", "markdown", "newFile",
+                "find", "fxml", "hint", "html", "interface", "jflex", "json", "kotlin", "main-class", "markdown", "newFile",
                 "package", "propertiesObject", "sql", "style_sheet", "toml", "xmlObject", "yaml"}) {
                 assertTrue(name, TemplateIcons.has(name));
                 ThemedImageView view = (ThemedImageView) TemplateIcons.view(name);

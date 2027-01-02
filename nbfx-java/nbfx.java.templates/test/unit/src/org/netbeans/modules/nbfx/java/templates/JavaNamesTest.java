@@ -72,4 +72,20 @@ public class JavaNamesTest {
         // org has folders and no file: it is on the way to packages, and is not listed as one.
         assertEquals(List.of("", "org.example", "org.example.empty", "org.example.ui"), JavaNames.packages(root));
     }
+
+    @Test
+    public void aSourceLevelIsANumberHoweverItIsWritten() {
+        assertEquals(17, JavaNames.sourceLevel("17"));
+        assertEquals(8, JavaNames.sourceLevel("1.8"));
+        assertEquals(0, JavaNames.sourceLevel(null));
+        assertEquals(0, JavaNames.sourceLevel("latest"));
+    }
+
+    @Test
+    public void aTypeWithoutAPackageIsOfJavaLangOrOfThePackageItIsUsedIn() {
+        assertEquals("java.util.List", JavaNames.qualified("java.util.List", "org.example"));
+        assertEquals("java.lang.Runnable", JavaNames.qualified("Runnable", "org.example"));
+        assertEquals("org.example.Shape", JavaNames.qualified("Shape", "org.example"));
+        assertEquals("Shape", JavaNames.qualified("Shape", ""));
+    }
 }

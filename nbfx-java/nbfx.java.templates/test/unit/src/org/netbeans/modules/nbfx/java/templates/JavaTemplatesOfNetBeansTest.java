@@ -40,6 +40,19 @@ import static org.junit.Assert.assertTrue;
  */
 public class JavaTemplatesOfNetBeansTest {
 
+    /**
+     * The layer of this module, which a test does not get by itself: the layers are read from
+     * the manifests of the jars, and the classes under test are in none.
+     */
+    @org.openide.util.lookup.ServiceProvider(service = org.openide.filesystems.FileSystem.class)
+    public static final class OwnLayer extends org.openide.filesystems.MultiFileSystem {
+        /** Reads the layer. */
+        public OwnLayer() throws org.xml.sax.SAXException {
+            super(new org.openide.filesystems.XMLFileSystem(
+                    JavaNewFilePageProvider.class.getResource("resources/layer.xml")));
+        }
+    }
+
     private final TemplateRegistry registry = Lookup.getDefault().lookup(TemplateRegistry.class);
     private final TemplateCreator creator = Lookup.getDefault().lookup(TemplateCreator.class);
     private final JavaNewFilePageProvider provider = new JavaNewFilePageProvider();
@@ -88,5 +101,82 @@ public class JavaTemplatesOfNetBeansTest {
         Template template = registry.find(id).orElseThrow(() -> new AssertionError(id + " is not registered"));
         assertTrue(id, provider.handles(template));
         return template;
+    }
+
+    @Test
+    public void aClassIsWrittenWithWhatItExtendsAndImplements() throws Exception {
+        FileObject folder = FileUtil.createFolder(FileUtil.createMemoryFileSystem().getRoot(), "org/example");
+        Template template = handled("Templates/Classes/Class.java");
+        assertEquals(JavaTargetPage.Inherits.SUPERCLASS_AND_INTERFACES, JavaNewFilePageProvider.inherits(template));
+        assertEquals(JavaTargetPage.Inherits.INTERFACES,
+                JavaNewFilePageProvider.inherits(handled("Templates/Classes/Record.java")));
+        assertEquals(JavaTargetPage.Inherits.NOTHING,
+                JavaNewFilePageProvider.inherits(handled("Templates/Classes/AnnotationType.java")));
+        assertEquals(16, JavaNewFilePageProvider.neededLevel(handled("Templates/Classes/Record.java")));
+        assertEquals(9, JavaNewFilePageProvider.neededLevel(handled("Templates/Classes/module-info.java")));
+        assertEquals(0, JavaNewFilePageProvider.neededLevel(template));
+
+        String text = creator.create(TemplateRequest.of(template, folder).withName("Order")
+                .withParameter("package", "org.example")
+                .withParameter("superclass", "javafx.scene.layout.Pane")
+                .withParameter("interfaces", "java.lang.Runnable\norg.example.Sized\njava.io.Serializable"))
+                .get(0).asText();
+
+        assertTrue(text, text.contains("public class Order extends Pane implements Runnable, Sized, Serializable {"));
+        assertTrue(text, text.contains("import javafx.scene.layout.Pane;"));
+        assertTrue(text, text.contains("import java.io.Serializable;"));
+        assertFalse("what is of java.lang or of its package is not imported", text.contains("import java.lang"));
+        assertFalse(text, text.contains("import org.example.Sized"));
+    }
+
+    @Test
+    public void anFxmlFileOfOursNamesItsControllerWhichIsNotChosenByItself() throws Exception {
+        Template fxml = registry.find(FxmlNewFilePageProvider.FXML).orElseThrow();
+        Template controller = FxmlNewFilePageProvider.controller();
+        assertEquals("FXML Controller", controller.displayName());
+        assertTrue(new FxmlNewFilePageProvider().handles(fxml));
+        assertEquals("FXML File", fxml.displayName());
+        assertTrue("offered where Java classes are", fxml.kinds().contains("java-classes"));
+        boolean[] listed = {false, false};
+        registry.categories().forEach(category -> look(category, fxml, controller, listed));
+        assertTrue("the file is listed", listed[0]);
+        assertFalse("its controller is not", listed[1]);
+        FileObject root = FileUtil.createMemoryFileSystem().getRoot();
+
+        String scene = creator.create(TemplateRequest.of(fxml, root).withName("main")
+                .withParameter("controller", "org.example.MainController")).get(0).asText();
+        String plain = creator.create(TemplateRequest.of(fxml, root).withName("plain")).get(0).asText();
+        String type = creator.create(TemplateRequest.of(controller, root).withName("MainController")
+                .withParameter("package", "org.example").withParameter("fxml", "main.fxml")).get(0).asText();
+
+        assertTrue(scene, scene.startsWith("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
+        assertTrue(scene, scene.contains("fx:controller=\"org.example.MainController\">"));
+        assertTrue(scene, scene.contains("<?import javafx.scene.layout.AnchorPane?>"));
+        assertFalse("the header of the template file is not of the file created", scene.contains("Apache"));
+        assertFalse(plain, plain.contains("fx:controller"));
+        assertTrue(type, type.contains("package org.example;"));
+        assertTrue(type, type.contains("public class MainController {"));
+        assertTrue(type, type.contains("The controller of main.fxml."));
+        assertFalse(type, type.contains("Apache"));
+    }
+
+    private static void look(org.netbeans.api.nbfx.templates.TemplateCategory category, Template fxml,
+            Template controller, boolean[] listed) {
+        listed[0] |= category.templates().contains(fxml);
+        listed[1] |= category.templates().stream().anyMatch(each -> each.id().equals(controller.id()));
+        category.categories().forEach(inner -> look(inner, fxml, controller, listed));
+    }
+
+    @Test
+    public void aJsonFileOfOursIsAnEmptyObject() throws Exception {
+        Template json = registry.find("Templates/Other/JsonFile.json").orElseThrow();
+        assertEquals("JSON File", json.displayName());
+        assertTrue("it needs no project", json.isOfferedWithoutProject());
+
+        FileObject created = creator.create(TemplateRequest.of(json, FileUtil.createMemoryFileSystem().getRoot())
+                .withName("settings")).get(0);
+
+        assertEquals("settings.json", created.getNameExt());
+        assertEquals("{\n}\n", created.asText());
     }
 }

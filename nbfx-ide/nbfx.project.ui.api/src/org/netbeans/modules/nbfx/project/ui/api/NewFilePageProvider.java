@@ -41,4 +41,18 @@ public interface NewFilePageProvider {
      * create in {@code place}. Called on the JavaFX thread.
      */
     NewFilePage createPage(Template template, NewFilePlace place);
+
+    /**
+     * Whether {@code template}, which this provider {@linkplain #handles handles}, is one to
+     * put forward for {@code place}: the New menu of a folder lists a template only where it
+     * is, so that a Java class is not offered among the resources, nor what goes with the
+     * resources among the sources. The chooser lists it all the same, and the page puts it
+     * where it goes. Everywhere by default. It looks at the project and the folder, and
+     * creates nothing.
+     *
+     * @since 1.6
+     */
+    default boolean appliesTo(Template template, NewFilePlace place) {
+        return true;
+    }
 }

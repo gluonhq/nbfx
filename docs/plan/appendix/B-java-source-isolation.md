@@ -137,7 +137,8 @@ those types to a non-Java module; they return `java.elements`/`ElementRef` value
 
 1. `org.netbeans.api.java.source.*`, `org.netbeans.libs.javacapi*` are importable **only** in modules whose
    metadata declares `java-semantics` (today: `java.model`, `java.editor`, `java.structure`, `java.usages`,
-   `java.navigation`). The guard fails elsewhere.
+   `java.navigation`; and `java.templates`, for `java.source` alone: the types New File suggests for what a
+   new type extends, #368). The guard fails elsewhere.
 2. `platform.*` and `ide.*` must not import them; they use `api.editor`/`api.language`/`api.usages` only.
 3. No `javax.swing.text.Document` (Appendix A.2). Offsets and `FileObject` are the currency.
 4. No `ElementHandle`/`TypeElement`/`ClassIndex` in any `api.*` signature (Appendix A.4).

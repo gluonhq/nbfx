@@ -74,7 +74,9 @@ public final class TemplateIcons {
             Map.entry("toml", "toml"),
             Map.entry("env", "env"),
             Map.entry("flex", "jflex"),
-            Map.entry("hint", "hint"));
+            Map.entry("hint", "hint"),
+            Map.entry("json", "json"),
+            Map.entry("fxml", "fxml"));
 
     private TemplateIcons() {
     }
