@@ -335,6 +335,7 @@ org.netbeans.api.nbfx.views.WindowLayoutRegistrations
 org.netbeans.api.nbfx.wizard.Wizard
 org.netbeans.api.nbfx.wizard.WizardDisplayer
 org.netbeans.api.nbfx.wizard.WizardEntry
+org.netbeans.api.nbfx.wizard.WizardMessage
 org.netbeans.api.nbfx.wizard.WizardPanel
 org.netbeans.api.nbfx.wizard.WizardRegistration
 org.netbeans.api.nbfx.wizard.WizardRegistry

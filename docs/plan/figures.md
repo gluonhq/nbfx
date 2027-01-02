@@ -7,7 +7,7 @@ Every number the plan states is derived here from the tree. Regenerate with
 | Figure | Value |
 |---|---|
 | nbfx modules | 83 |
-| nbfx source files | 1143 |
+| nbfx source files | 1144 |
 | modules exporting packages (`<public-packages>`) | 56 |
 | of those, subtree exports (`<subpackages>`) | 15 |
 | modules with `arch.xml` | 31 |
@@ -24,8 +24,8 @@ Every number the plan states is derived here from the tree. Regenerate with
 | files touching the Java semantic surface (`java.source`, `api.java.*`, `com.sun.source`, `libs.javacapi`) | 63 |
 | files using `NbBundle` | 240 |
 | `Bundle.properties` files | 81 |
-| test files | 306 |
-| modules with tests | 62 of 83 |
+| test files | 308 |
+| modules with tests | 63 of 83 |
 | upstream editor/Java modules (ide/editor*, java/java.source*, java.java.hints*) | 50 |
 | of their source files, Swing/AWT-touching | 847 of 1647 |
 | upstream modules depending on `org.openide.nodes` | 388 |

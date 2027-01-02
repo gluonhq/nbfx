@@ -23,3 +23,47 @@
     -fx-font-weight: bold;
     -fx-text-fill: -nbfx-text-strong;
 }
+
+/* The steps of the wizard, at the left of its pages, with the one shown set apart. */
+.wizard-steps {
+    -fx-spacing: 6;
+    -fx-padding: 0 16 0 0;
+    -fx-border-color: transparent -nbfx-border transparent transparent;
+    -fx-border-width: 0 1 0 0;
+}
+
+.wizard-steps-title {
+    -fx-font-weight: bold;
+    -fx-text-fill: -nbfx-text-strong;
+    -fx-padding: 0 0 4 0;
+    -fx-border-color: transparent transparent -nbfx-border transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-max-width: infinity;
+}
+
+.wizard-steps-list {
+    -fx-spacing: 4;
+}
+
+.wizard-step {
+    -fx-text-fill: -nbfx-text-muted;
+}
+
+.wizard-step-current {
+    -fx-font-weight: bold;
+    -fx-text-fill: -nbfx-text-strong;
+}
+
+/* What the page says about its input, under it. */
+.wizard-message-error {
+    -fx-text-fill: -nbfx-danger;
+}
+
+/* The colour warnings are written in elsewhere: there is no token for a warning of its own. */
+.wizard-message-warning {
+    -fx-text-fill: -nbfx-output-warning;
+}
+
+.wizard-message-info {
+    -fx-text-fill: -nbfx-text-muted;
+}
