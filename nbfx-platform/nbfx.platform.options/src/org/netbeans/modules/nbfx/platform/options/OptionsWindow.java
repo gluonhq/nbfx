@@ -66,6 +66,8 @@ final class OptionsWindow {
         ButtonType apply = new ButtonType(message("Options.apply"), ButtonBar.ButtonData.APPLY);
         pane.getButtonTypes().addAll(ButtonType.OK, apply, ButtonType.CANCEL);
         pane.setPrefSize(780, 540);
+        pane.getStyleClass().add("options-window");
+        pane.getStylesheets().add(OptionsWindow.class.getResource("options.css").toExternalForm());
 
         ListView<OptionsPanelEntry> list = new ListView<>(FXCollections.observableArrayList(panels));
         list.setCellFactory(view -> new ListCell<>() {
