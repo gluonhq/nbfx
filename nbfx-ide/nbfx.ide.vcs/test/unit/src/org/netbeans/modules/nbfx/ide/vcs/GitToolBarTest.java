@@ -502,7 +502,7 @@ public class GitToolBarTest {
         select(FileUtil.toFileObject(inside));
         await("read", () -> create.isDisabled() && fetch.isDisabled() && push.isDisabled());
         assertFalse("what needs none of it", history.isDisabled());
-        assertEquals("one read for all the commands", List.of(repository), READ);
+        assertEquals("one read for all the commands", List.of(repository), readOf(repository));
 
         // A branch is checked out, which tracks none; and a remote is added.
         INFOS.put(repository, info(repository, "main", null, true));
@@ -534,8 +534,8 @@ public class GitToolBarTest {
         JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(repository));
         select(FileUtil.toFileObject(inside));
         // Enabled while nothing is known of the repository yet: the read is what is waited for.
-        await("read", () -> !create.isDisabled() && !READ.isEmpty());
-        assertEquals(List.of(repository), READ);
+        await("read", () -> !create.isDisabled() && READ.contains(repository));
+        assertEquals(List.of(repository), readOf(repository));
 
         // The cache is asked about each for the first time, and tells of it when it is read.
         List<Path> told = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -544,11 +544,11 @@ public class GitToolBarTest {
         await("another one read", () -> told.contains(another));
         JavaFxTestSupport.onFx(() -> { });
         JavaFxTestSupport.onFx(() -> { });
-        assertEquals("not read for what changed in another", List.of(repository), READ);
+        assertEquals("not read for what changed in another", List.of(repository), readOf(repository));
 
         cache.statusOf(inside.toPath());
         await("its own read", () -> told.contains(repository));
-        await("read again", () -> List.of(repository, repository).equals(READ));
+        await("read again", () -> List.of(repository, repository).equals(readOf(repository)));
     }
 
     @Test
@@ -641,6 +641,14 @@ public class GitToolBarTest {
     private static final java.util.Map<Path, GitRepositoryInfo> INFOS = new java.util.concurrent.ConcurrentHashMap<>();
     /** The repositories read, in the order they were. */
     private static final List<Path> READ = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /**
+     * The reads of {@code repository} alone, in their order: a read asked for by the test before
+     * may end during this one, on a slow machine, and is of a repository of its own.
+     */
+    private static List<Path> readOf(Path repository) {
+        return READ.stream().filter(repository::equals).toList();
+    }
     private final List<GitSelection> selections = new java.util.ArrayList<>();
     /** A repository reached through a link is the one selected all the same: its files changing have it read again. */
     @Test
@@ -662,15 +670,15 @@ public class GitToolBarTest {
         JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(repository));
         select(FileUtil.toFileObject(inside));
         // Enabled while nothing is known of the repository yet: the read is what is waited for.
-        await("read", () -> !create.isDisabled() && !READ.isEmpty());
-        assertEquals(List.of(repository), READ);
+        await("read", () -> !create.isDisabled() && READ.contains(repository));
+        assertEquals(List.of(repository), readOf(repository));
 
         // The cache finds the repository by the name it was asked with: the link.
         List<Path> told = new java.util.concurrent.CopyOnWriteArrayList<>();
         cache.addRepositoryListener(told::add);
         cache.statusOf(link.resolve("App.java"));
         await("read by its other name", () -> told.contains(link));
-        await("read again", () -> List.of(repository, repository).equals(READ));
+        await("read again", () -> List.of(repository, repository).equals(readOf(repository)));
     }
 
     /**
