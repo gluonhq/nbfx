@@ -19,6 +19,10 @@
 package org.netbeans.modules.nbfx.platform.editor.codetemplates;
 
 import java.util.Optional;
+import java.util.concurrent.Executor;
+import java.util.function.Function;
+import org.netbeans.api.nbfx.codetemplates.CodeTemplateResolver;
+import org.openide.filesystems.FileObject;
 import org.netbeans.api.nbfx.codetemplates.CodeTemplate;
 import org.netbeans.api.nbfx.codetemplates.CodeTemplates;
 import org.netbeans.api.nbfx.codetemplates.CodeTemplates.ExpandKey;
@@ -43,6 +47,20 @@ final class TemplateExpander {
         /** The MIME type of what is edited. */
         String mimeType();
 
+        /** The file edited, for what its language knows of the templates; {@code null} for none. */
+        default FileObject file() {
+            return null;
+        }
+
+        /**
+         * Has the type {@code qualifiedName} imported.
+         *
+         * @return where the import was written and how long it is; {@code null} when none was
+         */
+        default Inserted addImport(String qualifiedName) {
+            return null;
+        }
+
         /** Whether its text can be changed. */
         boolean editable();
 
@@ -65,6 +83,15 @@ final class TemplateExpander {
         void select(int anchor, int caret);
     }
 
+    /**
+     * A text written in the document.
+     *
+     * @param offset where
+     * @param length how long it is
+     */
+    record Inserted(int offset, int length) {
+    }
+
     /** The keys that mean something here. */
     enum Key {
         TAB, ENTER, SPACE, ESCAPE, BACK_SPACE, DELETE
@@ -72,18 +99,52 @@ final class TemplateExpander {
 
     private final Editor editor;
     private final CodeTemplates templates;
+    private final Function<FileObject, CodeTemplateResolver> resolvers;
+    private final Executor later;
+    /** The template being filled in: the one the keys are of; {@code null} when none is. */
     private TemplateSession session;
+    /** The template whose parameters the resolver is asked about, which may have none to type in. */
+    private TemplateSession watched;
+    private CodeTemplateResolver resolver;
     private boolean editing;
+    /** The number of the last question asked of the resolver: an answer to an earlier one is of a text that is gone. */
+    private int asked;
+    /** How many answers in a row changed something, each asked about again: one parameter may follow another. */
+    private int rounds;
+
+    /** The most answers in a row that are asked about again. */
+    private static final int MAX_ROUNDS = 4;
+
+    /**
+     * Creates the expander of {@code editor}, with nothing that knows its language.
+     *
+     * @param editor    the editor
+     * @param templates the code templates; {@code null} when there are none, and nothing is expanded
+     */
+    TemplateExpander(Editor editor, CodeTemplates templates) {
+        this(editor, templates, file -> null, Runnable::run);
+    }
 
     /**
      * Creates the expander of {@code editor}.
      *
      * @param editor    the editor
      * @param templates the code templates; {@code null} when there are none, and nothing is expanded
+     * @param resolvers gives what knows the language of a file, or {@code null}
+     * @param later     runs on the thread of the editor what a resolver answers on another
      */
-    TemplateExpander(Editor editor, CodeTemplates templates) {
+    TemplateExpander(Editor editor, CodeTemplates templates, Function<FileObject, CodeTemplateResolver> resolvers,
+            Executor later) {
         this.editor = editor;
         this.templates = templates;
+        this.resolvers = resolvers;
+        this.later = later;
+    }
+
+    /** What was being filled in is left as it is. */
+    private void end() {
+        session = null;
+        watched = null;
     }
 
     /** Whether a template is being filled in. */
@@ -99,7 +160,7 @@ final class TemplateExpander {
     /** The text was changed by another: what was being filled in is left as it is. */
     void changedByAnother() {
         if (!editing) {
-            session = null;
+            end();
         }
     }
 
@@ -129,22 +190,24 @@ final class TemplateExpander {
             }
             case ENTER -> {
                 int cursor = session.cursor();
-                session = null;
+                end();
                 editor.select(cursor, cursor);
                 return true;
             }
             case ESCAPE -> {
-                session = null;
+                end();
                 return true;
             }
             case BACK_SPACE, DELETE -> {
                 Edit edit = session.delete(editor.anchor(), editor.caret(), key == Key.DELETE);
                 if (edit == null) {
                     // Outside what is filled in: the template is done with, and the key is the editor's.
-                    session = null;
+                    end();
                     return false;
                 }
                 apply(edit);
+                rounds = 0;
+                resolve();
                 return true;
             }
             default -> {
@@ -164,11 +227,63 @@ final class TemplateExpander {
         }
         Edit edit = session.type(editor.anchor(), editor.caret(), character);
         if (edit == null) {
-            session = null;
+            end();
             return false;
         }
         apply(edit);
+        rounds = 0;
+        resolve();
         return true;
+    }
+
+    /**
+     * Asks what knows the language what the parameters are in the code around, and writes what
+     * it answers, unless the text or the template is another by then. Asked again after an
+     * answer that changed something: the type of an element follows the array that was named.
+     */
+    private void resolve() {
+        TemplateSession filled = watched;
+        if (filled == null || resolver == null) {
+            return;
+        }
+        int question = ++asked;
+        CodeTemplateResolver.Request request = new CodeTemplateResolver.Request(editor.file(), editor.text(),
+                filled.start(), filled.end(), filled.placed());
+        resolver.resolve(request).thenAcceptAsync(found -> {
+            if (question == asked && watched == filled && found != null) {
+                resolved(found);
+            }
+        }, later);
+    }
+
+    private void resolved(CodeTemplateResolver.Resolution found) {
+        TemplateSession.Resolved values = watched.resolve(found.values(), editor.anchor(), editor.caret());
+        int anchor = editor.anchor();
+        int caret = editor.caret();
+        editing = true;
+        try {
+            if (values != null) {
+                Edit edit = values.edit();
+                editor.replace(edit.start(), edit.end(), edit.text());
+                anchor = values.anchor();
+                caret = values.caret();
+                editor.select(anchor, caret);
+            }
+            for (String type : found.imports()) {
+                Inserted imported = editor.addImport(type);
+                if (imported != null && imported.offset() <= watched.start()) {
+                    watched.shift(imported.length());
+                    anchor += imported.length();
+                    caret += imported.length();
+                    editor.select(anchor, caret);
+                }
+            }
+        } finally {
+            editing = false;
+        }
+        if (values != null && ++rounds < MAX_ROUNDS) {
+            resolve();
+        }
     }
 
     private void apply(Edit edit) {
@@ -217,6 +332,10 @@ final class TemplateExpander {
         if (template.isEmpty()) {
             return false;
         }
+        CodeTemplateResolver knows = resolvers.apply(editor.file());
+        if (knows != null && !knows.fits(editor.file(), text, start, template.get())) {
+            return false;
+        }
         int lineStart = text.lastIndexOf('\n', start - 1) + 1;
         int indentEnd = lineStart;
         while (indentEnd < start && (text.charAt(indentEnd) == ' ' || text.charAt(indentEnd) == '\t')) {
@@ -244,6 +363,11 @@ final class TemplateExpander {
             session = expanded;
             editor.select(first.start(), first.end());
         }
+        // Also with nothing to type in: a template may have a type to import and no more.
+        watched = knows == null || expanded.placed().isEmpty() ? null : expanded;
+        resolver = knows;
+        rounds = 0;
+        resolve();
         return true;
     }
 }

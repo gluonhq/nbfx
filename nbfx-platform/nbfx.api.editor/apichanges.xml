@@ -26,6 +26,23 @@
         <apidef name="netbeansfx_editor">NetBeansFX Editor API</apidef>
     </apidefs>
     <changes>
+        <change id="codetemplates.resolver">
+            <api name="netbeansfx_editor"/>
+            <summary>What a language knows of its code templates: where one fits, and its parameters in the code around.</summary>
+            <version major="1" minor="18"/>
+            <date day="31" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>CodeTemplateResolver</code>, registered in the global Lookup by a
+                language: <code>fits</code> says whether a template is expanded where its
+                abbreviation is typed, and <code>resolve</code> gives the values of its
+                parameters in the code around and the types they need imported. Where no
+                resolver supports a file, a template fits anywhere and its parameters start
+                with the values it says.
+            </description>
+            <class package="org.netbeans.api.nbfx.codetemplates" name="CodeTemplateResolver"/>
+        </change>
         <change id="codetemplates">
             <api name="netbeansfx_editor"/>
             <summary>The code templates of a language, and their text read.</summary>

@@ -20,9 +20,13 @@ package org.netbeans.modules.nbfx.platform.editor.codetemplates;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.Map;
 import org.junit.Test;
 import org.netbeans.api.nbfx.codetemplates.CodeTemplate;
 import org.netbeans.api.nbfx.codetemplates.CodeTemplates;
+import org.openide.filesystems.FileObject;
+import org.netbeans.api.nbfx.codetemplates.CodeTemplateResolver;
 import org.netbeans.modules.nbfx.platform.editor.codetemplates.TemplateExpander.Key;
 
 import static org.junit.Assert.assertEquals;
@@ -33,7 +37,7 @@ import static org.junit.Assert.assertTrue;
 public class TemplateExpanderTest {
 
     /** An editor that is a text, a selection and the edits made to it. */
-    private static final class Text implements TemplateExpander.Editor {
+    private static class Text implements TemplateExpander.Editor {
         private final StringBuilder text = new StringBuilder();
         private int anchor;
         private int caret;
@@ -320,5 +324,113 @@ public class TemplateExpanderTest {
         Text spaced = new Text("St|");
         assertFalse(expander(spaced).pressed(Key.SPACE, true));
         assertTrue(expander(spaced).pressed(Key.SPACE, false));
+    }
+
+    /** What knows a language, as a test has it: it answers at once what it is told to. */
+    private static final class Knows implements CodeTemplateResolver {
+        private boolean fits = true;
+        private final List<Request> asked = new ArrayList<>();
+        private final List<Resolution> answers = new ArrayList<>();
+
+        @Override
+        public boolean supports(FileObject file) {
+            return true;
+        }
+
+        @Override
+        public boolean fits(FileObject file, String text, int offset, CodeTemplate template) {
+            return fits;
+        }
+
+        @Override
+        public CompletableFuture<Resolution> resolve(Request request) {
+            asked.add(request);
+            return CompletableFuture.completedFuture(answers.isEmpty() ? Resolution.NONE : answers.remove(0));
+        }
+    }
+
+    private TemplateExpander expander(Text text, Knows knows) {
+        return new TemplateExpander(text, templates, file -> knows, Runnable::run);
+    }
+
+    @Test
+    public void aTemplateIsNotExpandedWhereItsLanguageSaysItDoesNotFit() {
+        Knows knows = new Knows();
+        knows.fits = false;
+        Text text = new Text("class A {\n    sout|\n}");
+
+        assertFalse("the key is the editor's", expander(text, knows).pressed(Key.TAB, false));
+        assertTrue(text.edits.isEmpty());
+
+        knows.fits = true;
+        assertTrue(expander(text, knows).pressed(Key.TAB, false));
+    }
+
+    @Test
+    public void theParametersAreWhatTheLanguageFindsInTheCodeAround() {
+        Knows knows = new Knows();
+        // The array first, and then, asked again with it, the type that follows it.
+        knows.answers.add(new CodeTemplateResolver.Resolution(Map.of("ARR", "names", "IDX", "idx1"), List.of()));
+        knows.answers.add(new CodeTemplateResolver.Resolution(Map.of("ARR", "names", "IDX", "idx1"), List.of()));
+        Text text = new Text("    fori|");
+        TemplateExpander expander = expander(text, knows);
+
+        assertTrue(expander.pressed(Key.TAB, false));
+
+        assertEquals("the first parameter is still the one selected, with the name it was given",
+                "    for (int [idx1] = 0; idx1 < names.length; idx1++) {\n        \n    }", text.shown());
+        assertEquals("asked again after an answer that changed something, and no more after one that did not",
+                2, knows.asked.size());
+        CodeTemplateResolver.Request first = knows.asked.get(0);
+        assertEquals("the template in its text", "for (int idx = 0; idx < arr.length; idx++) {\n        \n    }",
+                first.text().substring(first.start(), first.end()));
+        assertEquals(List.of("IDX@13=idx", "ARR@28=arr"), first.parameters().stream()
+                .map(placed -> placed.parameter().name() + "@" + placed.offset() + "=" + placed.value()).toList());
+        assertEquals("names", knows.asked.get(1).parameters().get(1).value());
+
+        // What the user types is the user's: asked about again, and not written over.
+        knows.answers.add(new CodeTemplateResolver.Resolution(Map.of("IDX", "idx1", "ARR", "others"), List.of()));
+        type(expander, text, "i");
+        assertEquals("    for (int i| = 0; i < others.length; i++) {\n        \n    }", text.shown());
+        assertTrue(expander.pressed(Key.TAB, false));
+        assertEquals("    for (int i = 0; i < [others].length; i++) {\n        \n    }", text.shown());
+    }
+
+    @Test
+    public void aTypeFoundIsImportedAndTheTemplateIsFurtherOn() {
+        Knows knows = new Knows();
+        knows.answers.add(new CodeTemplateResolver.Resolution(Map.of("T", "Iterator"), List.of("java.util.Iterator")));
+        Text text = new Text("class A {\n    fixed|\n}") {
+            @Override
+            public TemplateExpander.Inserted addImport(String qualifiedName) {
+                String line = "import " + qualifiedName + ";\n";
+                replace(0, 0, line);
+                return new TemplateExpander.Inserted(0, line.length());
+            }
+        };
+        TemplateExpander expander = expander(text, knows);
+
+        assertTrue(expander.pressed(Key.TAB, false));
+
+        assertEquals("import java.util.Iterator;\nclass A {\n    Iterator [v] = (Iterator) v;\n}", text.shown());
+        type(expander, text, "it");
+        assertEquals("the places are known where they are now",
+                "import java.util.Iterator;\nclass A {\n    Iterator it| = (Iterator) it;\n}", text.shown());
+    }
+
+    @Test
+    public void anAnswerThatComesLateIsOfATextThatIsGone() {
+        List<Runnable> pending = new ArrayList<>();
+        Knows knows = new Knows();
+        knows.answers.add(new CodeTemplateResolver.Resolution(Map.of("ARR", "names"), List.of()));
+        Text text = new Text("fori|");
+        TemplateExpander expander = new TemplateExpander(text, templates, file -> knows, pending::add);
+        expander.pressed(Key.TAB, false);
+        assertEquals(1, pending.size());
+
+        assertTrue(expander.pressed(Key.ESCAPE, false));
+        pending.forEach(Runnable::run);
+
+        assertEquals("for (int [idx] = 0; idx < arr.length; idx++) {\n    \n}", text.shown());
     }
 }
