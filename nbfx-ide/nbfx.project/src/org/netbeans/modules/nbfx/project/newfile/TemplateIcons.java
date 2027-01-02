@@ -37,7 +37,7 @@ import org.netbeans.api.nbfx.templates.Template;
  * (Apache 2.0) it is that one; the others are redrawn on the page of NetBeans' own, on the
  * 16 pixel grid of the originals.
  */
-final class TemplateIcons {
+public final class TemplateIcons {
 
     /** The magnifying glass of the filter: {@code find.svg} of NetBeans. */
     static final String FIND = "find";
@@ -98,7 +98,7 @@ final class TemplateIcons {
     }
 
     /** A new view of the icon of {@code template}, at the size of a row. */
-    static ImageView view(Template template) {
+    public static ImageView view(Template template) {
         if (template.folder() || "defaultFolder".equals(baseName(template.icon()))) {
             return folder();
         }

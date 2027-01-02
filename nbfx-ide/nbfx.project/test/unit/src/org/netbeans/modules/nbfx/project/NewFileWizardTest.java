@@ -56,6 +56,7 @@ public class NewFileWizardTest {
             new TemplateCategory("Templates/Other", "Other", List.of(), List.of(css)));
     private final NewFileFixtures.Creator creator = new NewFileFixtures.Creator();
     private final List<FileObject> shown = new ArrayList<>();
+    private final List<Template> used = new ArrayList<>();
     private final List<NewFilePlace> javaPlaces = new ArrayList<>();
     private FileObject project;
     private FileObject folder;
@@ -106,7 +107,7 @@ public class NewFileWizardTest {
     private NewFileWizard wizard(Template template) {
         // What runs in the background runs at once, and what was created is kept.
         return new NewFileWizard(new NewFilePlace(project, folder), template, new NewFileWizard.Services(
-                registry, creator, List.of(javaPages), open, modules::get, Runnable::run, shown::addAll));
+                registry, creator, List.of(javaPages), open, modules::get, Runnable::run, used::add, shown::addAll));
     }
 
     @Test
@@ -186,6 +187,7 @@ public class NewFileWizardTest {
         assertEquals(1, shown.size());
         assertEquals("app/src/app/newCascadeStyleSheet.css", shown.getFirst().getPath());
         assertEquals(css, creator.requests.getFirst().template());
+        assertEquals("the template is one used last from now on", List.of(css), used);
     }
 
     @Test

@@ -26,6 +26,21 @@
         <apidef name="netbeansfx_actions">NetBeansFX Actions API</apidef>
     </apidefs>
     <changes>
+        <change id="file.context.menu.create">
+            <api name="netbeansfx_actions"/>
+            <summary>A contributor to the menu of a file can give what creates in a folder.</summary>
+            <version major="2" minor="11"/>
+            <date day="30" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>FileContextMenuContributor.itemsToCreateIn(FileObject)</code>, a
+                default method that gives nothing: the items that create in a folder, which a
+                tree shows first on the nodes that stand for a folder to create in. New File
+                gives its New menu with it, so the trees know nothing of templates.
+            </description>
+            <class package="org.netbeans.api.nbfx.actions" name="FileContextMenuContributor"/>
+        </change>
         <change id="action.ids.output.filter">
             <api name="netbeansfx_actions"/>
             <summary>The id of the command that filters the lines of a console.</summary>
