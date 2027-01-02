@@ -136,7 +136,8 @@ final class ProcessRunner {
      *
      * @param steps    gives the processes; called on the daemon thread, as resolving them may read
      *                 the project. {@code null} from it is "no build tool", an empty list "the
-     *                 project has this command disabled": either is said in the console
+     *                 project has this command disabled": either is said in the console, and so
+     *                 is the reason of a {@link NothingToRunException} it throws
      * @param kinds    the kind of a line of the output stream
      * @param control  stops the run
      * @param onFinish invoked once the run is over; may be {@code null}
@@ -146,6 +147,9 @@ final class ProcessRunner {
         Thread thread = new Thread(() -> {
             try {
                 execute(steps.get(), console, kinds, control);
+            } catch (NothingToRunException ex) {
+                // Not a failure: the project has nothing for the command, and says why.
+                console.append(ex.getMessage() + "\n");
             } catch (RuntimeException ex) {
                 console.append("\n[failed: " + ex + "]\n", Kind.ERROR);
             } finally {

@@ -45,7 +45,9 @@ public final class BuildProcesses {
      * @param name     the name of the build, for its progress
      * @param steps    gives the processes to run, in order. It is called on the background thread
      *                 that runs them, so it may resolve the project and read its files; an empty
-     *                 list means the project has the command disabled, which the output then says
+     *                 list means the project has the command disabled, which the output then says,
+     *                 and a {@link NothingToRunException} that it has nothing to run, with the
+     *                 reason the output says instead
      * @param kinds    what a line of a process's output stream is, for its colour
      * @return the running build, to cancel it
      */
