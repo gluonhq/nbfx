@@ -35,7 +35,8 @@ import org.openide.util.NbBundle;
 import org.openide.util.lookup.ServiceProvider;
 
 /**
- * Contributes the New Project and New File commands, each opening its wizard.
+ * Contributes the New Project and New File commands, each opening its wizard, and the one
+ * of the Template Manager, where the templates of New File are changed.
  *
  * @since 1.0
  */
@@ -50,7 +51,8 @@ public final class WizardCommandsProvider implements CommandsProvider {
                         NewProjectWizard.ID),
                 new WizardCommand(IdeActionIds.NEW_FILE, message("CTL_NewFileCommand"),
                         new KeyCodeCombination(KeyCode.N, KeyCombination.SHORTCUT_DOWN),
-                        NewFileWizard.ID));
+                        NewFileWizard.ID),
+                new TemplateManagerCommand());
     }
 
     private static String message(String key) {

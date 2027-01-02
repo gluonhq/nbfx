@@ -17,6 +17,7 @@
  * under the License.
  */
 package org.netbeans.modules.nbfx.java.editor.processor.lex;
+import org.netbeans.modules.nbfx.java.model.JavaFiles;
 import org.netbeans.spi.nbfx.editor.BaseLexDecorationProcessor;
 
 import java.util.ArrayList;
@@ -73,6 +74,9 @@ public class JavaLexDecorationProcessor extends BaseLexDecorationProcessor {
             results.add(new ArrayList<>());
         }
 
+        // A template of the configuration is coloured as Java and is none: what is no token of
+        // Java in it - the "#" of what FreeMarker reads - is no error to underline.
+        boolean errorsMarked = !JavaFiles.isOfConfiguration(context.fileObject());
         TokenSequence<JavaTokenId> tokenSequence = context.hierarchy().tokenSequence(JavaTokenId.language());
         if (tokenSequence != null) {
             tokenSequence.moveStart();
@@ -85,7 +89,7 @@ public class JavaLexDecorationProcessor extends BaseLexDecorationProcessor {
                     if (id == JavaTokenId.IDENTIFIER && CONTEXTUAL_KEYWORDS.contains(token.text().toString())) {
                         tc = TokenCategory.KEYWORD;
                     }
-                    if (tc == null || tc.style() == null) {
+                    if (tc == null || tc.style() == null || tc == TokenCategory.ERROR && !errorsMarked) {
                         continue;
                     }
                     int globalStart = tokenSequence.offset();

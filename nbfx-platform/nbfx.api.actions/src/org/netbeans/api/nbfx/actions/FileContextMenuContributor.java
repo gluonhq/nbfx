@@ -46,4 +46,17 @@ public interface FileContextMenuContributor {
     default List<MenuItem> itemsForFolders(List<FileObject> folders) {
         return List.of();
     }
+
+    /**
+     * The items that create something in {@code folder}, as a New menu does, or an empty list
+     * when the contributor creates nothing. A tree shows them first, on a node that stands for a
+     * folder to create in - a folder, a package, a project - and on a file for the folder it is
+     * in; not on a node that only groups others, the libraries of a project for one. Nothing by
+     * default. A fresh list of new items is expected on every call.
+     *
+     * @since 2.11
+     */
+    default List<MenuItem> itemsToCreateIn(FileObject folder) {
+        return List.of();
+    }
 }

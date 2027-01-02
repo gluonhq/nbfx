@@ -57,9 +57,16 @@ import org.netbeans.api.nbfx.output.ConsoleRun;
 import org.netbeans.api.nbfx.output.OutputConsole;
 import org.netbeans.api.nbfx.output.OutputKind;
 import org.netbeans.api.nbfx.output.OutputWriter;
+import org.netbeans.api.nbfx.templates.Template;
+import org.netbeans.api.nbfx.templates.TemplateCreator;
+import org.netbeans.api.nbfx.templates.TemplateIds;
+import org.netbeans.api.nbfx.templates.TemplateRegistry;
+import org.netbeans.api.nbfx.templates.TemplateRequest;
 import org.netbeans.api.nbfx.views.ViewAreaRegistry;
 import org.netbeans.api.nbfx.wizard.WizardDisplayer;
 import org.netbeans.api.nbfx.wizard.WizardRegistry;
+import org.openide.filesystems.FileObject;
+import org.openide.filesystems.FileUtil;
 import org.openide.util.Lookup;
 
 import static org.junit.Assert.assertEquals;
@@ -297,6 +304,33 @@ public class AppShellConformanceTest {
         // With nothing left to do on the JavaFX thread: what the console was told arrived there.
         JavaFxTestSupport.onFx(() -> null);
         assertFalse("a link opens when followed, not when written", followed.get());
+    }
+
+    /**
+     * The templates contract with imports of the API only, as a downstream product has it: the
+     * templates every application has are listed, and a folder and a file are created from them.
+     */
+    @Test
+    public void theTemplatesContractWorksWithItsApiAlone() throws Exception {
+        TemplateRegistry registry = Lookup.getDefault().lookup(TemplateRegistry.class);
+        TemplateCreator creator = Lookup.getDefault().lookup(TemplateCreator.class);
+        assertNotNull("the platform provides the template registry", registry);
+        assertNotNull("the platform provides the template creator", creator);
+        Template folder = registry.find(TemplateIds.FOLDER).orElseThrow();
+        Template file = registry.find(TemplateIds.EMPTY_FILE).orElseThrow();
+        assertTrue(folder.folder());
+        // Neither is of a project, so an application without projects offers both.
+        assertTrue(registry.categories(Template::isOfferedWithoutProject).stream()
+                .anyMatch(category -> category.templates().contains(file)));
+        FileObject target = FileUtil.createMemoryFileSystem().getRoot();
+
+        FileObject docs = creator.create(TemplateRequest.of(folder, target).withName("docs")).get(0);
+        FileObject notes = creator.create(TemplateRequest.of(file, docs).withName("notes.txt")).get(0);
+
+        assertTrue(docs.isFolder());
+        assertEquals("docs/notes.txt", notes.getPath());
+        assertThrows("a name that is taken is not given another", java.io.IOException.class,
+                () -> creator.create(TemplateRequest.of(file, docs).withName("notes.txt")));
     }
 
     /**

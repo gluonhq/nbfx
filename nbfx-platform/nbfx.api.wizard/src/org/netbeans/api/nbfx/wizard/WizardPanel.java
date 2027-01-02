@@ -37,4 +37,51 @@ public interface WizardPanel {
     default boolean isValid() {
         return true;
     }
+
+    /**
+     * Gives the page what to run when its input changed: when {@link #isValid()},
+     * {@link #getMessage()} or, for a page others depend on, the {@linkplain Wizard#getPages()
+     * pages} of its wizard may answer differently. The wizard then asks them again, and its
+     * buttons follow what is typed. A page that never runs it is asked when it is shown, and
+     * not again while it is.
+     * <p>
+     * Called once, on the JavaFX Application Thread, before the page is shown; {@code listener}
+     * is run on that thread. Nothing by default.
+     *
+     * @since 1.2
+     */
+    default void setChangeListener(Runnable listener) {
+    }
+
+    /**
+     * What the page has to say about its input as it is: why it is not valid, a warning, a
+     * hint, or {@code null} for nothing, which is the default. It is shown under the page.
+     *
+     * @since 1.2
+     */
+    default WizardMessage getMessage() {
+        return null;
+    }
+
+    /**
+     * Whether the wizard can finish from this page, when its input is valid. A page that only
+     * chooses what the following ones ask says no, and Finish waits for one of them. Yes by
+     * default.
+     *
+     * @since 1.2
+     */
+    default boolean isFinishable() {
+        return true;
+    }
+
+    /**
+     * The control of the page that has the focus when the page is shown, or {@code null}, the
+     * default, to leave it where it falls. The text of a text field is selected, for the user
+     * to type over.
+     *
+     * @since 1.2
+     */
+    default Node getInitialFocus() {
+        return null;
+    }
 }

@@ -30,6 +30,9 @@ public final class IdeActionIds {
     /** Creates a new file from a template. */
     public static final String NEW_FILE = "newFile";
 
+    /** Opens the Template Manager, where the templates of New File are added and changed (Tools menu). */
+    public static final String TEMPLATE_MANAGER = "templateManager";
+
     /** Opens an existing project. */
     public static final String OPEN_PROJECT = "openProject";
 

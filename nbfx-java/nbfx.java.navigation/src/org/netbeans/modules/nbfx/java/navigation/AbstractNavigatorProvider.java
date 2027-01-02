@@ -71,6 +71,9 @@ import org.openide.util.lookup.Lookups;
 abstract class AbstractNavigatorProvider<T> implements NavigatorView {
 
     private static final Logger BASE_LOG = Logger.getLogger(AbstractNavigatorProvider.class.getName());
+    /** How often, and how many times, the node of a file to reveal is looked for: three seconds. */
+    private static final Duration REVEAL_EVERY = Duration.millis(100);
+    private static final int REVEAL_TRIES = 30;
 
     protected TreeView<T> view;
 
@@ -511,12 +514,23 @@ abstract class AbstractNavigatorProvider<T> implements NavigatorView {
         if (file == null || view == null || !hasRoots()) {
             return;
         }
-        Platform.runLater(() -> {
-            TreeItem<T> item = findItem(file);
-            if (item != null) {
-                selectAndScroll(item);
-            }
-        });
+        Platform.runLater(() -> revealFile(file, REVEAL_TRIES));
+    }
+
+    /**
+     * Selects the node of {@code file}, now or once the tree has it: a file that was just created
+     * gets its node when the tree hears of it, a moment later, so the node is looked for again
+     * until it is there or {@code tries} are spent, when the file is taken to have no node here.
+     */
+    private void revealFile(FileObject file, int tries) {
+        TreeItem<T> item = findItem(file);
+        if (item != null) {
+            selectAndScroll(item);
+        } else if (tries > 1 && file.isValid()) {
+            PauseTransition pause = new PauseTransition(REVEAL_EVERY);
+            pause.setOnFinished(event -> revealFile(file, tries - 1));
+            pause.play();
+        }
     }
 
     /**
