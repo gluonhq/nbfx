@@ -17,6 +17,7 @@
  * under the License.
  */
 package org.netbeans.modules.nbfx.java.editor.breadcrumbs;
+import org.netbeans.modules.nbfx.java.model.JavaFiles;
 import org.netbeans.spi.nbfx.editor.CachingBreadcrumbsProvider;
 
 import org.netbeans.api.nbfx.progress.Cancellation;
@@ -45,7 +46,8 @@ public final class JavaBreadcrumbsProvider extends CachingBreadcrumbsProvider {
     @Override
     public List<BreadcrumbElement> scan(BreadcrumbsContext context, Cancellation cancellation) {
         FileObject file = context.fileObject();
-        if (FileUtil.toFile(file) == null && FileUtil.getArchiveFile(file) == null) {
+        if (JavaFiles.isOfConfiguration(file)
+                || FileUtil.toFile(file) == null && FileUtil.getArchiveFile(file) == null) {
             // On no disk and in no archive - the text of an earlier revision in a diff: it belongs
             // to no project, so there is no class path to parse it with.
             return List.of();

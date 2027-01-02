@@ -25,11 +25,12 @@ import static org.netbeans.modules.nbfx.ide.actions.IdeActionIds.NEW_PROJECT;
 import static org.netbeans.modules.nbfx.ide.actions.IdeActionIds.NEXT_PROJECT;
 import static org.netbeans.modules.nbfx.ide.actions.IdeActionIds.OPEN_PROJECT;
 import static org.netbeans.modules.nbfx.ide.actions.IdeActionIds.PREVIOUS_PROJECT;
+import static org.netbeans.modules.nbfx.ide.actions.IdeActionIds.TEMPLATE_MANAGER;
 
 import org.netbeans.api.nbfx.actions.ActionReference;
 
 /**
- * Declares the project entries in the File and Window menus. The commands are registered by
+ * Declares the project entries in the File, Tools and Window menus. The commands are registered by
  * {@link ProjectLifecycleCommandsProvider} and {@link WizardCommandsProvider}; this class carries
  * only layer metadata.
  */
@@ -38,6 +39,8 @@ import org.netbeans.api.nbfx.actions.ActionReference;
 @ActionReference(id = OPEN_PROJECT, path = "Menus/File", position = 20)
 @ActionReference(id = CLOSE_PROJECT, path = "Menus/File", position = 40)
 @ActionReference(id = CLOSE_ALL_PROJECTS, path = "Menus/File", position = 50)
+// Between Plugins and Options.
+@ActionReference(id = TEMPLATE_MANAGER, path = "Menus/Tools", position = 15)
 @ActionReference(id = NEXT_PROJECT, path = "Menus/Window", position = 110, separatorBefore = true)
 @ActionReference(id = PREVIOUS_PROJECT, path = "Menus/Window", position = 120)
 final class ProjectMenuRegistrations {

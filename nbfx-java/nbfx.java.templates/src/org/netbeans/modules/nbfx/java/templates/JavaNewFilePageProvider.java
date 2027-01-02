@@ -67,7 +67,9 @@ public final class JavaNewFilePageProvider implements NewFilePageProvider {
 
     @Override
     public boolean handles(Template template) {
-        return template.id().startsWith(FOLDER)
+        // The controller of an FXML file is a class as the others, beside its file.
+        return template.id().equals(FxmlNewFilePageProvider.CONTROLLER)
+                || template.id().startsWith(FOLDER)
                 && (template.kinds().contains("java-classes") || template.kinds().contains("java-main-class"))
                 && (template.id().equals(PACKAGE) || template.extension().equals("java"));
     }

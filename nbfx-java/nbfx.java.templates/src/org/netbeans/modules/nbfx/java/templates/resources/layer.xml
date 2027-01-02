@@ -32,12 +32,11 @@
                 <attr name="templateWizardURL" urlvalue="nbresloc:/org/netbeans/modules/nbfx/java/templates/resources/FXML.html"/>
                 <attr name="templateCategory" stringvalue="java-classes,javafx"/>
             </file>
-        </folder>
-        <!-- What a template above is created with, and is not chosen by itself. -->
-        <folder name="JavaFXParts">
-            <attr name="simple" boolvalue="false"/>
+            <!-- What the file above is created with when it names a controller, and a class to
+                 create by itself, for an FXML file that is there. -->
             <file name="FXMLController.java" url="FXMLController.java.template">
-                <attr name="displayName" bundlevalue="org.netbeans.modules.nbfx.java.templates.Bundle#Templates/JavaFXParts/FXMLController.java"/>
+                <attr name="displayName" bundlevalue="org.netbeans.modules.nbfx.java.templates.Bundle#Templates/JavaFX/FXMLController.java"/>
+                <attr name="position" intvalue="200"/>
                 <attr name="template" boolvalue="true"/>
                 <attr name="javax.script.ScriptEngine" stringvalue="freemarker"/>
                 <attr name="templateWizardURL" urlvalue="nbresloc:/org/netbeans/modules/nbfx/java/templates/resources/FXMLController.html"/>

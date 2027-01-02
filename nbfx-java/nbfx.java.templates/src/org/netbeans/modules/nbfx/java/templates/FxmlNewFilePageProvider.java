@@ -46,7 +46,7 @@ public final class FxmlNewFilePageProvider implements NewFilePageProvider {
     /** The FXML file. */
     static final String FXML = "Templates/JavaFX/FXML.fxml";
     /** Its controller, which is created with it and not chosen by itself. */
-    static final String CONTROLLER = "Templates/JavaFXParts/FXMLController.java";
+    static final String CONTROLLER = "Templates/JavaFX/FXMLController.java";
     private static final RequestProcessor BACKGROUND = new RequestProcessor("New FXML File", 1);
 
     /** Creates the provider. */

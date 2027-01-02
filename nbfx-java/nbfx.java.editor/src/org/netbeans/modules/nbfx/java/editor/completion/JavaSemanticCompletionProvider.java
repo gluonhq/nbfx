@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.java.editor.completion;
 
+import org.netbeans.modules.nbfx.java.model.JavaFiles;
 import org.netbeans.api.nbfx.progress.Cancellation;
 import org.netbeans.api.nbfx.completion.CompletionContext;
 import org.netbeans.api.nbfx.completion.CompletionItem;
@@ -201,7 +202,7 @@ public final class JavaSemanticCompletionProvider implements CompletionProvider 
     /** Semantic completion is only meaningful for Java source files. */
     @Override
     public boolean supports(CompletionContext context) {
-        return "java".equalsIgnoreCase(context.fileObject().getExt());
+        return JavaFiles.isSource(context.fileObject());
     }
 
     /**
