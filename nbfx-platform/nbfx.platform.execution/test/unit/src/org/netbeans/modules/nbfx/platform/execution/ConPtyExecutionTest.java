@@ -136,7 +136,10 @@ public class ConPtyExecutionTest {
         assertEquals(3, exit(handle));
         assertFalse(handle.isRunning());
         assertTrue(output.text(), output.text().contains("it is set"));
-        assertTrue(output.text(), output.text().toLowerCase().contains(DIR.toRealPath().toString().toLowerCase()));
+        // As the command prompt names it: as it was given, which may be the short name of a folder, or in full.
+        String said = output.text().toLowerCase();
+        assertTrue(output.text(), said.contains(DIR.toString().toLowerCase())
+                || said.contains(DIR.toRealPath().toString().toLowerCase()));
         assertFalse("a console has one stream", output.hadErrors());
     }
 

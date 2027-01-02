@@ -86,7 +86,8 @@ final class TerminalOutput implements BuildOutput {
         append("$ " + String.join(" ", step.commandLine()) + "\n", Kind.MUTED);
         ExecutionHandle process = null;
         try {
-            process = terminal.start(ExecutionDescriptor.of(step.commandLine(), step.directory())
+            // Shown as it was asked for; started by the file a command prompt would find for it.
+            process = terminal.start(ExecutionDescriptor.of(Programs.startable(step), step.directory())
                     .withEnvironment(step.environment()));
             control.running(process);
             if (control.isStopped()) {
