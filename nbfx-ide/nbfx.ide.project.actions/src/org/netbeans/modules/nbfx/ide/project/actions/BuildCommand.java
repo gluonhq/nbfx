@@ -18,6 +18,8 @@
  */
 package org.netbeans.modules.nbfx.ide.project.actions;
 
+import org.openide.util.NbBundle;
+import java.nio.file.Path;
 import org.netbeans.api.nbfx.actions.ContextSensitiveCommand;
 import org.netbeans.api.nbfx.actions.ActionContext;
 import org.netbeans.api.nbfx.editor.EditorDocument;
@@ -42,16 +44,31 @@ import org.openide.filesystems.FileObject;
 final class BuildCommand extends ContextSensitiveCommand {
 
     private final String command;
+    /** Where the command runs: in a terminal, in the Output window, or with {@code null} where the user has their programs. */
+    private final Boolean terminal;
 
     BuildCommand(String id, String text, String command) {
+        this(id, text, command, null);
+    }
+
+    /**
+     * A command that runs in the place told, whatever the user has their programs in: with
+     * {@code terminal} in a terminal of the application, enabled only for a project that can
+     * run there, and without in the Output window.
+     */
+    BuildCommand(String id, String text, String command, Boolean terminal) {
         super(id, text, FileObject.class, EditorDocument.class);
         this.command = command;
+        this.terminal = terminal;
     }
 
     @Override
     protected boolean isEnabled(ActionContext context) {
         OpenProject project = project(context);
-        return project != null && BuildActions.isEnabled(Paths.get(project.getPath()), command);
+        if (project == null || !BuildActions.isEnabled(Paths.get(project.getPath()), command)) {
+            return false;
+        }
+        return !Boolean.TRUE.equals(terminal) || BuildRunner.canRunInTerminal(Paths.get(project.getPath()));
     }
 
     @Override
@@ -65,7 +82,14 @@ final class BuildCommand extends ContextSensitiveCommand {
         if (project == null) {
             return;
         }
-        BuildRunner.run(Paths.get(project.getPath()), command, getText() + " " + project.getDisplayName());
+        Path dir = Paths.get(project.getPath());
+        // The console and the terminal of a run are named alike wherever it was asked for.
+        String name = NbBundle.getMessage(BuildCommand.class, "BuildCommand." + command) + " " + project.getDisplayName();
+        if (terminal == null) {
+            BuildRunner.run(dir, command, getText() + " " + project.getDisplayName());
+        } else {
+            BuildRunner.run(dir, command, name, terminal);
+        }
     }
 
     private static OpenProject project(ActionContext context) {
