@@ -41,6 +41,12 @@ public final class MavenBuildActionProvider implements BuildActionProvider {
         return "maven";
     }
 
+    /** Maven runs as {@code mvn} processes: its Run can run in a terminal. */
+    @Override
+    public boolean runsAsProcesses(String command) {
+        return true;
+    }
+
     @Override
     public String[] getSupportedActions() {
         return new String[] {
