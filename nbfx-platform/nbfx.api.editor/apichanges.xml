@@ -26,6 +26,25 @@
         <apidef name="netbeansfx_editor">NetBeansFX Editor API</apidef>
     </apidefs>
     <changes>
+        <change id="codetemplates">
+            <api name="netbeansfx_editor"/>
+            <summary>The code templates of a language, and their text read.</summary>
+            <version major="1" minor="17"/>
+            <date day="31" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds the package <code>org.netbeans.api.nbfx.codetemplates</code>:
+                <code>CodeTemplates</code>, a service of the global Lookup that lists the code
+                templates of a MIME type and says the key they are expanded with and what is done
+                to their text; <code>CodeTemplate</code>, with its abbreviation, description, text
+                and contexts; and <code>CodeTemplateText</code>, which reads that text into what
+                is inserted as it is and its parameters, with their hints. No toolkit type.
+            </description>
+            <class package="org.netbeans.api.nbfx.codetemplates" name="CodeTemplates"/>
+            <class package="org.netbeans.api.nbfx.codetemplates" name="CodeTemplate"/>
+            <class package="org.netbeans.api.nbfx.codetemplates" name="CodeTemplateText"/>
+        </change>
         <change id="editor.document.saveable">
             <api name="netbeansfx_editor"/>
             <summary>Whether what is not saved in a document can be saved, told apart from whether it takes edits.</summary>
