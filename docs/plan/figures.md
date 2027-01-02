@@ -6,26 +6,26 @@ Every number the plan states is derived here from the tree. Regenerate with
 
 | Figure | Value |
 |---|---|
-| nbfx modules | 80 |
-| nbfx source files | 1122 |
-| modules exporting packages (`<public-packages>`) | 54 |
+| nbfx modules | 84 |
+| nbfx source files | 1159 |
+| modules exporting packages (`<public-packages>`) | 56 |
 | of those, subtree exports (`<subpackages>`) | 15 |
-| modules with `arch.xml` | 29 |
-| modules with `apichanges.xml` | 24 |
+| modules with `arch.xml` | 31 |
+| modules with `apichanges.xml` | 26 |
 | distinct `OpenIDE-Module-Specification-Version` values | 12: 1.0, 1.1, 1.13, 1.14, 1.16, 1.2, 1.3, 1.31, 1.4, 1.5, 1.7, 2.11 |
 | public `Fx*` types (total) | 4 |
 | public `Fx*` types in exporting modules | 0 |
 | files constructing TreeView/TreeTableView/TableView/ListView | 34 |
 | files mentioning a TreeView/TreeTableView/TableView/ListView | 45 |
-| `.subscribe(` call sites | 236 |
-| files mentioning `dispose()` | 88 |
+| `.subscribe(` call sites | 246 |
+| files mentioning `dispose()` | 89 |
 | modules importing `org.netbeans.api.java.source` | 5: nbfx.java.editor, nbfx.java.model, nbfx.java.navigation, nbfx.java.navigation.structure, nbfx.java.usages |
 | files importing `org.netbeans.api.java.source` | 47 |
 | files touching the Java semantic surface (`java.source`, `api.java.*`, `com.sun.source`, `libs.javacapi`) | 64 |
-| files using `NbBundle` | 236 |
-| `Bundle.properties` files | 82 |
-| test files | 305 |
-| modules with tests | 62 of 80 |
+| files using `NbBundle` | 244 |
+| `Bundle.properties` files | 83 |
+| test files | 320 |
+| modules with tests | 65 of 84 |
 | upstream editor/Java modules (ide/editor*, java/java.source*, java.java.hints*) | 50 |
 | of their source files, Swing/AWT-touching | 847 of 1647 |
 | upstream modules depending on `org.openide.nodes` | 388 |
